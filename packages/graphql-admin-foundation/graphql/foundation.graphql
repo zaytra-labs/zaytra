@@ -1,0 +1,89 @@
+# Admin API foundation for Zaytra subgraphs.
+# LocaleCode is owned by @zaytra/reference-data.
+
+"""
+An arbitrary-size integer serialized as a decimal string.
+"""
+scalar BigInt
+
+"""
+An ISO 8601 date-time string.
+"""
+scalar DateTime
+
+"""
+An arbitrary-precision signed decimal serialized as a string.
+"""
+scalar Decimal
+
+"""
+A syntactically valid email address.
+"""
+scalar Email
+
+"""
+A JSON-serializable value with secrets excluded.
+"""
+scalar JSON
+
+"""
+An absolute RFC 3986 or RFC 3987 URL string.
+"""
+scalar URL
+
+"""
+An object addressable by a Relay global ID.
+
+Consumers must treat the encoded ID as opaque.
+"""
+interface Node {
+  """
+  Relay global ID of the object.
+  """
+  id: ID!
+}
+
+"""
+Expected mutation error displayable to an authorized Admin user.
+"""
+interface UserError {
+  """
+  Path to the invalid input field, or null for an aggregate-level error.
+  """
+  field: [String!]
+
+  """
+  Human-readable error explanation.
+  """
+  message: String!
+
+  """
+  Stable machine-readable error code, or null when no narrower code applies.
+  """
+  code: String
+}
+
+"""
+Relay pagination metadata shared with existing Admin subgraphs.
+"""
+type PageInfo @shareable {
+  """
+  Whether another page exists after endCursor.
+  """
+  hasNextPage: Boolean!
+
+  """
+  Whether another page exists before startCursor.
+  """
+  hasPreviousPage: Boolean!
+
+  """
+  Opaque cursor of the first edge, or null for an empty page.
+  """
+  startCursor: String
+
+  """
+  Opaque cursor of the last edge, or null for an empty page.
+  """
+  endCursor: String
+}

@@ -1,0 +1,14 @@
+query Projects($organizationId: ID!) {
+  projectQuery {
+    projects(organizationId: $organizationId, first: 100) {
+      edges {
+        node {
+          id
+          name
+          displayName
+        }
+      }
+      totalCount
+    }
+  }
+}

@@ -1,0 +1,10 @@
+query MigrationSmtpPresets {
+  smtpAppQuery {
+    smtpProviderPresets {
+      provider
+      label
+      port
+      security
+    }
+  }
+}

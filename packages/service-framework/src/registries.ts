@@ -1,0 +1,100 @@
+import { registerAuditedEventTypes } from "@zaytra/event-contracts";
+import { registerRbacContribution } from "@zaytra/rbac";
+import {
+  collectContributions,
+  type ServiceContributions,
+  type ServiceDeclaration,
+} from "@zaytra/service-config";
+import { z, type ZodType } from "zod";
+
+type ContributionKey = keyof ServiceContributions<string>;
+
+/** Platform registry: the shape of a service contribution and, if needed, registration at runtime startup. */
+export interface ContributionRegistry<K extends ContributionKey = ContributionKey> {
+  readonly key: K;
+  readonly schema: ZodType;
+  /** Called with all contributions in declaration order; registries without it are read by the owner. */
+  readonly register?: (
+    contributions: { service: string; value: NonNullable<ServiceContributions<string>[K]> }[],
+  ) => void;
+}
+
+const eventTypes = z.array(z.string().min(1));
+
+/**
+ * Table of platform registries. A new registry is added here, not to the bootstrap code. The registries
+ * are filled by the bootstrap of each runtime from the declarations of all services before modules are loaded.
+ */
+export const platformContributionRegistries: readonly ContributionRegistry[] = [
+  {
+    key: "rbac",
+    schema: z
+      .object({
+        resources: z
+          .record(z.string(), z.object({ displayName: z.string(), description: z.string() }))
+          .optional(),
+        roleGrants: z
+          .record(
+            z.string(),
+            z.record(
+              z.string(),
+              z.array(
+                z.object({ resource: z.string(), action: z.enum(["read", "write", "admin"]) }),
+              ),
+            ),
+          )
+          .optional(),
+      })
+      .strict(),
+    register: (contributions) => {
+      for (const { service, value } of contributions) {
+        registerRbacContribution(service, value as never);
+      }
+    },
+  } satisfies ContributionRegistry<"rbac">,
+  {
+    key: "auditedEvents",
+    schema: eventTypes,
+    register: (contributions) =>
+      registerAuditedEventTypes(contributions.flatMap(({ value }) => [...value])),
+  } satisfies ContributionRegistry<"auditedEvents">,
+  {
+    key: "notificationDefinitions",
+    schema: z.array(z.object({ key: z.string().min(1) }).passthrough()),
+  } satisfies ContributionRegistry<"notificationDefinitions">,
+  {
+    key: "appCapabilities",
+    schema: z.array(z.object({ key: z.string().min(1) }).passthrough()),
+  } satisfies ContributionRegistry<"appCapabilities">,
+  {
+    key: "adminUi",
+    schema: z.array(z.object({}).passthrough()),
+  } satisfies ContributionRegistry<"adminUi">,
+] as readonly ContributionRegistry[];
+
+/** Validates the contributions of all services and fills the platform registries. */
+export function registerPlatformContributions(
+  declarations: readonly ServiceDeclaration<string>[],
+  registries: readonly ContributionRegistry[] = platformContributionRegistries,
+): void {
+  const known = new Set(registries.map((registry) => registry.key));
+  for (const declaration of declarations) {
+    for (const key of Object.keys(declaration.contributions ?? {})) {
+      if (!known.has(key as ContributionKey)) {
+        throw new Error(`Service ${declaration.service} contributes to unknown registry ${key}`);
+      }
+    }
+  }
+  for (const registry of registries) {
+    const contributions = collectContributions(registry.key, declarations);
+    for (const { service, value } of contributions) {
+      const parsed = registry.schema.safeParse(value);
+      if (!parsed.success) {
+        throw new Error(
+          `Service ${service} has an invalid ${registry.key} contribution: ${parsed.error.message}`,
+        );
+      }
+    }
+    registry.register?.(contributions as never);
+  }
+}

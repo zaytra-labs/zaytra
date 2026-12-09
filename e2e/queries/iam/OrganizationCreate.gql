@@ -1,0 +1,15 @@
+mutation OrganizationCreate($input: OrganizationCreateInput!) {
+  organizationMutation {
+    organizationCreate(input: $input) {
+      organization {
+        id
+        name
+      }
+      userErrors {
+        code
+        field
+        message
+      }
+    }
+  }
+}

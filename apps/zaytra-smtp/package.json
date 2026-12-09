@@ -1,0 +1,32 @@
+{
+  "name": "@zaytra/app-zaytra-smtp",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "source": "./src/index.ts"
+    }
+  },
+  "dependencies": {
+    "@zaytra/app-sdk": "workspace:*",
+    "@zaytra/broker-contracts": "workspace:*",
+    "@zaytra/graphql-global-id": "workspace:*",
+    "@zaytra/graphql-resolver": "workspace:*",
+    "@zaytra/reference-data": "workspace:*",
+    "@zaytra/request-context": "workspace:*",
+    "@zaytra/service-runtime": "workspace:*",
+    "drizzle-orm": "^0.45.2",
+    "graphql": "^16.9.0",
+    "nodemailer": "^10.6.5",
+    "pg": "^8.11.3",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.12.0",
+    "@types/nodemailer": "^8.0.2",
+    "typescript": "^5.5.4"
+  }
+}

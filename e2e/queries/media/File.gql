@@ -1,0 +1,11 @@
+query MigrationFile($id: ID!) {
+  mediaQuery {
+    file(id: $id) {
+      id
+      mimeType
+      sizeBytes
+      originalName
+      originUrl
+    }
+  }
+}

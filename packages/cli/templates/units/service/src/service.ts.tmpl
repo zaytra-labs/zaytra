@@ -1,0 +1,6 @@
+import { defineServiceOptions } from "zaytra/service";
+
+/** Bootstrap manages the DB, the context, Admin GraphQL and service shutdown. */
+export default defineServiceOptions({
+  graphql: { admin: { requireProject: true } },
+});

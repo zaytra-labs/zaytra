@@ -1,0 +1,32 @@
+name: PR language
+
+# Runs separately from CI so that editing the title or body of a pull request re-checks only them.
+on:
+  pull_request:
+    types: [opened, edited, synchronize, reopened]
+
+concurrency:
+  group: pr-language-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  messages:
+    name: English only PR and commits
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: No Cyrillic or other non-English text in the title, body and commit messages
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+          PR_BODY: ${{ github.event.pull_request.body }}
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: node scripts/check-language.mjs --messages "$BASE_SHA..$HEAD_SHA"

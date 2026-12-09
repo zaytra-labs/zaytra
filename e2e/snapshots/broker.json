@@ -1,0 +1,298 @@
+{
+  "actions": {
+    "apps.assignCapability": {},
+    "apps.checkCapabilityReadiness": {},
+    "apps.executeCapability": {},
+    "apps.getCapabilityReadiness": {},
+    "apps.listCapabilityRoutes": {},
+    "apps.test-twilio.checkReadiness": {},
+    "apps.test-twilio.deliver": {},
+    "apps.test-twilio.getCapabilities": {},
+    "apps.test-twilio.health": {},
+    "apps.test-twilio.readiness": {
+      "readOnly": true
+    },
+    "apps.test-twilio.resume": {},
+    "apps.test-twilio.suspend": {},
+    "apps.unassignCapability": {},
+    "apps.zaytra-smtp.checkReadiness": {},
+    "apps.zaytra-smtp.deliver": {},
+    "apps.zaytra-smtp.getCapabilities": {},
+    "apps.zaytra-smtp.health": {},
+    "apps.zaytra-smtp.readiness": {
+      "readOnly": true
+    },
+    "apps.zaytra-smtp.resume": {},
+    "apps.zaytra-smtp.suspend": {},
+    "audit.appInstallationCreated:batch": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "audit.appInstallationDeleted:batch": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "audit.appInstallationUpdated:batch": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "audit.bucketCreated:batch": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "audit.cdnConfigurationCreated:batch": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "audit.cdnConfigurationDeleted:batch": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "audit.cdnConfigurationUpdated:batch": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "audit.fileCreated:batch": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "audit.fileDeleted:batch": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "audit.fileUpdated:batch": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "audit.organizationUpdated:batch": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "audit.projectCreated:batch": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "audit.projectDeleted:batch": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "audit.projectUpdated:batch": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "audit.roleCreated:batch": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "audit.roleDeleted:batch": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "audit.roleUpdated:batch": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "events.awaitDelivery": {
+      "readOnly": true
+    },
+    "events.cleanupDLQ": {},
+    "events.cleanupDomainEvents": {},
+    "events.dispatch": {},
+    "events.dispatchMetrics": {
+      "readOnly": true
+    },
+    "iam.allocateApplicationId": {},
+    "iam.authorize": {},
+    "iam.authorizeProtectedResource": {},
+    "iam.batchAuthorize": {},
+    "iam.createApplication": {},
+    "iam.deleteServiceLinkedApplication": {},
+    "iam.deleteServiceLinkedApplicationUser": {},
+    "iam.fileDeleted": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "iam.fileHardDeleted": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "iam.getCurrentUser": {},
+    "iam.getServiceLinkedApplicationAuthSettings": {},
+    "iam.getServiceLinkedApplicationUser": {},
+    "iam.getServiceLinkedApplicationWebClient": {},
+    "iam.rotateServiceLinkedApplicationClientSecret": {},
+    "iam.updateServiceLinkedApplicationAuthProvider": {},
+    "iam.updateServiceLinkedApplicationAuthSettings": {},
+    "iam.validateServiceLinkedApplicationToken": {},
+    "media.claimPrivateEvidence": {},
+    "media.createAssetGroup": {},
+    "media.deleteAssetGroup": {},
+    "media.deleteOwnedFiles": {},
+    "media.entityDeleted": {},
+    "media.fileLink": {},
+    "media.fileLinkMany": {},
+    "media.fileUnlink": {},
+    "media.fileUnlinkMany": {},
+    "media.getAssetGroup": {},
+    "media.getPrivateOwnedFileUrl": {},
+    "media.provisionProjectAssetGroup": {},
+    "media.readPrivateOwnedFile": {},
+    "media.removeProjectAssetGroup": {},
+    "media.syncEntityFiles": {},
+    "media.uploadGeneratedFile": {},
+    "media.validateOwnedFile": {},
+    "notifications.enqueue": {},
+    "notifications.getDefinition": {},
+    "notifications.getDelivery": {},
+    "notifications.getTemplate": {},
+    "notifications.listDeliveryAttempts": {},
+    "notifications.preview": {},
+    "notifications.sendTest": {},
+    "project.fileDeleted": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "project.fileHardDeleted": {
+      "retryPolicy": {
+        "backoffRate": 2,
+        "intervalSeconds": 1,
+        "maxAttempts": 10
+      }
+    },
+    "project.getCurrentProject": {},
+    "project.getProjectById": {},
+    "project.getProjectProfile": {
+      "readOnly": true
+    }
+  },
+  "workflows": [
+    "apps.appEndpointChanged",
+    "apps.appEndpointRepair",
+    "apps.appEndpointRepairAttempt",
+    "apps.appInstallationCreate",
+    "apps.appInstallationDelete",
+    "apps.appInstallationLifecycle",
+    "apps.appInstallationUpdate",
+    "apps.secretRevoke",
+    "apps.test-twilio.install",
+    "apps.test-twilio.uninstall",
+    "apps.test-twilio.update",
+    "apps.zaytra-smtp.install",
+    "apps.zaytra-smtp.uninstall",
+    "apps.zaytra-smtp.update",
+    "events.cleanupGlobal",
+    "events.deliver",
+    "events.deliverAttempt",
+    "events.dispatch",
+    "events.dispatchPage",
+    "events.emit",
+    "events.settlePage",
+    "iam.applicationRegistrationCompleted",
+    "iam.applicationUpdate",
+    "iam.applicationUserCreatedEvent",
+    "iam.applicationUserDeletedEvent",
+    "iam.applicationUserStatusChangedEvent",
+    "iam.applicationUserUpdatedEvent",
+    "iam.assignRole",
+    "iam.createRoles",
+    "iam.fileReferencesCleanup",
+    "iam.memberAccessRemove",
+    "iam.memberInvite",
+    "iam.memberRemove",
+    "iam.memberRoleChange",
+    "iam.organizationCreate",
+    "iam.organizationDelete",
+    "iam.organizationFieldsUpdate",
+    "iam.organizationUpdate",
+    "iam.ownershipTransfer",
+    "iam.projectAccessProvision",
+    "iam.projectAccessRemove",
+    "iam.roleCreate",
+    "iam.roleDelete",
+    "iam.roleUpdate",
+    "iam.sessionRevoke",
+    "iam.userSetAdmin",
+    "iam.userUpdateProfile",
+    "media.bucketCreate",
+    "media.cdnConfigurationCreate",
+    "media.cdnConfigurationDelete",
+    "media.cdnConfigurationUpdate",
+    "media.fileCreateExternal",
+    "media.fileDelete",
+    "media.fileDeleteCleanup",
+    "media.fileGarbageCollectorGlobal",
+    "media.fileHardDelete",
+    "media.fileUpdate",
+    "media.fileUploadFromUrl",
+    "media.fileUploadFromUrlItem",
+    "notifications.deliver",
+    "notifications.deliverProvider",
+    "notifications.enqueue",
+    "notifications.ingestEvent",
+    "notifications.retentionGlobal",
+    "project.fileReferencesCleanup",
+    "project.projectCreate",
+    "project.projectDelete",
+    "project.projectUpdate"
+  ]
+}

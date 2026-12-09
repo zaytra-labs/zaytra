@@ -1,0 +1,436 @@
+# ============================================================================
+# ORGANIZATION TYPES
+# ============================================================================
+
+"""
+Organization - top level entity for multi-tenancy.
+Users belong to organizations, organizations contain projects.
+"""
+type Organization implements Node @key(fields: "id") {
+  """
+  Unique identifier.
+  """
+  id: ID!
+  """
+  URL-friendly unique identifier.
+  """
+  name: String!
+  """
+  Display name (e.g., "Acme Corp").
+  """
+  displayName: String!
+  """
+  Organization logo (from Media service).
+  """
+  logo: File
+  """
+  Membership info (members + roles). Domain = orgId.
+  """
+  membership: Membership!
+  """
+  Applications owned by this organization.
+  """
+  applications(
+    first: Int
+    after: String
+    last: Int
+    before: String
+    where: ApplicationWhereInput
+    orderBy: [ApplicationOrderByInput!]
+  ): ApplicationConnection!
+  """
+  Timestamp when the organization was created.
+  """
+  createdAt: DateTime!
+  """
+  Timestamp when the organization was last updated.
+  """
+  updatedAt: DateTime
+}
+
+# ============================================================================
+# CONNECTION TYPES
+# ============================================================================
+
+"""
+A connection to a list of Organization items.
+"""
+type OrganizationConnection {
+  """
+  Edges in the returned page, each containing a resource and its pagination cursor.
+  """
+  edges: [OrganizationEdge!]!
+
+  """
+  Page boundaries and availability of adjacent pages. Use the returned cursors with the pagination
+  arguments.
+  """
+  pageInfo: PageInfo!
+
+  """
+  The total number of organizations.
+  """
+  totalCount: Int!
+}
+
+"""
+An edge in an Organization connection.
+"""
+type OrganizationEdge {
+  """
+  The resource associated with this edge.
+  """
+  node: Organization!
+
+  """
+  Opaque cursor identifying this position in the connection. Pass it as after or before to request
+  an adjacent page.
+  """
+  cursor: String!
+}
+
+# ============================================================================
+# FILTER TYPES
+# ============================================================================
+
+"""
+Filter conditions for Organization.
+"""
+input OrganizationWhereInput {
+  """
+  Matches resources that satisfy every supplied condition.
+  """
+  _and: [OrganizationWhereInput!]
+  """
+  Matches resources that satisfy at least one supplied condition.
+  """
+  _or: [OrganizationWhereInput!]
+  """
+  Matches resources that do not satisfy the supplied condition.
+  """
+  _not: OrganizationWhereInput
+  """
+  Filter by id.
+  """
+  id: IDFilter
+  """
+  Filter by name.
+  """
+  name: StringFilter
+  """
+  Filter by displayName.
+  """
+  displayName: StringFilter
+  """
+  Filter by createdAt.
+  """
+  createdAt: DateTimeFilter
+  """
+  Filter by updatedAt.
+  """
+  updatedAt: DateTimeFilter
+}
+
+"""
+Fields available for sorting Organization.
+"""
+enum OrganizationOrderField {
+  """
+  Sort by name
+  """
+  name
+  """
+  Sort by displayName
+  """
+  displayName
+  """
+  Sort by createdAt
+  """
+  createdAt
+  """
+  Sort by updatedAt
+  """
+  updatedAt
+}
+
+"""
+Ordering configuration for Organization.
+"""
+input OrganizationOrderByInput {
+  """
+  Field to order by.
+  """
+  field: OrganizationOrderField!
+  """
+  Sort direction.
+  """
+  direction: SortDirection!
+}
+
+# ============================================================================
+# INPUTS
+# ============================================================================
+
+"""
+Input for creating an organization.
+"""
+input OrganizationCreateInput {
+  """
+  URL-friendly unique identifier.
+  """
+  name: String!
+  """
+  Display name.
+  """
+  displayName: String!
+}
+
+"""
+Role assignment - assigns role to user in specific domain.
+"""
+input RoleAssignment {
+  """
+  Domain ID ("org" for organization, or "project:{uuid}").
+  """
+  domain: String!
+  """
+  Role name.
+  """
+  role: String!
+}
+
+"""
+Input for inviting a member to organization.
+"""
+input MemberInviteInput {
+  """
+  Email address of the user to invite.
+  """
+  email: Email!
+  """
+  Role assignments (at least one required).
+  """
+  roles: [RoleAssignment!]!
+}
+
+"""
+Input for changing member's role.
+"""
+input MemberRoleChangeInput {
+  """
+  User ID.
+  """
+  userId: ID!
+  """
+  Domain ("org" for organization, or "project:{uuid}").
+  """
+  domain: String!
+  """
+  New role name.
+  """
+  role: String!
+}
+
+"""
+Input for removing member's access.
+"""
+input MemberAccessRemoveInput {
+  """
+  User ID.
+  """
+  userId: ID!
+  """
+  Domain to remove access from.
+  """
+  domain: String!
+}
+
+"""
+Input for updating organization.
+"""
+input OrganizationUpdateInput {
+  fields: OrganizationFieldsInput
+  ownership: OrganizationOwnershipOperationInput
+  members: [OrganizationMemberOperationInput!]
+}
+
+input OrganizationFieldsInput {
+  """
+  New name (URL-friendly identifier).
+  """
+  name: String
+  """
+  New display name.
+  """
+  displayName: String
+  """
+  Media file ID for the logo. Pass null to remove logo.
+  """
+  logoId: ID
+}
+
+input OrganizationOwnershipOperationInput {
+  newOwnerId: ID!
+}
+
+enum OrganizationMemberOperationAction {
+  INVITE
+  REMOVE
+  CHANGE_ROLE
+  REMOVE_ACCESS
+}
+
+input OrganizationMemberOperationInput {
+  action: OrganizationMemberOperationAction!
+  invite: MemberInviteInput
+  remove: MemberRemoveInput
+  changeRole: MemberRoleChangeInput
+  removeAccess: MemberAccessRemoveInput
+}
+
+enum OrganizationOperationType {
+  FIELDS
+  OWNERSHIP
+  MEMBER
+}
+
+type OrganizationOperationResult {
+  type: OrganizationOperationType!
+  applied: Boolean!
+  entityId: ID
+  member: Member
+  errors: [GenericUserError!]!
+}
+
+# ============================================================================
+# PAYLOADS
+# ============================================================================
+
+type OrganizationCreatePayload {
+  organization: Organization
+  userErrors: [GenericUserError!]!
+}
+
+type OrganizationUpdatePayload {
+  organization: Organization
+  operationResults: [OrganizationOperationResult!]!
+  userErrors: [GenericUserError!]!
+}
+
+type OrganizationDeletePayload {
+  deletedOrganizationId: ID
+  userErrors: [GenericUserError!]!
+}
+
+type MemberInvitePayload {
+  member: Member
+  userErrors: [GenericUserError!]!
+}
+
+type MemberRemovePayload {
+  removedMemberId: ID
+  userErrors: [GenericUserError!]!
+}
+
+type MemberRoleChangePayload {
+  member: Member
+  userErrors: [GenericUserError!]!
+}
+
+type MemberAccessRemovePayload {
+  success: Boolean!
+  userErrors: [GenericUserError!]!
+}
+
+"""
+Input for transferring organization ownership.
+"""
+input OwnershipTransferInput {
+  """
+  User ID of the new owner. Must be an admin of the organization.
+  """
+  newOwnerId: ID!
+}
+
+"""
+Input for removing a member from organization.
+"""
+input MemberRemoveInput {
+  """
+  User ID of the member to remove.
+  """
+  userId: ID!
+}
+
+type OwnershipTransferPayload {
+  """
+  Whether the transfer was successful.
+  """
+  success: Boolean!
+  userErrors: [GenericUserError!]!
+}
+
+"""
+Organization queries.
+"""
+type OrganizationQuery {
+  """
+  Returns organization by ID or name (if user has access).
+  Provide either id or name, not both.
+  """
+  organization(id: ID!): Organization
+  organizationByName(name: String!): Organization
+  """
+  Returns all organizations the current user has access to with cursor pagination.
+  Returns empty connection if not authenticated.
+  """
+  organizations(
+    """
+    Returns the first n items.
+    """
+    first: Int
+    """
+    Returns items after this cursor.
+    """
+    after: String
+    """
+    Returns the last n items.
+    """
+    last: Int
+    """
+    Returns items before this cursor.
+    """
+    before: String
+    """
+    Conditions used to select matching resources before pagination.
+    """
+    where: OrganizationWhereInput
+    """
+    Sort criteria applied in the order provided.
+    """
+    orderBy: [OrganizationOrderByInput!]
+  ): OrganizationConnection!
+}
+
+"""
+Organization mutations.
+"""
+type OrganizationMutation {
+  """
+  Create a new organization.
+  Current user becomes the owner.
+  """
+  organizationCreate(input: OrganizationCreateInput!): OrganizationCreatePayload!
+  """
+  Update organization.
+  Requires: org admin or owner.
+  """
+  organizationUpdate(
+    organizationId: ID!
+    operations: OrganizationUpdateInput!
+  ): OrganizationUpdatePayload!
+  """
+  Delete organization. Requires: org owner only.
+  """
+  organizationDelete(organizationId: ID!): OrganizationDeletePayload!
+}

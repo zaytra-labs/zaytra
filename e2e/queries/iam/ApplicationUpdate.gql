@@ -1,0 +1,33 @@
+mutation ApplicationUpdate(
+  $organizationId: ID!
+  $applicationId: ID!
+  $operations: ApplicationUpdateInput!
+) {
+  applicationMutation {
+    applicationUpdate(
+      organizationId: $organizationId
+      applicationId: $applicationId
+      operations: $operations
+    ) {
+      application {
+        id
+      }
+      operationResults {
+        applied
+        errors {
+          code
+          message
+          field
+        }
+        oauthClient {
+          clientId
+        }
+      }
+      userErrors {
+        code
+        field
+        message
+      }
+    }
+  }
+}

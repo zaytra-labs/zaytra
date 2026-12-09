@@ -1,0 +1,235 @@
+# ============================================================================
+# ROLE & PERMISSION TYPES
+# ============================================================================
+
+"""
+Role with permissions - universal, can be assigned at any level.
+"""
+type Role @key(fields: "id") {
+  """
+  Unique identifier.
+  """
+  id: ID!
+  """
+  Domain scope for this role.
+  - "org" = organization-level role
+  - "project:{uuid}" = project-specific role
+  """
+  domain: String!
+  """
+  Unique role name within organization (e.g.: admin, manager, viewer).
+  """
+  name: String!
+  """
+  Human-readable display name.
+  """
+  displayName: String!
+  """
+  Role description.
+  """
+  description: String
+  """
+  System role cannot be deleted or modified.
+  """
+  isSystem: Boolean!
+  """
+  Role permissions.
+  """
+  permissions: [RolePermission!]!
+
+  """
+  Role creation date.
+  """
+  createdAt: DateTime
+  """
+  Role last update date.
+  """
+  updatedAt: DateTime
+}
+
+"""
+Role permission - access to resource with specific actions.
+"""
+type RolePermission {
+  """
+  Resource name (e.g.: org.profile, project.members).
+  """
+  resource: String!
+  """
+  Allowed actions (e.g.: create, read, update, delete).
+  """
+  actions: [String!]!
+}
+
+"""
+Resource definition for role editor UI.
+"""
+type ResourceDefinition {
+  """
+  Resource name (e.g.: org.profile, project.members).
+  """
+  name: String!
+  """
+  Available actions for resource.
+  """
+  actions: [String!]!
+  """
+  Display name.
+  """
+  displayName: String
+  """
+  Resource description.
+  """
+  description: String
+}
+
+# ============================================================================
+# NOTE: Project type is NO LONGER extended by IAM
+# Project.members should be resolved via Organization.members + domain filtering
+# User.role field is defined in user.graphql
+# ============================================================================
+
+# ============================================================================
+# INPUTS
+# ============================================================================
+
+"""
+Input for creating a role.
+"""
+input RoleCreateInput {
+  """
+  Organization ID where the role will be created.
+  """
+  organizationId: ID!
+  """
+  Domain scope for role.
+  - "org" = organization-level role
+  - "project:{uuid}" = project-specific role
+  """
+  domain: String!
+  """
+  Unique role name (slug).
+  """
+  name: String!
+  """
+  Display name.
+  """
+  displayName: String!
+  """
+  Description.
+  """
+  description: String
+  """
+  Role permissions.
+  """
+  permissions: [RolePermissionInput!]!
+}
+
+"""
+Action level for permissions.
+Hierarchy: read < write < admin
+- admin includes write and read
+- write includes read
+"""
+enum Action {
+  read
+  write
+  admin
+}
+
+"""
+Input for role permission.
+"""
+input RolePermissionInput {
+  """
+  Resource (e.g.: org.profile, project.members).
+  """
+  resource: String!
+  """
+  Action level (read, write, admin). Higher levels include lower ones.
+  """
+  action: Action!
+}
+
+"""
+Input for updating a role.
+"""
+input RoleUpdateInput {
+  """
+  New display name.
+  """
+  displayName: String
+  """
+  New description.
+  """
+  description: String
+  """
+  New permissions (completely replaces existing).
+  """
+  permissions: [RolePermissionInput!]
+}
+
+"""
+Input for authorize check.
+"""
+input AuthorizeInput {
+  """
+  Organization ID.
+  """
+  organizationId: ID!
+  """
+  Domain ("org" for organization, or "project:{uuid}").
+  """
+  domain: String!
+  """
+  Resource to check.
+  """
+  resource: String!
+  """
+  Action to check.
+  """
+  action: String!
+}
+
+# ============================================================================
+# PAYLOADS
+# ============================================================================
+
+type RoleCreatePayload {
+  role: Role
+  userErrors: [GenericUserError!]!
+}
+
+type RoleUpdatePayload {
+  role: Role
+  operationResults: [RoleOperationResult!]!
+  userErrors: [GenericUserError!]!
+}
+
+enum RoleOperationType {
+  FIELDS
+  PERMISSIONS
+}
+
+type RoleOperationResult {
+  type: RoleOperationType!
+  applied: Boolean!
+  entityId: ID
+  errors: [GenericUserError!]!
+}
+
+type RoleDeletePayload {
+  deletedRoleId: ID
+  userErrors: [GenericUserError!]!
+}
+
+type AuthorizePayload {
+  """
+  Whether access is allowed.
+  """
+  allowed: Boolean!
+  """
+  Reason for denial (if denied).
+  """
+  deniedReason: String
+}

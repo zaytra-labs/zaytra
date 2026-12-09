@@ -1,0 +1,75 @@
+---
+id: x3m7
+type: index
+title: Zaytra executable specifications
+status: accepted
+---
+
+# Zaytra executable specifications
+
+This vault is the normative graph of the behaviour of Zaytra products and services.
+
+## Services
+
+- [[specs/canonical/services/audit/index|Audit service]]
+- [[specs/canonical/services/apps/index|Apps service]]
+- [[specs/canonical/services/events/index|Events service]]
+- [[specs/canonical/services/iam/index|IAM service]]
+- [[specs/canonical/services/media/index|Media service]]
+- [[specs/canonical/services/notifications/index|Notifications service]]
+- [[specs/canonical/services/project/index|Project service]]
+
+## Shared documentation
+
+- [[specs/docs/index|Documentation overview]]
+- [[specs/docs/architecture/service-structure|Zaytra architecture]]
+- [[specs/docs/adrs/decisions|Architecture decisions]]
+- [[specs/docs/patterns/script|Script business logic pattern]]
+- [[specs/docs/packages/workflow-runtime/index|DBOS]]
+
+## Reusable specifications
+
+- [[specs/canonical/shared/admin-query-resolver|Shared contract for Admin API query resolvers]]
+- [[specs/canonical/shared/durable-workflow|Shared contract for a durable workflow]]
+- [[specs/canonical/shared/mutation-atomicity|Mutation atomicity]]
+- [[specs/canonical/shared/tenant-isolation|Tenant isolation]]
+- [[specs/canonical/shared/durable-mutation|Composite specification for durable mutations]]
+
+## Link model
+
+```text
+service → feature → business rule → scenario → executable test
+            |                         |
+            +→ dependency             +→ invariant
+            +→ ADR
+```
+
+Canonical specifications may recursively include shared specs and libraries. Composition produces a
+read-only effective view; ownership stays with the source specification.
+
+Open the repository root as an Obsidian vault to browse specifications, ADRs and backlinks in a
+single graph. The ID is the stable machine identity; paths and titles may change.
+
+## Naming
+
+| Element       | Template        | Example   |
+| ------------- | --------------- | --------- |
+| Specification | `<short-id>`    | `h4w9`    |
+| Business rule | `BR-<short-id>` | `BR-z6p3` |
+| Scenario      | `SC-<short-id>` | `SC-u8c4` |
+
+Frontmatter fields are defined in [[specs/schema/spec.schema.json]].
+
+## Scenario format
+
+A scenario keeps a stable `SC-<short-id>` ID for traceability to tests. Its body is written as plain
+English prose: it describes the initial situation, the action and the observable result:
+
+```markdown
+#### SC-u8c4 — Successful invitation
+
+An administrator runs `memberInvite` for a user who has no membership in the project. As a result,
+an invitation in the `PENDING` state is created.
+```
+
+Gherkin steps `GIVEN`, `WHEN`, `THEN`, `AND` and `BUT` are not used in specifications.

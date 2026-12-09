@@ -1,0 +1,61 @@
+.cursor/
+.windsurf/
+.codex/
+.mcp.json
+.vscode/*
+!.vscode/settings.json
+.env
+*/.env
+!deploy/**/*.env
+postgres-data
+node_modules/
+uploads/
+/client/
+.DS_Store
+.volumes/
+libs/
+dist/
+
+coverage/
+
+# CI/CD local test repositories
+ci/dev/repo/
+
+# Apollo GraphQL generated schemas
+**/supergraph-*.graphql
+**/supergraph.graphql
+!infra/federation/supergraph-admin.graphql
+
+.yarn/*
+!.yarn/patches
+!.yarn/plugins
+!.yarn/releases
+!.yarn/sdks
+!.yarn/versions
+.pnp.*
+
+**/*.tsbuildinfo
+
+.gocache
+.data
+
+test-results/
+.external/
+.tmp/
+
+# Deployment plans, local credentials and Terraform caches
+**/.state/
+**/.terraform/
+**/*.tfstate
+**/*.tfstate.*
+
+admin-old/
+
+# Project build output: platform manifest, shared SDL, subgraph SDL, supergraph
+.zaytra/
+
+# defineService: CLI-generated runtime, typed facade and component registration
+services/*/src/generated/
+
+# Local DBOS CLI data.
+packages/dbos/**/.dbos/

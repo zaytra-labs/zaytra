@@ -1,0 +1,60 @@
+diff --git a/dist/index.cjs b/dist/index.cjs
+index 41bef7b603c9fac3f718c191ed4c905a83d79988..7df290bfd38e89e564d8c52c7dede17b2988a2b1 100644
+--- a/dist/index.cjs
++++ b/dist/index.cjs
+@@ -78,6 +78,7 @@ function getPlanLeftOverFromParent(parent) {
+ const UNPATHED_ERRORS_SYMBOL = Symbol.for("subschemaErrors");
+ const OBJECT_SUBSCHEMA_SYMBOL = Symbol.for("initialSubschema");
+ const FIELD_SUBSCHEMA_MAP_SYMBOL = Symbol.for("subschemaMap");
++const NULL_MERGED_OBJECT_SYMBOL = Symbol("nullMergedObject");
+ 
+ function isExternalObject(data) {
+   return data[UNPATHED_ERRORS_SYMBOL] !== void 0;
+@@ -127,11 +128,15 @@ function mergeFields(mergedTypeInfo, object, sourceSubschema, context, info) {
+       ),
+       void 0
+     ),
+-    () => object
++    () => object[NULL_MERGED_OBJECT_SYMBOL] ? null : object
+   );
+ }
+ function handleResolverResult(resolverResult, subschema, selectionSet, object, combinedFieldSubschemaMap, info, path, combinedErrors) {
+-  if (resolverResult instanceof Error || resolverResult == null) {
++  if (resolverResult == null) {
++    Object.defineProperty(object, NULL_MERGED_OBJECT_SYMBOL, { value: true });
++    return;
++  }
++  if (resolverResult instanceof Error) {
+     const schema = subschema.transformedSchema || info.schema;
+     const type = schema.getType(object.__typename);
+     const { fields } = utils.collectFields(
+diff --git a/dist/index.js b/dist/index.js
+index 869e6faed43d11db85ef6ef37be71eb0bf2530c5..915a3c561e8377fef48398097e0b01d8799bda84 100644
+--- a/dist/index.js
++++ b/dist/index.js
+@@ -78,6 +78,7 @@ function getPlanLeftOverFromParent(parent) {
+ const UNPATHED_ERRORS_SYMBOL = Symbol.for("subschemaErrors");
+ const OBJECT_SUBSCHEMA_SYMBOL = Symbol.for("initialSubschema");
+ const FIELD_SUBSCHEMA_MAP_SYMBOL = Symbol.for("subschemaMap");
++const NULL_MERGED_OBJECT_SYMBOL = Symbol("nullMergedObject");
+ 
+ function isExternalObject(data) {
+   return data[UNPATHED_ERRORS_SYMBOL] !== void 0;
+@@ -127,11 +128,15 @@ function mergeFields(mergedTypeInfo, object, sourceSubschema, context, info) {
+       ),
+       void 0
+     ),
+-    () => object
++    () => object[NULL_MERGED_OBJECT_SYMBOL] ? null : object
+   );
+ }
+ function handleResolverResult(resolverResult, subschema, selectionSet, object, combinedFieldSubschemaMap, info, path, combinedErrors) {
+-  if (resolverResult instanceof Error || resolverResult == null) {
++  if (resolverResult == null) {
++    Object.defineProperty(object, NULL_MERGED_OBJECT_SYMBOL, { value: true });
++    return;
++  }
++  if (resolverResult instanceof Error) {
+     const schema = subschema.transformedSchema || info.schema;
+     const type = schema.getType(object.__typename);
+     const { fields } = collectFields(

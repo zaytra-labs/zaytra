@@ -1,0 +1,201 @@
+# Distributed E2E configuration: shared API and background jobs.
+# Dedicated ports isolate the tests from the developer's local environment.
+
+global:
+  environment: development
+  log_level: debug
+  runtime: core-api
+  instance: local
+
+shared:
+  db:
+    default: &db_default
+      host: localhost
+      port: 15432
+      user: postgres
+      password: postgres
+      database: portal
+      schema: portal
+
+  s3:
+    default: &s3_default
+      endpoint: http://localhost:19000
+      access_key: minioadmin
+      secret_key: minioadmin
+      region: us-east-1
+      path_style: true
+
+gateway:
+  admin:
+    port: 14001
+
+admin:
+  enabled: false
+  server:
+    host: 127.0.0.1
+    port: 13000
+  ingress:
+    host: 127.0.0.1
+    port: 18080
+  graphql:
+    public_path: /graphql
+    upstream_url: http://127.0.0.1:14001/graphql
+
+services:
+  apps:
+    public_http:
+      port: 11096
+      public_base_url: http://localhost:11096
+      trusted_proxy_cidrs: []
+      handler_timeout_ms: 1000
+      shutdown_timeout_ms: 3000
+      receiver_token_overlap_ms: 5000
+      receiver_callback_grace_ms: 5000
+    ports:
+      admin_graphql: 11001
+      app_admin_graphql: 11022
+    db:
+      <<: *db_default
+    applications:
+      zaytra-smtp:
+        enabled: true
+        required: true
+        allow_private_network: true
+        allow_insecure_smtp: true
+      test-twilio:
+        enabled: true
+        required: true
+
+  notifications:
+    ports:
+      admin_graphql: 11021
+      metrics: 13043
+    db:
+      <<: *db_default
+      schema: null
+
+  audit:
+    ports:
+      admin_graphql: 11033
+      metrics: 13045
+    db:
+      <<: *db_default
+      schema: null
+
+  media:
+    ports:
+      admin_graphql: 11007
+      metrics: 13035
+    db:
+      <<: *db_default
+    s3:
+      <<: *s3_default
+      bucket: media
+
+  project:
+    ports:
+      admin_graphql: 11009
+      metrics: 13036
+    db:
+      <<: *db_default
+
+  iam:
+    ports:
+      iam_http: 11010
+      metrics: 13037
+    db:
+      <<: *db_default
+    application_auth_http:
+      public_base_url: http://localhost:11010
+      behind_reverse_proxy: false
+      trusted_proxy_cidrs: []
+      external_paths:
+        - /auth/applications/:applicationId/*
+        - /.well-known/oauth-authorization-server/auth/applications/:applicationId
+    super_admin_domains: "zaytra.io"
+
+  events:
+    db:
+      <<: *db_default
+      schema: events
+
+  workflow-control:
+    ports:
+      conductor: 11031
+      admin_graphql: 11032
+    control_plane:
+      database_ref: workflows
+      request_timeout_ms: 15000
+      executor_timeout_seconds: 60
+      expire_interval_ms: 5000
+
+  test:
+    ports:
+      action_proxy: 15000
+
+workflows:
+  dbos_database_url: postgresql://postgres:postgres@localhost:15432/zaytra_dbos
+  app_name: zaytra-e2e
+  admission_secret: local-development-workflow-admission-key
+  execution_version: roles-v1
+  drain_timeout_ms: 30000
+  schema: dbos
+  system_database_pool_size: 24
+  system_database_polling_concurrency: 8
+  max_concurrent_queue_dispatches: 12
+  client_database_pool_size: 16
+  client_database_polling_concurrency: 4
+  advisory_lock_pool_size: 8
+  workflow_control_database_pool_size: 10
+  queue_polling_interval_ms:
+    aggregate_mutations: 1000
+    background_operations: 1000
+    background_maintenance: 1000
+    bulk_operations: 5000
+    projection_updates: 5000
+    event_dispatch: 1000
+    event_delivery: 1000
+    event_handler_attempts: 1000
+
+runtimes:
+  core-api:
+    services:
+      - apps
+      - notifications
+      - audit
+      - media
+      - project
+      - iam
+      - events
+      - test
+      - workflow-control
+    roles:
+      - api
+    broker:
+      base_url: http://127.0.0.1:18080
+    health_port: 18081
+    provenance:
+      - events
+      - apps
+
+  background:
+    services:
+      - apps
+      - notifications
+      - audit
+      - media
+      - project
+      - iam
+      - events
+      - test
+    roles:
+      - worker
+      - scheduler
+    worker_groups:
+      - operations
+      - mutations
+      - maintenance
+    health_port: 18084
+    provenance:
+      - events
+      - apps

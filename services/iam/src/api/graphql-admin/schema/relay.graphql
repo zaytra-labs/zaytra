@@ -1,0 +1,129 @@
+# ============================================================================
+# RELAY SPECIFICATION TYPES
+# ============================================================================
+
+# ============================================================================
+# BASE FILTER TYPES
+# ============================================================================
+
+"""
+Filter operators for String fields.
+"""
+input StringFilter {
+  """
+  Matches values equal to the supplied value.
+  """
+  _eq: String
+  """
+  Matches values different from the supplied value.
+  """
+  _neq: String
+  """
+  Matches values equal to any value in the supplied list.
+  """
+  _in: [String!]
+  """
+  Excludes values equal to any value in the supplied list.
+  """
+  _notIn: [String!]
+  """
+  Tests for null when true and for a non-null value when false.
+  """
+  _is: Boolean
+  """
+  Tests for a non-null value when true and for null when false.
+  """
+  _isNot: Boolean
+  """
+  Matches text containing the supplied substring using case-sensitive comparison.
+  """
+  _contains: String
+  """
+  Matches text containing the supplied substring using case-insensitive comparison.
+  """
+  _containsi: String
+  """
+  Matches text beginning with the supplied prefix using case-sensitive comparison.
+  """
+  _startsWith: String
+  """
+  Matches text beginning with the supplied prefix using case-insensitive comparison.
+  """
+  _startsWithi: String
+}
+
+"""
+Filter operators for ID fields.
+"""
+input IDFilter {
+  """
+  Matches values equal to the supplied value.
+  """
+  _eq: ID
+  """
+  Matches values different from the supplied value.
+  """
+  _neq: ID
+  """
+  Matches values equal to any value in the supplied list.
+  """
+  _in: [ID!]
+  """
+  Excludes values equal to any value in the supplied list.
+  """
+  _notIn: [ID!]
+  """
+  Tests for null when true and for a non-null value when false.
+  """
+  _is: Boolean
+  """
+  Tests for a non-null value when true and for null when false.
+  """
+  _isNot: Boolean
+}
+
+"""
+Filter operators for DateTime fields.
+"""
+input DateTimeFilter {
+  """
+  Matches values equal to the supplied value.
+  """
+  _eq: DateTime
+  """
+  Matches values different from the supplied value.
+  """
+  _neq: DateTime
+  """
+  Matches values strictly greater than the supplied value.
+  """
+  _gt: DateTime
+  """
+  Matches values greater than or equal to the supplied value.
+  """
+  _gte: DateTime
+  """
+  Matches values strictly less than the supplied value.
+  """
+  _lt: DateTime
+  """
+  Matches values less than or equal to the supplied value.
+  """
+  _lte: DateTime
+  """
+  Tests for null when true and for a non-null value when false.
+  """
+  _is: Boolean
+  """
+  Tests for a non-null value when true and for null when false.
+  """
+  _isNot: Boolean
+}
+
+"""
+Sort direction.
+"""
+enum SortDirection {
+  asc
+  desc
+}

@@ -1,0 +1,7 @@
+version: "3.8"
+services:
+  runtime-aggregate-workers:
+    deploy:
+      replicas: 2
+      placement:
+        max_replicas_per_node: 1

@@ -1,0 +1,213 @@
+# Environment profile for `zaytra deploy generate --config zaytra.yml --environment deploy/stage.yml`.
+# Fill in the version of the image built by `zaytra build --image` and the addresses of external dependencies.
+# The profile targets the `monolith` runtime from zaytra.yml; for each new runtime add
+# an entry to runtimeRequirements and to the secrets' consumers.
+version: 1
+name: stage
+# Version of the secret set: rotation is done by releasing a bundle with a new value.
+secretsVersion: v1
+iamPlatformProviderReady: true
+timeoutSeconds: 900
+
+images:
+  runtime: ghcr.io/your-org/{{name}}:REPLACE_WITH_VERSION
+  traefik: traefik:v3.7.13
+  cloudflared: cloudflare/cloudflared:2026.9.1
+
+# The existing Docker Swarm cluster is prepared by the operator. To pin each runtime to its own
+# server, list all runtimes in cluster.runtimeNodes (each with replicas: 1).
+cluster: {}
+
+runtimeRequirements:
+  monolith:
+    replicas: 2
+    cpu: 1000
+    memoryMiB: 2048
+    limitCpu: 2000
+    limitMemoryMiB: 4096
+    spread: true
+adminRequirement:
+  replicas: 2
+  cpu: 250
+  memoryMiB: 512
+  limitCpu: 750
+  limitMemoryMiB: 1024
+  spread: true
+gatewayRequirement:
+  replicas: 2
+  cpu: 250
+  memoryMiB: 512
+  limitCpu: 750
+  limitMemoryMiB: 1024
+  spread: true
+# One-off migration stack: runs while the application is stopped.
+migrationRequirement:
+  replicas: 1
+  cpu: 500
+  memoryMiB: 1024
+  limitCpu: 1500
+  limitMemoryMiB: 2048
+
+routes:
+  - name: admin-ui
+    hostname: example.com
+    service: admin
+    port: 3000
+    pathPrefix: /
+  - name: admin-same-origin
+    hostname: example.com
+    service: gateway-admin
+    port: 4001
+    pathPrefix: /graphql
+  - name: admin
+    hostname: admin-api.example.com
+    service: gateway-admin
+    port: 4001
+    pathPrefix: /graphql
+  - name: auth
+    hostname: auth.example.com
+    service: runtime-monolith
+    port: 10010
+    pathPrefix: /auth/applications/
+  - name: discovery
+    hostname: auth.example.com
+    service: runtime-monolith
+    port: 10010
+    pathPrefix: /.well-known/oauth-authorization-server/auth/applications/
+  - name: apps-callbacks
+    hostname: apps.example.com
+    service: runtime-monolith
+    port: 10096
+    pathPrefix: /apps/
+
+env:
+  ZAYTRA_VERSION: REPLACE_WITH_RELEASE_VERSION
+  ZAYTRA_COMMIT: REPLACE_WITH_GIT_SHA
+  ZAYTRA_ENVIRONMENT: staging
+  APPS_PUBLIC_BASE_URL: https://apps.example.com
+  LOG_LEVEL: info
+  PGHOST: db.stage.example.com
+  PGUSER: zaytra
+  PGDATABASE: zaytra
+  PGSSL: verify-full
+  PGSSLMODE: verify-full
+  PGCHANNELBINDING: prefer
+  S3_ENDPOINT: https://s3.example.com
+  S3_REGION: eu-central-1
+  MEDIA_BUCKET: zaytra-stage-media
+  IAM_PUBLIC_BASE_URL: https://auth.example.com
+  ADMIN_CONTEXT_RESOLVER_URL: http://zaytra-iam:10010
+  ADMIN_CONTEXT_ACTIVE_KID: stage-admin-1
+
+infisical:
+  url: https://app.infisical.com
+  projectId: REPLACE_WITH_INFISICAL_PROJECT_ID
+  environment: staging
+  path: /zaytra
+
+secrets:
+  GRAFANA_METRICS_TOKEN:
+    source: infisical
+    key: GRAFANA_METRICS_TOKEN
+    consumers:
+      - alloy-metrics
+  GRAFANA_LOGS_TOKEN:
+    source: infisical
+    key: GRAFANA_LOGS_TOKEN
+    consumers:
+      - alloy-logs
+  SENTRY_DSN:
+    source: infisical
+    key: SENTRY_DSN
+    consumers:
+      - runtime-monolith
+      - admin
+      - gateway-admin
+      - migration
+  PGPASSWORD:
+    source: infisical
+    key: PGPASSWORD
+    consumers: &all
+      - runtime-monolith
+      - gateway-admin
+      - migration
+  DATABASE_URL:
+    source: infisical
+    key: DATABASE_URL
+    consumers:
+      - migration
+  DBOS_DATABASE_URL:
+    source: infisical
+    key: DBOS_DATABASE_URL
+    consumers: *all
+  ZAYTRA_WORKFLOW_ADMISSION_SECRET:
+    source: infisical
+    key: ZAYTRA_WORKFLOW_ADMISSION_SECRET
+    consumers: *all
+  S3_ACCESS_KEY:
+    source: infisical
+    key: S3_ACCESS_KEY
+    consumers: *all
+  S3_SECRET_KEY:
+    source: infisical
+    key: S3_SECRET_KEY
+    consumers: *all
+  APPS_SECRET_MASTER_KEY:
+    source: infisical
+    key: APPS_SECRET_MASTER_KEY
+    consumers: *all
+  ADMIN_CONTEXT_RESOLVER_INTERNAL_TOKEN:
+    source: infisical
+    key: ADMIN_CONTEXT_RESOLVER_INTERNAL_TOKEN
+    consumers: *all
+  ADMIN_CONTEXT_PRIVATE_KEY:
+    source: infisical
+    key: ADMIN_CONTEXT_PRIVATE_KEY
+    consumers:
+      - gateway-admin
+  ADMIN_CONTEXT_PUBLIC_KEYS:
+    source: infisical
+    key: ADMIN_CONTEXT_PUBLIC_KEYS
+    consumers: *all
+  ZAYTRA_BROKER_TOKEN:
+    source: infisical
+    key: ZAYTRA_BROKER_TOKEN
+    consumers: *all
+  ZAYTRA_BROKER_TOKENS:
+    source: infisical
+    key: ZAYTRA_BROKER_TOKENS
+    consumers: *all
+  UPSTASH_REDIS_REST_URL:
+    source: infisical
+    key: UPSTASH_REDIS_REST_URL
+    consumers:
+      - runtime-monolith
+  UPSTASH_REDIS_REST_TOKEN:
+    source: infisical
+    key: UPSTASH_REDIS_REST_TOKEN
+    consumers:
+      - runtime-monolith
+
+# Grafana dashboards and alerts are configured outside the bundle.
+observability:
+  mode: grafana-cloud
+  cluster: zaytra-stage
+  alloyImage: grafana/alloy:v1.19.2
+  nodeExporterImage: quay.io/prometheus/node-exporter:v1.12.1
+  metrics:
+    endpoint: https://prometheus-prod-XX.grafana.net/api/prom/push
+    username: "100000"
+    tokenSecret: GRAFANA_METRICS_TOKEN
+    intervalSeconds: 30
+    sampleLimit: 20000
+  logs:
+    endpoint: https://logs-prod-XXX.grafana.net/loki/api/v1/push
+    username: "100001"
+    tokenSecret: GRAFANA_LOGS_TOKEN
+    maxLineBytes: 16384
+    rate: 500
+    burst: 1000
+  sentry:
+    dsnSecret: SENTRY_DSN
+    errorsSampleRate: 1
+    tracesSampleRate: 0.02

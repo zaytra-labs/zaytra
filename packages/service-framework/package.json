@@ -1,0 +1,55 @@
+{
+  "name": "@zaytra/service-framework",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "defineService: platform-owned service lifecycle, context, use cases, workflows and admin GraphQL",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts",
+      "default": "./src/index.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "test": "NODE_OPTIONS=--experimental-vm-modules jest"
+  },
+  "license": "ISC",
+  "dependencies": {
+    "@apollo/server": "^5.5.4",
+    "@apollo/subgraph": "^2.17.0",
+    "@as-integrations/fastify": "^3.1.0",
+    "@nestjs/common": "^12.6.3",
+    "@zaytra/cache": "*",
+    "@zaytra/event-contracts": "*",
+    "@zaytra/graphql-admin-foundation": "*",
+    "@zaytra/graphql-resolver": "*",
+    "@zaytra/graphql-subscription-transport": "*",
+    "@zaytra/rbac": "*",
+    "@zaytra/request-context": "*",
+    "@zaytra/service-config": "*",
+    "@zaytra/service-runtime": "*",
+    "@zaytra/workflow-runtime": "*",
+    "cron": "3.2.1",
+    "dataloader": "^2.2.3",
+    "drizzle-orm": "^0.45.2",
+    "fastify": "^5.12.8",
+    "graphql": "^16.9.0",
+    "pg": "^8.11.3",
+    "reflect-metadata": "^0.2.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@jest/globals": "^30.1.3",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^22.12.0",
+    "@types/pg": "^8.11.2",
+    "cookie-cjs": "npm:cookie@^1.1.1",
+    "jest": "^30.1.3",
+    "ts-jest": "^29.4.6",
+    "typescript": "^5.4.5"
+  }
+}

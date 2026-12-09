@@ -1,0 +1,102 @@
+import type { ServiceDeclaration } from "@zaytra/service-config";
+export const runtimeDeclaration: ServiceDeclaration = {
+  service: "events",
+  roles: ["api", "worker", "scheduler"],
+  groups: ["operations", "maintenance"],
+  workflows: [
+    {
+      // One coordinator per organization through queue deduplication, which DBOS supports only
+      // without a partition key.
+      name: "events.dispatch",
+      className: "EventDispatchWorkflow",
+      group: "operations",
+      execution: "queued",
+      queue: "event_dispatch",
+      policies: [],
+      waitsFor: ["events.dispatchPage"],
+    },
+    {
+      name: "events.dispatchPage",
+      className: "EventDispatchPageWorkflow",
+      execution: "direct",
+      group: "api",
+      policies: [],
+    },
+    {
+      name: "events.settlePage",
+      className: "EventSettlePageWorkflow",
+      execution: "direct",
+      group: "api",
+      policies: [],
+      waitsFor: ["events.deliver"],
+    },
+    {
+      // Retries only: the first attempt is a step of `events.deliver`. Each retry is awaited by a
+      // delivery that holds its own `event_delivery` slot of the same partition.
+      name: "events.deliverAttempt",
+      className: "EventDeliveryAttemptWorkflow",
+      group: "operations",
+      execution: "queued",
+      queue: "event_handler_attempts",
+      partition: "organization",
+      partitionDiscriminatorPath: "orderingKey",
+      policies: [],
+    },
+    {
+      name: "events.deliver",
+      className: "EventDeliveryWorkflow",
+      group: "operations",
+      execution: "queued",
+      queue: "event_delivery",
+      partition: "organization",
+      partitionDiscriminatorPath: "orderingKey",
+      policies: [],
+      waitsFor: ["events.deliverAttempt"],
+    },
+    {
+      name: "events.emit",
+      className: "EventEmitWorkflow",
+      execution: "direct",
+      group: "api",
+      policies: [],
+    },
+    {
+      name: "events.cleanupGlobal",
+      className: "EventCleanupGlobalWorkflow",
+      group: "maintenance",
+      execution: "queued",
+      queue: "background_maintenance",
+      partition: "global",
+      policies: [],
+    },
+  ],
+  queues: [
+    {
+      name: "event_dispatch",
+      group: "operations",
+      applicationStrategy: "workflow",
+      globalConcurrency: 32,
+      workerConcurrency: 32,
+    },
+    {
+      name: "event_delivery",
+      group: "operations",
+      applicationStrategy: "workflow",
+      globalConcurrency: 32,
+      workerConcurrency: 32,
+      partitionConcurrency: 1,
+      partitionWorkerConcurrency: 1,
+      partitionKeyStrategy: "workflow",
+    },
+    {
+      name: "event_handler_attempts",
+      group: "operations",
+      applicationStrategy: "workflow",
+      globalConcurrency: 32,
+      workerConcurrency: 32,
+      partitionConcurrency: 1,
+      partitionWorkerConcurrency: 1,
+      partitionKeyStrategy: "workflow",
+    },
+  ],
+};

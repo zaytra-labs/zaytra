@@ -1,0 +1,49 @@
+{
+  "name": "@zaytra/audit-service",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Append-only aggregate mutation audit service",
+  "type": "module",
+  "main": "dist/index.js",
+  "exports": {
+    ".": {
+      "types": "./src/audit.module.ts",
+      "import": "./dist/runtime.js",
+      "source": "./src/runtime.ts"
+    }
+  },
+  "dependencies": {
+    "@apollo/server": "^5.5.4",
+    "@apollo/subgraph": "^2.17.0",
+    "@as-integrations/fastify": "^3.1.0",
+    "@nestjs/common": "^12.6.3",
+    "@zaytra/drizzle-query": "workspace:*",
+    "@zaytra/event-contracts": "workspace:*",
+    "@zaytra/graphql-admin-foundation": "workspace:*",
+    "@zaytra/graphql-global-id": "workspace:*",
+    "@zaytra/graphql-resolver": "workspace:*",
+    "@zaytra/graphql-subscription-transport": "workspace:*",
+    "@zaytra/reference-data": "workspace:*",
+    "@zaytra/request-context": "workspace:*",
+    "@zaytra/service-config": "workspace:*",
+    "@zaytra/service-runtime": "workspace:*",
+    "dataloader": "^2.2.3",
+    "drizzle-orm": "^0.45.2",
+    "fastify": "^5.12.8",
+    "graphql": "^16.9.0",
+    "node-pg-migrate": "^8.0.4",
+    "pg": "^8.11.3",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.12.0",
+    "@zaytra/service-build-tools": "workspace:*",
+    "tsx": "^4.16.2",
+    "typescript": "^5.5.4"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

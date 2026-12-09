@@ -1,0 +1,45 @@
+import {
+  readyAppConfiguration,
+  registerAppReadiness,
+  type AppHostContext,
+  type AppInstallInput,
+  type AppRuntimeHealth,
+  type AppUninstallInput,
+  type AppUpdateInput,
+  type ZaytraApp,
+} from "zaytra/app-sdk";
+import { {{nameCamel}}Manifest } from "../app.manifest.js";
+
+/**
+ * Lifecycle actions and workflows declared in the manifest. The App registers its own operations
+ * the same way: `host.broker.register(...)` and `host.broker.registerWorkflow(...)`.
+ */
+export class {{Name}}App implements ZaytraApp {
+  constructor(private readonly host: AppHostContext) {}
+
+  register(): void {
+    registerAppReadiness(this.host, {{nameCamel}}Manifest, () =>
+      readyAppConfiguration(this.host.executionContext.current().appVersion),
+    );
+    this.host.broker.registerWorkflow("install", {
+      run: (input) => ({ status: "installed", version: (input as AppInstallInput).version }),
+    });
+    this.host.broker.registerWorkflow("update", {
+      run: (input) => ({ status: "updated", version: (input as AppUpdateInput).targetVersion }),
+    });
+    this.host.broker.registerWorkflow("uninstall", {
+      run: (input) => ({ status: "uninstalled", version: (input as AppUninstallInput).version }),
+    });
+    this.host.broker.register("suspend", () => ({ status: "suspended" }));
+    this.host.broker.register("resume", () => ({ status: "active" }));
+    this.host.broker.register("health", () => this.health());
+  }
+
+  start(): void {}
+
+  stop(): void {}
+
+  async health(): Promise<AppRuntimeHealth> {
+    return { status: "healthy" };
+  }
+}

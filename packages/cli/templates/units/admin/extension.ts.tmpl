@@ -1,0 +1,16 @@
+import { defineAdminModule } from "zaytra/admin";
+
+/**
+ * Admin module: a page in the project sidebar. `zaytra admin build` builds it as a remote,
+ * and the ready shell loads it without a rebuild.
+ */
+export default defineAdminModule({
+{{ownerField}}  exposes: {
+    "./page": "./src/page.tsx",
+  },
+  extension: {
+    displayName: "{{title}}",
+    page: { module: "./page" },
+    navigation: [{ id: "{{name}}", label: "{{title}}", domain: "{{name}}" }],
+  },
+});

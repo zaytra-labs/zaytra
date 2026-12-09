@@ -1,0 +1,73 @@
+{
+  "name": "@zaytra/iam-service",
+  "version": "0.0.1",
+  "private": true,
+  "description": "IAM (Identity and Access Management) microservice",
+  "type": "module",
+  "main": "dist/index.js",
+  "scripts": {
+    "test": "NODE_OPTIONS=--experimental-vm-modules jest"
+  },
+  "exports": {
+    ".": {
+      "import": "./dist/runtime.js",
+      "source": "./src/runtime.ts"
+    }
+  },
+  "dependencies": {
+    "@apollo/server": "^5.5.4",
+    "@apollo/subgraph": "^2.17.0",
+    "@as-integrations/fastify": "^3.1.0",
+    "@better-auth/core": "1.7.30",
+    "@better-auth/oauth-provider": "1.7.30",
+    "@better-auth/utils": "0.4.2",
+    "@better-fetch/fetch": "1.3.3",
+    "@nestjs/common": "^12.6.3",
+    "@zaytra/broker-contracts": "workspace:*",
+    "@zaytra/cache": "*",
+    "@zaytra/drizzle-query": "*",
+    "@zaytra/event-contracts": "*",
+    "@zaytra/graphql-admin-foundation": "workspace:*",
+    "@zaytra/graphql-global-id": "*",
+    "@zaytra/graphql-resolver": "*",
+    "@zaytra/graphql-subscription-transport": "workspace:*",
+    "@zaytra/rbac": "*",
+    "@zaytra/reference-data": "workspace:*",
+    "@zaytra/request-context": "*",
+    "@zaytra/service-config": "*",
+    "@zaytra/service-runtime": "*",
+    "better-auth": "1.7.30",
+    "better-call": "1.4.7",
+    "casbin": "^5.32.0",
+    "dataloader": "^2.2.3",
+    "dotenv": "^16.4.5",
+    "drizzle-adapter": "^1.4.0",
+    "drizzle-orm": "^0.45.2",
+    "fastify": "^5.12.8",
+    "graphql": "^16.9.0",
+    "jose": "^6.1.3",
+    "keyv": "^5.5.5",
+    "kysely": "^0.28.17 || ^0.29.0",
+    "nanostores": "^1.1.1",
+    "node-pg-migrate": "^8.0.4",
+    "pg": "^8.11.3",
+    "pino": "^9.3.2",
+    "pino-pretty": "^11.2.2",
+    "uuid": "^13.0.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@jest/globals": "^30.1.2",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^22.12.0",
+    "@zaytra/service-build-tools": "0.0.1",
+    "jest": "^30.1.3",
+    "ts-jest": "^29.4.1",
+    "tsx": "^4.16.2",
+    "typescript": "^5.5.4",
+    "yaml": "^2.6.1"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,55 @@
+{
+  "name": "@zaytra/workflow-control-service",
+  "version": "0.0.1",
+  "description": "Control plane for durable workflow operations and recovery",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "tsx --conditions=zaytra-source --test src/control/*.test.ts src/repositories/*.test.ts"
+  },
+  "exports": {
+    ".": {
+      "types": "./src/workflow-control.module.ts",
+      "import": "./dist/runtime.js",
+      "source": "./src/runtime.ts"
+    }
+  },
+  "dependencies": {
+    "@apollo/server": "^5.5.4",
+    "@apollo/subgraph": "^2.17.0",
+    "@as-integrations/fastify": "^3.1.0",
+    "@dbos-inc/dbos-sdk": "workspace:*",
+    "@nestjs/common": "^12.6.3",
+    "@zaytra/cache": "workspace:*",
+    "@zaytra/drizzle-query": "workspace:*",
+    "@zaytra/graphql-admin-foundation": "workspace:*",
+    "@zaytra/graphql-global-id": "workspace:*",
+    "@zaytra/graphql-resolver": "workspace:*",
+    "@zaytra/graphql-subscription-transport": "workspace:*",
+    "@zaytra/reference-data": "workspace:*",
+    "@zaytra/request-context": "workspace:*",
+    "@zaytra/service-config": "workspace:*",
+    "@zaytra/service-runtime": "workspace:*",
+    "dataloader": "^2.2.3",
+    "drizzle-orm": "^0.45.2",
+    "fastify": "^5.12.8",
+    "graphql": "^16.9.0",
+    "node-pg-migrate": "^8.0.4",
+    "pg": "^8.11.3",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2",
+    "ws": "^8.18.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.2.15",
+    "@types/node": "^22.12.0",
+    "@types/ws": "^8.18.0",
+    "@zaytra/service-build-tools": "workspace:*",
+    "tsx": "^4.19.0",
+    "typescript": "^5.5.4"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,25 @@
+**/node_modules/**
+**/dist/**
+**/build/**
+**/coverage/**
+**/generated/**
+**/__generated__/**
+**/*.tsbuildinfo
+.yarn/**
+admin/.next/**
+admin/.next-e2e-*/**
+admin/out/**
+admin/next-env.d.ts
+infra/federation/schema/**
+**/supergraph-*.graphql
+**/supergraph.graphql
+yarn.lock
+admin/yarn.lock
+# DBOS Transact keeps the upstream formatting (packages/dbos/sdk/.prettierrc).
+packages/dbos/**
+packages/zaytra/.build/**
+# api-extractor reports are compared byte for byte in CI.
+packages/zaytra/api/**
+
+# Contract snapshots are compared byte for byte; the format is defined by the collectors.
+e2e/snapshots/**

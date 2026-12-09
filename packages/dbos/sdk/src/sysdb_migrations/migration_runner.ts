@@ -1,0 +1,282 @@
+import type { ClientBase } from 'pg';
+
+/**
+ * From this index on, every SDK defines the same migration at the same index and runs it
+ * in one transaction, so a peer in another language never observes it half-applied.
+ */
+export const SHARED_MIGRATION_BASE = 100;
+
+/** Version table of the upstream DBOS migration list, shared with every DBOS SDK. */
+export const UPSTREAM_MIGRATIONS_TABLE = 'dbos_migrations';
+
+export type DBMigration = {
+  name?: string;
+  pg?: ReadonlyArray<string>;
+  /**
+   * If true, the migration is executed without wrapping it in any helper that
+   * suppresses errors, and its statements must be safe to run outside a
+   * transaction (e.g. `CREATE INDEX CONCURRENTLY`). The runner also cleans up
+   * indexes left INVALID by a previously interrupted CONCURRENTLY build before
+   * running the migration.
+   */
+  online?: boolean;
+};
+
+/** A migration list numbered on its own, with its version kept in its own single-row table. */
+export type MigrationTrack = {
+  /** Table holding the track's version row, in the system schema. */
+  versionTable: string;
+  /** From this version on, a migration commits all-or-nothing together with its version. */
+  transactionalFrom: number;
+  migrations: ReadonlyArray<DBMigration>;
+};
+
+/** Get the current version of a migration track, or 0 if its table is missing/empty. */
+export async function getCurrentSysDBVersion(
+  client: ClientBase,
+  schemaName: string = 'dbos',
+  versionTable: string = UPSTREAM_MIGRATIONS_TABLE,
+): Promise<number> {
+  // Does table exist?
+  const regRes = await client.query<{ table_name: string | null }>(
+    'SELECT table_name FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2',
+    [schemaName, versionTable],
+  );
+  if (!regRes.rows[0]?.table_name) return 0;
+
+  const verRes = await client.query<{ version: string | number }>(
+    `select version from "${schemaName}"."${versionTable}" order by version desc limit 1`,
+  );
+  if (verRes.rowCount === 0) return 0;
+
+  const n = Number(verRes.rows[0].version);
+  return Number.isFinite(n) ? n : 0;
+}
+
+export type PgMigratorOptions = {
+  onWarn?: (msg: string, err?: unknown) => void;
+  isCockroach?: boolean;
+  /** Table recording the version of this migration list (default: the upstream `dbos_migrations`). */
+  versionTable?: string;
+  /** From this version on, a migration commits all-or-nothing together with its version (default: SHARED_MIGRATION_BASE). */
+  transactionalFrom?: number;
+};
+
+const IGNORABLE_CODES = new Set<string>([
+  // Relation / object already exists
+  '42P07', // duplicate_table
+  '42710', // duplicate_object (e.g., index)
+  '42701', // duplicate_column
+  '42P06', // duplicate_schema
+  // Uniqueness (e.g., insert seed rows twice)
+  '23505', // unique_violation
+]);
+
+type PgErrorLike = { code?: string; message?: string };
+function isPgErrorLike(x: unknown): x is PgErrorLike {
+  return typeof x === 'object' && x !== null && ('code' in x || 'message' in x);
+}
+
+function isDDLAlreadyAppliedPgError(err: unknown): boolean {
+  if (!isPgErrorLike(err)) return false;
+  if (err.code && IGNORABLE_CODES.has(err.code)) return true;
+  const msg = err.message ?? '';
+  // Fallback on message matching (best-effort)
+  return /already exists/i.test(msg) || /duplicate/i.test(msg) || /multiple.*?not allowed/i.test(msg);
+}
+
+/** Run a list of statements, ignoring “already applied” errors. */
+async function runStatementsIgnoring(
+  client: ClientBase,
+  stmts: ReadonlyArray<string>,
+  warn: (m: string, e?: unknown) => void,
+): Promise<void> {
+  for (const s of stmts) {
+    try {
+      await client.query(s, []);
+    } catch (err) {
+      if (isDDLAlreadyAppliedPgError(err)) {
+        warn(`Ignoring migration error; migration was likely already applied.  Occurred while executing: ${s}`, err);
+        continue;
+      }
+      throw err;
+    }
+  }
+}
+
+/**
+ * Run a migration's statements and record its version in one transaction, with no "already applied"
+ * tolerance: every SDK must reach the same verdict, so a failure halts with the version un-advanced.
+ */
+async function runStatementsTransactionally(
+  client: ClientBase,
+  stmts: ReadonlyArray<string>,
+  schemaName: string,
+  version: number,
+  versionTable: string,
+): Promise<void> {
+  await client.query('BEGIN');
+  try {
+    for (const s of stmts) {
+      await client.query(s, []);
+    }
+    // Recorded inside the transaction, so an interrupt cannot leave the migration applied but unrecorded.
+    await bumpMigrationVersion(client, schemaName, version, versionTable);
+    await client.query('COMMIT');
+  } catch (err) {
+    try {
+      await client.query('ROLLBACK');
+    } catch {
+      // Preserve the original failure; the rollback only matters if the connection survived.
+    }
+    throw err;
+  }
+}
+
+/**
+ * Drop indexes left INVALID by a prior interrupted `CREATE INDEX CONCURRENTLY`.
+ * Postgres marks such indexes invalid; they continue to consume write overhead
+ * without serving reads, so the next online migration cannot succeed by simply
+ * re-running `IF NOT EXISTS` (the name is taken).
+ */
+async function cleanupInvalidIndexes(client: ClientBase, schemaName: string, warn: (m: string) => void): Promise<void> {
+  const res = await client.query<{ relname: string }>(
+    `SELECT i.relname
+       FROM pg_index ix
+       JOIN pg_class i ON i.oid = ix.indexrelid
+       JOIN pg_class t ON t.oid = ix.indrelid
+       JOIN pg_namespace n ON n.oid = t.relnamespace
+      WHERE NOT ix.indisvalid AND n.nspname = $1`,
+    [schemaName],
+  );
+  for (const row of res.rows) {
+    warn(`Dropping invalid index "${schemaName}"."${row.relname}" left by a prior failed migration`);
+    await client.query(`DROP INDEX CONCURRENTLY IF EXISTS "${schemaName}"."${row.relname}"`);
+  }
+}
+
+async function bumpMigrationVersion(
+  client: ClientBase,
+  schemaName: string,
+  version: number,
+  versionTable: string,
+): Promise<void> {
+  // The earliest migrations of a track create the schema and its version table itself,
+  // so the table is not available to update on the very first iterations of a fresh DB.
+  const reg = await client.query<{ table_name: string | null }>(
+    'SELECT table_name FROM information_schema.tables WHERE table_schema = $1 AND table_name = $2',
+    [schemaName, versionTable],
+  );
+  if (!reg.rows[0]?.table_name) return;
+
+  const updateRes = await client.query(`UPDATE "${schemaName}"."${versionTable}" SET "version" = $1`, [version]);
+  if (updateRes.rowCount === 0) {
+    await client.query(`INSERT INTO "${schemaName}"."${versionTable}" ("version") VALUES ($1)`, [version]);
+  }
+}
+
+/**
+ * Apply all migrations greater than the current DB version.
+ * - Reads current version (0 if table missing/empty)
+ * - Applies migrations in order
+ * - After each migration, persists `dbos_migrations.version` so partial
+ *   progress is recorded
+ * - Changes nothing if current version > max known (likely newer software running concurrently)
+ */
+export async function runSysMigrationsPg(
+  client: ClientBase,
+  allMigrations: ReadonlyArray<DBMigration>,
+  schemaName: string = 'dbos',
+  opts: PgMigratorOptions = {},
+): Promise<{
+  fromVersion: number;
+  toVersion: number;
+  appliedCount: number;
+}> {
+  const {
+    onWarn = (m) => console.info(m),
+    isCockroach = false,
+    versionTable = UPSTREAM_MIGRATIONS_TABLE,
+    transactionalFrom = SHARED_MIGRATION_BASE,
+  } = opts;
+
+  const current = await getCurrentSysDBVersion(client, schemaName, versionTable);
+  const maxKnown = allMigrations.length;
+
+  if (current > maxKnown) {
+    return { fromVersion: current, toVersion: current, appliedCount: 0 };
+  }
+
+  let applied = 0;
+  let lastAppliedVersion = current;
+  let loggedInfo = false;
+
+  // Apply needed migrations in order
+  for (let i = 0; i < allMigrations.length; i++) {
+    const m = allMigrations[i];
+    const v = i + 1;
+    if (v <= current) {
+      continue;
+    }
+
+    // Renumbering onto the shared base leaves long runs of empty migrations; skip them without a round trip.
+    const stmts = m.pg ?? [];
+    if (stmts.length === 0) {
+      continue;
+    }
+
+    if (!loggedInfo) {
+      onWarn(`Running DBOS system database migrations...`);
+      loggedInfo = true;
+    }
+
+    const warnWithCause = (msg: string, e?: unknown) =>
+      onWarn(`${msg}${e ? `\n  → ${String((e as { message?: string }).message ?? '')}` : ''}`);
+
+    // Run migrations in autocommit
+    if (m.online && !isCockroach) {
+      // Drop any indexes left INVALID by a prior interrupted run before
+      // attempting the next CONCURRENTLY statement.
+      await cleanupInvalidIndexes(client, schemaName, (msg) => onWarn(msg));
+      for (const s of stmts) {
+        await client.query(s, []);
+      }
+      await bumpMigrationVersion(client, schemaName, v, versionTable);
+    } else if (v >= transactionalFrom) {
+      // Shared migrations commit all-or-nothing: a peer must never find the function 105 replaces missing mid-migration.
+      await runStatementsTransactionally(client, stmts, schemaName, v, versionTable);
+    } else {
+      await runStatementsIgnoring(client, stmts, warnWithCause);
+      await bumpMigrationVersion(client, schemaName, v, versionTable);
+    }
+    applied++;
+    lastAppliedVersion = v;
+  }
+
+  // Empty migrations at the end still count as applied, so record them in one write.
+  if (maxKnown > lastAppliedVersion) {
+    await bumpMigrationVersion(client, schemaName, maxKnown, versionTable);
+    lastAppliedVersion = maxKnown;
+  }
+
+  return { fromVersion: current, toVersion: lastAppliedVersion, appliedCount: applied };
+}
+
+/** Apply every track in order, each against its own version table. */
+export async function runSysMigrationTracksPg(
+  client: ClientBase,
+  tracks: ReadonlyArray<MigrationTrack>,
+  schemaName: string = 'dbos',
+  opts: Pick<PgMigratorOptions, 'onWarn' | 'isCockroach'> = {},
+): Promise<Array<{ versionTable: string; fromVersion: number; toVersion: number; appliedCount: number }>> {
+  const results = [];
+  for (const track of tracks) {
+    const result = await runSysMigrationsPg(client, track.migrations, schemaName, {
+      ...opts,
+      versionTable: track.versionTable,
+      transactionalFrom: track.transactionalFrom,
+    });
+    results.push({ versionTable: track.versionTable, ...result });
+  }
+  return results;
+}

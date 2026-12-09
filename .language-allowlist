@@ -1,0 +1,15 @@
+# Lines allowed to contain letters from non-Latin scripts. See "Language" in AGENTS.md.
+# One entry per file: `<repository-relative path> <regular expression>`. Non-Latin letters are
+# allowed only on the lines of that file that match the expression. Spell non-Latin text in an
+# expression as `\uXXXX` escapes. Every entry needs a comment that explains why.
+
+# Native language names shown in locale pickers.
+packages/reference-data/src/locale.ts nativeName: "
+
+# GSM 03.38 alphabet includes Greek capital letters; SMS segment calculation depends on them.
+services/notifications/src/infrastructure/templates/SmsSegmentCalculator.ts ^\s*"@£\$¥èéùìòÇ
+
+# Unicode round-trip and UTF-8 hashing tests need non-Latin input.
+packages/drizzle-query/src/__tests__/cursor/helpers.test.ts ^\s*const input = "Hello, World! \u4f60\u597d
+packages/drizzle-query/src/__tests__/cursor/sha256.test.ts \u041a\u0438\u0457\u0432
+packages/graphql-global-id/tests/codec.test.ts "\u043a\u043b\u044e\u0447

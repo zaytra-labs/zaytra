@@ -1,0 +1,16 @@
+mutation ProjectCreate($input: ProjectCreateInput!) {
+  projectMutation {
+    projectCreate(input: $input) {
+      project {
+        id
+        name
+        displayName
+      }
+      userErrors {
+        code
+        field
+        message
+      }
+    }
+  }
+}

@@ -1,0 +1,42 @@
+{
+  "compilerOptions": {
+    "target": "ES2020",
+    "lib": ["dom", "dom.iterable", "esnext"],
+    "allowJs": true,
+    "skipLibCheck": true,
+    "strict": true,
+    "noEmit": true,
+    "esModuleInterop": true,
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "resolveJsonModule": true,
+    "isolatedModules": true,
+    "jsx": "react-jsx",
+    "incremental": true,
+    "plugins": [
+      {
+        "name": "next"
+      }
+    ],
+    "paths": {
+      "@/*": ["./src/*"],
+      "@zaytra/graphql-global-id/core": ["../packages/graphql-global-id/src/core.ts"],
+      "@zaytra/graphql-global-id/codec": ["../packages/graphql-global-id/src/idCodec.ts"],
+      "zaytra/admin": ["./src/sdk/index.ts"],
+      "@zaytra/admin-contract/descriptor": ["../packages/admin-contract/src/descriptor.ts"],
+      "@zaytra/drizzle-query/limits": ["../packages/drizzle-query/src/limits/index.ts"]
+    }
+  },
+  "include": [
+    "next-env.d.ts",
+    "src/**/*.ts",
+    "src/**/*.tsx",
+    ".next/types/**/*.ts",
+    ".next/dev/types/**/*.ts",
+    ".next-e2e-3300/types/**/*.ts",
+    ".next-e2e-3300/dev/types/**/*.ts",
+    ".next-repro/types/**/*.ts",
+    ".next-repro/dev/types/**/*.ts"
+  ],
+  "exclude": ["node_modules"]
+}

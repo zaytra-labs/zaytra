@@ -1,0 +1,118 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zaytra.io/specs/schema/spec.schema.json",
+  "title": "Zaytra executable specification frontmatter",
+  "type": "object",
+  "required": ["id", "type", "title", "status"],
+  "properties": {
+    "id": {
+      "type": "string",
+      "pattern": "^[a-z0-9]{4}$"
+    },
+    "type": {
+      "enum": ["index", "service", "feature", "rule", "contract", "shared", "library"]
+    },
+    "title": {
+      "type": "string",
+      "minLength": 1
+    },
+    "status": {
+      "enum": ["draft", "accepted", "retired"]
+    },
+    "service": {
+      "type": "string",
+      "pattern": "^[a-z][a-z0-9-]*$"
+    },
+    "owners": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "parent": {
+      "$ref": "#/$defs/wikiLink"
+    },
+    "depends_on": {
+      "$ref": "#/$defs/wikiLinks"
+    },
+    "related": {
+      "$ref": "#/$defs/wikiLinks"
+    },
+    "related_adrs": {
+      "$ref": "#/$defs/wikiLinks"
+    },
+    "api": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "implementation": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1
+      },
+      "uniqueItems": true
+    },
+    "includes": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": ["spec", "ref"],
+        "properties": {
+          "spec": {
+            "type": "string",
+            "pattern": "^[a-z0-9]{4}$"
+          },
+          "ref": {
+            "$ref": "#/$defs/wikiLink"
+          }
+        },
+        "additionalProperties": false
+      },
+      "uniqueItems": true
+    },
+    "tags": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "pattern": "^[a-z0-9][a-z0-9-]*$"
+      },
+      "uniqueItems": true
+    }
+  },
+  "allOf": [
+    {
+      "if": {
+        "properties": {
+          "type": {
+            "const": "feature"
+          }
+        },
+        "required": ["type"]
+      },
+      "then": {
+        "required": ["service", "parent"]
+      }
+    }
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "wikiLink": {
+      "type": "string",
+      "pattern": "^\\[\\[[^\\]]+\\]\\]$"
+    },
+    "wikiLinks": {
+      "type": "array",
+      "items": {
+        "$ref": "#/$defs/wikiLink"
+      },
+      "uniqueItems": true
+    }
+  }
+}

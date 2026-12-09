@@ -1,0 +1,206 @@
+extend schema
+  @link(
+    url: "https://specs.apollo.dev/federation/v2.7"
+    import: ["@external", "@key", "@shareable"]
+  )
+
+extend type User @key(fields: "id", resolvable: false) {
+  id: ID!
+}
+
+type Query {
+  auditQuery: AuditQuery!
+}
+
+type Mutation {
+  auditMutation: AuditMutation!
+}
+
+"""
+Project-scoped access to the audit trail and administrative activity.
+"""
+type AuditQuery {
+  auditEntry(id: ID!): AuditEntry
+  auditEntries(
+    first: Int
+    after: String
+    last: Int
+    before: String
+    where: AuditEntryWhereInput
+  ): AuditEntryConnection!
+  timeline(
+    targetId: ID!
+    first: Int
+    after: String
+    last: Int
+    before: String
+  ): AuditEntryConnection!
+  activityLog(
+    entityId: ID!
+    first: Int
+    after: String
+    last: Int
+    before: String
+  ): AuditActivityConnection!
+}
+
+type AuditMutation {
+  commentCreate(input: AuditCommentCreateInput!): AuditCommentCreatePayload!
+}
+
+input AuditCommentCreateInput {
+  entityId: ID!
+  message: String!
+}
+
+type AuditCommentCreatePayload {
+  comment: AuditComment
+  userErrors: [GenericUserError!]!
+}
+
+type GenericUserError implements UserError @shareable {
+  message: String!
+  field: [String!]
+  code: String
+}
+
+input AuditEntryWhereInput {
+  aggregateId: ID
+  targetId: ID
+  actorId: ID
+  actions: [AuditAction!]
+  commands: [String!]
+  occurredFrom: DateTime
+  occurredTo: DateTime
+}
+
+"""
+The fact that an atomic group was applied; time and order are independent of event publication.
+"""
+type AuditCommandApplication {
+  groupId: String!
+  positions: [Int!]!
+  subject: AuditTarget!
+  appliedAt: DateTime!
+  applicationSequence: String!
+}
+
+type AuditEntry implements Node @key(fields: "id") {
+  applications: [AuditCommandApplication!]!
+  id: ID!
+  eventId: String!
+  sequence: Int!
+  eventType: String!
+  occurredAt: DateTime!
+  recordedAt: DateTime!
+  action: AuditAction!
+  command: String!
+  payload: JSON!
+  aggregate: AuditTarget!
+  actor: AuditActor!
+  operations: [AuditOperation!]!
+  source: AuditSource!
+}
+
+type AuditEntryConnection {
+  edges: [AuditEntryEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type AuditEntryEdge {
+  node: AuditEntry!
+  cursor: String!
+}
+
+union AuditActivityItem = AuditEntry | AuditComment
+
+type AuditActivityConnection {
+  edges: [AuditActivityEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type AuditActivityEdge {
+  node: AuditActivityItem!
+  cursor: String!
+}
+
+type AuditComment implements Node @key(fields: "id") {
+  id: ID!
+  entity: AuditTarget!
+  author: AuditActor!
+  message: String!
+  createdAt: DateTime!
+}
+
+enum AuditAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+type AuditTarget {
+  type: String!
+  id: ID!
+}
+
+enum AuditActorType {
+  USER
+  SERVICE
+  SYSTEM
+}
+
+type AuditActor {
+  type: AuditActorType!
+  id: ID
+  user: User
+}
+
+type AuditSource {
+  service: String!
+  workflowId: String
+  correlationId: String!
+}
+
+type AuditOperation {
+  position: Int!
+  type: String!
+  action: AuditOperationAction!
+  target: AuditTarget
+  changes: [AuditChange!]!
+}
+
+enum AuditOperationAction {
+  CREATE
+  UPDATE
+  DELETE
+  MOVE
+  LINK
+  UNLINK
+}
+
+type AuditChange {
+  path: String!
+  kind: AuditChangeKind!
+  before: AuditValue
+  after: AuditValue
+}
+
+enum AuditChangeKind {
+  SET
+  ADD
+  REMOVE
+  MOVE
+}
+
+type AuditValue {
+  state: AuditValueState!
+  value: JSON
+}
+
+enum AuditValueState {
+  VISIBLE
+  MASKED
+  OMITTED
+}

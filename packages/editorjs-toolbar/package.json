@@ -1,0 +1,45 @@
+{
+  "name": "@zaytra/editorjs-toolbar",
+  "version": "0.0.1",
+  "description": "Headless controller of a fixed Editor.js toolbar with a thin React adapter",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./react": {
+      "types": "./dist/react.d.ts",
+      "import": "./dist/react.js"
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "scripts": {
+    "build": "node ../esbuild.js",
+    "test": "NODE_OPTIONS=--experimental-vm-modules jest"
+  },
+  "peerDependencies": {
+    "@editorjs/editorjs": "^2.31.0",
+    "react": ">=18"
+  },
+  "peerDependenciesMeta": {
+    "react": {
+      "optional": true
+    }
+  },
+  "devDependencies": {
+    "@editorjs/editorjs": "2.31.6",
+    "@types/jest": "^30.0.0",
+    "@types/react": "^19",
+    "jest": "^30.1.3",
+    "jest-environment-jsdom": "^30.1.2",
+    "react": "19.3.1",
+    "ts-jest": "^29.4.6",
+    "typescript": "^5.4.5"
+  }
+}

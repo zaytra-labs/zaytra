@@ -1,0 +1,3 @@
+.ag-root-wrapper .ag-overlay-loading-wrapper {
+  background-color: color-mix(in srgb, var(--ag-background-color) 40%, transparent);
+}

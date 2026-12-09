@@ -1,0 +1,32 @@
+{
+  "name": "@zaytra/cache",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "default": "./src/index.ts"
+    },
+    "./schema": {
+      "zaytra-source": "./src/postgres/schema.ts",
+      "types": "./dist/postgres/schema.d.ts",
+      "import": "./dist/postgres/schema.js",
+      "default": "./src/postgres/schema.ts"
+    }
+  },
+  "dependencies": {
+    "@upstash/redis": "1.35.7",
+    "lru-cache": "^10.4.3",
+    "pg": "^8.11.3",
+    "superjson": "^1.13.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.12.0",
+    "@types/pg": "^8.11.2",
+    "typescript": "^5.4.5"
+  }
+}

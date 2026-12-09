@@ -1,0 +1,7 @@
+{
+  "repository": "https://github.com/dbos-inc/dbos-transact-ts",
+  "baseCommit": "4ca12ad769b4020ee02f37421b1c4ea3a948c545",
+  "baseVersion": "v5.0-5-g4ca12ad",
+  "importedFrom": "https://github.com/zaytra-labs/dbos-transact-ts-fork",
+  "importedCommit": "5f7e1325a6aea71817be442dfa60b319902c9a94"
+}

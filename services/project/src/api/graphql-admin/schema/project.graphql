@@ -1,0 +1,210 @@
+"""
+Status of a project.
+"""
+enum ProjectStatus {
+  """
+  Project is active and operational
+  """
+  ACTIVE
+  """
+  Project is inactive and not processing requests
+  """
+  INACTIVE
+}
+
+# LocaleCode enum is defined in reference-data
+
+"""
+A project owned by an organization, with its own locales, branding, and operational settings.
+"""
+type Project implements Node @key(fields: "id") {
+  """
+  Unique identifier of the project.
+  """
+  id: ID!
+  """
+  Organization that owns this project (federation reference).
+  """
+  organization: Organization
+  """
+  URL-friendly unique identifier.
+  """
+  name: String!
+  """
+  Display name of the project.
+  """
+  displayName: String!
+  """
+  Current operational status of the project.
+  """
+  status: ProjectStatus!
+  """
+  IANA timezone identifier for the project.
+  """
+  timezone: String!
+  """
+  Contact email address for the project.
+  """
+  email: Email
+  """
+  List of enabled locale codes for the project.
+  """
+  locales: [LocaleCode!]!
+  """
+  All configured languages, including inactive drafts.
+  """
+  languageSettings: [Locale!]!
+  """
+  Default locale for new content.
+  """
+  defaultLocale: LocaleCode!
+  """
+  Timestamp when the project was created.
+  """
+  createdAt: DateTime!
+  """
+  Timestamp when the project was last updated.
+  """
+  updatedAt: DateTime!
+  """
+  Membership and permissions for the current user in this project, resolved by IAM.
+  """
+  membership: Membership!
+  """
+  Project contact details and ordered phone numbers.
+  """
+  contactDetails: ProjectContactDetails!
+  """
+  Project address.
+  """
+  address: ProjectAddress
+  """
+  Project brand assets, colors, copy, and social links.
+  """
+  brand: ProjectBrand!
+  """
+  Regional defaults.
+  """
+  defaults: ProjectDefaults!
+}
+
+type ProjectConnection {
+  edges: [ProjectEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type ProjectEdge {
+  node: Project!
+  cursor: String!
+}
+
+# Organization entity (extended from IAM service)
+extend type Organization @key(fields: "id") {
+  id: ID!
+}
+
+# Membership entity (extended from IAM service)
+extend type Membership @key(fields: "domain organizationId") {
+  domain: String!
+  organizationId: ID!
+}
+
+"""
+Input for creating a new project.
+"""
+input ProjectCreateInput {
+  """
+  ID of the organization where the project will be created.
+  """
+  organizationId: ID!
+  """
+  URL-friendly unique identifier.
+  """
+  name: String!
+  """
+  Display name of the project.
+  """
+  displayName: String!
+  """
+  Initial list of locale codes to enable.
+  """
+  locales: [LocaleCode!]!
+  """
+  Initial status of the project.
+  """
+  status: ProjectStatus
+  """
+  IANA timezone identifier.
+  """
+  timezone: String
+  """
+  Contact email address.
+  """
+  email: Email
+}
+
+"""
+Generic implementation of UserError.
+"""
+type GenericUserError implements UserError @shareable {
+  """
+  Human-readable error message.
+  """
+  message: String!
+  """
+  Path segments identifying the input field associated with the error; null when the error is not
+  tied to a specific field.
+  """
+  field: [String!]
+  """
+  Machine-readable error code.
+  """
+  code: String
+}
+
+"""
+Payload returned after creating a project.
+"""
+type ProjectCreatePayload {
+  """
+  The newly created project, null if creation failed.
+  """
+  project: Project
+  """
+  List of errors that occurred during creation.
+  """
+  userErrors: [GenericUserError!]!
+}
+
+"""
+Payload returned after updating a project.
+"""
+type ProjectUpdatePayload {
+  """
+  The updated project, null if update failed.
+  """
+  project: Project
+  """
+  Result of every requested operation in deterministic input order.
+  """
+  operationResults: [ProjectUpdateOperationResult!]!
+  """
+  Aggregated errors from all operations.
+  """
+  userErrors: [GenericUserError!]!
+}
+
+"""
+Payload returned after deleting a project.
+"""
+type ProjectDeletePayload {
+  """
+  ID of the deleted project, null if deletion failed.
+  """
+  deletedProjectId: ID
+  """
+  List of errors that occurred during deletion.
+  """
+  userErrors: [GenericUserError!]!
+}

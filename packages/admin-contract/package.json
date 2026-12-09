@@ -1,0 +1,33 @@
+{
+  "name": "@zaytra/admin-contract",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Admin extension contract: descriptor schema shared by the shell, the CLI and the backend",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "zaytra-source": "./src/index.ts",
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./descriptor": {
+      "zaytra-source": "./src/descriptor.ts",
+      "import": "./dist/descriptor.js",
+      "types": "./dist/descriptor.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "node ../esbuild.js",
+    "test": "tsx --conditions=zaytra-source --test src/**/*.test.ts"
+  },
+  "dependencies": {
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.12.0",
+    "tsx": "^4.20.6",
+    "typescript": "^5.5.4"
+  }
+}

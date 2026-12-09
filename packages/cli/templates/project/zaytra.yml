@@ -1,0 +1,233 @@
+# Zaytra project configuration: platform services from the `zaytra` package and project services.
+# A project service is added by `zaytra add service <name>`: it appends the service to `services`
+# and to the runtime list. `${VAR}` values are taken from the environment and `.env`.
+
+# ═══════════════════════════════════════════════════════════════════
+# GLOBAL SETTINGS
+# ═══════════════════════════════════════════════════════════════════
+global:
+  environment: development # development | staging | production
+  log_level: debug # debug | info | warn | error
+  runtime: monolith
+  instance: local
+
+# ═══════════════════════════════════════════════════════════════════
+# SHARED RESOURCES (YAML anchors for DRY)
+# ═══════════════════════════════════════════════════════════════════
+shared:
+  db:
+    default: &db_default
+      host: ${PGHOST}
+      port: 5432
+      user: ${PGUSER}
+      password: ${PGPASSWORD}
+      database: ${PGDATABASE}
+      sslmode: ${PGSSLMODE}
+      channel_binding: ${PGCHANNELBINDING}
+      schema: portal
+
+  s3:
+    default: &s3_default
+      endpoint: ${S3_ENDPOINT}
+      access_key: ${S3_ACCESS_KEY}
+      secret_key: ${S3_SECRET_KEY}
+      region: ${S3_REGION}
+      path_style: true
+
+# ═══════════════════════════════════════════════════════════════════
+# GATEWAY (GraphQL Federation)
+# ═══════════════════════════════════════════════════════════════════
+gateway:
+  admin:
+    port: 4001
+    access_resolver_url: http://127.0.0.1:10010
+
+# ═══════════════════════════════════════════════════════════════════
+# ADMIN UI
+# ═══════════════════════════════════════════════════════════════════
+admin:
+  enabled: true
+  server:
+    host: 0.0.0.0
+    port: 3000
+  ingress:
+    host: 0.0.0.0
+    port: 8080
+  graphql:
+    public_path: /graphql
+    upstream_url: http://127.0.0.1:4001/graphql
+  public_base_url: http://localhost:8080
+
+# ═══════════════════════════════════════════════════════════════════
+# SERVICES
+# ═══════════════════════════════════════════════════════════════════
+services:
+  apps:
+    public_http:
+      port: 10096
+      public_base_url: http://localhost:10096
+      trusted_proxy_cidrs: []
+    ports:
+      admin_graphql: 10001
+      app_admin_graphql: 10022
+    db:
+      <<: *db_default
+    applications:
+      zaytra-smtp:
+        enabled: true
+        required: true
+        # Development-only Mailpit allowances; omit or set false in production.
+        allow_private_network: true
+        allow_insecure_smtp: true
+
+  notifications:
+    ports:
+      admin_graphql: 10021
+    db:
+      <<: *db_default
+      schema: null
+
+  audit:
+    ports:
+      admin_graphql: 10027
+    db:
+      <<: *db_default
+      schema: null
+
+  media:
+    ports:
+      admin_graphql: 10007
+    db:
+      <<: *db_default
+    s3:
+      <<: *s3_default
+      bucket: media
+
+  project:
+    ports:
+      admin_graphql: 10009
+    db:
+      <<: *db_default
+
+  iam:
+    ports:
+      iam_http: 10010
+    db:
+      <<: *db_default
+    application_auth_http:
+      public_base_url: http://localhost:10010
+      behind_reverse_proxy: false
+      trusted_proxy_cidrs: []
+      # Public reverse proxy must expose only these paths, never /graphql.
+      external_paths:
+        - /auth/applications/:applicationId/*
+        - /.well-known/oauth-authorization-server/auth/applications/:applicationId
+    # Email domains that automatically get super_admin role (comma-separated)
+    super_admin_domains: "example.com"
+
+  events:
+    db:
+      <<: *db_default
+      schema: events
+
+  workflow-control:
+    ports:
+      conductor: 10031
+      admin_graphql: 10032
+    control_plane:
+      database_ref: workflows
+      request_timeout_ms: 15000
+      executor_timeout_seconds: 60
+      retention_seconds: 2592000
+      retention_batch_size: 500
+
+# Business DB pool sizes per runtime process.
+database:
+  pool_size: 10
+  transaction_pool_size: 8
+
+# ═══════════════════════════════════════════════════════════════════
+# WORKFLOWS (DBOS Transact)
+# ═══════════════════════════════════════════════════════════════════
+workflows:
+  dbos_database_url: ${DBOS_DATABASE_URL}
+  app_name: zaytra
+  admission_secret: local-development-workflow-admission-key
+  execution_version: roles-v1
+  drain_timeout_ms: 30000
+  schema: dbos
+  system_database_pool_size: 12
+  system_database_polling_concurrency: 4
+  max_concurrent_queue_dispatches: 6
+  client_database_pool_size: 5
+  client_database_polling_concurrency: 2
+  advisory_lock_pool_size: 4
+  workflow_control_database_pool_size: 4
+  queue_polling_batch_size: 1000
+  queue_polling_coalesce_ms: 100
+  queue_polling_interval_ms:
+    aggregate_mutations: 1000
+    background_operations: 1000
+    background_maintenance: 30000
+    bulk_operations: 5000
+    projection_updates: 5000
+    event_dispatch: 1000
+    event_delivery: 1000
+    event_handler_attempts: 1000
+
+runtimes:
+  monolith:
+    services:
+      - apps
+      - notifications
+      - audit
+      - media
+      - project
+      - iam
+      - events
+      - workflow-control
+    roles:
+      - api
+      - worker
+      - scheduler
+    worker_groups:
+      - operations
+      - mutations
+      - maintenance
+    broker:
+      base_url: http://127.0.0.1:10000
+    health_port: 8081
+    provenance:
+      - events
+      - apps
+
+# Reads are enabled only after `on` acceptance. Tag versions are written in edit transactions in all
+# modes (ADR-022); Upstash stores only L2 values.
+cache:
+  mode: ${CACHE_MODE:-off}
+  namespace: ${ZAYTRA_COMMIT:-development}
+  upstash_url: ${UPSTASH_REDIS_REST_URL:-}
+  upstash_token: ${UPSTASH_REDIS_REST_TOKEN:-}
+  request_timeout_ms: 150
+  default_ttl_seconds: 600
+  max_entry_bytes: 262144
+  max_deps: 256
+  clock_skew_ms: 1000
+  breaker:
+    failure_threshold: 5
+    open_ms: 5000
+  # Tag versions in Postgres (cache.tag_versions) and the LISTEN/NOTIFY cache_tag_changes channel.
+  # L1 freshness of other processes relies on NOTIFY delivery; when the channel fails, a leased version
+  # is valid for dead_lease_ms, with a live channel no longer than alive_max_age_ms since the database read.
+  versions:
+    pool_max: 1
+    notify_coalesce_ms: 10
+    tick_ms: 15000
+    read_timeout_ms: 2000
+    alive_ms: 32000
+    alive_max_age_ms: 60000
+    dead_lease_ms: 5000
+    reset_after_ms: 60000
+    window_max_rows: 2000
+    retention_seconds: 900
+  version_lease_max_tags: 50000

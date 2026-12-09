@@ -1,0 +1,227 @@
+# ============================================================================
+# APPLICATION OAUTH CLIENT TYPES
+# ============================================================================
+
+"""
+OAuth client confidentiality classification.
+"""
+enum ApplicationOAuthClientType {
+  PUBLIC
+  CONFIDENTIAL
+}
+
+"""
+Environment used to enforce redirect URI policy.
+"""
+enum ApplicationOAuthClientEnvironment {
+  DEVELOPMENT
+  PRODUCTION
+}
+
+"""
+Token endpoint authentication method enforced by IAM.
+"""
+enum ApplicationOAuthTokenEndpointAuthMethod {
+  NONE
+  CLIENT_SECRET_BASIC
+}
+
+"""
+An OAuth 2.1 client registered within an application realm.
+"""
+type ApplicationOAuthClient implements Node {
+  id: ID!
+  organizationId: ID!
+  applicationId: ID!
+  """
+  Public, globally unique OAuth client identifier.
+  """
+  clientId: String!
+  name: String!
+  clientType: ApplicationOAuthClientType!
+  environment: ApplicationOAuthClientEnvironment!
+  redirectUris: [String!]!
+  postLogoutRedirectUris: [String!]!
+  """
+  Read-only resource audience inherited from the application.
+  """
+  resources: [String!]!
+  """
+  Read-only grant types enforced by the protocol policy.
+  """
+  grantTypes: [String!]!
+  """
+  Read-only response types enforced by the protocol policy.
+  """
+  responseTypes: [String!]!
+  tokenEndpointAuthMethod: ApplicationOAuthTokenEndpointAuthMethod!
+  """
+  Whether Proof Key for Code Exchange is required.
+  """
+  requirePkce: Boolean!
+  protocolPolicyVersion: Int!
+  skipConsent: Boolean!
+  """
+  Read-only. Whether the client may call the headless sign-in API. Set only for
+  the service-managed web client; not configurable through this API.
+  """
+  headlessEnabled: Boolean!
+  enableEndSession: Boolean!
+  disabled: Boolean!
+  archived: Boolean!
+  revision: Int!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  archivedAt: DateTime
+  createdBy: ID!
+  updatedBy: ID!
+}
+
+# ============================================================================
+# CONNECTION TYPES
+# ============================================================================
+
+"""
+A paginated connection of OAuth clients.
+"""
+type ApplicationOAuthClientConnection {
+  edges: [ApplicationOAuthClientEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+"""
+An OAuth client and its pagination cursor.
+"""
+type ApplicationOAuthClientEdge {
+  node: ApplicationOAuthClient!
+  cursor: String!
+}
+
+# ============================================================================
+# FILTER AND ORDER TYPES
+# ============================================================================
+
+"""
+Filter conditions for application OAuth clients.
+"""
+input ApplicationOAuthClientWhereInput {
+  search: String
+  clientType: [ApplicationOAuthClientType!]
+  environment: [ApplicationOAuthClientEnvironment!]
+  disabled: Boolean
+  archived: Boolean
+}
+
+"""
+Fields available for ordering application OAuth clients.
+"""
+enum ApplicationOAuthClientOrderField {
+  NAME
+  CREATED_AT
+  UPDATED_AT
+}
+
+"""
+Ordering configuration for application OAuth clients.
+"""
+input ApplicationOAuthClientOrderByInput {
+  field: ApplicationOAuthClientOrderField!
+  direction: SortDirection!
+}
+
+# ============================================================================
+# INPUTS
+# ============================================================================
+
+"""
+Input for creating an OAuth client with fixed protocol policy.
+"""
+input ApplicationOAuthClientCreateInput {
+  name: String!
+  clientType: ApplicationOAuthClientType!
+  environment: ApplicationOAuthClientEnvironment!
+  redirectUris: [String!]!
+  postLogoutRedirectUris: [String!]
+  skipConsent: Boolean
+  enableEndSession: Boolean
+}
+
+"""
+Input for updating mutable OAuth client metadata.
+"""
+input ApplicationOAuthClientUpdateInput {
+  name: String
+  environment: ApplicationOAuthClientEnvironment
+  redirectUris: [String!]
+  postLogoutRedirectUris: [String!]
+  enableEndSession: Boolean
+}
+
+"""
+Input for enabling or disabling an OAuth client.
+"""
+input ApplicationOAuthClientEnabledSetInput {
+  enabled: Boolean!
+}
+
+"""
+Input for changing first-party consent bypass policy.
+"""
+input ApplicationOAuthClientSkipConsentSetInput {
+  skipConsent: Boolean!
+}
+
+enum ApplicationOAuthClientOperationAction {
+  CREATE
+  UPDATE
+  SET_ENABLED
+  SET_SKIP_CONSENT
+  ROTATE_SECRET
+  ARCHIVE
+}
+
+input ApplicationOAuthClientOperationInput {
+  action: ApplicationOAuthClientOperationAction!
+  clientId: String
+  create: ApplicationOAuthClientCreateInput
+  update: ApplicationOAuthClientUpdateInput
+  enabled: Boolean
+  skipConsent: Boolean
+}
+
+# ============================================================================
+# PAYLOADS
+# ============================================================================
+
+"""
+Result of changing an OAuth client.
+"""
+type ApplicationOAuthClientPayload {
+  client: ApplicationOAuthClient
+  userErrors: [GenericUserError!]!
+}
+
+"""
+Result of creating an OAuth client.
+"""
+type ApplicationOAuthClientCreatePayload {
+  client: ApplicationOAuthClient
+  """
+  One-time plaintext secret for a confidential client; otherwise null.
+  """
+  clientSecret: String
+  userErrors: [GenericUserError!]!
+}
+
+"""
+Result of rotating a confidential OAuth client secret.
+"""
+type ApplicationOAuthClientSecretRotatePayload {
+  client: ApplicationOAuthClient
+  """
+  One-time plaintext replacement secret.
+  """
+  clientSecret: String
+  userErrors: [GenericUserError!]!
+}

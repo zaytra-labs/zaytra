@@ -1,0 +1,36 @@
+{
+  "name": "@zaytra/bootstrap-service",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Modular monolith - composition root for Zaytra services",
+  "dependencies": {
+    "@nestjs/common": "^12.6.3",
+    "@nestjs/core": "^12.6.3",
+    "@nestjs/platform-fastify": "^12.6.3",
+    "@nestjs/schedule": "^12.0.4",
+    "@zaytra/apps-service": "0.0.1",
+    "@zaytra/audit-service": "0.0.1",
+    "@zaytra/event-contracts": "*",
+    "@zaytra/events-service": "0.0.1",
+    "@zaytra/iam-service": "0.0.1",
+    "@zaytra/media-service": "0.0.1",
+    "@zaytra/notifications-service": "0.0.1",
+    "@zaytra/observability": "0.1.0",
+    "@zaytra/project-service": "0.0.1",
+    "@zaytra/rbac": "*",
+    "@zaytra/service-config": "0.0.1",
+    "@zaytra/service-framework": "1.0.0",
+    "@zaytra/service-runtime": "1.0.0",
+    "@zaytra/workflow-control-service": "0.0.1",
+    "dotenv": "^16.4.5",
+    "reflect-metadata": "^0.2.2",
+    "rxjs": "^7.8.2"
+  },
+  "devDependencies": {
+    "@types/node": "^22.12.0",
+    "@zaytra/service-build-tools": "0.0.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.5.4"
+  }
+}

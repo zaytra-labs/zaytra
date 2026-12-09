@@ -1,0 +1,8 @@
+type Invoice {
+  id: ID!
+  total: Int!
+}
+
+type Query {
+  invoices(first: Int!): [Invoice!]!
+}

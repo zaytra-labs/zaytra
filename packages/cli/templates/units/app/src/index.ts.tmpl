@@ -1,0 +1,10 @@
+import { defineApp } from "zaytra/app-sdk";
+import { {{nameCamel}}Manifest } from "../app.manifest.js";
+import { {{Name}}App } from "./app.js";
+
+export { {{nameCamel}}Manifest } from "../app.manifest.js";
+
+export default defineApp({
+  manifest: {{nameCamel}}Manifest,
+  create: (host) => new {{Name}}App(host),
+});

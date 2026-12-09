@@ -1,0 +1,41 @@
+{
+  "name": "@zaytra/events-service",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Events microservice for event persistence and dispatch",
+  "type": "module",
+  "scripts": {
+    "test": "NODE_OPTIONS=--experimental-vm-modules jest"
+  },
+  "main": "dist/index.js",
+  "exports": {
+    ".": {
+      "import": "./dist/runtime.js",
+      "source": "./src/runtime.ts"
+    }
+  },
+  "dependencies": {
+    "@dbos-inc/dbos-sdk": "workspace:*",
+    "@nestjs/common": "^12.6.3",
+    "@nestjs/schedule": "^12.0.4",
+    "@zaytra/event-contracts": "*",
+    "@zaytra/service-config": "*",
+    "@zaytra/service-runtime": "*",
+    "drizzle-orm": "^0.45.2",
+    "node-pg-migrate": "^8.0.4",
+    "pg": "^8.11.3"
+  },
+  "devDependencies": {
+    "@jest/globals": "^30.1.2",
+    "@types/jest": "^30.0.0",
+    "@types/node": "^22.12.0",
+    "@zaytra/service-build-tools": "0.0.1",
+    "jest": "^30.1.3",
+    "ts-jest": "^29.4.1",
+    "tsx": "^4.16.2",
+    "typescript": "^5.5.4"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

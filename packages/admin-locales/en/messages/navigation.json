@@ -1,0 +1,20 @@
+{
+  "admin.navigation.apps.runtime.adminAppsHostProvider.apps": "Apps",
+  "admin.navigation.auth.signIn.signIn": "Sign In",
+  "admin.navigation.auth.signUp.signUp": "Sign Up",
+  "admin.navigation.dashboard": "Dashboard",
+  "admin.navigation.profile.account": "Account",
+  "admin.navigation.system.activity": "Activity",
+  "admin.navigation.system.apps": "Apps",
+  "admin.navigation.system.auditLog": "Audit Log",
+  "admin.navigation.system.files": "Files",
+  "admin.navigation.system.general": "General",
+  "admin.navigation.system.notifications": "Notifications",
+  "admin.navigation.system.roles": "Roles",
+  "admin.navigation.system.settings": "Settings",
+  "admin.navigation.system.system": "System",
+  "admin.navigation.system.users": "Users",
+  "admin.navigation.system.workflowControl": "Workflow Control",
+  "admin.navigation.workspace.organization.organization": "Organization",
+  "admin.navigation.workspace.organizations.organizations": "Organizations"
+}

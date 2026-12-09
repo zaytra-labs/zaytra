@@ -1,0 +1,16 @@
+mutation ProjectUpdate($projectId: ID!, $operations: ProjectUpdateInput!) {
+  projectMutation {
+    projectUpdate(projectId: $projectId, operations: $operations) {
+      project {
+        id
+        name
+        timezone
+      }
+      userErrors {
+        code
+        field
+        message
+      }
+    }
+  }
+}

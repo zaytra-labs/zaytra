@@ -1,0 +1,1163 @@
+[
+  {
+    "contributions": {
+      "auditedEvents": [
+        "appInstallationCreated",
+        "appInstallationDeleted",
+        "appInstallationUpdated"
+      ]
+    },
+    "groups": [
+      "mutations",
+      "operations"
+    ],
+    "queues": [],
+    "roles": [
+      "api",
+      "worker",
+      "scheduler"
+    ],
+    "service": "apps",
+    "workflows": [
+      {
+        "className": "AppSecretRevokeWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "idempotencyStrategy": "workflow",
+        "name": "apps.secretRevoke",
+        "policies": []
+      },
+      {
+        "className": "AppEndpointRepairAttemptWorkflow",
+        "execution": "queued",
+        "group": "mutations",
+        "idempotencyStrategy": "workflow",
+        "name": "apps.appEndpointRepairAttempt",
+        "policies": [],
+        "queue": "aggregate_mutations",
+        "waitsFor": [
+          "apps.appEndpointChanged"
+        ]
+      },
+      {
+        "className": "AppEndpointChangedWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "idempotencyStrategy": "workflow",
+        "name": "apps.appEndpointChanged",
+        "policies": [],
+        "waitsFor": []
+      },
+      {
+        "className": "AppEndpointRepairWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "idempotencyStrategy": "workflow",
+        "name": "apps.appEndpointRepair",
+        "policies": [],
+        "waitsFor": [
+          "apps.appEndpointRepairAttempt"
+        ]
+      },
+      {
+        "className": "AppInstallationCreateWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "apps.appInstallationCreate",
+        "policies": [
+          {
+            "action": "write",
+            "organizationPath": "context.organizationId",
+            "projectPath": "context.projectId",
+            "resource": "project.apps"
+          }
+        ],
+        "waitsFor": [
+          "events.emit",
+          "apps.appEndpointChanged"
+        ]
+      },
+      {
+        "className": "AppInstallationLifecycleWorkflow",
+        "execution": "queued",
+        "group": "operations",
+        "name": "apps.appInstallationLifecycle",
+        "partition": "project",
+        "policies": [
+          {
+            "action": "write",
+            "actionRule": "installation",
+            "organizationPath": "organizationId",
+            "projectPath": "projectId",
+            "resource": "project.apps"
+          }
+        ],
+        "queue": "background_operations",
+        "waitsFor": [
+          "events.emit",
+          "apps.appEndpointChanged"
+        ]
+      },
+      {
+        "className": "AppInstallationUpdateWorkflow",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "apps.appInstallationUpdate",
+        "policies": [
+          {
+            "action": "write",
+            "actionRule": "installation-update",
+            "organizationPath": "context.organizationId",
+            "projectPath": "context.projectId",
+            "resource": "project.apps"
+          }
+        ],
+        "queue": "aggregate_mutations",
+        "waitsFor": [
+          "events.emit",
+          "apps.appEndpointChanged"
+        ]
+      },
+      {
+        "className": "AppInstallationDeleteWorkflow",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "apps.appInstallationDelete",
+        "policies": [
+          {
+            "action": "admin",
+            "organizationPath": "context.organizationId",
+            "projectPath": "context.projectId",
+            "resource": "project.apps"
+          }
+        ],
+        "queue": "aggregate_mutations",
+        "waitsFor": [
+          "apps.appInstallationLifecycle",
+          "events.emit"
+        ]
+      },
+      {
+        "className": "AppWorkflowActivation",
+        "configName": "App_zaytra_smtp_workflow_install",
+        "execution": "direct",
+        "group": "api",
+        "name": "apps.zaytra-smtp.install",
+        "policies": []
+      },
+      {
+        "className": "AppWorkflowActivation",
+        "configName": "App_zaytra_smtp_workflow_update",
+        "execution": "direct",
+        "group": "api",
+        "name": "apps.zaytra-smtp.update",
+        "policies": []
+      },
+      {
+        "className": "AppWorkflowActivation",
+        "configName": "App_zaytra_smtp_workflow_uninstall",
+        "execution": "direct",
+        "group": "api",
+        "name": "apps.zaytra-smtp.uninstall",
+        "policies": []
+      },
+      {
+        "className": "AppWorkflowActivation",
+        "configName": "App_test_twilio_workflow_install",
+        "execution": "direct",
+        "group": "api",
+        "name": "apps.test-twilio.install",
+        "policies": []
+      },
+      {
+        "className": "AppWorkflowActivation",
+        "configName": "App_test_twilio_workflow_update",
+        "execution": "direct",
+        "group": "api",
+        "name": "apps.test-twilio.update",
+        "policies": []
+      },
+      {
+        "className": "AppWorkflowActivation",
+        "configName": "App_test_twilio_workflow_uninstall",
+        "execution": "direct",
+        "group": "api",
+        "name": "apps.test-twilio.uninstall",
+        "policies": []
+      }
+    ]
+  },
+  {
+    "groups": [],
+    "queues": [],
+    "roles": [
+      "api",
+      "worker",
+      "scheduler"
+    ],
+    "service": "audit",
+    "workflows": []
+  },
+  {
+    "groups": [
+      "operations",
+      "maintenance"
+    ],
+    "queues": [
+      {
+        "applicationStrategy": "workflow",
+        "globalConcurrency": 32,
+        "group": "operations",
+        "name": "event_dispatch",
+        "workerConcurrency": 32
+      },
+      {
+        "applicationStrategy": "workflow",
+        "globalConcurrency": 32,
+        "group": "operations",
+        "name": "event_delivery",
+        "partitionConcurrency": 1,
+        "partitionKeyStrategy": "workflow",
+        "partitionWorkerConcurrency": 1,
+        "workerConcurrency": 32
+      },
+      {
+        "applicationStrategy": "workflow",
+        "globalConcurrency": 32,
+        "group": "operations",
+        "name": "event_handler_attempts",
+        "partitionConcurrency": 1,
+        "partitionKeyStrategy": "workflow",
+        "partitionWorkerConcurrency": 1,
+        "workerConcurrency": 32
+      }
+    ],
+    "roles": [
+      "api",
+      "worker",
+      "scheduler"
+    ],
+    "service": "events",
+    "workflows": [
+      {
+        "className": "EventDispatchWorkflow",
+        "execution": "queued",
+        "group": "operations",
+        "name": "events.dispatch",
+        "policies": [],
+        "queue": "event_dispatch",
+        "waitsFor": [
+          "events.dispatchPage"
+        ]
+      },
+      {
+        "className": "EventDispatchPageWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "events.dispatchPage",
+        "policies": []
+      },
+      {
+        "className": "EventSettlePageWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "events.settlePage",
+        "policies": [],
+        "waitsFor": [
+          "events.deliver"
+        ]
+      },
+      {
+        "className": "EventDeliveryAttemptWorkflow",
+        "execution": "queued",
+        "group": "operations",
+        "name": "events.deliverAttempt",
+        "partition": "organization",
+        "partitionDiscriminatorPath": "orderingKey",
+        "policies": [],
+        "queue": "event_handler_attempts"
+      },
+      {
+        "className": "EventDeliveryWorkflow",
+        "execution": "queued",
+        "group": "operations",
+        "name": "events.deliver",
+        "partition": "organization",
+        "partitionDiscriminatorPath": "orderingKey",
+        "policies": [],
+        "queue": "event_delivery",
+        "waitsFor": [
+          "events.deliverAttempt"
+        ]
+      },
+      {
+        "className": "EventEmitWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "events.emit",
+        "policies": []
+      },
+      {
+        "className": "EventCleanupGlobalWorkflow",
+        "execution": "queued",
+        "group": "maintenance",
+        "name": "events.cleanupGlobal",
+        "partition": "global",
+        "policies": [],
+        "queue": "background_maintenance"
+      }
+    ]
+  },
+  {
+    "contributions": {
+      "auditedEvents": [
+        "organizationUpdated",
+        "roleCreated",
+        "roleDeleted",
+        "roleUpdated"
+      ],
+      "notificationDefinitions": [
+        {
+          "audience": "USER",
+          "key": "iam.auth.email_verification",
+          "optional": false,
+          "retention": {
+            "renderedContentHours": 1,
+            "snapshotDays": 7
+          },
+          "templates": [
+            {
+              "body": "<p>Verify your email for {{project.displayName}}: <a href=\"{{authentication.url}}\">{{authentication.url}}</a></p>",
+              "channel": "EMAIL",
+              "locale": "en",
+              "plainText": "Verify your email for {{project.displayName}}: {{authentication.url}}",
+              "subject": "Verify your email — {{project.displayName}}"
+            },
+            {
+              "body": "Verify your email for {{project.displayName}}: {{authentication.url}}",
+              "channel": "SMS",
+              "locale": "en"
+            }
+          ],
+          "title": "Email verification",
+          "variables": [
+            {
+              "description": "Application authentication realm identifier",
+              "example": "0192f6c4-7d1e-7a4b-9c3d-5e6f7a8b9c0d",
+              "path": "application.id",
+              "required": true,
+              "type": "STRING"
+            },
+            {
+              "description": "Application email verification URL",
+              "example": "https://example.com/auth/verify-email?token=sample",
+              "path": "authentication.url",
+              "required": true,
+              "type": "URL"
+            }
+          ]
+        },
+        {
+          "audience": "USER",
+          "key": "iam.auth.login_code",
+          "optional": false,
+          "retention": {
+            "renderedContentHours": 1,
+            "snapshotDays": 7
+          },
+          "templates": [
+            {
+              "body": "<p>Your sign-in code for {{project.displayName}} is <strong>{{authentication.otp}}</strong>.</p>",
+              "channel": "EMAIL",
+              "locale": "en",
+              "plainText": "Your sign-in code for {{project.displayName}} is {{authentication.otp}}.",
+              "subject": "Your sign-in code — {{project.displayName}}"
+            },
+            {
+              "body": "{{authentication.otp}} is your sign-in code for {{project.displayName}}.",
+              "channel": "SMS",
+              "locale": "en"
+            }
+          ],
+          "title": "Sign-in code",
+          "variables": [
+            {
+              "description": "Application authentication realm identifier",
+              "example": "0192f6c4-7d1e-7a4b-9c3d-5e6f7a8b9c0d",
+              "path": "application.id",
+              "required": true,
+              "type": "STRING"
+            },
+            {
+              "description": "Six-digit application sign-in code",
+              "example": "482915",
+              "path": "authentication.otp",
+              "required": true,
+              "type": "STRING"
+            }
+          ]
+        },
+        {
+          "audience": "USER",
+          "key": "iam.auth.password_reset",
+          "optional": false,
+          "retention": {
+            "renderedContentHours": 1,
+            "snapshotDays": 7
+          },
+          "templates": [
+            {
+              "body": "<p>Reset your password for {{project.displayName}}: <a href=\"{{authentication.url}}\">{{authentication.url}}</a></p>",
+              "channel": "EMAIL",
+              "locale": "en",
+              "plainText": "Reset your password for {{project.displayName}}: {{authentication.url}}",
+              "subject": "Reset your password — {{project.displayName}}"
+            },
+            {
+              "body": "Reset your password for {{project.displayName}}: {{authentication.url}}",
+              "channel": "SMS",
+              "locale": "en"
+            }
+          ],
+          "title": "Password reset",
+          "variables": [
+            {
+              "description": "Application authentication realm identifier",
+              "example": "0192f6c4-7d1e-7a4b-9c3d-5e6f7a8b9c0d",
+              "path": "application.id",
+              "required": true,
+              "type": "STRING"
+            },
+            {
+              "description": "Application password reset URL",
+              "example": "https://example.com/auth/reset-password?token=sample",
+              "path": "authentication.url",
+              "required": true,
+              "type": "URL"
+            }
+          ]
+        }
+      ]
+    },
+    "groups": [
+      "mutations",
+      "operations"
+    ],
+    "queues": [],
+    "roles": [
+      "api",
+      "worker",
+      "scheduler"
+    ],
+    "service": "iam",
+    "workflows": [
+      {
+        "className": "IAMFileReferencesCleanupWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "iam.fileReferencesCleanup",
+        "policies": []
+      },
+      {
+        "className": "UserSetAdminWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "iam.userSetAdmin",
+        "policies": []
+      },
+      {
+        "className": "SessionRevokeWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "iam.sessionRevoke",
+        "policies": []
+      },
+      {
+        "className": "ProjectAccessProvisionWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "iam.projectAccessProvision",
+        "policies": []
+      },
+      {
+        "className": "ProjectAccessRemoveWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "iam.projectAccessRemove",
+        "policies": []
+      },
+      {
+        "className": "ApplicationUpdateWorkflow",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "iam.applicationUpdate",
+        "policies": [],
+        "queue": "aggregate_mutations",
+        "waitsFor": [
+          "iam.applicationUserStatusChangedEvent"
+        ]
+      },
+      {
+        "className": "UserUpdateProfileWorkflow",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "iam.userUpdateProfile",
+        "policies": [],
+        "queue": "aggregate_mutations"
+      },
+      {
+        "className": "ApplicationRegistrationCompletedWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "iam.applicationRegistrationCompleted",
+        "policies": [],
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "className": "OrganizationFieldsUpdateWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "iam.organizationFieldsUpdate",
+        "policies": [
+          {
+            "action": "write",
+            "organizationPath": "organizationId",
+            "resource": "org.profile"
+          }
+        ]
+      },
+      {
+        "className": "OrganizationUpdateWorkflow",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "iam.organizationUpdate",
+        "policies": [],
+        "queue": "aggregate_mutations",
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "className": "OrganizationDeleteWorkflow",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "iam.organizationDelete",
+        "policies": [
+          {
+            "action": "admin",
+            "domain": "org",
+            "organizationPath": "organizationId",
+            "resource": "org.profile"
+          }
+        ],
+        "queue": "aggregate_mutations"
+      },
+      {
+        "className": "RoleCreateWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "iam.roleCreate",
+        "policies": [
+          {
+            "action": "write",
+            "organizationPath": "organizationId",
+            "resource": "org.roles"
+          }
+        ],
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "className": "CreateRolesWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "iam.createRoles",
+        "policies": [
+          {
+            "action": "write",
+            "organizationPath": "organizationId",
+            "resource": "org.projects"
+          }
+        ]
+      },
+      {
+        "className": "AssignRoleWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "iam.assignRole",
+        "policies": [
+          {
+            "action": "write",
+            "organizationPath": "organizationId",
+            "resource": "org.projects"
+          }
+        ]
+      },
+      {
+        "className": "MemberInviteWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "iam.memberInvite",
+        "policies": [
+          {
+            "action": "write",
+            "organizationPath": "organizationId",
+            "resource": "org.members"
+          }
+        ]
+      },
+      {
+        "className": "MemberRemoveWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "iam.memberRemove",
+        "policies": [
+          {
+            "action": "admin",
+            "organizationPath": "organizationId",
+            "resource": "org.members"
+          }
+        ]
+      },
+      {
+        "className": "MemberRoleChangeWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "iam.memberRoleChange",
+        "policies": [
+          {
+            "action": "write",
+            "organizationPath": "organizationId",
+            "resource": "org.members"
+          }
+        ]
+      },
+      {
+        "className": "MemberAccessRemoveWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "iam.memberAccessRemove",
+        "policies": [
+          {
+            "action": "admin",
+            "organizationPath": "organizationId",
+            "resource": "org.members"
+          }
+        ]
+      },
+      {
+        "className": "OwnershipTransferWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "iam.ownershipTransfer",
+        "policies": [
+          {
+            "action": "admin",
+            "organizationPath": "organizationId",
+            "resource": "org.members"
+          }
+        ]
+      },
+      {
+        "className": "OrganizationCreateWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "iam.organizationCreate",
+        "policies": []
+      },
+      {
+        "className": "RoleDeleteWorkflow",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "iam.roleDelete",
+        "policies": [
+          {
+            "action": "admin",
+            "organizationPath": "organizationId",
+            "resource": "org.roles"
+          }
+        ],
+        "queue": "aggregate_mutations",
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "className": "RoleUpdateWorkflow",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "iam.roleUpdate",
+        "policies": [
+          {
+            "action": "write",
+            "organizationPath": "organizationId",
+            "resource": "org.roles"
+          }
+        ],
+        "queue": "aggregate_mutations",
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "className": "ApplicationUserCreatedEventWorkflow",
+        "execution": "queued",
+        "group": "operations",
+        "name": "iam.applicationUserCreatedEvent",
+        "partition": "organization",
+        "policies": [],
+        "queue": "background_operations",
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "className": "ApplicationUserUpdatedEventWorkflow",
+        "execution": "queued",
+        "group": "operations",
+        "name": "iam.applicationUserUpdatedEvent",
+        "partition": "organization",
+        "policies": [],
+        "queue": "background_operations",
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "className": "ApplicationUserStatusChangedEventWorkflow",
+        "execution": "queued",
+        "group": "operations",
+        "name": "iam.applicationUserStatusChangedEvent",
+        "partition": "organization",
+        "policies": [],
+        "queue": "background_operations",
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "className": "ApplicationUserDeletedEventWorkflow",
+        "execution": "queued",
+        "group": "operations",
+        "name": "iam.applicationUserDeletedEvent",
+        "partition": "organization",
+        "policies": [],
+        "queue": "background_operations",
+        "waitsFor": [
+          "events.emit"
+        ]
+      }
+    ]
+  },
+  {
+    "contributions": {
+      "auditedEvents": [
+        "bucketCreated",
+        "cdnConfigurationCreated",
+        "cdnConfigurationDeleted",
+        "cdnConfigurationUpdated",
+        "fileCreated",
+        "fileDeleted",
+        "fileUpdated"
+      ]
+    },
+    "dependencies": [
+      "s3",
+      "object-storage"
+    ],
+    "groups": [
+      "maintenance",
+      "operations",
+      "mutations"
+    ],
+    "queues": [],
+    "roles": [
+      "api",
+      "worker",
+      "scheduler"
+    ],
+    "service": "media",
+    "workflows": [
+      {
+        "className": "FileUploadFromUrlWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "media.fileUploadFromUrl",
+        "policies": [
+          {
+            "action": "write",
+            "organizationPath": "context.organizationId",
+            "projectPath": "context.projectId",
+            "resource": "project.data"
+          }
+        ],
+        "waitsFor": [
+          "media.fileUploadFromUrlItem"
+        ]
+      },
+      {
+        "className": "FileUploadFromUrlItemWorkflow",
+        "execution": "queued",
+        "group": "operations",
+        "name": "media.fileUploadFromUrlItem",
+        "partition": "organization",
+        "partitionDiscriminatorPath": "itemKey",
+        "policies": [
+          {
+            "action": "write",
+            "organizationPath": "context.organizationId",
+            "projectPath": "context.projectId",
+            "resource": "project.data"
+          }
+        ],
+        "queue": "background_operations",
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "className": "FileGarbageCollectorGlobalWorkflow",
+        "execution": "queued",
+        "group": "maintenance",
+        "name": "media.fileGarbageCollectorGlobal",
+        "partition": "global",
+        "policies": [],
+        "queue": "background_maintenance",
+        "waitsFor": [
+          "media.fileHardDelete"
+        ]
+      },
+      {
+        "className": "FileHardDeleteWorkflow",
+        "execution": "queued",
+        "group": "operations",
+        "name": "media.fileHardDelete",
+        "partition": "organization",
+        "partitionDiscriminatorPath": "fileId",
+        "policies": [],
+        "queue": "background_operations",
+        "waitsFor": [
+          "media.fileDeleteCleanup"
+        ]
+      },
+      {
+        "className": "FileDeleteCleanupWorkflow",
+        "execution": "queued",
+        "group": "maintenance",
+        "name": "media.fileDeleteCleanup",
+        "partition": "organization",
+        "partitionDiscriminatorPath": "fileId",
+        "policies": [],
+        "queue": "background_maintenance",
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "className": "CdnConfigurationCreateWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "media.cdnConfigurationCreate",
+        "policies": [
+          {
+            "action": "write",
+            "organizationPath": "context.organizationId",
+            "projectPath": "context.projectId",
+            "resource": "project.data"
+          }
+        ],
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "className": "CdnConfigurationUpdateWorkflow",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "media.cdnConfigurationUpdate",
+        "policies": [
+          {
+            "action": "write",
+            "organizationPath": "context.organizationId",
+            "projectPath": "context.projectId",
+            "resource": "project.data"
+          }
+        ],
+        "queue": "aggregate_mutations",
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "className": "CdnConfigurationDeleteWorkflow",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "media.cdnConfigurationDelete",
+        "policies": [
+          {
+            "action": "write",
+            "organizationPath": "context.organizationId",
+            "projectPath": "context.projectId",
+            "resource": "project.data"
+          }
+        ],
+        "queue": "aggregate_mutations",
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "className": "FileUpdateWorkflow",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "media.fileUpdate",
+        "policies": [
+          {
+            "action": "write",
+            "organizationPath": "context.organizationId",
+            "projectPath": "context.projectId",
+            "resource": "project.data"
+          }
+        ],
+        "queue": "aggregate_mutations",
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "className": "FileDeleteWorkflow",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "media.fileDelete",
+        "policies": [
+          {
+            "action": "write",
+            "organizationPath": "context.organizationId",
+            "projectPath": "context.projectId",
+            "resource": "project.data"
+          }
+        ],
+        "queue": "aggregate_mutations",
+        "waitsFor": [
+          "media.fileHardDelete",
+          "events.emit"
+        ]
+      },
+      {
+        "className": "FileCreateExternalWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "media.fileCreateExternal",
+        "policies": [
+          {
+            "action": "write",
+            "organizationPath": "context.organizationId",
+            "projectPath": "context.projectId",
+            "resource": "project.data"
+          }
+        ],
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "className": "BucketCreateWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "media.bucketCreate",
+        "policies": [
+          {
+            "action": "write",
+            "organizationPath": "context.organizationId",
+            "projectPath": "context.projectId",
+            "resource": "project.data"
+          }
+        ],
+        "waitsFor": [
+          "events.emit"
+        ]
+      }
+    ]
+  },
+  {
+    "contributions": {
+      "appCapabilities": [
+        {
+          "key": "notifications",
+          "operations": [
+            "deliver",
+            "getCapabilities"
+          ],
+          "routingMode": "broadcast"
+        }
+      ]
+    },
+    "groups": [
+      "operations",
+      "maintenance"
+    ],
+    "queues": [],
+    "roles": [
+      "api",
+      "worker",
+      "scheduler"
+    ],
+    "service": "notifications",
+    "workflows": [
+      {
+        "className": "NotificationProviderDeliveryWorkflow",
+        "execution": "queued",
+        "group": "operations",
+        "idempotencyStrategy": "workflow",
+        "name": "notifications.deliverProvider",
+        "partition": "project",
+        "partitionDiscriminatorPath": "orderingKey",
+        "policies": [],
+        "queue": "background_operations"
+      },
+      {
+        "className": "NotificationIngestEventWorkflow",
+        "execution": "queued",
+        "group": "operations",
+        "idempotencyStrategy": "content",
+        "name": "notifications.ingestEvent",
+        "partition": "project",
+        "policies": [],
+        "queue": "background_operations"
+      },
+      {
+        "className": "NotificationEnqueueWorkflow",
+        "execution": "queued",
+        "group": "operations",
+        "idempotencyStrategy": "client",
+        "name": "notifications.enqueue",
+        "partition": "project",
+        "policies": [],
+        "queue": "background_operations"
+      },
+      {
+        "className": "NotificationDeliveryWorkflow",
+        "execution": "queued",
+        "group": "operations",
+        "idempotencyStrategy": "content",
+        "name": "notifications.deliver",
+        "partition": "project",
+        "partitionDiscriminatorPath": "deliveryId",
+        "policies": [],
+        "queue": "background_operations",
+        "waitsFor": [
+          "notifications.deliverProvider"
+        ]
+      },
+      {
+        "className": "NotificationRetentionGlobalWorkflow",
+        "execution": "queued",
+        "group": "maintenance",
+        "name": "notifications.retentionGlobal",
+        "partition": "global",
+        "policies": [],
+        "queue": "background_maintenance"
+      }
+    ]
+  },
+  {
+    "contributions": {
+      "auditedEvents": [
+        "projectCreated",
+        "projectDeleted",
+        "projectUpdated"
+      ]
+    },
+    "groups": [
+      "mutations"
+    ],
+    "queues": [],
+    "roles": [
+      "api",
+      "worker",
+      "scheduler"
+    ],
+    "service": "project",
+    "workflows": [
+      {
+        "className": "FileReferencesCleanupWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "project.fileReferencesCleanup",
+        "policies": []
+      },
+      {
+        "className": "ProjectUpdateWorkflow",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "project.projectUpdate",
+        "policies": [
+          {
+            "action": "write",
+            "organizationPath": "context.organizationId",
+            "projectPath": "projectId",
+            "resource": "project.profile"
+          }
+        ],
+        "queue": "aggregate_mutations",
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "className": "ProjectDeleteWorkflow",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "project.projectDelete",
+        "policies": [
+          {
+            "action": "admin",
+            "organizationPath": "organizationId",
+            "resource": "org.projects"
+          }
+        ],
+        "queue": "aggregate_mutations",
+        "waitsFor": [
+          "events.emit",
+          "iam.projectAccessRemove"
+        ]
+      },
+      {
+        "className": "ProjectCreateWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "project.projectCreate",
+        "policies": [
+          {
+            "action": "write",
+            "organizationPath": "organizationId",
+            "resource": "org.projects",
+            "subjectPath": "userId"
+          }
+        ],
+        "waitsFor": [
+          "events.emit",
+          "iam.projectAccessProvision",
+          "iam.projectAccessRemove"
+        ]
+      }
+    ]
+  },
+  {
+    "groups": [],
+    "migrations": {
+      "database": "workflows"
+    },
+    "queues": [],
+    "roles": [
+      "api",
+      "worker",
+      "scheduler"
+    ],
+    "service": "workflow-control",
+    "workflows": []
+  }
+]

@@ -1,0 +1,52 @@
+{
+  "name": "@zaytra/service-config",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Centralized configuration management for Zaytra microservices",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "zaytra-source": "./src/index.ts",
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./platform": {
+      "zaytra-source": "./src/platform.ts",
+      "import": "./dist/platform.js",
+      "types": "./dist/platform.d.ts"
+    },
+    "./admin-shell": {
+      "zaytra-source": "./src/admin-shell.ts",
+      "import": "./dist/admin-shell.js",
+      "types": "./dist/admin-shell.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "node ../esbuild.js",
+    "dev": "tsc -w",
+    "test": "tsx --conditions=zaytra-source --test src/**/*.test.ts"
+  },
+  "keywords": [
+    "zaytra",
+    "config",
+    "microservices"
+  ],
+  "dependencies": {
+    "@zaytra/admin-contract": "*",
+    "@zaytra/event-contracts": "*",
+    "js-yaml": "^4.1.0",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/js-yaml": "^4.0.9",
+    "@types/node": "^22.12.0",
+    "tsc-alias": "^1.8.10",
+    "tsx": "^4.20.6",
+    "typescript": "^5.5.4"
+  },
+  "peerDependencies": {
+    "dotenv": "^16.4.5"
+  }
+}

@@ -1,0 +1,64 @@
+{
+  "name": "@zaytra/cli",
+  "version": "0.1.0-beta.1",
+  "description": "Zaytra CLI: create, add, build, codegen, migrate, dev and deploy of Zaytra projects",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "type": "module",
+  "bin": {
+    "zaytra": "./dist/cli.js"
+  },
+  "files": [
+    "LICENSE",
+    "README.md",
+    "dist",
+    "templates"
+  ],
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "dev": "tsx --conditions=zaytra-source src/cli.ts",
+    "test": "tsx --conditions=zaytra-source --test src/**/*.test.ts",
+    "postinstall": "node -e \"\" || true"
+  },
+  "dependencies": {
+    "@apollo/subgraph": "^2.17.0",
+    "@graphql-codegen/cli": "^5.0.2",
+    "@graphql-codegen/plugin-helpers": "^5.0.0",
+    "@graphql-codegen/typed-document-node": "^5.1.2",
+    "@graphql-codegen/typescript": "^4.0.8",
+    "@graphql-codegen/typescript-operations": "^4.6.1",
+    "@graphql-codegen/typescript-resolvers": "^4.0.9",
+    "@graphql-hive/logger": "^2.0.0",
+    "@graphql-mesh/compose-cli": "^2.0.0",
+    "@module-federation/enhanced": "2.9.7",
+    "@rspack/core": "2.2.9",
+    "canonicalize": "^2.0.0",
+    "chalk": "^5.3.0",
+    "commander": "^12.1.0",
+    "dpdm": "^4.2.0",
+    "esbuild": "^0.24.0",
+    "execa": "^9.5.1",
+    "glob": "^11.0.0",
+    "graphql": "^16.9.0",
+    "graphql-codegen-typescript-validation-schema": "^0.19.0",
+    "graphql-tag": "^2.12.6",
+    "js-yaml": "^4.1.0",
+    "node-pg-migrate": "^8.0.4",
+    "ora": "^8.1.0",
+    "pg": "^8.11.3",
+    "tsx": "^4.20.6",
+    "typescript": "^5.5.4",
+    "yaml": "^2.6.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@types/node": "^22.12.0",
+    "@zaytra/admin-contract": "workspace:*",
+    "@zaytra/cache": "workspace:*",
+    "@zaytra/drizzle-query": "workspace:*",
+    "@zaytra/service-build-tools": "0.0.1",
+    "@zaytra/service-config": "0.0.1"
+  }
+}

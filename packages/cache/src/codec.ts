@@ -1,0 +1,34 @@
+import superjson from "superjson";
+function assertPlain(value: unknown, seen = new WeakSet<object>()): void {
+  if (value === null || typeof value !== "object") {
+    if (typeof value === "function" || typeof value === "symbol") {
+      throw new Error("CACHE_UNSERIALIZABLE");
+    }
+    return;
+  }
+  if (seen.has(value)) {
+    throw new Error("CACHE_CYCLIC_VALUE");
+  }
+  if (value instanceof Date) {
+    return;
+  }
+  if (
+    !Array.isArray(value) &&
+    Object.getPrototypeOf(value) !== Object.prototype &&
+    Object.getPrototypeOf(value) !== null
+  ) {
+    throw new Error("CACHE_NON_PLAIN_VALUE");
+  }
+  seen.add(value);
+  for (const child of Object.values(value)) {
+    assertPlain(child, seen);
+  }
+  seen.delete(value);
+}
+export function encode(value: unknown): string {
+  assertPlain(value);
+  return superjson.stringify(value);
+}
+export function decode<T>(value: string): T {
+  return superjson.parse<T>(value);
+}

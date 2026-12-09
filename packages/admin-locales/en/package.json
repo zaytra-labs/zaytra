@@ -1,0 +1,15 @@
+{
+  "name": "@zaytra/admin-locale-en",
+  "version": "0.1.0",
+  "description": "English language pack for the Zaytra Admin UI",
+  "private": true,
+  "license": "Apache-2.0",
+  "files": [
+    "manifest.json",
+    "messages"
+  ],
+  "exports": {
+    "./manifest": "./manifest.json",
+    "./messages/*": "./messages/*.json"
+  }
+}

@@ -1,0 +1,47 @@
+# {{name}}
+
+A project on the Zaytra platform. Platform services, the gateway and the admin panel come from the
+`zaytra` package; the project code lives in a fixed structure:
+
+| Directory                    | What it is                                                 |
+| ---------------------------- | ---------------------------------------------------------- |
+| `services/<name>/`           | Project service: `src/service.ts`, SDL, migrations         |
+| `apps/<code>/`               | Project App: `app.manifest.ts` with a code equal to the directory |
+| `admin/<module>/`            | Service admin module: `extension.ts`, pages, locales       |
+| `e2e/`                       | Playwright scenarios `*.e2e.ts` against the admin gateway  |
+| `zaytra.yml`                 | Platform and project services configuration                |
+| `deploy/stage.yml`           | Environment profile for `zaytra deploy generate`           |
+
+## Running
+
+```bash
+docker compose up -d
+npx zaytra db migrate
+npx zaytra dev
+```
+
+`zaytra dev` builds the project units and starts the platform backend together with them. The gateway and
+the admin panel are started by `npx zaytra-runtime` (the mode is selected by `ZAYTRA_MODE`).
+
+## Units
+
+```bash
+npx zaytra add service billing          # services/billing and an entry in zaytra.yml
+npx zaytra add app crm                  # apps/crm and services.apps.applications.crm
+npx zaytra add admin billing --service billing
+npx zaytra codegen && npx zaytra admin codegen
+```
+
+`zaytra add service` creates a service on `defineService`: settings in `src/service.ts`, operations
+in `src/use-cases/`, models in `src/models/`, SDL and resolvers in `src/api/graphql-admin/`.
+`zaytra codegen` creates the declaration, the runtime entry and the typed `#service` facade.
+Import base classes and `ServiceContext` from `#service`; `src/generated/` is not edited by hand.
+Bootstrap manages component registration, the context, the DB, servers and shutdown.
+Built-in platform services continue to use their Nest modules; they do not need to be migrated.
+
+## Image
+
+```bash
+npx zaytra build --image --tag registry.example.com/{{name}}:1.0.0
+```
+

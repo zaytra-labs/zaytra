@@ -1,0 +1,31 @@
+{
+  "name": "@zaytra/phone",
+  "version": "0.0.1",
+  "private": true,
+  "description": "Phone number validation shared by Zaytra services and Apps",
+  "type": "module",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "zaytra-source": "./src/index.ts",
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "node ../esbuild.js",
+    "dev": "tsc -w",
+    "test": "tsx --conditions=zaytra-source --test src/**/*.test.ts",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "libphonenumber-js": "^1.11.1"
+  },
+  "devDependencies": {
+    "@types/node": "^22.12.0",
+    "tsc-alias": "^1.8.10",
+    "tsx": "^4.20.6",
+    "typescript": "^5.5.4"
+  }
+}

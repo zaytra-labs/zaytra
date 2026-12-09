@@ -1,0 +1,27 @@
+import { defineAppManifest } from "zaytra/app-sdk";
+
+/** The App code equals the `apps/{{name}}/` directory name; the App is registered and migrated by it. */
+export const {{nameCamel}}Manifest = defineAppManifest({
+  schemaVersion: 2,
+  code: "{{name}}",
+  version: "0.1.0",
+  displayName: "{{title}}",
+  description: "{{title}} App of the project.",
+  icon: { url: "/app-icons/default.svg", alt: "{{title}}" },
+  http: { public: false },
+  lifecycle: {
+    readinessAction: "readiness",
+    checkReadinessAction: "checkReadiness",
+    installWorkflow: "install",
+    updateWorkflow: "update",
+    uninstallWorkflow: "uninstall",
+    suspendAction: "suspend",
+    resumeAction: "resume",
+    healthAction: "health",
+  },
+  permissions: [],
+  capabilities: [],
+  workflows: { install: {}, update: {}, uninstall: {} },
+  graphql: { admin: false },
+  secrets: { adminWritable: [] },
+});

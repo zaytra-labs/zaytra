@@ -1,0 +1,8 @@
+"""
+A generic user-facing mutation error.
+"""
+type GenericUserError implements UserError @shareable {
+  message: String!
+  field: [String!]
+  code: String
+}

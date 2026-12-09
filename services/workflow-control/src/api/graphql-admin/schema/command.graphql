@@ -1,0 +1,41 @@
+input DbosWorkflowCancelInput {
+  workflowId: ID!
+  reason: String
+  cancelChildren: Boolean = false
+}
+
+input DbosWorkflowResumeInput {
+  workflowId: ID!
+  reason: String
+  queueName: String
+}
+
+input DbosWorkflowForkInput {
+  workflowId: ID!
+  reason: String
+  startStep: Int!
+  applicationVersion: String
+  newWorkflowId: String
+  queueName: String
+  queuePartitionKey: String
+}
+
+input DbosExecutorRecoverInput {
+  """
+  Global ID of the exact executor incarnation to recover.
+
+  The stable DBOS executor ID is resolved from that incarnation and is not accepted from input.
+  """
+  executorIncarnationId: ID!
+  reason: String
+}
+
+"""
+Observed executor response. A transport error does not prove the absence of an external effect.
+"""
+type DbosCommandPayload {
+  success: Boolean!
+  result: JSON
+  newWorkflowId: String
+  userErrors: [GenericUserError!]!
+}

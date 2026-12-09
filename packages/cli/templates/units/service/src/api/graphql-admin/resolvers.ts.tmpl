@@ -1,0 +1,11 @@
+import { runtimeOfContext } from "zaytra/service";
+import { GetStatus } from "../../use-cases/GetStatus.js";
+import type { Resolvers } from "./generated/types.js";
+
+export default {
+  Query: {
+    {{nameCamel}}Query: async (_parent, _args, context) => ({
+      status: await runtimeOfContext(context).runUseCase(GetStatus, undefined),
+    }),
+  },
+} satisfies Resolvers;

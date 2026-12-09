@@ -1,0 +1,245 @@
+{
+  "name": "zaytra",
+  "version": "0.1.0-beta.1",
+  "description": "Zaytra platform runtime: platform services, gateway, SDK subpaths, the zaytra-runtime launcher and the zaytra CLI command",
+  "license": "Apache-2.0",
+  "type": "module",
+  "engines": {
+    "node": ">=22.18"
+  },
+  "exports": {
+    "./runtime": {
+      "types": "./dist/runtime.d.ts",
+      "import": "./dist/runtime.js"
+    },
+    "./workflow": {
+      "types": "./dist/workflow.d.ts",
+      "import": "./dist/workflow.js"
+    },
+    "./dbos": {
+      "types": "./dist/dbos.d.ts",
+      "import": "./dist/dbos.js"
+    },
+    "./config": {
+      "types": "./dist/config.d.ts",
+      "import": "./dist/config.js"
+    },
+    "./context": {
+      "types": "./dist/context.d.ts",
+      "import": "./dist/context.js"
+    },
+    "./rbac": {
+      "types": "./dist/rbac.d.ts",
+      "import": "./dist/rbac.js"
+    },
+    "./events": {
+      "types": "./dist/events.d.ts",
+      "import": "./dist/events.js"
+    },
+    "./broker": {
+      "types": "./dist/broker.d.ts",
+      "import": "./dist/broker.js"
+    },
+    "./graphql": {
+      "types": "./dist/graphql.d.ts",
+      "import": "./dist/graphql.js"
+    },
+    "./drizzle": {
+      "types": "./dist/drizzle.d.ts",
+      "import": "./dist/drizzle.js"
+    },
+    "./cache": {
+      "types": "./dist/cache.d.ts",
+      "import": "./dist/cache.js"
+    },
+    "./observability": {
+      "types": "./dist/observability.d.ts",
+      "import": "./dist/observability.js"
+    },
+    "./reference-data": {
+      "types": "./dist/reference-data.d.ts",
+      "import": "./dist/reference-data.js"
+    },
+    "./rich-text": {
+      "types": "./dist/rich-text.d.ts",
+      "import": "./dist/rich-text.js"
+    },
+    "./safe-http": {
+      "types": "./dist/safe-http.d.ts",
+      "import": "./dist/safe-http.js"
+    },
+    "./rate-limit": {
+      "types": "./dist/rate-limit.d.ts",
+      "import": "./dist/rate-limit.js"
+    },
+    "./phone": {
+      "types": "./dist/phone.d.ts",
+      "import": "./dist/phone.js"
+    },
+    "./app-sdk": {
+      "types": "./dist/app-sdk.d.ts",
+      "import": "./dist/app-sdk.js"
+    },
+    "./admin": {
+      "types": "./dist/admin.d.ts",
+      "import": "./dist/admin.js"
+    },
+    "./tsconfig": "./tsconfig/base.json",
+    "./eslint": {
+      "types": "./dist/eslint.d.ts",
+      "import": "./dist/eslint.js"
+    },
+    "./package.json": "./package.json",
+    "./service": {
+      "types": "./dist/service.d.ts",
+      "import": "./dist/service.js"
+    }
+  },
+  "bin": {
+    "zaytra": "./dist/bin/zaytra.js",
+    "zaytra-runtime": "./dist/bin/runtime.js"
+  },
+  "files": [
+    "LICENSE",
+    "README.md",
+    "dist",
+    "tsconfig"
+  ],
+  "scripts": {
+    "build": "tsx scripts/build.ts",
+    "release": "tsx scripts/release.ts",
+    "smoke": "tsx scripts/smoke.ts",
+    "test": "tsx --test scripts/*.test.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^22.12.0",
+    "@types/semver": "^7.7.0",
+    "@typescript-eslint/parser": "^8.47.0",
+    "eslint": "^9.24.0",
+    "semver": "^7.7.2",
+    "tsx": "^4.20.6",
+    "typescript": "^5.5.4"
+  },
+  "dependencies": {
+    "@apollo/server": "^5.5.4",
+    "@apollo/subgraph": "^2.17.0",
+    "@as-integrations/fastify": "^3.1.0",
+    "@better-auth/core": "1.7.30",
+    "@better-auth/oauth-provider": "1.7.30",
+    "@fastify/rate-limit": "^11.3.0",
+    "@graphql-hive/gateway": "^3.0.1",
+    "@graphql-hive/gateway-runtime": "^3.0.1",
+    "@nestjs/schedule": "^12.0.4",
+    "@opentelemetry/api": "^1.9.0",
+    "@opentelemetry/context-async-hooks": "^2.8.0",
+    "@opentelemetry/core": "^2.8.0",
+    "@opentelemetry/exporter-logs-otlp-proto": "^0.219.0",
+    "@opentelemetry/exporter-trace-otlp-proto": "^0.219.0",
+    "@opentelemetry/sdk-logs": "^0.219.0",
+    "@opentelemetry/sdk-trace-base": "^2.8.0",
+    "@sentry/node": "^10.78.0",
+    "@typescript-eslint/parser": "^8.47.0",
+    "@upstash/redis": "1.35.7",
+    "@zaytra/cli": "0.1.0-beta.1",
+    "better-auth": "1.7.30",
+    "canonicalize": "^2.0.0",
+    "casbin": "^5.32.0",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.1",
+    "commander": "^12.0.0",
+    "cron": "3.2.1",
+    "dataloader": "^2.2.3",
+    "dotenv": "^16.4.5",
+    "drizzle-adapter": "^1.4.0",
+    "fastify": "^5.12.8",
+    "file-type": "^21.1.1",
+    "graphql-depth-limit": "^1.1.0",
+    "graphql-parse-resolve-info": "^4.0.0",
+    "graphql-tag": "^2.12.6",
+    "graphql-upload-minimal": "^1.6.4",
+    "handlebars": "^4.7.10",
+    "image-size": "^2.3.0",
+    "import-in-the-middle": "^3.0.0",
+    "jose": "^6.1.3",
+    "js-yaml": "^4.1.0",
+    "libphonenumber-js": "^1.11.1",
+    "lru-cache": "^10.4.3",
+    "minio": "^8.0.6",
+    "next": "16.5.1",
+    "nodemailer": "^10.6.5",
+    "p-map": "^7.0.2",
+    "parse5": "7.3.0",
+    "pg": "8.22.0",
+    "pino": "^9.3.2",
+    "pino-pretty": "^11.2.2",
+    "prom-client": "^15.1.3",
+    "react": "19.3.1",
+    "react-dom": "19.3.1",
+    "require-in-the-middle": "^8.0.0",
+    "serialize-error": "^8.1.0",
+    "superjson": "^1.13.3",
+    "uuid": "^11.1.0",
+    "winston": "^3.17.0",
+    "winston-transport": "^4.9.0",
+    "ws": "^8.18.1",
+    "yaml": "^2.8.3"
+  },
+  "peerDependencies": {
+    "@ant-design/cssinjs": "^2.1.2",
+    "@apollo/client": "^4.2.7",
+    "@graphql-typed-document-node/core": "^3.2.0",
+    "@nestjs/common": "^12.6.3",
+    "@nestjs/core": "^12.6.3",
+    "@types/node": ">=20",
+    "@types/react": "^19.0.0",
+    "ag-grid-community": "^34.3.1",
+    "ag-grid-react": "^34.3.1",
+    "antd": "^6.5.1",
+    "antd-style": "^3.7.1",
+    "drizzle-orm": "^0.45.2",
+    "eslint": "^9.24.0",
+    "graphql": "^16.9.0",
+    "react-hook-form": "^7.81.0",
+    "react-intl": "^10.1.26",
+    "reflect-metadata": "^0.2.2",
+    "zod": "^4.6.7"
+  },
+  "peerDependenciesMeta": {
+    "@ant-design/cssinjs": {
+      "optional": true
+    },
+    "@apollo/client": {
+      "optional": true
+    },
+    "@graphql-typed-document-node/core": {
+      "optional": true
+    },
+    "@types/node": {
+      "optional": true
+    },
+    "@types/react": {
+      "optional": true
+    },
+    "ag-grid-community": {
+      "optional": true
+    },
+    "ag-grid-react": {
+      "optional": true
+    },
+    "antd": {
+      "optional": true
+    },
+    "antd-style": {
+      "optional": true
+    },
+    "eslint": {
+      "optional": true
+    },
+    "react-hook-form": {
+      "optional": true
+    },
+    "react-intl": {
+      "optional": true
+    }
+  }
+}

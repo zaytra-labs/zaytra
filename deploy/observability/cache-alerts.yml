@@ -1,0 +1,106 @@
+groups:
+  - name: zaytra-cache
+    rules:
+      - alert: ZaytraCacheRedisLatency
+        expr:
+          histogram_quantile(0.95, sum by (le)
+          (rate(zaytra_cache_l2_request_duration_seconds_bucket[5m]))) > 0.02
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: p95 of cache requests to Upstash exceeds 20 ms
+      - alert: ZaytraCacheVersionsChannelDown
+        # 0 — alive, 1 — degraded, 2 — dead.
+        expr: max by (instance) (zaytra_cache_versions_channel_state) > 0
+        for: 30s
+        labels:
+          severity: warning
+        annotations:
+          summary: The process's tag version channel has not been alive for more than 30 s
+          description:
+            The version lease is valid for 5 s, so edits from other processes become visible with a
+            delay of up to 5–7 s; check the LISTEN cache_tag_changes listener connection and
+            Postgres availability.
+      - alert: ZaytraCacheVersionsLag
+        expr:
+          histogram_quantile(0.99, sum by (le) (rate(zaytra_cache_versions_lag_seconds_bucket[5m])))
+          > 1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: p99 lag in applying journal rows is above 1 s
+      - alert: ZaytraCacheLeaseDrift
+        expr: sum(increase(zaytra_cache_versions_lease_drift_total[10m])) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: The version lease diverged from the database without a journal row
+          description:
+            The journal or the lease missed an edit; L1 data may have been stale for up to 60 s.
+      - alert: ZaytraCacheVersionsPoolWait
+        expr:
+          histogram_quantile(0.99, sum by (le)
+          (rate(zaytra_cache_versions_pool_wait_seconds_bucket[5m]))) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: p99 wait for a version pool connection is above 50 ms
+          description: Raise the process's cache.versions.pool_max.
+      - alert: ZaytraCacheJournalWindow
+        expr: max(zaytra_cache_versions_window_rows) > 1000
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: The cache.tag_changes journal window exceeds 1000 rows
+      - alert: ZaytraCacheWriteHorizon
+        expr: max(zaytra_cache_versions_horizon_age_seconds) > 60
+        labels:
+          severity: warning
+        annotations:
+          summary: A write transaction has held the xmin horizon for more than 60 s
+      - alert: ZaytraPgNotifyQueue
+        expr: max(zaytra_cache_pg_notification_queue_usage) > 0.01
+        labels:
+          severity: critical
+        annotations:
+          summary: The PostgreSQL notification queue is more than 1 % full
+          description:
+            When the queue is full, transactions with NOTIFY cannot commit; find the listener stuck
+            in a long transaction.
+      - alert: ZaytraCacheBumpSlow
+        expr:
+          histogram_quantile(0.99, sum by (le)
+          (rate(zaytra_cache_bump_duration_seconds_bucket[5m]))) > 0.05
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: p99 of tag version bumps is above 50 ms
+      - alert: ZaytraCacheNotifyFailing
+        expr:
+          (sum(rate(zaytra_cache_versions_notify_total{result="error"}[5m])) /
+          sum(rate(zaytra_cache_versions_notify_total[5m])) > 0.01) or (histogram_quantile(0.99, sum
+          by (le) (rate(zaytra_cache_versions_notify_duration_seconds_bucket[5m]))) > 0.05)
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: pg_notify signals fail or take longer than 50 ms to commit
+      - alert: ZaytraCacheTagVersionsRows
+        expr: max(zaytra_cache_tag_versions_rows) > 5000000
+        labels:
+          severity: warning
+        annotations:
+          summary: cache.tag_versions has more than 5 million rows
+          description: Schedule an epoch change with cleanup (deploy/PREREQUISITES.md).
+      - alert: ZaytraUpstashBudget
+        # 30-day Upstash command forecast based on the daily rate.
+        expr: sum(rate(zaytra_cache_redis_commands_total[1d])) * 2592000 > 450000
+        labels:
+          severity: warning
+        annotations:
+          summary: Monthly Upstash command forecast is above 450k

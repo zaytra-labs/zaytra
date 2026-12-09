@@ -1,0 +1,15 @@
+mutation MigrationInstall($input: AppInstallationCreateInput!) {
+  appsMutation {
+    appInstallationCreate(input: $input) {
+      appInstallation {
+        id
+        status
+      }
+      userErrors {
+        code
+        field
+        message
+      }
+    }
+  }
+}

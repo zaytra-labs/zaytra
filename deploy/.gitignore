@@ -1,0 +1,11 @@
+**/.terraform/
+**/*.tfstate*
+**/*.tfplan
+**/terraform.tfvars
+**/*.auto.tfvars
+**/backend.hcl
+**/values.local.yaml
+# Environment files hold secrets and are never tracked.
+**/*.env
+# Generated deployment bundle: rebuilt deterministically from the committed inputs.
+environments/**/release/

@@ -1,0 +1,79 @@
+extend schema
+  @link(
+    url: "https://specs.apollo.dev/federation/v2.7"
+    import: ["@external", "@key", "@shareable"]
+  )
+
+type GenericUserError implements UserError @shareable {
+  field: [String!]
+  message: String!
+  code: String
+}
+
+extend type Query {
+  """
+  DBOS control-plane queries visible in the current IAM and project context.
+
+  Authorization and tenant scope are resolved from the trusted Admin request context. This API
+  does not own users, organizations, memberships, roles, permissions, or API tokens.
+  """
+  workflowControlQuery: WorkflowControlQuery!
+}
+
+extend type Mutation {
+  """
+  DBOS commands authorized by the current Admin context, with the immediate executor response.
+  """
+  workflowControlMutation: WorkflowControlMutation!
+}
+
+type WorkflowControlQuery {
+  """
+  Returns a DBOS application source by its global ID when it is visible to the caller.
+  """
+  application(id: ID!): DbosApplication
+
+  """
+  Lists DBOS application sources visible to the caller.
+  """
+  applications(
+    first: Int
+    after: String
+    last: Int
+    before: String
+    where: DbosApplicationWhereInput
+    orderBy: [DbosApplicationOrderByInput!]
+  ): DbosApplicationConnection!
+
+  """
+  Returns an observed workflow by its global ID.
+  """
+  workflow(id: ID!): DbosWorkflow
+
+  """
+  Returns an executor incarnation by its global ID.
+  """
+  executor(id: ID!): DbosExecutor
+}
+
+type WorkflowControlMutation {
+  """
+  Requests cancellation of a workflow.
+  """
+  workflowCancel(input: DbosWorkflowCancelInput!): DbosCommandPayload!
+
+  """
+  Requests resumption of a cancelled or interrupted workflow.
+  """
+  workflowResume(input: DbosWorkflowResumeInput!): DbosCommandPayload!
+
+  """
+  Requests creation of a new workflow execution forked from an existing workflow.
+  """
+  workflowFork(input: DbosWorkflowForkInput!): DbosCommandPayload!
+
+  """
+  Requests recovery of workflows owned by a executor incarnation declared dead after its timeout.
+  """
+  executorRecover(input: DbosExecutorRecoverInput!): DbosCommandPayload!
+}

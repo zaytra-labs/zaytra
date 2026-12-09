@@ -1,0 +1,27 @@
+{
+  "name": "@zaytra/event-contracts",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "main": "dist/index.js",
+  "exports": {
+    ".": {
+      "zaytra-source": "./src/index.ts",
+      "import": "./dist/index.js",
+      "default": "./src/index.ts"
+    },
+    "./platform": {
+      "zaytra-source": "./src/platform.ts",
+      "import": "./dist/platform.js",
+      "default": "./src/platform.ts"
+    }
+  },
+  "dependencies": {
+    "canonicalize": "^2.0.0"
+  },
+  "devDependencies": {
+    "@types/node": "^22.12.0",
+    "@zaytra/service-build-tools": "0.0.1",
+    "typescript": "^5.5.4"
+  }
+}

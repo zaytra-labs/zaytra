@@ -1,0 +1,175 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main, extensions]
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  # A change to the public API of the `zaytra` package must come with a CHANGELOG.md entry. Whether
+  # the api-extractor reports themselves are up to date is checked by the package build in
+  # build-and-test (`CI` is set).
+  changelog:
+    name: Public API changelog
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: API reports change only with a CHANGELOG entry
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: |
+          changed="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
+          if grep -q '^packages/zaytra/api/' <<<"$changed" && ! grep -qx 'CHANGELOG.md' <<<"$changed"; then
+            echo "packages/zaytra/api changed without a CHANGELOG.md entry:"
+            grep '^packages/zaytra/api/' <<<"$changed"
+            exit 1
+          fi
+
+  language:
+    name: English only
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: No Cyrillic or other non-English text
+        run: node scripts/check-language.mjs
+
+  build-and-test:
+    name: Build and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Cache Yarn
+        uses: actions/cache@v4
+        with:
+          path: .yarn/cache
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: yarn-${{ runner.os }}-
+
+      - name: Install
+        run: yarn install --immutable
+
+      # The admin shell is a separate Yarn project; the `zaytra` package builds it standalone.
+      - name: Install admin
+        run: yarn --cwd admin install --immutable
+
+      - name: Validate specs
+        run: yarn zaytra specs validate
+
+      - name: Build
+        run: yarn zaytra build
+
+      - name: Generated files are up to date
+        run: |
+          yarn zaytra codegen
+          yarn zaytra schema build
+          (cd admin && ./node_modules/.bin/graphql-codegen --config codegen.ts)
+          yarn prettier --write admin/src/graphql/types.ts
+          changes="$(git status --porcelain --untracked-files=all -- services apps infra/federation admin/src/graphql)"
+          if [ -n "$changes" ]; then
+            echo "Generated files are out of date:"
+            echo "$changes"
+            git diff
+            exit 1
+          fi
+
+      - name: Build zaytra package
+        run: yarn workspace zaytra build
+
+      - name: Test
+        run:
+          yarn workspaces foreach --all --exclude '@dbos-inc/*' --exclude '@zaytra/services' run
+          test
+
+      - name: Test Media query protection
+        run: yarn workspace @zaytra/media-service test:query-protection --runInBand
+
+      - name: Start platform dependencies
+        run: |
+          docker compose up -d --wait postgres redis redis-rest
+          cp .env.example .env
+          yarn zaytra db migrate
+
+      - name: Test DBOS transactions against PostgreSQL
+        env:
+          DBOS_TRANSACTIONAL_STEP_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/zaytra_transaction_test
+        run: |
+          docker compose exec -T postgres createdb -U postgres zaytra_transaction_test
+          yarn workspace @zaytra/workflow-runtime test --runInBand --runTestsByPath src/transaction/transactionalStep.integration.test.ts
+
+      - name: Test platform credential changes against PostgreSQL
+        env:
+          IAM_RATE_LIMIT_TEST_URL: http://localhost:8079
+          IAM_RATE_LIMIT_TEST_TOKEN: zaytra-local-redis-token
+          IAM_CREDENTIAL_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/zaytra_iam_credential_test
+        run: |
+          docker compose exec -T postgres createdb -U postgres zaytra_iam_credential_test
+          yarn workspace @zaytra/iam-service test --runInBand --runTestsByPath src/__tests__/platform-credentials.integration.test.ts src/__tests__/application-auth-rate-limit.test.ts
+
+      - name: Test App schedule outcomes against PostgreSQL
+        env:
+          APPS_SCHEDULE_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/zaytra_apps_schedule_test
+        run: |
+          docker compose exec -T postgres createdb -U postgres zaytra_apps_schedule_test
+          yarn workspace @zaytra/apps-service test --runInBand --runTestsByPath src/runtime/AppScheduleDispatcher.integration.test.ts
+
+      - name: Smoke test zaytra package
+        run: yarn workspace zaytra smoke --runtime
+
+      # The delivery is checked the way a customer receives it: package tarballs, a project from
+      # `zaytra create` outside the monorepo workspaces, and npm 11 (npm 10 loses nested
+      # dependencies).
+      - name: Pack zaytra and @zaytra/cli
+        run: |
+          pack="$RUNNER_TEMP/pack"
+          mkdir -p "$pack"
+          yarn workspace @zaytra/cli build
+          yarn workspace @zaytra/cli pack --out "$pack/zaytra-cli.tgz"
+          npm pack ./packages/zaytra --pack-destination "$pack"
+          mv "$pack"/zaytra-[0-9]*.tgz "$pack/zaytra.tgz"
+
+      - name: Create a client project from tarballs
+        run: |
+          pack="$RUNNER_TEMP/pack"
+          node packages/cli/dist/cli.js create "$RUNNER_TEMP/client" --no-install \
+            --zaytra "file:$pack/zaytra.tgz" --cli "file:$pack/zaytra-cli.tgz"
+          cd "$RUNNER_TEMP/client"
+          npx -y npm@11 install --no-audit --no-fund
+          npx zaytra add service billing
+          npx zaytra add app crm
+          npx zaytra add admin billing --service billing
+          npx zaytra add admin --app crm
+          npx -y npm@11 install --no-audit --no-fund
+
+      - name: Build and migrate the client project
+        working-directory: ${{ runner.temp }}/client
+        run: |
+          npx zaytra codegen
+          npx zaytra build
+          npx zaytra schema build
+          npx zaytra admin codegen
+          npx zaytra admin build
+          npx zaytra db migrate

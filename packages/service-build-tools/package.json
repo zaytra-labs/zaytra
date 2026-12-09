@@ -1,0 +1,38 @@
+{
+  "name": "@zaytra/service-build-tools",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "description": "Build tools and configurations for Zaytra services",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "import": "./dist/index.js",
+      "types": "./dist/index.d.ts"
+    },
+    "./esbuild": {
+      "import": "./dist/esbuild.js",
+      "types": "./dist/esbuild.d.ts"
+    }
+  },
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc -w"
+  },
+  "keywords": [
+    "zaytra",
+    "service-build-tools",
+    "esbuild"
+  ],
+  "devDependencies": {
+    "@types/node": "^22.12.0",
+    "typescript": "^5.5.4"
+  },
+  "peerDependencies": {
+    "esbuild": "^0.24.2"
+  },
+  "dependencies": {
+    "dpdm": "^4.2.0"
+  }
+}

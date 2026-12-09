@@ -1,0 +1,194 @@
+extend schema
+  @link(
+    url: "https://specs.apollo.dev/federation/v2.7"
+    import: [
+      "@key"
+      "@requires"
+      "@provides"
+      "@external"
+      "@shareable"
+      "@override"
+      "@inaccessible"
+    ]
+  )
+
+"""
+A generic user error type for mutation responses.
+"""
+type GenericUserError implements UserError @shareable {
+  message: String!
+  field: [String!]
+  code: String
+}
+
+"""
+Authentication tokens.
+"""
+type AuthTokenPayload {
+  """
+  Access token for API requests.
+  """
+  accessToken: String!
+  """
+  Refresh token for obtaining new access tokens.
+  """
+  refreshToken: String!
+  """
+  Expiration time in seconds.
+  """
+  expiresIn: Int!
+}
+
+# ---- Admin Users Namespace ----
+
+type UserQuery {
+  """
+  Returns current authenticated admin user.
+  """
+  current: User
+
+  """
+  Returns all active sessions for the current user.
+  """
+  mySessions: [Session!]!
+
+  """
+  Check authorization for current user.
+  Used for server-side permission checks.
+  For client-side checks, use project.roles + user.role.
+  """
+  authorize(input: AuthorizeInput!): AuthorizePayload!
+}
+
+type UserMutation {
+  userUpdate(operations: UserUpdateInput!): UserUpdatePayload!
+}
+
+type AuthMutation {
+  # Auth
+  signUp(input: UserSignUpInput!): UserSignUpPayload!
+  signIn(input: UserSignInInput!): UserSignInPayload!
+  signOut(input: UserSignOutInput!): UserSignOutPayload!
+  tokenRefresh(input: UserTokenRefreshInput!): UserTokenRefreshPayload!
+}
+
+"""
+Role mutations.
+"""
+type RoleMutation {
+  """
+  Create custom role.
+  Requires: project:admin permission.
+  """
+  roleCreate(input: RoleCreateInput!): RoleCreatePayload!
+  """
+  Update role.
+  Requires: project:admin permission.
+  System roles cannot be modified.
+  """
+  roleUpdate(organizationId: ID!, roleId: ID!, operations: RoleUpdateInput!): RoleUpdatePayload!
+  """
+  Delete custom role.
+  Requires: project:admin permission.
+  System roles cannot be deleted.
+  Assigned users lose this role atomically when it is deleted.
+  """
+  roleDelete(organizationId: ID!, roleId: ID!): RoleDeletePayload!
+}
+
+# ---- Applications Namespace ----
+
+"""
+Application realm management queries.
+"""
+type ApplicationQuery {
+  """
+  Returns an application owned by the selected organization.
+  """
+  application(organizationId: ID!, id: ID!): Application
+
+  """
+  List applications owned by the selected organization.
+  """
+  applications(
+    organizationId: ID!
+    first: Int
+    after: String
+    last: Int
+    before: String
+    where: ApplicationWhereInput
+    orderBy: [ApplicationOrderByInput!]
+  ): ApplicationConnection!
+}
+
+"""
+Application realm management mutations.
+"""
+type ApplicationMutation {
+  """
+  Create an application realm.
+  """
+  applicationCreate(input: ApplicationCreateInput!): ApplicationCreatePayload!
+
+  """
+  Update application metadata.
+  """
+  applicationUpdate(
+    organizationId: ID!
+    applicationId: ID!
+    operations: ApplicationUpdateInput!
+  ): ApplicationUpdatePayload!
+
+  """
+  Safely validate a social provider configuration.
+  """
+  applicationAuthProviderValidate(
+    organizationId: ID!
+    applicationId: ID!
+    input: ApplicationAuthProviderValidateInput!
+  ): ApplicationAuthProviderValidationPayload!
+}
+
+# ============================================================================
+# QUERIES & MUTATIONS
+# ============================================================================
+
+type Query {
+  """
+  User management queries.
+  """
+  userQuery: UserQuery!
+
+  """
+  Organization queries namespace.
+  """
+  organizationQuery: OrganizationQuery!
+
+  """
+  Application realm management queries.
+  """
+  applicationQuery: ApplicationQuery!
+}
+
+type Mutation {
+  """
+  User management mutations.
+  """
+  userMutation: UserMutation!
+  """
+  Role management mutations.
+  """
+  roleMutation: RoleMutation!
+  """
+  Authentication mutations.
+  """
+  authMutation: AuthMutation!
+  """
+  Organization management mutations.
+  """
+  organizationMutation: OrganizationMutation!
+  """
+  Application realm management mutations.
+  """
+  applicationMutation: ApplicationMutation!
+}

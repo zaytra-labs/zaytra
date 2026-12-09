@@ -1,0 +1,103 @@
+extend schema
+  @link(
+    url: "https://specs.apollo.dev/federation/v2.7"
+    import: [
+      "@key"
+      "@requires"
+      "@provides"
+      "@external"
+      "@shareable"
+      "@override"
+      "@inaccessible"
+    ]
+  )
+
+scalar Upload
+
+extend type Query {
+  mediaQuery: MediaQuery!
+}
+
+extend type Mutation {
+  mediaMutation: MediaMutation!
+  profileAvatarUpload(input: FileUploadInput!): FileUploadPayload!
+}
+
+type MediaQuery {
+  fileUploadFromUrlJob(id: ID!): FileUploadFromUrlJob
+  """
+  Media delivery settings for the current project.
+  """
+  mediaSettings: MediaSettings
+
+  """
+  Resolve and inspect the CDN route for a current-project file.
+  """
+  cdnDeliveryPreview(
+    fileId: ID!
+    configurationId: ID
+    country: String
+    transform: ImageTransformInput
+  ): CdnDeliveryPreview!
+
+  """
+  Registered transform strategies and signing modes that can be selected in CDN configuration.
+  """
+  cdnAdapterCapabilities: CdnAdapterCapabilities!
+
+  """
+  Returns a file by ID.
+  """
+  file(
+    """
+    File ID.
+    """
+    id: ID!
+  ): File
+
+  """
+  Returns files owned by the selected project, with filtering, sorting, and cursor pagination. The
+  state argument controls whether active files, deleted files, or both are included. A project without
+  a media asset group returns an empty connection.
+  """
+  files(
+    first: Int
+    after: String
+    last: Int
+    before: String
+    """
+    Conditions used to select matching resources before pagination.
+    """
+    where: FileWhereInput
+    """
+    Sort criteria applied in the order provided.
+    """
+    orderBy: [FileOrderByInput!]
+    """
+    Select active media, trash, or both.
+    """
+    state: FileStateScope = ACTIVE
+  ): FileConnection!
+}
+
+type MediaMutation {
+  fileUploadFromUrl(input: FileUploadFromUrlInput!): FileUploadFromUrlPayload!
+  # Bucket mutations
+  bucketCreate(input: BucketCreateInput!): BucketCreatePayload!
+
+  # CDN configuration mutations
+  cdnConfigurationCreate(input: CdnConfigurationCreateInput!): CdnConfigurationCreatePayload!
+  cdnConfigurationUpdate(
+    cdnConfigurationId: ID!
+    operations: CdnConfigurationUpdateInput!
+  ): CdnConfigurationUpdatePayload!
+  cdnConfigurationDelete(cdnConfigurationId: ID!): CdnConfigurationDeletePayload!
+  cdnConfigurationTest(input: CdnConfigurationTestInput!): CdnConfigurationTestPayload!
+
+  # File mutations
+  fileUpload(input: FileUploadInput!): FileUploadPayload!
+  fileUploadPrivateEvidence(input: FileUploadInput!): PrivateEvidenceUploadPayload!
+  fileCreateExternal(input: FileCreateExternalInput!): FileCreateExternalPayload!
+  fileUpdate(fileId: ID!, operations: FileUpdateInput!): FileUpdatePayload!
+  fileDelete(fileId: ID!, permanent: Boolean! = false): FileDeletePayload!
+}

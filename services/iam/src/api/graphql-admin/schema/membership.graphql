@@ -1,0 +1,64 @@
+# ============================================================================
+# MEMBERSHIP TYPES (Domain-scoped access)
+# ============================================================================
+
+"""
+Member with role assignment.
+Used for both org-level (domain = "org") and project-level (domain = "project:uuid").
+"""
+type Member @key(fields: "id") {
+  """
+  Unique identifier.
+  """
+  id: ID!
+  """
+  User reference.
+  """
+  user: User!
+  """
+  Role name.
+  """
+  role: String!
+  """
+  Whether this member is the organization owner.
+  Owner bypasses all authorization checks within the organization.
+  Only applicable for org-level membership (domain = "org").
+  """
+  isOwner: Boolean!
+  """
+  When access was granted.
+  """
+  grantedAt: DateTime!
+  """
+  User who granted access.
+  """
+  grantedBy: User
+}
+
+"""
+Membership — universal container for members and roles.
+Used for both Organization and Project.
+Domain determines context: orgId for org-level, projectId for project-level.
+"""
+type Membership @key(fields: "domain organizationId") {
+  """
+  Domain identifier ("org" for organization, or "project:uuid").
+  """
+  domain: String!
+  """
+  Organization ID (required for casbin queries).
+  """
+  organizationId: ID!
+  """
+  All roles available in this organization.
+  """
+  roles: [Role!]!
+  """
+  All members with access to this domain.
+  """
+  members: [Member!]!
+  """
+  Available resources for role editor (org-level only).
+  """
+  availableResources: [ResourceDefinition!]
+}

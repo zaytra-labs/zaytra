@@ -1,0 +1,8 @@
+"""
+A generic user error type for mutation responses.
+"""
+type GenericUserError implements UserError @shareable {
+  message: String!
+  field: [String!]
+  code: String
+}

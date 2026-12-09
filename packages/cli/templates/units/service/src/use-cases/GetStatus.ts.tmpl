@@ -1,0 +1,10 @@
+import { UseCase } from "#service";
+
+/** Example service operation; readOnly does not open a transaction. */
+export class GetStatus extends UseCase<void, string> {
+  static readOnly = true;
+
+  async execute(): Promise<string> {
+    return "ok";
+  }
+}

@@ -1,0 +1,123 @@
+extend type Query {
+  """
+  Admin extensions available to the current user in the current project: UI of services for which
+  the user has all required permissions, and UI of Apps with an active installation in the project. Sorted
+  by `key`.
+  """
+  adminExtensions: [AdminExtension!]!
+}
+
+"""
+Owner of an admin extension.
+"""
+enum AdminExtensionOwnerKind {
+  SERVICE
+  APP
+}
+
+type AdminExtensionOwner {
+  kind: AdminExtensionOwnerKind!
+  """
+  Service or App code.
+  """
+  code: String!
+}
+
+"""
+Module Federation remote of the module. A `manifestUrl` of the form `local:<module>` means the module is embedded in the shell.
+"""
+type AdminExtensionRemote {
+  name: String!
+  manifestUrl: String!
+  """
+  SHA-256 of `mf-manifest.json` in hex; `local` for an embedded module.
+  """
+  contentHash: String!
+}
+
+type AdminExtensionIcon {
+  url: String!
+  alt: String!
+}
+
+type AdminExtensionPage {
+  """
+  Exposed module of the page, for example `./page`.
+  """
+  module: String!
+  defaultPath: String
+}
+
+type AdminExtensionNavigationItem {
+  id: String!
+  label: String!
+  """
+  Path inside the extension page; an empty string is the page root.
+  """
+  path: String!
+  order: Int!
+  """
+  Project sidebar group: `system` (the System group) or a custom kebab-case domain.
+  """
+  domain: String!
+}
+
+type AdminExtensionModal {
+  id: String!
+  module: String!
+  requiredScopes: [String!]!
+}
+
+type AdminExtensionSlot {
+  id: String!
+  """
+  Shell slot, for example `project.settings.tabs`.
+  """
+  slot: String!
+  module: String!
+  label: String
+  order: Int!
+  requiredScopes: [String!]!
+  providerCodes: [String!]!
+}
+
+"""
+Admin extension descriptor: the module, its remote and what is available to the current user.
+"""
+type AdminExtension {
+  """
+  Unique key: `service:<module>` or `app:<code>`.
+  """
+  key: String!
+  owner: AdminExtensionOwner!
+  """
+  Module name; for an App it equals the App code. URL segment of the extension page.
+  """
+  module: String!
+  """
+  App installation in the project; absent for service extensions.
+  """
+  installationId: ID
+  displayName: String!
+  description: String!
+  icon: AdminExtensionIcon
+  """
+  For an App, the installed version; for a built service module, the `contentHash` prefix; for one embedded
+  in the shell, `local`.
+  """
+  version: String!
+  sdkVersionRange: String!
+  remote: AdminExtensionRemote!
+  """
+  Message catalog languages of the remote; empty for modules embedded in the shell.
+  """
+  locales: [String!]!
+  page: AdminExtensionPage
+  navigation: [AdminExtensionNavigationItem!]!
+  modals: [AdminExtensionModal!]!
+  slots: [AdminExtensionSlot!]!
+  """
+  Scopes granted to the App installation; empty for service extensions.
+  """
+  grantedScopes: [String!]!
+}

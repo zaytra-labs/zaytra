@@ -1,0 +1,18 @@
+mutation SignUp($input: UserSignUpInput!) {
+  authMutation {
+    signUp(input: $input) {
+      user {
+        id
+        email
+      }
+      token {
+        accessToken
+      }
+      userErrors {
+        code
+        field
+        message
+      }
+    }
+  }
+}

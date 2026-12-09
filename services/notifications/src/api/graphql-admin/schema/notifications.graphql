@@ -1,0 +1,277 @@
+extend schema
+  @link(
+    url: "https://specs.apollo.dev/federation/v2.7"
+    import: ["@key", "@shareable", "@inaccessible"]
+  )
+
+type Query {
+  notificationsQuery: NotificationsQuery!
+}
+
+type Mutation {
+  notificationsMutation: NotificationsMutation!
+}
+
+type NotificationsQuery {
+  definitions: [NotificationDefinition!]!
+  channelSettings(key: String!): [NotificationChannelSetting!]!
+  template(
+    key: String!
+    channel: NotificationChannel!
+    locale: LocaleCode!
+  ): NotificationEffectiveTemplate!
+  staffRecipients: [StaffNotificationRecipient!]!
+}
+
+type NotificationsMutation {
+  notificationConfigurationUpdate(
+    operations: NotificationConfigurationUpdateInput!
+  ): NotificationConfigurationUpdatePayload!
+  notificationPreview(input: NotificationPreviewInput!): NotificationPreviewPayload!
+  notificationSendTest(input: NotificationTestMessageInput!): NotificationSendTestPayload!
+}
+
+type GenericUserError implements UserError @shareable {
+  message: String!
+  field: [String!]
+  code: String
+}
+
+enum NotificationChannel {
+  EMAIL
+  SMS
+}
+
+enum NotificationAudience {
+  USER
+  STAFF
+}
+
+type NotificationDefinition {
+  key: String!
+  title: String!
+  audience: NotificationAudience!
+  optional: Boolean!
+  enabled: Boolean!
+  allowedChannels: [NotificationChannel!]!
+  defaultChannels: [NotificationChannel!]!
+  activeChannels: [NotificationChannel!]!
+  variables: [NotificationTemplateVariable!]!
+}
+
+type NotificationTemplateVariable {
+  path: String!
+  type: String!
+  required: Boolean!
+  description: String!
+  children: [NotificationTemplateVariable!]
+}
+
+type NotificationDefinitionSetting {
+  definitionKey: String!
+  enabled: Boolean!
+  updatedAt: DateTime!
+}
+
+input NotificationDefinitionSetEnabledInput {
+  key: String!
+  enabled: Boolean!
+}
+
+input NotificationConfigurationUpdateInput {
+  definitions: [NotificationDefinitionOperationInput!]
+  channels: [NotificationChannelOperationInput!]
+  templates: [NotificationTemplateOperationInput!]
+  staffRecipients: [StaffNotificationRecipientOperationInput!]
+}
+
+input NotificationDefinitionOperationInput {
+  key: String!
+  enabled: Boolean!
+}
+
+input NotificationChannelOperationInput {
+  values: NotificationChannelSettingInput!
+}
+
+input NotificationTemplateOperationInput {
+  values: NotificationTemplateUpdateInput!
+}
+
+enum StaffNotificationRecipientOperationAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+input StaffNotificationRecipientOperationInput {
+  action: StaffNotificationRecipientOperationAction!
+  recipientId: ID
+  values: StaffNotificationRecipientInput
+}
+
+enum NotificationConfigurationOperationType {
+  DEFINITION
+  CHANNEL
+  TEMPLATE
+  STAFF_RECIPIENT
+}
+
+type NotificationConfigurationOperationResult {
+  type: NotificationConfigurationOperationType!
+  applied: Boolean!
+  entityId: ID
+  definitionSetting: NotificationDefinitionSetting
+  channelSetting: NotificationChannelSetting
+  template: NotificationEffectiveTemplate
+  staffRecipient: StaffNotificationRecipient
+  errors: [GenericUserError!]!
+}
+
+type NotificationConfigurationUpdatePayload {
+  operationResults: [NotificationConfigurationOperationResult!]!
+  userErrors: [GenericUserError!]!
+}
+
+type NotificationDefinitionSetEnabledPayload {
+  setting: NotificationDefinitionSetting
+  userErrors: [GenericUserError!]!
+}
+
+input NotificationChannelSettingInput {
+  key: String!
+  channel: NotificationChannel!
+  enabled: Boolean!
+  senderName: String
+  senderEmail: String
+  replyTo: String
+}
+
+type NotificationChannelSetEnabledPayload {
+  setting: NotificationChannelSetting
+  userErrors: [GenericUserError!]!
+}
+
+type NotificationChannelSetting {
+  definitionKey: String!
+  channel: NotificationChannel!
+  enabled: Boolean!
+  senderName: String
+  senderEmail: String
+  replyTo: String
+  updatedAt: DateTime
+}
+
+input NotificationTemplateUpdateInput {
+  key: String!
+  channel: NotificationChannel!
+  locale: LocaleCode!
+  subjectTemplate: String
+  bodyTemplate: String!
+  plainTextTemplate: String
+}
+
+type NotificationTemplateUpdatePayload {
+  template: NotificationEffectiveTemplate
+  userErrors: [GenericUserError!]!
+}
+
+type NotificationEffectiveTemplate {
+  key: String!
+  channel: NotificationChannel!
+  locale: LocaleCode!
+  source: String!
+  subjectTemplate: String
+  bodyTemplate: String!
+  plainTextTemplate: String
+  revisionId: ID
+  revision: Int
+  sourceVersion: String
+}
+
+input NotificationPreviewInput {
+  key: String!
+  channel: NotificationChannel!
+  locale: LocaleCode
+  subjectTemplate: String
+  bodyTemplate: String
+  plainTextTemplate: String
+}
+
+type NotificationPreviewPayload {
+  preview: NotificationPreview
+  userErrors: [GenericUserError!]!
+}
+
+type NotificationPreview {
+  subject: String
+  html: String
+  text: String!
+  locale: LocaleCode!
+  warnings: [String!]!
+  sms: NotificationSmsMetrics
+}
+
+type NotificationSmsMetrics {
+  encoding: String!
+  segmentCount: Int!
+  length: Int!
+}
+
+input StaffNotificationRecipientInput {
+  userId: ID
+  name: String!
+  email: String!
+  locale: LocaleCode!
+  timezone: String!
+  enabled: Boolean!
+  eventKeys: [String!]!
+}
+
+input StaffRecipientDeleteInput {
+  id: ID!
+}
+
+type StaffRecipientUpsertPayload {
+  recipient: StaffNotificationRecipient
+  userErrors: [GenericUserError!]!
+}
+
+type StaffRecipientDeletePayload {
+  deletedStaffRecipientId: ID
+  userErrors: [GenericUserError!]!
+}
+
+type StaffNotificationRecipient {
+  id: ID!
+  userId: ID
+  name: String!
+  email: String!
+  locale: LocaleCode!
+  timezone: String!
+  enabled: Boolean!
+  eventKeys: [String!]!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+}
+
+type NotificationSendTestPayload {
+  workflow: NotificationWorkflowPayload
+  userErrors: [GenericUserError!]!
+}
+
+input NotificationTestMessageInput {
+  channel: NotificationChannel!
+  key: String!
+  recipientId: ID
+  userId: ID
+  email: String
+  phone: String
+  name: String
+  locale: LocaleCode
+}
+
+type NotificationWorkflowPayload {
+  workflowId: String!
+  accepted: Boolean!
+}

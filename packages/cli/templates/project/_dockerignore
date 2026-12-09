@@ -1,0 +1,5 @@
+node_modules
+.zaytra
+.data
+.env
+.git

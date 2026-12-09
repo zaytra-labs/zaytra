@@ -1,0 +1,37 @@
+"""
+Locale configuration for the project.
+"""
+type Locale {
+  """
+  BCP 47 locale code.
+  """
+  code: LocaleCode!
+  """
+  Display name of the locale.
+  """
+  name: String!
+  """
+  Whether this locale is currently active for the project.
+  """
+  isActive: Boolean!
+}
+
+"""
+Operation on a locale owned by the project. The order of items in this list is
+preserved by projectUpdate.
+"""
+input ProjectLocaleOperationInput {
+  action: ProjectLocaleOperationAction!
+  code: LocaleCode!
+  """
+  Required for CREATE and SET_ACTIVE; ignored by DELETE and SET_DEFAULT.
+  """
+  isActive: Boolean
+}
+
+enum ProjectLocaleOperationAction {
+  CREATE
+  DELETE
+  SET_DEFAULT
+  SET_ACTIVE
+}

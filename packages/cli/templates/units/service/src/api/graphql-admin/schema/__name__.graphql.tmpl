@@ -1,0 +1,15 @@
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.7", import: ["@key", "@shareable"])
+
+type Query {
+  {{nameCamel}}Query: {{Name}}Query!
+}
+
+"""
+Admin API of the {{name}} service in the context of the current project.
+"""
+type {{Name}}Query {
+  """
+  Service availability check.
+  """
+  status: String!
+}

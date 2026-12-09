@@ -1,0 +1,25 @@
+{
+  "name": "@zaytra/federation",
+  "version": "0.1.0",
+  "private": true,
+  "description": "GraphQL Federation gateway (Hive)",
+  "type": "module",
+  "dependencies": {
+    "@graphql-hive/gateway": "^3.0.1",
+    "@graphql-hive/gateway-runtime": "^3.0.1",
+    "@zaytra/cache": "*",
+    "@zaytra/observability": "workspace:*",
+    "@zaytra/rbac": "workspace:*",
+    "@zaytra/request-context": "workspace:*",
+    "@zaytra/service-config": "0.0.1",
+    "graphql": "^16.9.0",
+    "jose": "^6.1.3"
+  },
+  "devDependencies": {
+    "tsx": "^4.20.6",
+    "typescript": "^5.5.4"
+  },
+  "scripts": {
+    "test": "tsx --conditions=zaytra-source --test *.test.ts"
+  }
+}

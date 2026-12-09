@@ -1,0 +1,21 @@
+{
+  "name": "@zaytra/app-test-twilio",
+  "version": "0.0.1",
+  "private": true,
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js",
+      "source": "./src/index.ts"
+    }
+  },
+  "dependencies": {
+    "@zaytra/app-sdk": "workspace:*",
+    "@zaytra/broker-contracts": "workspace:*"
+  },
+  "devDependencies": {
+    "@types/node": "^22.12.0",
+    "typescript": "^5.5.4"
+  }
+}

@@ -1,0 +1,92 @@
+name: Release
+
+# Publishes `zaytra` and `@zaytra/cli` under a single version. The version and the CHANGELOG.md
+# section are prepared by `yarn workspace zaytra release version <x.y.z>` in a separate PR; the
+# workflow is run manually on the commit with that version.
+#
+# The registry is set by the repository variable `ZAYTRA_REGISTRY_URL` (GitHub Packages by default)
+# and the `NPM_TOKEN` secret (GITHUB_TOKEN is enough for GitHub Packages). GitHub Packages
+# accepts only packages under the repository owner's scope, so the names `zaytra` and
+# `@zaytra/cli` are published to a registry where that scope belongs to the project (npmjs.com or
+# a self-hosted registry).
+on:
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Build and check the tarballs without publishing or tagging
+        type: boolean
+        default: true
+
+permissions:
+  contents: write
+  packages: write
+
+concurrency:
+  group: release
+  cancel-in-progress: false
+
+jobs:
+  publish:
+    name: Publish packages
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    env:
+      REGISTRY_URL: ${{ vars.ZAYTRA_REGISTRY_URL || 'https://npm.pkg.github.com' }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          registry-url: ${{ env.REGISTRY_URL }}
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Install
+        run: |
+          yarn install --immutable
+          yarn --cwd admin install --immutable
+
+      - name: Check version and changelog
+        id: release
+        run: |
+          yarn workspace zaytra release check | tee -a "$GITHUB_OUTPUT"
+          version="$(grep '^version=' "$GITHUB_OUTPUT" | tail -1 | cut -d= -f2)"
+          if git ls-remote --exit-code --tags origin "refs/tags/v${version}" >/dev/null; then
+            echo "Tag v${version} already exists"
+            exit 1
+          fi
+
+      - name: Build packages
+        run: |
+          yarn zaytra build --no-typecheck --no-prettier --no-eslint
+          yarn workspace zaytra build
+          yarn workspace @zaytra/cli build
+
+      - name: Pack
+        run: |
+          pack="$RUNNER_TEMP/pack"
+          mkdir -p "$pack"
+          npm pack ./packages/zaytra --pack-destination "$pack"
+          mv "$pack"/zaytra-[0-9]*.tgz "$pack/zaytra.tgz"
+          # yarn pack replaces `workspace:` ranges with the package versions.
+          yarn workspace @zaytra/cli pack --out "$pack/zaytra-cli.tgz"
+
+      - name: Publish
+        if: ${{ !inputs.dry-run }}
+        env:
+          NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN || github.token }}
+          TAG: ${{ steps.release.outputs.tag }}
+        run: |
+          for tarball in zaytra.tgz zaytra-cli.tgz; do
+            npm publish "$RUNNER_TEMP/pack/$tarball" --tag "$TAG" --registry "$REGISTRY_URL"
+          done
+
+      - name: Tag
+        if: ${{ !inputs.dry-run }}
+        env:
+          VERSION: ${{ steps.release.outputs.version }}
+        run: |
+          git tag "v${VERSION}"
+          git push origin "v${VERSION}"

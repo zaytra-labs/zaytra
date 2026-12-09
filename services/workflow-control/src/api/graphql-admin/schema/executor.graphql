@@ -1,0 +1,35 @@
+enum DbosExecutorState {
+  CONNECTED
+  DISCONNECTED
+  DEAD
+  RETIRED
+}
+
+"""
+One immutable incarnation of a DBOS executor process.
+"""
+type DbosExecutor implements Node @key(fields: "id") {
+  id: ID!
+  application: DbosApplication!
+  executorId: String!
+  applicationVersion: String!
+  runtime: String!
+  instance: String!
+  state: DbosExecutorState!
+  capabilities: JSON!
+  registeredAt: DateTime!
+  lastHeartbeatAt: DateTime!
+  disconnectedAt: DateTime
+  retiredAt: DateTime
+}
+
+type DbosExecutorConnection {
+  edges: [DbosExecutorEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type DbosExecutorEdge {
+  cursor: String!
+  node: DbosExecutor!
+}

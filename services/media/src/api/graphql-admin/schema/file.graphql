@@ -1,0 +1,584 @@
+# ---- File Connection Types ----
+
+"""
+A connection to a list of File items.
+"""
+type FileConnection {
+  """
+  Edges in the returned page, each containing a resource and its pagination cursor.
+  """
+  edges: [FileEdge!]!
+
+  """
+  Page boundaries and availability of adjacent pages. Use the returned cursors with the pagination
+  arguments.
+  """
+  pageInfo: PageInfo!
+
+  """
+  The total number of files.
+  """
+  totalCount: Int!
+}
+
+"""
+An edge in a File connection.
+"""
+type FileEdge {
+  """
+  The resource associated with this edge.
+  """
+  node: File!
+
+  """
+  Opaque cursor identifying this position in the connection. Pass it as after or before to request
+  an adjacent page.
+  """
+  cursor: String!
+}
+
+# ---- File Types ----
+
+"""
+Provider type for files.
+"""
+enum FileProvider {
+  """
+  File stored in S3
+  """
+  S3
+  """
+  YouTube video
+  """
+  YOUTUBE
+  """
+  Vimeo video
+  """
+  VIMEO
+  """
+  External URL
+  """
+  URL
+  """
+  Local file storage
+  """
+  LOCAL
+}
+
+enum MediaType {
+  IMAGE
+  VIDEO
+  EXTERNAL_VIDEO
+  MODEL_3D
+  GENERIC_FILE
+}
+
+enum MediaProcessingStatus {
+  PENDING
+  PROCESSING
+  READY
+  FAILED
+}
+
+enum FileStateScope {
+  ACTIVE
+  DELETED
+  ALL
+}
+
+"""
+How the image is resized to fit the requested box.
+"""
+enum ImageFitMode {
+  COVER
+  CONTAIN
+  FILL
+  INSIDE
+  OUTSIDE
+}
+
+"""
+Anchor used when the selected fit mode crops or pads the image.
+"""
+enum ImageGravity {
+  CENTER
+  TOP
+  BOTTOM
+  LEFT
+  RIGHT
+  TOP_LEFT
+  TOP_RIGHT
+  BOTTOM_LEFT
+  BOTTOM_RIGHT
+  AUTO
+}
+
+enum ImageContentType {
+  JPG
+  PNG
+  WEBP
+  AVIF
+}
+
+input ImageTransformInput {
+  fit: ImageFitMode
+  gravity: ImageGravity
+  maxHeight: Int
+  maxWidth: Int
+  preferredContentType: ImageContentType
+  scale: Int = 1
+
+  """
+  Output quality, 1-100. Bounded by the selected CdnConfiguration's minQuality/maxQuality when configured.
+  """
+  quality: Int
+}
+
+"""
+Image/video dimensions.
+"""
+type MediaDimensions {
+  """
+  Width in pixels.
+  """
+  width: Int!
+
+  """
+  Height in pixels.
+  """
+  height: Int!
+}
+
+"""
+S3-specific file data.
+"""
+type S3ObjectData {
+  """
+  The bucket ID where this file is stored.
+  """
+  bucketId: ID!
+
+  """
+  S3 object key (path within bucket).
+  """
+  objectKey: String!
+
+  """
+  ETag from S3.
+  """
+  etag: String
+
+  """
+  Storage class (STANDARD, GLACIER, etc).
+  """
+  storageClass: String!
+}
+
+"""
+External media data (YouTube, Vimeo, etc).
+"""
+type ExternalMediaData {
+  """
+  External ID (YouTube video ID, Vimeo ID, etc).
+  """
+  externalId: String!
+
+  """
+  Provider-specific metadata.
+  """
+  providerMeta: JSON
+}
+
+"""
+A file represents a stored media asset.
+"""
+type File implements Node @key(fields: "id") {
+  """
+  The globally unique ID of the file.
+  """
+  id: ID!
+
+  """
+  Storage or external-media provider responsible for this file, as identified by FileProvider.
+  """
+  provider: FileProvider!
+
+  """
+  URL for accessing the file, resolved using the applicable CDN configuration and requested image
+  transform and country.
+  """
+  url(transform: ImageTransformInput, country: String): String!
+
+  """
+  Canonical provider URL before CDN routing and transforms.
+  """
+  originUrl: String!
+
+  """
+  Media type of the file content, such as image/jpeg or application/pdf; null when unknown.
+  """
+  mimeType: String
+
+  """
+  File extension.
+  """
+  ext: String
+
+  """
+  Size in bytes (0 for external providers).
+  """
+  sizeBytes: BigInt!
+
+  """
+  Original filename supplied during upload, when available.
+  """
+  originalName: String
+
+  """
+  Image/video dimensions (null if not applicable).
+  """
+  dimensions: MediaDimensions
+
+  """
+  Duration in milliseconds (for video/audio).
+  """
+  durationMs: Int
+
+  """
+  Alt text for accessibility.
+  """
+  altText: String
+
+  mediaType: MediaType!
+
+  previewFile: File
+
+  thumbhash: String
+
+  processingStatus: MediaProcessingStatus!
+
+  processingError: String
+
+  processedAt: DateTime
+
+  sources: [MediaSource!]!
+
+  """
+  Source URL (for files uploaded from URL).
+  """
+  sourceUrl: String
+
+  """
+  Whether the file has been processed.
+  """
+  isProcessed: Boolean!
+
+  """
+  Additional metadata.
+  """
+  meta: JSON
+
+  """
+  The date and time when the file was created.
+  """
+  createdAt: DateTime!
+
+  """
+  The date and time when the file was last updated.
+  """
+  updatedAt: DateTime!
+
+  """
+  The date and time when the file was deleted (soft delete).
+  """
+  deletedAt: DateTime
+
+  """
+  Current deletion state (ACTIVE, SOFT_DELETED, DELETING).
+  """
+  deletionState: String!
+
+  """
+  Deletion error code, if any.
+  """
+  deletionErrorCode: String
+
+  """
+  Last deletion error details.
+  """
+  lastDeletionError: String
+
+  """
+  The date and time when the last deletion error occurred.
+  """
+  failedAt: DateTime
+
+  """
+  S3-specific data (only for S3 provider).
+  """
+  s3Data: S3ObjectData
+
+  """
+  External media data (for YouTube, Vimeo, etc).
+  """
+  externalData: ExternalMediaData
+
+  """
+  Usage summary for this file.
+  """
+  usage: FileUsageSummary!
+}
+
+# ---- File Usage Types ----
+
+type FileUsageCount {
+  """
+  Entity type (user, organization, project, etc).
+  """
+  entityType: String!
+
+  """
+  Number of unique entities referencing the file.
+  """
+  count: Int!
+}
+
+type FileUsageSummary {
+  """
+  Total number of unique entities referencing the file.
+  """
+  totalCount: Int!
+
+  """
+  Usage breakdown by entity type.
+  """
+  byEntity: [FileUsageCount!]!
+
+  """
+  Whether the file is active (not soft-deleted).
+  """
+  fileActive: Boolean!
+}
+
+# ---- File Mutation Inputs ----
+
+"""
+Binary file upload input.
+"""
+input FileUploadInput {
+  """
+  The binary file to upload.
+  """
+  file: Upload!
+
+  """
+  Optional accessible alternative text.
+  """
+  altText: String
+}
+
+"""
+Binary file upload result.
+"""
+type FileUploadPayload {
+  file: File
+  userErrors: [GenericUserError!]!
+}
+
+type PrivateEvidenceUploadPayload {
+  fileId: ID
+  userErrors: [GenericUserError!]!
+}
+
+"""
+Input for creating an external media file (YouTube, Vimeo, etc).
+Project context is determined from x-project-name header.
+"""
+input FileCreateExternalInput {
+  """
+  Provider type.
+  """
+  provider: FileProvider!
+
+  """
+  External ID (YouTube video ID, Vimeo ID, etc).
+  """
+  externalId: String!
+
+  """
+  Public URL to access the media.
+  """
+  url: String!
+
+  """
+  Thumbnail URL.
+  """
+  thumbnailUrl: String
+
+  """
+  Title/name of the media.
+  """
+  originalName: String
+
+  """
+  Image width in pixels.
+  """
+  width: Int
+
+  """
+  Image height in pixels.
+  """
+  height: Int
+
+  """
+  Duration in milliseconds.
+  """
+  durationMs: Int
+
+  """
+  Alt text for accessibility.
+  """
+  altText: String
+
+  """
+  Provider-specific metadata.
+  """
+  providerMeta: JSON
+}
+
+"""
+Payload for external file creation.
+"""
+type FileCreateExternalPayload {
+  """
+  The created file.
+  """
+  file: File
+
+  """
+  Validation and business errors reported by the mutation. An empty list indicates that no such
+  errors were reported.
+  """
+  userErrors: [GenericUserError!]!
+}
+
+"""
+Input for updating a file.
+"""
+input FileUpdateInput {
+  fields: FileFieldsUpdateInput
+  lifecycle: FileLifecycleOperationInput
+  sources: [MediaSourceOperationInput!]
+}
+
+input FileFieldsUpdateInput {
+  """
+  Alt text for accessibility.
+  """
+  altText: String
+
+  """
+  Original name.
+  """
+  originalName: String
+
+  """
+  Additional metadata.
+  """
+  meta: JSON
+
+  mediaType: MediaType
+
+  previewFileId: ID
+
+  thumbhash: String
+
+  processingStatus: MediaProcessingStatus
+
+  processingError: String
+}
+
+enum FileLifecycleAction {
+  RESTORE
+  CLEAR_ERROR
+}
+
+input FileLifecycleOperationInput {
+  action: FileLifecycleAction!
+}
+
+enum MediaSourceOperationAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+input MediaSourceOperationInput {
+  action: MediaSourceOperationAction!
+  sourceFileId: ID!
+  values: MediaSourceValuesInput
+}
+
+enum FileOperationType {
+  FIELDS
+  LIFECYCLE
+  SOURCE
+}
+
+type FileOperationResult {
+  type: FileOperationType!
+  applied: Boolean!
+  entityId: ID
+  source: MediaSource
+  errors: [GenericUserError!]!
+}
+
+"""
+Payload for file update.
+"""
+type FileUpdatePayload {
+  """
+  The updated file.
+  """
+  file: File
+
+  operationResults: [FileOperationResult!]!
+
+  """
+  Validation and business errors reported by the mutation. An empty list indicates that no such
+  errors were reported.
+  """
+  userErrors: [GenericUserError!]!
+}
+
+"""
+Payload for file deletion.
+"""
+type FileDeletePayload {
+  """
+  The ID of the deleted file.
+  """
+  deletedFileId: ID
+
+  """
+  Validation and business errors reported by the mutation. An empty list indicates that no such
+  errors were reported.
+  """
+  userErrors: [GenericUserError!]!
+}
+
+# ---- Prepared video/3D sources ----
+
+type MediaSource {
+  sourceFile: File!
+  kind: String!
+  format: String!
+  sortOrder: Int!
+  createdAt: DateTime!
+}
+
+input MediaSourceValuesInput {
+  kind: String
+  format: String
+  sortOrder: Int
+}

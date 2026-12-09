@@ -1,0 +1,89 @@
+{
+  "name": "@zaytra/graphql-resolver",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "description": "Recursive data resolution library similar to GraphQL, using classes as types with resolvers",
+  "main": "dist/index.js",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./graphql": {
+      "types": "./dist/utils/graphqlArgsParser.d.ts",
+      "import": "./dist/utils/graphqlArgsParser.js"
+    },
+    "./middleware": {
+      "types": "./dist/middleware/index.d.ts",
+      "import": "./dist/middleware/index.js"
+    },
+    "./middleware/authorization": {
+      "types": "./dist/middleware/authorization/index.d.ts",
+      "import": "./dist/middleware/authorization/index.js"
+    }
+  },
+  "typesVersions": {
+    "*": {
+      "graphql": [
+        "./dist/utils/graphqlArgsParser.d.ts"
+      ],
+      "middleware": [
+        "./dist/middleware/index.d.ts"
+      ],
+      "middleware/authorization": [
+        "./dist/middleware/authorization/index.d.ts"
+      ]
+    }
+  },
+  "files": [
+    "dist"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc",
+    "dev": "tsc -p tsconfig.json --watch",
+    "clean": "rm -rf dist",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "keywords": [
+    "graphql-resolver",
+    "graphql",
+    "resolver",
+    "typescript",
+    "dataloader"
+  ],
+  "author": "Zaytra.io",
+  "license": "Apache-2.0",
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "peerDependencies": {
+    "graphql": "^16.0.0",
+    "graphql-parse-resolve-info": "^4.0.0"
+  },
+  "peerDependenciesMeta": {
+    "graphql": {
+      "optional": true
+    },
+    "graphql-parse-resolve-info": {
+      "optional": true
+    }
+  },
+  "dependencies": {
+    "@zaytra/cache": "*",
+    "@zaytra/rbac": "*",
+    "dataloader": "^2.2.3"
+  },
+  "devDependencies": {
+    "@types/node": "^22.12.0",
+    "graphql": "^16.9.0",
+    "graphql-parse-resolve-info": "^4.14.0",
+    "typescript": "^5.4.5",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

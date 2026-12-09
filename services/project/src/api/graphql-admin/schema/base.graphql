@@ -1,0 +1,79 @@
+extend schema
+  @link(
+    url: "https://specs.apollo.dev/federation/v2.7"
+    import: [
+      "@key"
+      "@requires"
+      "@provides"
+      "@external"
+      "@shareable"
+      "@override"
+      "@inaccessible"
+    ]
+  )
+
+extend type Query {
+  """
+  Project-related queries.
+  """
+  projectQuery: ProjectQuery!
+}
+
+extend type Mutation {
+  """
+  Project-related mutations.
+  """
+  projectMutation: ProjectMutation!
+}
+
+"""
+Queries for project management.
+"""
+type ProjectQuery {
+  """
+  Returns all projects accessible to the current user in the organization.
+  """
+  projects(
+    """
+    Organization ID to list projects from.
+    """
+    organizationId: ID!
+    first: Int
+    after: String
+    last: Int
+    before: String
+  ): ProjectConnection!
+
+  """
+  Returns the current project from context.
+  """
+  currentProject: Project
+}
+
+"""
+Mutations for project management.
+"""
+type ProjectMutation {
+  # Project mutations
+  """
+  Create a new project.
+  """
+  projectCreate(input: ProjectCreateInput!): ProjectCreatePayload!
+  """
+  Unified project update composed from independent settings operations.
+  """
+  projectUpdate(
+    """
+    The project ID to update.
+    """
+    projectId: ID!
+    """
+    Project settings operations to apply.
+    """
+    operations: ProjectUpdateInput!
+  ): ProjectUpdatePayload!
+  """
+  Delete a project.
+  """
+  projectDelete(projectId: ID!): ProjectDeletePayload!
+}

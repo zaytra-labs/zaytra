@@ -1,0 +1,21 @@
+mutation ApplicationCreate($input: ApplicationCreateInput!) {
+  applicationMutation {
+    applicationCreate(input: $input) {
+      application {
+        id
+        name
+        auth {
+          realmEnabled
+          protocolUrls {
+            issuer
+          }
+        }
+      }
+      userErrors {
+        code
+        field
+        message
+      }
+    }
+  }
+}

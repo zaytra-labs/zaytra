@@ -1,0 +1,92 @@
+extend schema
+  @link(
+    url: "https://specs.apollo.dev/federation/v2.7"
+    import: [
+      "@key"
+      "@requires"
+      "@provides"
+      "@external"
+      "@shareable"
+      "@override"
+      "@inaccessible"
+    ]
+  )
+
+extend type Query {
+  """
+  Apps control-plane queries for the current project.
+  """
+  appsQuery: AppsQuery!
+}
+
+extend type Mutation {
+  """
+  Apps control-plane mutations for the current project.
+  """
+  appsMutation: AppsMutation!
+}
+
+type AppsQuery {
+  """
+  Returns a bundled App definition by its stable code.
+  """
+  appDefinition(code: String!): AppDefinition
+
+  """
+  List bundled Apps and their installation state for the current project.
+  """
+  apps(
+    first: Int
+    after: String
+    last: Int
+    before: String
+    where: AppWhereInput
+    orderBy: [AppOrderByInput!]
+  ): AppConnection!
+
+  """
+  Returns an App installation by its global ID.
+  """
+  appInstallation(id: ID!): AppInstallation
+
+  """
+  Returns a lifecycle operation by its global ID.
+  """
+  appLifecycleOperation(id: ID!): AppLifecycleOperation
+}
+
+type AppsMutation {
+  """
+  Re-checks the current application configuration without creating a domain account.
+  """
+  appInstallationCheckReadiness(
+    appInstallationId: ID!
+    capability: String
+  ): AppInstallationCheckReadinessPayload!
+
+  """
+  Create an App installation in the current project.
+  """
+  appInstallationCreate(input: AppInstallationCreateInput!): AppInstallationCreatePayload!
+
+  """
+  Apply an ordered set of operations to an existing App installation.
+  """
+  appInstallationUpdate(
+    appInstallationId: ID!
+    operations: AppInstallationUpdateInput!
+  ): AppInstallationUpdatePayload!
+
+  """
+  Delete an App installation from the current project.
+
+  The current domain implementation may perform this as a soft delete, but it remains a distinct
+  aggregate delete command and is not an AppInstallationUpdate operation.
+  """
+  appInstallationDelete(appInstallationId: ID!): AppInstallationDeletePayload!
+}
+
+type AppInstallationCheckReadinessPayload {
+  readiness: AppCapabilityReadiness
+  userErrors: [GenericUserError!]!
+}

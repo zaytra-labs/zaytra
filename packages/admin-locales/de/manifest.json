@@ -1,0 +1,16 @@
+{
+  "locale": "de",
+  "name": "Deutsch",
+  "direction": "ltr",
+  "scopes": [
+    "app:zaytra-smtp",
+    "apps",
+    "auth",
+    "core",
+    "media",
+    "navigation",
+    "profile",
+    "system",
+    "workspace"
+  ]
+}

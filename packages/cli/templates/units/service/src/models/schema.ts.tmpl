@@ -1,0 +1,4 @@
+import { pgSchema } from "drizzle-orm/pg-core";
+
+/** The service DB schema matches its migrations schema: the service name with `_` instead of `-`. */
+export const {{nameCamel}}Schema = pgSchema("{{name_}}");

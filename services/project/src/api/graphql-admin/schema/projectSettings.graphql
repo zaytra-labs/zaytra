@@ -1,0 +1,106 @@
+extend type File @key(fields: "id", resolvable: false) {
+  id: ID!
+}
+
+type ProjectContactDetails {
+  name: String!
+  slug: String!
+  email: Email
+  phoneNumbers: [String!]!
+}
+
+type ProjectAddress {
+  companyName: String
+  countryCode: String!
+  addressLine1: String
+  addressLine2: String
+  city: String
+  administrativeArea: String
+  postalCode: String
+}
+
+type ProjectSocialLink {
+  platform: String!
+  url: String!
+}
+
+type ProjectBrand {
+  defaultLogo: File
+  squareLogo: File
+  coverImage: File
+  primaryColor: String!
+  secondaryColor: String!
+  slogan: String
+  shortDescription: String
+  socialLinks: [ProjectSocialLink!]!
+}
+
+type ProjectDefaults {
+  timezone: String!
+}
+
+input ProjectContactDetailsUpdateInput {
+  name: String!
+  slug: String!
+  email: Email
+  phoneNumbers: [String!]!
+}
+
+input ProjectAddressUpdateInput {
+  companyName: String
+  countryCode: String!
+  addressLine1: String
+  addressLine2: String
+  city: String
+  administrativeArea: String
+  postalCode: String
+}
+
+input ProjectSocialLinkInput {
+  platform: String!
+  url: String!
+}
+
+input ProjectBrandUpdateInput {
+  defaultLogoId: ID
+  squareLogoId: ID
+  coverImageId: ID
+  primaryColor: String!
+  secondaryColor: String!
+  slogan: String
+  shortDescription: String
+  socialLinks: [ProjectSocialLinkInput!]!
+}
+
+input ProjectDefaultsUpdateInput {
+  timezone: String!
+}
+
+"""
+Independent sections accepted by the unified project update mutation.
+"""
+input ProjectUpdateInput {
+  contactDetails: ProjectContactDetailsUpdateInput
+  address: ProjectAddressUpdateInput
+  brand: ProjectBrandUpdateInput
+  defaults: ProjectDefaultsUpdateInput
+  locales: [ProjectLocaleOperationInput!]
+}
+
+enum ProjectUpdateOperationType {
+  CONTACT_DETAILS_UPDATE
+  ADDRESS_UPDATE
+  BRAND_UPDATE
+  DEFAULTS_UPDATE
+  LOCALE
+}
+
+type ProjectUpdateOperationResult {
+  type: ProjectUpdateOperationType!
+  applied: Boolean!
+  """
+  Global ID of the affected owned entity when the operation addresses one.
+  """
+  entityId: ID
+  errors: [GenericUserError!]!
+}

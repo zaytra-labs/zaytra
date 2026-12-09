@@ -1,0 +1,8 @@
+query Current {
+  userQuery {
+    current {
+      id
+      email
+    }
+  }
+}

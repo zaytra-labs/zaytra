@@ -1,0 +1,176 @@
+"""
+A configured DBOS execution source.
+
+This is not an IAM Application or an installable Zaytra App. Its immutable identity points to one
+DBOS system database and application name in one environment.
+"""
+type DbosApplication implements Node @key(fields: "id") {
+  id: ID!
+  name: String!
+  environment: String!
+  systemSchema: String!
+  enabled: Boolean!
+  executorTimeoutSeconds: Int!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  "The application has a healthy executor able to execute control commands."
+  controlAvailable: Boolean!
+
+  workflowDefinitions(
+    first: Int
+    after: String
+    last: Int
+    before: String
+    where: DbosWorkflowDefinitionWhereInput
+    orderBy: [DbosWorkflowDefinitionOrderByInput!]
+  ): DbosWorkflowDefinitionConnection!
+  executors(
+    first: Int
+    after: String
+    last: Int
+    before: String
+    where: DbosExecutorWhereInput
+    orderBy: [DbosExecutorOrderByInput!]
+  ): DbosExecutorConnection!
+  workflows(
+    first: Int
+    after: String
+    last: Int
+    before: String
+    where: DbosWorkflowWhereInput
+    orderBy: [DbosWorkflowOrderByInput!]
+  ): DbosWorkflowConnection!
+
+  """
+  Application versions reported by a connected executor.
+  """
+  versions: [DbosApplicationVersion!]!
+
+  """
+  Queues reported by a connected executor.
+  """
+  queues: [DbosQueue!]!
+
+  """
+  Returns one queue reported by a connected executor.
+  """
+  queue(name: String!): DbosQueue
+
+  """
+  Schedules reported by a connected executor.
+  """
+  schedules(where: DbosScheduleWhereInput): [DbosSchedule!]!
+
+  """
+  Returns one schedule reported by a connected executor.
+  """
+  schedule(name: String!): DbosSchedule
+
+  """
+  Metrics reported by a connected executor for an explicit time range.
+  """
+  metrics(input: DbosMetricsInput!): [DbosMetric!]!
+
+  """
+  Aggregated workflow execution statistics.
+  """
+  workflowAggregates(input: DbosWorkflowAggregateInput!): [DbosWorkflowAggregate!]!
+
+  """
+  Aggregated workflow step statistics.
+  """
+  stepAggregates(input: DbosStepAggregateInput!): [DbosStepAggregate!]!
+}
+
+type DbosApplicationConnection {
+  edges: [DbosApplicationEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type DbosApplicationEdge {
+  cursor: String!
+  node: DbosApplication!
+}
+
+type DbosWorkflowDefinition {
+  application: DbosApplication!
+  service: String!
+  workflowName: String!
+  workflowClassName: String!
+  applicationVersion: String!
+  workerGroup: String!
+  queueName: String
+  metadata: JSON!
+}
+
+type DbosWorkflowDefinitionConnection {
+  edges: [DbosWorkflowDefinitionEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type DbosWorkflowDefinitionEdge {
+  cursor: String!
+  node: DbosWorkflowDefinition!
+}
+
+type DbosApplicationVersion {
+  id: String!
+  name: String!
+  versionTimestamp: DateTime!
+  createdAt: DateTime!
+}
+
+type DbosQueue {
+  application: DbosApplication!
+  name: String!
+  concurrency: Int
+  workerConcurrency: Int
+  partitionConcurrency: Int
+  partitionWorkerConcurrency: Int
+  rateLimit: DbosQueueRateLimit
+  partitionRateLimit: DbosQueueRateLimit
+  priorityEnabled: Boolean!
+  partitioned: Boolean!
+  pollingIntervalSeconds: Float!
+}
+
+type DbosQueueRateLimit {
+  limitPerPeriod: Int!
+  periodSeconds: Int!
+}
+
+type DbosSchedule {
+  application: DbosApplication!
+  id: String!
+  name: String!
+  workflowName: String!
+  workflowClassName: String
+  cronExpression: String!
+  status: String!
+  context: JSON
+  lastFiredAt: DateTime
+  automaticBackfill: Boolean!
+  timezone: String
+  queueName: String
+}
+
+input DbosScheduleWhereInput {
+  statuses: [String!]
+  workflowNames: [String!]
+  namePrefixes: [String!]
+  includeContext: Boolean = false
+}
+
+input DbosMetricsInput {
+  from: DateTime!
+  to: DateTime!
+  metricClass: String!
+}
+
+type DbosMetric {
+  type: String!
+  name: String!
+  value: Float!
+}

@@ -1,0 +1,8 @@
+{
+  "extends": "zaytra/tsconfig",
+  "compilerOptions": {
+    "lib": ["ES2023", "DOM"],
+    "jsx": "react-jsx"
+  },
+  "include": ["services", "apps", "admin", "e2e"]
+}

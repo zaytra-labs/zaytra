@@ -1,0 +1,18 @@
+import { Typography } from "antd";
+import { FormattedMessage } from "react-intl";
+import type { AdminPageProps } from "zaytra/admin";
+
+/** Extension page: `sdk` provides the project context, the GraphQL client, modals and the shell UI. */
+export default function {{Name}}Page({ sdk }: AdminPageProps) {
+  const { Page } = sdk.ui;
+  return (
+    <Page title={<FormattedMessage id="{{name}}.page.title" />}>
+      <Typography.Paragraph>
+        <FormattedMessage
+          id="{{name}}.page.description"
+          values={{ project: sdk.context.projectName }}
+        />
+      </Typography.Paragraph>
+    </Page>
+  );
+}

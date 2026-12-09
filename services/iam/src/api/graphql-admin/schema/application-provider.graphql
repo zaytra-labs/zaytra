@@ -1,0 +1,138 @@
+# ============================================================================
+# APPLICATION AUTH PROVIDER TYPES
+# ============================================================================
+
+"""
+Social authentication providers supported by the code-owned catalog.
+"""
+enum ApplicationAuthProviderName {
+  GOOGLE
+  FACEBOOK
+}
+
+"""
+Result status of a safe provider configuration validation.
+"""
+enum ApplicationAuthProviderValidationStatus {
+  VALID
+  INVALID
+  UNAVAILABLE
+}
+
+"""
+Non-secret status of a social authentication provider.
+"""
+type ApplicationAuthProvider {
+  applicationId: ID!
+  provider: ApplicationAuthProviderName!
+  supported: Boolean!
+  configured: Boolean!
+  enabled: Boolean!
+  """
+  Masked client identifier safe for administrative display.
+  """
+  maskedClientId: String
+  scopes: [String!]!
+  """
+  Exact callback URL computed by IAM.
+  """
+  callbackUrl: String!
+  revision: Int!
+  updatedAt: DateTime
+  updatedBy: ID
+}
+
+"""
+Safe validation result for a social provider configuration.
+"""
+type ApplicationAuthProviderValidation {
+  provider: ApplicationAuthProviderName!
+  status: ApplicationAuthProviderValidationStatus!
+  """
+  Stable non-secret reason code when validation did not succeed.
+  """
+  reasonCode: String
+  revision: Int!
+  checkedAt: DateTime!
+}
+
+# ============================================================================
+# INPUTS
+# ============================================================================
+
+"""
+Input for configuring credentials and scopes of a social provider.
+"""
+input ApplicationAuthProviderConfigureInput {
+  provider: ApplicationAuthProviderName!
+  clientId: String!
+  clientSecret: String!
+  scopes: [String!]!
+}
+
+"""
+Input for updating non-secret social provider settings.
+"""
+input ApplicationAuthProviderUpdateInput {
+  provider: ApplicationAuthProviderName!
+  enabled: Boolean
+  scopes: [String!]
+}
+
+"""
+Input for replacing social provider credentials.
+"""
+input ApplicationAuthProviderCredentialsRotateInput {
+  provider: ApplicationAuthProviderName!
+  clientId: String!
+  clientSecret: String!
+}
+
+"""
+Input for deleting credentials from a disabled social provider.
+"""
+input ApplicationAuthProviderCredentialsDeleteInput {
+  provider: ApplicationAuthProviderName!
+}
+
+"""
+Input for safely validating a social provider configuration.
+"""
+input ApplicationAuthProviderValidateInput {
+  provider: ApplicationAuthProviderName!
+}
+
+enum ApplicationAuthProviderOperationAction {
+  CONFIGURE
+  UPDATE
+  ROTATE_CREDENTIALS
+  DELETE_CREDENTIALS
+}
+
+input ApplicationAuthProviderOperationInput {
+  action: ApplicationAuthProviderOperationAction!
+  configure: ApplicationAuthProviderConfigureInput
+  update: ApplicationAuthProviderUpdateInput
+  rotateCredentials: ApplicationAuthProviderCredentialsRotateInput
+  deleteCredentials: ApplicationAuthProviderCredentialsDeleteInput
+}
+
+# ============================================================================
+# PAYLOADS
+# ============================================================================
+
+"""
+Result of changing a social provider configuration.
+"""
+type ApplicationAuthProviderPayload {
+  provider: ApplicationAuthProvider
+  userErrors: [GenericUserError!]!
+}
+
+"""
+Result of validating a social provider configuration.
+"""
+type ApplicationAuthProviderValidationPayload {
+  validation: ApplicationAuthProviderValidation
+  userErrors: [GenericUserError!]!
+}

@@ -1,0 +1,340 @@
+# ---- User Types (Admin Users) ----
+
+"""
+User type representing admin users (CMS/backoffice).
+"""
+type User @key(fields: "id") {
+  """
+  The globally unique ID of the user.
+  """
+  id: ID!
+
+  """
+  User's email address.
+  """
+  email: Email!
+
+  """
+  Whether the email has been verified.
+  """
+  emailVerified: Boolean
+
+  """
+  User's first name.
+  """
+  firstName: String
+
+  """
+  User's last name.
+  """
+  lastName: String
+
+  """
+  User's avatar image (from Media service).
+  """
+  avatar: File
+
+  """
+  User's locale/language preference.
+  """
+  locale: LocaleCode
+
+  """
+  Whether the user has admin privileges.
+  """
+  isAdmin: Boolean
+
+  """
+  Whether the user account is forbidden/banned.
+  """
+  isForbidden: Boolean
+
+  """
+  Whether the user account is deleted.
+  """
+  isDeleted: Boolean
+
+  """
+  The date and time when the user was created.
+  """
+  createdAt: DateTime
+
+  """
+  The date and time when the user was last updated.
+  """
+  updatedAt: DateTime
+
+  """
+  Whether the user has completed their profile (firstName and lastName are filled).
+  Used for onboarding flow to ensure required fields are present.
+  """
+  isProfileComplete: Boolean!
+}
+
+# ---- User Inputs ----
+
+"""
+Input for updating user profile.
+"""
+input UserUpdateProfileInput {
+  """
+  User's first name.
+  """
+  firstName: String
+
+  """
+  User's last name.
+  """
+  lastName: String
+
+  """
+  User's locale/language preference.
+  """
+  locale: LocaleCode
+
+  """
+  Media file ID for the avatar. Pass null to remove avatar.
+  """
+  avatarId: ID
+}
+
+input UserUpdateInput {
+  profile: UserUpdateProfileInput
+  email: UserUpdateEmailInput
+  password: UserUpdatePasswordInput
+  sessions: [UserSessionOperationInput!]
+}
+
+enum UserSessionOperationAction {
+  REVOKE
+  REVOKE_ALL
+}
+
+input UserSessionOperationInput {
+  action: UserSessionOperationAction!
+  sessionId: ID
+}
+
+enum UserOperationType {
+  PROFILE
+  EMAIL
+  PASSWORD
+  SESSION
+}
+
+type UserOperationResult {
+  type: UserOperationType!
+  applied: Boolean!
+  entityId: ID
+  revokedSessionCount: Int
+  errors: [GenericUserError!]!
+}
+
+type UserUpdatePayload {
+  user: User
+  operationResults: [UserOperationResult!]!
+  userErrors: [GenericUserError!]!
+}
+
+"""
+Payload for user profile update.
+"""
+type UserUpdateProfilePayload {
+  """
+  The updated user.
+  """
+  user: User
+
+  """
+  Validation and business errors reported by the mutation. An empty list indicates that no such
+  errors were reported.
+  """
+  userErrors: [GenericUserError!]!
+}
+
+"""
+Input for updating user email.
+"""
+input UserUpdateEmailInput {
+  """
+  Current password, required to change the platform login email.
+  """
+  currentPassword: String!
+  """
+  New email address.
+  """
+  newEmail: Email!
+}
+
+"""
+Payload for user email update.
+"""
+type UserUpdateEmailPayload {
+  """
+  The updated user.
+  """
+  user: User
+
+  """
+  Validation and business errors reported by the mutation. An empty list indicates that no such
+  errors were reported.
+  """
+  userErrors: [GenericUserError!]!
+}
+
+# ---- User Auth ----
+
+"""
+Input for admin user sign up.
+"""
+input UserSignUpInput {
+  """
+  Email address.
+  """
+  email: Email!
+
+  """
+  Password.
+  """
+  password: String!
+}
+
+"""
+Payload for admin user sign up.
+"""
+type UserSignUpPayload {
+  """
+  The created user.
+  """
+  user: User
+
+  """
+  Authentication tokens.
+  """
+  token: AuthTokenPayload
+
+  """
+  Validation and business errors reported by the mutation. An empty list indicates that no such
+  errors were reported.
+  """
+  userErrors: [GenericUserError!]!
+}
+
+"""
+Input for admin user authentication.
+"""
+input UserSignInInput {
+  """
+  Email address.
+  """
+  email: Email!
+
+  """
+  Password.
+  """
+  password: String!
+}
+
+"""
+Payload for admin user sign in.
+"""
+type UserSignInPayload {
+  """
+  The authenticated user.
+  """
+  user: User
+
+  """
+  Authentication tokens.
+  """
+  token: AuthTokenPayload
+
+  """
+  Validation and business errors reported by the mutation. An empty list indicates that no such
+  errors were reported.
+  """
+  userErrors: [GenericUserError!]!
+}
+
+"""
+Input for admin user sign out.
+"""
+input UserSignOutInput {
+  """
+  Sign out from all sessions.
+  """
+  allSessions: Boolean
+}
+
+"""
+Payload for admin user sign out.
+"""
+type UserSignOutPayload {
+  """
+  Whether sign out was successful.
+  """
+  success: Boolean!
+
+  """
+  Validation and business errors reported by the mutation. An empty list indicates that no such
+  errors were reported.
+  """
+  userErrors: [GenericUserError!]!
+}
+
+"""
+Input for refreshing admin user access token.
+"""
+input UserTokenRefreshInput {
+  """
+  Refresh token to use for obtaining new access token.
+  """
+  refreshToken: String!
+}
+
+"""
+Payload for admin user token refresh.
+"""
+type UserTokenRefreshPayload {
+  """
+  New authentication tokens.
+  """
+  token: AuthTokenPayload
+
+  """
+  Validation and business errors reported by the mutation. An empty list indicates that no such
+  errors were reported.
+  """
+  userErrors: [GenericUserError!]!
+}
+
+"""
+Input for updating user password.
+"""
+input UserUpdatePasswordInput {
+  """
+  Current password.
+  """
+  currentPassword: String!
+
+  """
+  New password.
+  """
+  newPassword: String!
+}
+
+"""
+Payload for user password update.
+"""
+type UserUpdatePasswordPayload {
+  """
+  Whether the password was changed successfully.
+  """
+  success: Boolean!
+
+  """
+  Validation and business errors reported by the mutation. An empty list indicates that no such
+  errors were reported.
+  """
+  userErrors: [GenericUserError!]!
+}

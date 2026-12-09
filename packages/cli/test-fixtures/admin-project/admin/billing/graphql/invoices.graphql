@@ -1,0 +1,6 @@
+query BillingInvoices($first: Int!) {
+  invoices(first: $first) {
+    id
+    total
+  }
+}

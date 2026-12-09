@@ -1,0 +1,49 @@
+enum FileUploadFromUrlJobStatus {
+  QUEUED
+  RUNNING
+  COMPLETED
+}
+enum FileUploadFromUrlItemStatus {
+  QUEUED
+  PROCESSING
+  SUCCEEDED
+  FAILED
+}
+input FileUploadFromUrlInput {
+  """
+  Request key for safe retries after a network failure.
+  """
+  requestKey: String!
+  """
+  From 1 to 20 HTTP(S) image URLs.
+  """
+  urls: [String!]!
+}
+type FileUploadFromUrlPayload {
+  job: FileUploadFromUrlJob
+  userErrors: [GenericUserError!]!
+}
+type FileUploadFromUrlJob {
+  id: ID!
+  status: FileUploadFromUrlJobStatus!
+  createdAt: DateTime!
+  finishedAt: DateTime
+  totalCount: Int!
+  completedCount: Int!
+  succeededCount: Int!
+  failedCount: Int!
+  items: [FileUploadFromUrlItem!]!
+}
+type FileUploadFromUrlItem {
+  position: Int!
+  sourceUrl: String!
+  status: FileUploadFromUrlItemStatus!
+  file: File
+  userErrors: [GenericUserError!]!
+}
+type Subscription {
+  """
+  The current snapshot and subsequent changes; completes after COMPLETED.
+  """
+  fileUploadFromUrlJobActivity(id: ID!): FileUploadFromUrlJob
+}

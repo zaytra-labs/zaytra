@@ -1,0 +1,84 @@
+{
+  "name": "@zaytra/drizzle-query",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "description": "Type-safe query builder for Drizzle ORM with GraphQL-style filtering, automatic joins, and nested paths",
+  "main": "dist/index.js",
+  "module": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "import": "./dist/index.js"
+    },
+    "./cursor": {
+      "types": "./dist/cursor/index.d.ts",
+      "import": "./dist/cursor/index.js"
+    },
+    "./relay": {
+      "types": "./dist/relay/index.d.ts",
+      "import": "./dist/relay/index.js"
+    },
+    "./limits": {
+      "types": "./dist/limits/index.d.ts",
+      "import": "./dist/limits/index.js"
+    },
+    "./json-rows": {
+      "types": "./dist/json-rows/index.d.ts",
+      "import": "./dist/json-rows/index.js"
+    }
+  },
+  "files": [
+    "dist",
+    "README.md",
+    "LICENSE"
+  ],
+  "sideEffects": false,
+  "scripts": {
+    "build": "tsc",
+    "prepublishOnly": "npm run build",
+    "test": "vitest run",
+    "test:watch": "vitest"
+  },
+  "keywords": [
+    "drizzle",
+    "drizzle-orm",
+    "orm",
+    "graphql",
+    "query-builder",
+    "filtering",
+    "sql",
+    "typescript",
+    "type-safe",
+    "joins",
+    "pagination"
+  ],
+  "author": "Zaytra.io",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zaytra-labs/zaytra.git",
+    "directory": "packages/drizzle-query"
+  },
+  "homepage": "https://github.com/zaytra-labs/zaytra/tree/main/packages/drizzle-query#readme",
+  "bugs": {
+    "url": "https://github.com/zaytra-labs/zaytra/issues"
+  },
+  "engines": {
+    "node": ">=18.0.0"
+  },
+  "peerDependencies": {
+    "drizzle-orm": ">=0.30.0"
+  },
+  "devDependencies": {
+    "@electric-sql/pglite": "^0.2.15",
+    "@types/node": "^22.12.0",
+    "drizzle-kit": "^0.31.0",
+    "drizzle-orm": "^0.45.2",
+    "sql-formatter": "^15.6.10",
+    "typescript": "^5.4.5",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2"
+  }
+}

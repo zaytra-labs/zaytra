@@ -1,0 +1,8 @@
+query MigrationInstallation($id: ID!) {
+  appsQuery {
+    appInstallation(id: $id) {
+      id
+      status
+    }
+  }
+}

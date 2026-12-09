@@ -1,0 +1,159 @@
+"""
+An observed DBOS workflow execution.
+"""
+type DbosWorkflow implements Node @key(fields: "id") {
+  """
+  Opaque Zaytra global ID containing the DBOS application and workflow identity.
+  """
+  id: ID!
+
+  """
+  Original opaque workflow ID assigned by DBOS.
+  """
+  workflowId: String!
+
+  application: DbosApplication!
+  project: Project
+  service: String
+  workflowName: String!
+  workflowClassName: String!
+  workflowConfigName: String
+  status: String!
+  applicationVersion: String
+  queueName: String
+  executorId: String
+  input: JSON
+  output: JSON
+  error: JSON
+  request: JSON
+  recoveryAttempts: Int!
+  priority: Int
+  queuePartitionKey: String
+  deduplicationId: String
+  timeoutMilliseconds: BigInt
+  deadlineAt: DateTime
+  delayUntil: DateTime
+  createdAt: DateTime!
+  sourceUpdatedAt: DateTime
+  dequeuedAt: DateTime
+  completedAt: DateTime
+  attributes: JSON!
+  scheduleName: String
+  parent: DbosWorkflow
+  forkedFrom: DbosWorkflow
+  wasForkedFrom: Boolean!
+
+  steps(
+    first: Int
+    after: String
+    last: Int
+    before: String
+    includeOutput: Boolean = false
+  ): DbosWorkflowStepConnection!
+  events: [DbosWorkflowEvent!]!
+  notifications: [DbosWorkflowNotification!]!
+  streams: [DbosWorkflowStream!]!
+}
+
+# Project-owned project extended with DBOS executions visible in its Admin context.
+extend type Project @key(fields: "id") {
+  id: ID!
+  dbosWorkflows(
+    first: Int
+    after: String
+    last: Int
+    before: String
+    where: DbosWorkflowWhereInput
+    orderBy: [DbosWorkflowOrderByInput!]
+  ): DbosWorkflowConnection!
+}
+
+type DbosWorkflowConnection {
+  edges: [DbosWorkflowEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type DbosWorkflowEdge {
+  cursor: String!
+  node: DbosWorkflow!
+}
+
+type DbosWorkflowStep {
+  functionId: Int!
+  name: String!
+  output: JSON
+  error: JSON
+  childWorkflow: DbosWorkflow
+  startedAt: DateTime
+  completedAt: DateTime
+}
+
+type DbosWorkflowStepConnection {
+  edges: [DbosWorkflowStepEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type DbosWorkflowStepEdge {
+  cursor: String!
+  node: DbosWorkflowStep!
+}
+
+type DbosWorkflowEvent {
+  key: String!
+  value: JSON
+}
+
+type DbosWorkflowNotification {
+  topic: String
+  message: JSON
+  createdAt: DateTime!
+  consumed: Boolean!
+}
+
+type DbosWorkflowStream {
+  key: String!
+  values: [JSON!]!
+}
+
+input DbosWorkflowAggregateInput {
+  groupByStatus: Boolean = false
+  groupByWorkflowName: Boolean = false
+  groupByQueueName: Boolean = false
+  groupByExecutorId: Boolean = false
+  groupByApplicationVersion: Boolean = false
+  includeCount: Boolean = true
+  includeEarliestCreatedAt: Boolean = false
+  includeMaximumQueueWaitMilliseconds: Boolean = false
+  includeMaximumTotalLatencyMilliseconds: Boolean = false
+  timeBucketMilliseconds: BigInt
+  where: DbosWorkflowWhereInput
+}
+
+type DbosWorkflowAggregate {
+  group: JSON!
+  count: BigInt
+  earliestCreatedAt: DateTime
+  maximumQueueWaitMilliseconds: BigInt
+  maximumTotalLatencyMilliseconds: BigInt
+}
+
+input DbosStepAggregateInput {
+  groupByFunctionName: Boolean = false
+  groupByStatus: Boolean = false
+  includeCount: Boolean = true
+  includeMaximumDurationMilliseconds: Boolean = false
+  timeBucketMilliseconds: BigInt
+  statuses: [String!]
+  functionNames: [String!]
+  workflowIdPrefixes: [String!]
+  completedFrom: DateTime
+  completedTo: DateTime
+}
+
+type DbosStepAggregate {
+  group: JSON!
+  count: BigInt
+  maximumDurationMilliseconds: BigInt
+}
