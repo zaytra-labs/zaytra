@@ -4,7 +4,7 @@
  * `npm pack` → a clean directory → `npm install <tarball>` → import of each node subpath,
  * `zaytra/tsconfig` (`tsc --showConfig` and typecheck of a file importing a subpath),
  * `zaytra/eslint` (rules fire on violations), the `zaytra` bin (it runs `@zaytra/cli` inside and
- * outside the project). The `@zaytra/cli` dependency of the same version is built and installed from its
+ * outside the project). The exact `@zaytra/cli` version it depends on is built and installed from its
  * tarball, because that version may not be published yet. The tarball size and the file list
  * are written to `.build/pack-report.json`.
  *
@@ -88,6 +88,19 @@ function pack(outDir: string): PackResult {
     if (leaked.length > 0) {
       throw new Error(`Tarball contains ${forbidden}: ${leaked.join(", ")}`);
     }
+  }
+  // `zaytra specs sync` writes these into customer projects.
+  for (const required of [
+    "dist/specs/AGENTS.md",
+    "dist/specs/docs/AGENTS.md",
+    "dist/specs/schema/spec.schema.json",
+  ]) {
+    if (!report.files.includes(required)) {
+      throw new Error(`Tarball is missing ${required}`);
+    }
+  }
+  if (!report.files.some((file) => file.startsWith("dist/specs/canonical/"))) {
+    throw new Error("Tarball is missing the platform specs in dist/specs/canonical/");
   }
   return result!;
 }

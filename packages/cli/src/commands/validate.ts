@@ -4,6 +4,14 @@ import { existsSync, readFileSync } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { getProject, type Project } from "../project.js";
 import { assertAppManifestCode, discoverProjectUnits } from "../project-units.js";
+import {
+  changedFiles,
+  checkSpecChanges,
+  describeChanges,
+  isGitWorkTree,
+  type CheckChangesOptions,
+} from "../specs/changes.js";
+import { validateProjectSpecs } from "./specs.js";
 
 type CheckStatus = "passed" | "failed" | "skipped";
 
@@ -19,25 +27,6 @@ interface ValidationReport {
   status: CheckStatus;
   summary: string;
   checks: ValidationCheck[];
-}
-
-function lines(output: string): string[] {
-  return output
-    .split("\n")
-    .map((line) => line.trim())
-    .filter(Boolean);
-}
-
-async function changedPaths(rootDir: string): Promise<string[]> {
-  const [unstaged, staged, untracked] = await Promise.all([
-    execa("git", ["diff", "--name-only"], { cwd: rootDir }),
-    execa("git", ["diff", "--cached", "--name-only"], { cwd: rootDir }),
-    execa("git", ["ls-files", "--others", "--exclude-standard"], { cwd: rootDir }),
-  ]);
-
-  return [
-    ...new Set([...lines(unstaged.stdout), ...lines(staged.stdout), ...lines(untracked.stdout)]),
-  ].sort();
 }
 
 function changedUnitNames(paths: string[], directory: "services" | "apps"): string[] {
@@ -167,11 +156,66 @@ async function runToolCheck(
 }
 
 /**
- * Client project validation: unit structure (names do not clash with the platform, the App code equals
+ * Spec checks of every project: `zaytra specs validate` and `zaytra specs check-changes` for the
+ * selected change (`specs/AGENTS.md`, "Workflow and checks").
+ */
+function specChecks(project: Project, options: CheckChangesOptions): ValidationCheck[] {
+  const checks: ValidationCheck[] = [];
+  const structure = {
+    target: "specs/",
+    purpose: "Validate specifications",
+    command: "zaytra specs validate",
+  };
+  try {
+    const summary = validateProjectSpecs(project);
+    checks.push({
+      ...structure,
+      status: "passed",
+      result: `${summary.specs} spec(s), ${summary.requirements} requirement(s), ${summary.systemSpecs} platform spec(s)`,
+    });
+  } catch (error) {
+    checks.push({ ...structure, status: "failed", result: (error as Error).message });
+  }
+  const changes = {
+    target: "specs/",
+    purpose: "Check that specs change with their implementation",
+    command: [
+      "zaytra specs check-changes",
+      ...(options.base ? [`--base ${options.base}`] : []),
+      ...(options.staged ? ["--staged"] : []),
+      ...(options.allowUnchanged ? ["--allow-unchanged"] : []),
+    ].join(" "),
+  };
+  if (!isGitWorkTree(project.root)) {
+    checks.push({ ...changes, status: "skipped", result: "Not a git work tree" });
+    return checks;
+  }
+  try {
+    const result = checkSpecChanges(project.root, options);
+    const details = describeChanges(result);
+    checks.push({
+      ...changes,
+      status: result.passed ? "passed" : "failed",
+      result:
+        details.length === 0
+          ? `${result.changed.length} changed file(s)`
+          : `${result.passed ? "accepted with --allow-unchanged: " : ""}${details.join("; ")}`,
+    });
+  } catch (error) {
+    checks.push({ ...changes, status: "failed", result: (error as Error).message });
+  }
+  return checks;
+}
+
+/**
+ * Client project validation: specs, unit structure (names do not clash with the platform, the App code equals
  * its directory), ESLint with `zaytra/eslint` and a single `tsc --noEmit` over the root tsconfig.
  */
-async function validateClient(project: Project): Promise<ValidationCheck[]> {
-  const checks: ValidationCheck[] = [];
+async function validateClient(
+  project: Project,
+  options: CheckChangesOptions,
+): Promise<ValidationCheck[]> {
+  const checks: ValidationCheck[] = specChecks(project, options);
   const structure = {
     target: "services/, apps/",
     purpose: "Validate project units",
@@ -214,7 +258,7 @@ function report(checks: ValidationCheck[]): void {
   }
 }
 
-export async function validateCommand(): Promise<void> {
+export async function validateCommand(options: CheckChangesOptions = {}): Promise<void> {
   const project = getProject();
   const generatedChecks: ValidationCheck[] = [];
   for (const unit of discoverProjectUnits(project).filter((unit) => unit.kind === "service")) {
@@ -235,34 +279,15 @@ export async function validateCommand(): Promise<void> {
     return;
   }
   if (!project.framework) {
-    report(await validateClient(project));
+    report(await validateClient(project, options));
     return;
   }
   const rootDir = project.root;
-  const paths = await changedPaths(rootDir);
-
-  if (paths.length === 0) {
-    const report: ValidationReport = {
-      status: "skipped",
-      summary: "No changed files",
-      checks: [],
-    };
-    console.log(JSON.stringify(report, null, 2));
-    return;
-  }
-
-  const checks: ValidationCheck[] = [];
+  const checks: ValidationCheck[] = specChecks(project, options);
+  const paths = isGitWorkTree(rootDir) ? changedFiles(rootDir, options) : [];
   const packageRoots = changedPackageRoots(rootDir, paths);
   const services = changedUnitNames(paths, "services");
   const apps = changedUnitNames(paths, "apps");
-
-  if (paths.some((path) => path.startsWith("specs/"))) {
-    await runCheck(checks, rootDir, "specs/", "Validate changed specifications", [
-      "zaytra",
-      "specs",
-      "validate",
-    ]);
-  }
 
   for (const packageRoot of packageRoots) {
     const command = packageBuildCommand(packageRoot);
@@ -287,15 +312,6 @@ export async function validateCommand(): Promise<void> {
 
   if (paths.some((path) => path.startsWith("admin/"))) {
     await runCheck(checks, rootDir, "admin/", "Build Admin UI", ["--cwd", "admin", "build"]);
-  }
-
-  if (checks.length === 0) {
-    skippedCheck(
-      checks,
-      "repository",
-      "Validate changed files",
-      "No validation rule applies to the changed paths",
-    );
   }
 
   report(checks);

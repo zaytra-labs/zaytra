@@ -7,6 +7,7 @@ documentation for reusable packages. It provides context for the actual normativ
 ## Sections
 
 - [[specs/docs/architecture/service-structure|Architecture]]
+- [[specs/docs/architecture/executable-specifications|How executable specifications work]]
 - [[specs/docs/adrs/decisions|Architecture decisions]]
 - [[specs/docs/configuration/bootstrap-config|Configuration]]
 - [[specs/docs/patterns/script|Implementation patterns]]

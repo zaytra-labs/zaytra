@@ -1,0 +1,32 @@
+# {{name}}
+
+A project on the Zaytra platform. Platform services, the gateway and the admin panel come from the
+`zaytra` package; the project code lives in `services/`, `apps/` and `admin/` (see `README.md`).
+
+## Executable specifications
+
+@specs/AGENTS.md
+
+The normative specifications of this product live in `specs/canonical/` and are part of the source
+contract. Follow `specs/AGENTS.md` when creating or changing specifications. The platform specs and
+the public platform documentation are in `specs/system/`: read them before relying on platform
+behaviour, and reference them with `zaytra:` instead of restating them. `specs/system/`,
+`specs/AGENTS.md`, `specs/docs/AGENTS.md` and `specs/schema/` are written by `zaytra specs sync` and
+must not be edited.
+
+Before changing behaviour, read the effective view of the specs that cover it with
+`npx zaytra specs compose <spec-id>`. Update the spec in the same change as the code, then run
+`npx zaytra specs validate` and `npx zaytra specs check-changes --staged` and fix every error. The
+pre-commit hook and CI run the same checks.
+
+## Shared documentation
+
+@specs/docs/AGENTS.md
+
+The architecture, decisions and patterns of this product live in `specs/docs/`. Read the documents
+relevant to the task before writing an implementation plan or changing code.
+
+## Development
+
+Use the `zaytra` commands: `npx zaytra dev`, `npx zaytra codegen`, `npx zaytra db migrate`,
+`npx zaytra build` and `npx zaytra validate`.

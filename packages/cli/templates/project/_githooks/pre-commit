@@ -1,0 +1,10 @@
+#!/bin/sh
+# Spec checks before a commit (specs/AGENTS.md, "Workflow and checks"). Do not skip with --no-verify.
+set -e
+zaytra="./node_modules/.bin/zaytra"
+if [ ! -x "$zaytra" ]; then
+  echo "zaytra is not installed; install the dependencies before committing" >&2
+  exit 1
+fi
+"$zaytra" specs validate
+"$zaytra" specs check-changes --staged

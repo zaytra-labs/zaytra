@@ -67,7 +67,7 @@
         "properties": {
           "spec": {
             "type": "string",
-            "pattern": "^[a-z0-9]{4}$"
+            "pattern": "^(zaytra:)?[a-z0-9]{4}$"
           },
           "ref": {
             "$ref": "#/$defs/wikiLink"

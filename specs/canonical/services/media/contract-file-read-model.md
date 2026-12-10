@@ -8,7 +8,7 @@ owners:
   - media
 parent: "[[specs/canonical/services/media/index]]"
 implementation:
-  - services/media/src/api/graphql-admin/file.graphql
+  - services/media/src/api/graphql-admin/schema/file.graphql
 tags:
   - admin
   - graphql

@@ -9,6 +9,7 @@ A project on the Zaytra platform. Platform services, the gateway and the admin p
 | `apps/<code>/`               | Project App: `app.manifest.ts` with a code equal to the directory |
 | `admin/<module>/`            | Service admin module: `extension.ts`, pages, locales       |
 | `e2e/`                       | Playwright scenarios `*.e2e.ts` against the admin gateway  |
+| `specs/`                     | Executable specifications and product documentation        |
 | `zaytra.yml`                 | Platform and project services configuration                |
 | `deploy/stage.yml`           | Environment profile for `zaytra deploy generate`           |
 
@@ -43,6 +44,33 @@ in `src/use-cases/`, models in `src/models/`, SDL and resolvers in `src/api/grap
 Import base classes and `ServiceContext` from `#service`; `src/generated/` is not edited by hand.
 Bootstrap manages component registration, the context, the DB, servers and shutdown.
 Built-in platform services continue to use their Nest modules; they do not need to be migrated.
+
+## Specifications
+
+Executable specifications work here exactly as in the Zaytra framework: the same `specs/` layout,
+rules, schema, commands and checks. The rules are in `specs/AGENTS.md`; `AGENTS.md` and `CLAUDE.md`
+point coding agents to them.
+
+| Path                                    | What it is                                                    |
+| --------------------------------------- | ------------------------------------------------------------- |
+| `specs/canonical/`                      | Specs of this product: services, Apps, features, contracts    |
+| `specs/docs/`                           | Architecture, decisions and patterns of this product          |
+| `specs/system/`                         | Platform specs and public docs, read-only, not committed      |
+| `specs/AGENTS.md`, `specs/docs/AGENTS.md`, `specs/schema/` | Rules and schema of the installed `zaytra`, read-only |
+
+```bash
+npx zaytra specs sync                   # write the rules and platform specs of the installed zaytra
+npx zaytra specs validate               # structure, IDs, links, composition, tests, platform files
+npx zaytra specs compose <spec-id>      # effective view; zaytra:<id> for a platform spec
+npx zaytra specs check-changes --staged # implementation changed without its spec
+```
+
+`zaytra add service` and `zaytra add app` create a draft composition spec in
+`specs/canonical/services/<name>/index.md` and `specs/canonical/apps/<code>/index.md`. The
+pre-commit hook in `.githooks/` runs `specs validate` and `specs check-changes --staged`; it is
+activated, and `specs/system/` is written, by `zaytra setup`, the `postinstall` script, so a fresh
+clone is ready after installing. `.github/workflows/validate.yml` runs `zaytra validate` on every
+pull request; the `no-spec-change` label accepts a change that does not alter observable behaviour.
 
 ## Image
 

@@ -76,9 +76,6 @@ jobs:
       - name: Install admin
         run: yarn --cwd admin install --immutable
 
-      - name: Validate specs
-        run: yarn zaytra specs validate
-
       - name: Build
         run: yarn zaytra build
 
@@ -158,11 +155,14 @@ jobs:
             --zaytra "file:$pack/zaytra.tgz" --cli "file:$pack/zaytra-cli.tgz"
           cd "$RUNNER_TEMP/client"
           npx -y npm@11 install --no-audit --no-fund
+          npx zaytra specs sync
+          npx zaytra specs validate
           npx zaytra add service billing
           npx zaytra add app crm
           npx zaytra add admin billing --service billing
           npx zaytra add admin --app crm
           npx -y npm@11 install --no-audit --no-fund
+          npx zaytra specs validate
 
       - name: Build and migrate the client project
         working-directory: ${{ runner.temp }}/client

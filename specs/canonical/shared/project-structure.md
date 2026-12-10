@@ -59,16 +59,16 @@ the project manifest.
 The `apps/crm/` directory exports a manifest with the code `sales`. `zaytra build` fails with an
 error that names the expected code `crm` and the found code `sales`.
 
-### BR-pj7e — The CLI and platform package versions match
+### BR-pj7e — The CLI matches the version the platform package requires
 
-The CLI and the `zaytra` package installed in the project must be released with the same version.
-When run in a project with a different package version, the CLI must warn about the mismatch and
-name both versions.
+The `zaytra` package and the CLI are versioned independently, and `zaytra` depends on the exact CLI
+version it works with. When run in a project whose installed `zaytra` requires another CLI version,
+the CLI must warn about the mismatch and name the required and the running CLI versions.
 
 #### SC-pj7e — Outdated CLI
 
-The project has `zaytra` version `0.0.4` installed, and the CLI has version `0.0.3`. Any CLI command
-prints a warning with both versions before execution.
+The project has `zaytra` version `0.0.5` installed, which requires `@zaytra/cli` `0.0.4`, and the
+CLI has version `0.0.3`. Any CLI command prints a warning with both CLI versions before execution.
 
 ### BR-pj7f — Dependencies of NestJS classes are injected explicitly
 
@@ -137,14 +137,14 @@ configuration. `zaytra e2e test` runs the scenario with the admin gateway addres
 ### BR-pj8a — A new project is created with a single command
 
 `npx zaytra create <directory>` must run on a machine where no Zaytra package is installed: the
-published `zaytra` package must provide the `zaytra` command, which runs `@zaytra/cli` of the same
-version. The command must create a client project only in a nonexistent or empty directory and write
-a fixed structure: `package.json` with `zaytra` and `@zaytra/cli` of the same version and the
-required peer dependencies of `zaytra`, `zaytra.yml`, `.env.example`, `.env`, local development
-infrastructure, an image `Dockerfile`, and a deployment profile. `.env` must contain keys generated
-for this project without which the platform does not start, and the values from `.env.example` must
-be preserved. After dependencies are installed, the project must pass `zaytra codegen`,
-`zaytra db migrate`, and `zaytra dev` without manual preparation.
+published `zaytra` package must provide the `zaytra` command, which runs the `@zaytra/cli` version
+it depends on. The command must create a client project only in a nonexistent or empty directory and
+write a fixed structure: `package.json` with the `zaytra` version that was run, the `@zaytra/cli`
+version it depends on and the required peer dependencies of `zaytra`, `zaytra.yml`, `.env.example`,
+`.env`, local development infrastructure, an image `Dockerfile`, and a deployment profile. `.env`
+must contain keys generated for this project without which the platform does not start, and the
+values from `.env.example` must be preserved. After dependencies are installed, the project must
+pass `zaytra codegen`, `zaytra db migrate`, and `zaytra dev` without manual preparation.
 
 #### SC-pj8a — Creating a project in a new directory
 
@@ -217,19 +217,55 @@ is created with a module description without a service field, and `zaytra admin 
 The developer runs `zaytra add admin reports --service missing`. The command fails with an error
 that the service `missing` was not found and creates no files.
 
-### BR-pj8e — Framework packages are released with the same version and a changelog entry
+### BR-pj8e — Framework packages are released with their CLI dependency and a changelog entry
 
-`zaytra` and `@zaytra/cli` must be published with the same version. Publishing must be rejected if
-the package versions differ or `CHANGELOG.md` has no section for that version. A prerelease version
-must be published under the `beta` dist-tag. A change to the public API reports of the `zaytra`
-package without a change to `CHANGELOG.md` must not pass the PR check.
+`zaytra` and `@zaytra/cli` are versioned independently, and only a package with a new version is
+published. Publishing must be rejected if `zaytra` does not depend on the current `@zaytra/cli`
+version or the `CHANGELOG.md` of a package being published has no entries for its version. A
+prerelease version must be published under the `beta` dist-tag. A change to the sources of a
+package, including the public API reports of the `zaytra` package, without a changeset that names
+the package must not pass the PR check.
 
-#### SC-pj8h — Different package versions
+#### SC-pj8h — A platform package that requires another CLI version
 
-`zaytra` has version `0.1.0`, and `@zaytra/cli` has `0.1.1`. The pre-publish check fails with an
-error that names both versions, and the packages are not published.
+`zaytra` depends on `@zaytra/cli` `0.1.0`, and `@zaytra/cli` has version `0.1.1`. The pre-publish
+check fails with an error that names both versions, and the packages are not published.
 
-#### SC-pj8i — A new function in the public API without a changelog
+#### SC-pj8i — A new function in the public API without a changeset
 
-A PR adds an export to `zaytra/config` and updates `packages/zaytra/api/subpaths.api.md` but does
-not change `CHANGELOG.md`. The PR check fails with an error that names the changed API reports.
+A PR adds an export to `zaytra/config` and updates `packages/zaytra/api/subpaths.api.md` but adds no
+changeset that names `zaytra`. The PR check fails with an error that a changeset is required.
+
+### BR-pj9a — A new project works with specs like the framework
+
+`zaytra create` must write the specs layout of every Zaytra project: `specs/index.md`,
+`specs/canonical/` and `specs/docs/`, a root `AGENTS.md` that links `specs/AGENTS.md` and
+`specs/docs/AGENTS.md`, a `CLAUDE.md` that imports `AGENTS.md`, a pre-commit hook in
+`.githooks/pre-commit` that runs `zaytra specs validate` and `zaytra specs check-changes --staged`,
+and a CI workflow that runs `zaytra validate` on every pull request with the base branch as
+`--base`. `specs/system/` must be ignored by git. Outside a git repository, the project must become
+one with `core.hooksPath` set to `.githooks`; inside another repository, neither a nested repository
+nor a change to that repository's configuration is allowed. After dependencies are installed,
+`zaytra create` must run `zaytra specs sync`, so the project passes `zaytra specs validate` without
+manual preparation.
+
+#### SC-pj9a — Specs of a new project
+
+The developer runs `npx zaytra create demo`. `demo/` gets `specs/index.md`, `AGENTS.md`, `CLAUDE.md`
+with the single line `@AGENTS.md`, an executable `.githooks/pre-commit` and
+`.github/workflows/validate.yml`; `git config core.hooksPath` in `demo/` prints `.githooks`. After
+the installation, `specs/AGENTS.md` and `specs/system/canonical/` hold the rules and specs of the
+installed `zaytra`, and `npx zaytra specs validate` passes.
+
+### BR-pj9b — The unit generator adds a draft composition spec
+
+`zaytra add service <name>` and `zaytra add app <code>` must write a draft composition spec to
+`specs/canonical/services/<name>/index.md` or `specs/canonical/apps/<code>/index.md` with an ID that
+is free in the project layer and the entry file of the unit in `implementation`, unless the spec
+already exists.
+
+#### SC-pj9b — A new service has its spec
+
+In a new project the developer runs `zaytra add service billing`.
+`specs/canonical/services/billing/index.md` appears with the status `draft` and
+`services/billing/src/service.ts` in `implementation`, and `zaytra specs validate` passes.

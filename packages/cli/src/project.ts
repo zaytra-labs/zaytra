@@ -128,14 +128,15 @@ export async function importSourceModule<T>(file: string): Promise<T> {
   return (await import(pathToFileURL(file).href)) as T;
 }
 
-/** Version of the installed `zaytra` package; undefined in the framework monorepo. */
-export function installedPackageVersion(project = getProject()): string | undefined {
+/** Manifest of the installed `zaytra` package; undefined in the framework monorepo. */
+export function installedPackageManifest(
+  project = getProject(),
+): { version: string; dependencies?: Record<string, string> } | undefined {
   if (!project.packageDir) {
     return undefined;
   }
-  return (
-    JSON.parse(readFileSync(join(project.packageDir, "package.json"), "utf8")) as {
-      version: string;
-    }
-  ).version;
+  return JSON.parse(readFileSync(join(project.packageDir, "package.json"), "utf8")) as {
+    version: string;
+    dependencies?: Record<string, string>;
+  };
 }

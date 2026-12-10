@@ -1,10 +1,20 @@
 import assert from "node:assert/strict";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
 import { collectPlaceholders, parseConfigYaml } from "@zaytra/service-config";
 import { parse } from "yaml";
+import { activateGitHooks } from "../commands/setup.js";
 import { createProject } from "./create.js";
 import { addDependencies, versionOf } from "./dependencies.js";
 import { renderDotenv } from "./env.js";
@@ -112,6 +122,28 @@ describe("dependencies", () => {
     assert.equal((manifest.dependencies as Record<string, string>).zod, versionOf("zod"));
     assert.throws(() => versionOf("left-pad"), /No version is known/);
   });
+
+  it("takes ranges for an existing project from its installed zaytra", () => {
+    const root = temporary("zaytra-installed-");
+    writeFileSync(join(root, "package.json"), JSON.stringify({ name: "demo" }));
+    mkdirSync(join(root, "node_modules", "zaytra"), { recursive: true });
+    writeFileSync(
+      join(root, "node_modules", "zaytra", "package.json"),
+      JSON.stringify({
+        name: "zaytra",
+        version: "9.9.9",
+        dependencies: {},
+        devDependencies: { react: "^99.0.0" },
+        peerDependencies: {},
+        peerDependenciesMeta: {},
+      }),
+    );
+    const manifest: { devDependencies?: Record<string, string> } = {};
+    addDependencies(manifest, { devDependencies: ["react"] }, root);
+    assert.equal(manifest.devDependencies?.react, "^99.0.0");
+    assert.equal(versionOf("zaytra", root), "9.9.9");
+    assert.notEqual(versionOf("react"), "^99.0.0");
+  });
 });
 
 describe("zaytra create", () => {
@@ -133,12 +165,65 @@ describe("zaytra create", () => {
     }
     const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
     assert.equal(manifest.name, "demo");
-    assert.equal(manifest.dependencies.zaytra, manifest.dependencies["@zaytra/cli"]);
+    assert.equal(manifest.dependencies.zaytra, versionOf("zaytra"));
+    assert.equal(manifest.dependencies["@zaytra/cli"], versionOf("@zaytra/cli"));
     assert.ok(manifest.dependencies["@nestjs/core"], "required peers are declared");
     const env = readFileSync(join(root, ".env"), "utf8");
     assert.match(env, /^ADMIN_CONTEXT_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\\n/m);
     assert.match(env, /^SMTP_CREDENTIAL_MASTER_KEY='base64:/m);
     assert.match(readFileSync(join(root, "deploy/stage.yml"), "utf8"), /ghcr\.io\/your-org\/demo/);
+  });
+
+  it("SC-pj9a: sets up specs, agent instructions, the spec hook and the CI workflow", async () => {
+    const root = await minimalProject();
+    for (const file of [
+      "AGENTS.md",
+      "specs/index.md",
+      "specs/canonical/.gitkeep",
+      "specs/docs/index.md",
+      ".github/workflows/validate.yml",
+    ]) {
+      assert.ok(existsSync(join(root, file)), file);
+    }
+    assert.equal(readFileSync(join(root, "CLAUDE.md"), "utf8"), "@AGENTS.md\n");
+    const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
+    assert.match(agents, /^@specs\/AGENTS\.md$/m);
+    assert.match(agents, /^@specs\/docs\/AGENTS\.md$/m);
+    assert.ok(statSync(join(root, ".githooks/pre-commit")).mode & 0o100, "the hook is executable");
+    assert.match(
+      readFileSync(join(root, ".githooks/pre-commit"), "utf8"),
+      /specs validate\n.*specs check-changes --staged/s,
+    );
+    const workflow = readFileSync(join(root, ".github/workflows/validate.yml"), "utf8");
+    assert.match(workflow, /run: npm ci/);
+    assert.match(workflow, /zaytra validate --base "origin\/\$\{\{ github\.base_ref \}\}"/);
+    assert.match(workflow, /no-spec-change/);
+    // SC-sx2j: specs/system/ is not committed, so CI writes it before validating.
+    assert.ok(
+      workflow.indexOf("zaytra specs sync") > 0 &&
+        workflow.indexOf("zaytra specs sync") < workflow.indexOf("zaytra validate"),
+    );
+    assert.match(readFileSync(join(root, ".gitignore"), "utf8"), /^specs\/system\/$/m);
+    const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
+    assert.equal(manifest.scripts.postinstall, "zaytra setup");
+    assert.equal(
+      execFileSync("git", ["config", "core.hooksPath"], { cwd: root, encoding: "utf8" }).trim(),
+      ".githooks",
+    );
+  });
+
+  it("SC-sx2k: leaves the hooks of an enclosing repository alone", async () => {
+    const parent = temporary("zaytra-parent-");
+    execFileSync("git", ["init", "--quiet"], { cwd: parent });
+    execFileSync("git", ["config", "core.hooksPath", ".husky"], { cwd: parent });
+    const root = join(parent, "demo");
+    await createProject(root, { template: "minimal", install: false, packageManager: "npm" });
+    assert.equal(existsSync(join(root, ".git")), false, "no nested repository");
+    assert.equal(
+      execFileSync("git", ["config", "core.hooksPath"], { cwd: parent, encoding: "utf8" }).trim(),
+      ".husky",
+    );
+    assert.equal(activateGitHooks(root), false, "setup does not touch the enclosing repository");
   });
 
   it("binds every placeholder of zaytra.yml in the deployment profile", async () => {
@@ -198,6 +283,11 @@ describe("zaytra add", () => {
     assert.ok(config.runtimes[config.global.runtime]!.services.includes("crm-sync"));
     assert.match(readFileSync(join(root, "zaytra.yml"), "utf8"), /<<: \*db_default/);
     assert.ok(first.files.includes(join("services", "billing", "src", "service.ts")));
+    assert.ok(first.files.includes("specs/canonical/services/billing/index.md"));
+    assert.match(
+      readFileSync(join(root, "specs/canonical/services/billing/index.md"), "utf8"),
+      /^type: service\nstatus: draft|status: draft[\s\S]*implementation:\n {2}- services\/billing\/src\/service\.ts/m,
+    );
     assert.ok(second.addedDependencies.length === 0, "dependencies are added once");
     assert.match(
       readFileSync(join(root, "services/billing/src/service.ts"), "utf8"),

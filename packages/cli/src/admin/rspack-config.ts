@@ -1,6 +1,6 @@
 import type { Configuration } from "@rspack/core";
 // The shared singleton list is the public API of `zaytra/admin`; the shell and the CLI take it from the contract,
-// so the lists and versions do not diverge (the CLI and `zaytra` are released under one version).
+// so the lists and versions do not diverge (`zaytra` depends on the exact CLI version it is built with).
 import {
   ADMIN_LOCALES_MODULE,
   ADMIN_SHARED_MODULES,

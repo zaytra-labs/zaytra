@@ -1,0 +1,19 @@
+---
+id: "idx0"
+type: index
+title: "{{name}} specifications"
+status: accepted
+---
+
+# {{name}} specifications
+
+The normative graph of the behaviour of this product. The rules are in [[specs/AGENTS]].
+
+## Layers
+
+- `specs/canonical/`: the specs of this product. A service has its composition spec in
+  `specs/canonical/services/<name>/index.md`, an App in `specs/canonical/apps/<code>/index.md`.
+- `specs/docs/`: the architecture, decisions and patterns of this product
+  ([[specs/docs/index|documentation overview]]).
+- `specs/system/`: the platform specs and public platform documentation, written by
+  `zaytra specs sync` and read-only. Reference a platform spec with `zaytra:<id>`.

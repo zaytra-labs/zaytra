@@ -1,0 +1,5 @@
+#!/bin/sh
+# Spec checks before a commit (specs/AGENTS.md, "Workflow and checks"). Do not skip with --no-verify.
+set -e
+yarn zaytra specs validate
+yarn zaytra specs check-changes --staged

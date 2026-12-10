@@ -1,4 +1,12 @@
-import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readdirSync,
+  readFileSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 
@@ -8,8 +16,9 @@ import { fileURLToPath } from "node:url";
  *
  * A file with the `.tmpl` suffix is a template: the suffix is removed, `{{key}}` in the content is replaced
  * with the variable value. Other files are copied byte for byte. The `__name__` path segment
- * is replaced with the unit name; `_gitignore`, `_dockerignore` and `_env.example` get a leading dot,
- * because `npm pack` does not include `.gitignore` in the tarball.
+ * is replaced with the unit name; `_gitignore`, `_dockerignore`, `_env.example`, `_githooks` and
+ * `_github` get a leading dot, because `npm pack` does not include `.gitignore` in the tarball and
+ * dot directories are easy to lose. The executable bit of a file is kept (`.githooks/pre-commit`).
  */
 export const TEMPLATE_SUFFIX = ".tmpl";
 
@@ -17,6 +26,8 @@ const DOTFILES: Record<string, string> = {
   _gitignore: ".gitignore",
   _dockerignore: ".dockerignore",
   "_env.example": ".env.example",
+  _githooks: ".githooks",
+  _github: ".github",
 };
 
 export type TemplateVariables = Readonly<Record<string, string>>;
@@ -106,6 +117,9 @@ export function renderTemplate(
       output,
       isTemplate ? renderText(readFileSync(file, "utf8"), variables) : readFileSync(file),
     );
+    if (statSync(file).mode & 0o111) {
+      chmodSync(output, 0o755);
+    }
   }
   return files.map(({ output }) => relative(target, output));
 }

@@ -10,8 +10,8 @@ parent: "[[specs/canonical/services/media/index]]"
 api:
   - MediaMutation.cdnConfigurationTest
 implementation:
-  - services/media/src/api/graphql-admin/base.graphql
-  - services/media/src/api/graphql-admin/cdn.graphql
+  - services/media/src/api/graphql-admin/schema/base.graphql
+  - services/media/src/api/graphql-admin/schema/cdn.graphql
   - services/media/src/scripts/cdn/CdnConfigurationTestScript.ts
 includes:
   - spec: "t9b6"

@@ -1,12 +1,14 @@
 ---
 title: Delivering Zaytra to customers as two packages with a fixed project structure
 status: accepted
+distribution: public
 related:
   - specs/docs/architecture/overview
   - specs/docs/architecture/service-structure
   - specs/docs/configuration/bootstrap-config
   - specs/docs/configuration/build-config
   - specs/docs/configuration/codegen-config
+  - specs/AGENTS.md
 ---
 
 # Delivering Zaytra to customers
@@ -20,7 +22,7 @@ Zaytra is delivered in a hybrid way:
 
 - the core is published to npm as exactly two packages: `zaytra` (runtime) and `@zaytra/cli` (tools,
   the `zaytra` binary). `zaytra` also has a `zaytra` bin that runs `@zaytra/cli`, its dependency of
-  the same version, so `npx zaytra create` works before a project exists;
+  an exact version, so `npx zaytra create` works before a project exists;
 - the customer works in their own repository with a fixed directory structure created by
   `npx zaytra create`; the CLI finds services, Apps, migrations, GraphQL schemas and admin modules
   only by this structure;
@@ -30,10 +32,16 @@ Zaytra is delivered in a hybrid way:
   available to the customer; platform services, built-in Apps and the shell are loaded by bootstrap
   and the CLI by internal paths and are not public APIs;
 - the admin is delivered pre-built: the customer does not build Next.js and attaches their own admin
-  modules at runtime as Module Federation remotes (the "Admin" section).
+  modules at runtime as Module Federation remotes (the "Admin" section);
+- executable specifications are part of every Zaytra project and work in a customer project exactly
+  as in the monorepo: the same `specs/` layout, rules, schema, commands and checks. The platform
+  specs are delivered in `zaytra` and are read-only context for the specs of the customer product
+  (the "Specifications" section).
 
-Both packages are released with the same version. At startup the CLI checks that the version of the
-installed `zaytra` matches its own and suggests `zaytra upgrade`.
+The packages are versioned independently: `zaytra` depends on the exact `@zaytra/cli` version it
+works with, so a new CLI version is released with a new `zaytra` version, and a change to `zaytra`
+alone releases only `zaytra`. At startup the CLI checks that the installed `zaytra` requires its
+version.
 
 ## Rationale
 
@@ -89,6 +97,7 @@ template lint rule forbids importing by file path):
 | `dist/gateway/`         | `infra/federation`                                                                            | `zaytra gateway`, image    |
 | `dist/admin-shell/`     | `admin/` (Next standalone) with `admin-locales/*` and `editorjs-toolbar`                      | `zaytra admin`, image      |
 | `dist/graphql/`         | shared SDL (`packages/reference-data/graphql`, relay `Node`, shared scalars)                  | `zaytra codegen`, `schema` |
+| `dist/specs/`           | `specs/AGENTS.md`, `specs/schema/`, `specs/canonical/`, `specs/docs/AGENTS.md`, public docs   | `zaytra specs`             |
 
 The code of platform services, their modules, repositories and workflows is not a public API: the
 customer extends them only with the mechanisms from the "How services are embedded" section. The
@@ -136,21 +145,21 @@ The `zaytra` binary. Not needed in the production image.
 | `zaytra db migrate`                                                                 | platform migrations from `zaytra`, then customer services and Apps      |
 | `zaytra gateway`                                                                    | start the gateway from the `zaytra` package                             |
 | `zaytra admin dev\|build`                                                           | the ready shell + remote modules from `admin/` and `apps/*/admin/`      |
-| `zaytra validate` / `zaytra e2e codegen\|test`                                      | project validation and e2e of customer services                         |
+| `zaytra validate` / `zaytra e2e codegen\|test`                                      | project validation, including specs, and e2e of customer services       |
 | `zaytra openapi -s <service>`                                                       | OpenAPI of a service that has a REST surface                            |
 | `zaytra build`                                                                      | build services, Apps, the admin and images                              |
 | `zaytra deploy generate\|infrastructure`                                            | as now                                                                  |
-| `zaytra upgrade [--to <version>]`                                                   | bump `zaytra` and `@zaytra/cli`, codemods, codegen                      |
+| `zaytra specs sync\|validate\|check-changes\|compose <spec-id>`                     | the same specs commands as in the monorepo                              |
+| `zaytra upgrade [--to <version>]`                                                   | bump `zaytra` and `@zaytra/cli`, codemods, codegen, specs sync          |
 
-The `prettier` and `specs` commands remain only in the framework monorepo: on the customer side,
-formatting is configured with regular prettier, and canonical specs are maintained only for the
-core.
+The `prettier` command remains only in the framework monorepo: on the customer side, formatting is
+configured with regular prettier.
 
 ## Customer project structure
 
 ```
 my-platform/
-  package.json            # dependencies: zaytra; devDependencies: @zaytra/cli — same version
+  package.json            # dependencies: zaytra; devDependencies: @zaytra/cli — the version zaytra requires
   zaytra.yml              # runtime configuration
   .env
   docker-compose.yml      # Postgres, MinIO, Redis, Mailpit
@@ -177,6 +186,13 @@ my-platform/
     <module>/locales/<lang>.json
   deploy/
     <environment>.yml                       # profile for zaytra deploy generate
+  specs/                                    # the same layout as in the monorepo ("Specifications")
+    canonical/                              # specs of the product
+    docs/                                   # product architecture, ADRs, patterns
+    system/                                 # platform specs, written by zaytra specs sync
+  AGENTS.md                                 # created by zaytra create, links specs/AGENTS.md
+  CLAUDE.md                                 # created by zaytra create, imports AGENTS.md
+  .githooks/pre-commit                      # specs checks before a commit
   .zaytra/                                  # generated by the CLI, in .gitignore
 ```
 
@@ -357,6 +373,130 @@ set in `zaytra.yml`, without forking the shell.
   hooks). The rest of the shell code, including antd and Apollo, is embedded in chunks and is not
   included in the dependencies.
 
+## Specifications
+
+### Decision
+
+A customer project works with specifications exactly as the framework monorepo does. There is one
+specs framework: one `specs/` layout, one set of rules, one frontmatter schema, one validator and
+one set of `zaytra specs` commands. The monorepo is not a special case: it is the project that owns
+the Zaytra platform specs.
+
+Every Zaytra project, the monorepo included, has the same `specs/` layout:
+
+```
+specs/
+  AGENTS.md          # the rules; the source in the monorepo, managed by zaytra specs sync elsewhere
+  schema/            # the frontmatter schema; same ownership as AGENTS.md
+  index.md           # the start page of the project specs
+  canonical/         # the specs of this project
+  docs/
+    AGENTS.md        # the documentation rules; same ownership as specs/AGENTS.md
+    ...              # the documentation of this project: architecture, ADRs, patterns
+  system/            # the specs of the platform the project builds on; read-only, in .gitignore
+```
+
+The only difference between the monorepo and a customer project is data: what their own specs
+describe and whether `specs/system/` has content. The monorepo describes the platform and builds on
+nothing, so its `specs/system/` is empty. A customer project describes its product and builds on the
+platform, so its `specs/system/` holds the Zaytra specs. The rules, the commands, the checks and the
+way agents and people work are the same.
+
+The rejected options are keeping specs only in the monorepo, which leaves customer products without
+a contract and hides platform behaviour from customer agents, and a separate, reduced rule set for
+customers, which makes the two kinds of projects drift apart.
+
+### The system layer
+
+- `dist/specs/` in `zaytra` contains `specs/AGENTS.md`, `specs/docs/AGENTS.md`, `specs/schema/`,
+  every canonical spec of the monorepo and the documents of `specs/docs/` whose frontmatter has
+  `distribution: public`. Documents without this field, plans and internal ADRs are not delivered.
+- `zaytra specs sync` writes the rules and the schema of the installed `zaytra` to
+  `specs/AGENTS.md`, `specs/docs/AGENTS.md` and `specs/schema/`, and the specs and public documents
+  to `specs/system/canonical/` and `specs/system/docs/`. `zaytra create` and `zaytra upgrade` run
+  it, and in a customer project `zaytra specs validate` fails when these files differ from the
+  installed version. In the monorepo these files are the source and there is nothing to compare.
+- The delivered specs and documents keep the paths of the monorepo in their wiki links. Sync
+  rewrites `[[specs/canonical/...]]` to `[[specs/system/canonical/...]]` and `[[specs/docs/...]]` to
+  `[[specs/system/docs/...]]`, so links and `includes` refs resolve inside the system layer. The
+  delivered rules files are not rewritten and therefore link only to paths that exist in both kinds
+  of projects. The build drops links to documents that are not delivered from the delivered copies
+  (a relation in the frontmatter is removed, a link in the text becomes plain text) and fails when a
+  delivered file still links to a file outside the package; in a customer project
+  `zaytra specs validate` fails on a broken link in `specs/system/`.
+- The rules files and the schema are committed, so people, agents and code review see them at the
+  same paths as in the monorepo. `specs/system/` is in `.gitignore`.
+- Managed files and `specs/system/` are read-only in a customer project. A change to them is a
+  change to the framework.
+- `zaytra upgrade` reports the system specs, business rules and scenarios that the new version adds,
+  changes or retires.
+
+### Layers and references
+
+- The specs of a project are its own layer. The platform specs in `specs/system/` are the `zaytra`
+  layer. The layers differ in the level of abstraction, not in the rules: platform specs describe
+  platform services, shared contracts and extension points; product specs describe the services,
+  features, Apps and contracts of the product and rely on platform behaviour through `includes`,
+  `depends_on` and `related` instead of restating it.
+- Spec, business rule and scenario IDs are unique within a layer, so a new platform release cannot
+  collide with a customer ID.
+- A reference to a spec of the own layer is unqualified. A reference to the `zaytra` layer is
+  qualified: `spec: zaytra:u5k2` with `ref: "[[specs/system/canonical/shared/durable-mutation]]"`.
+  `zaytra specs compose` prints such requirements as `zaytra:BR-<short-id>` and marks them
+  read-only. Inside `specs/system/` an unqualified `spec` refers to the `zaytra` layer itself, so
+  the platform specs are delivered without changing their `includes`. The rule is the same in the
+  monorepo, which simply has nothing to reference in `specs/system/`.
+- References go only from a project to the platform. Composition only adds requirements: a project
+  cannot change, override or relax a platform requirement, and a stricter product rule is a
+  requirement of the project spec itself.
+
+### Coding agents and checks
+
+Specs are made mandatory by three levels that work the same way in the monorepo and in a customer
+project. Instructions tell an agent what to do; the checks reject a change that did not do it.
+
+**Instructions.** The root `AGENTS.md` of every project links `specs/AGENTS.md` and
+`specs/docs/AGENTS.md`. Agents that do not read `AGENTS.md` get an entry file that imports it: a
+`CLAUDE.md` with the single line `@AGENTS.md`. In the monorepo these files are written by hand; in a
+customer project `zaytra create` writes them. An agent therefore reads the same rules from the same
+paths in both, sees the platform specs in `specs/system/`, and follows the workflow of
+`specs/AGENTS.md` ("Workflow and checks"): read the effective view with `zaytra specs compose`,
+update the spec together with the behaviour, run the checks.
+
+**The structure check.** `zaytra specs validate` checks the specs themselves: structure, IDs, links,
+composition, a test for every scenario of an accepted spec, managed files and `specs/system/` equal
+to the installed `zaytra`. In addition it requires:
+
+- every path in `implementation` to exist;
+- every service in `services/<name>/` and every App in `apps/<code>/` to have a composition spec in
+  `specs/canonical/services/<name>/index.md` or `specs/canonical/apps/<code>/index.md`.
+
+**The change check.** `zaytra specs check-changes --base <ref>` compares the change with its base.
+It fails when a file listed in the `implementation` of a spec changed and that spec did not, and
+when a service or an App was added without its composition spec. A change that does not alter
+observable behaviour (a refactoring, a dependency bump) passes with an explicit opt-out: the
+`no-spec-change` label on the pull request in CI, or `--allow-unchanged` locally. The opt-out is
+visible in review, so skipping the spec is a decision, not an omission.
+
+**Where the checks run.**
+
+- A pre-commit hook in `.githooks/pre-commit` runs `zaytra specs validate` and
+  `zaytra specs check-changes --staged`, so an agent gets the error before it pushes. The
+  `postinstall` script of the root `package.json` sets `git config core.hooksPath .githooks`, so the
+  hook is active after the dependencies are installed (Yarn does not run `prepare` on install). In a
+  customer project the script is `zaytra setup`: it sets the hook path only when the project is the
+  top level of its own repository, writes only `specs/system/`, so an edit to the committed rules
+  still fails validation, and never fails the installation, for example in an image build.
+  `zaytra create` initialises git and sets the hook path itself, unless the directory is inside
+  another repository, which it leaves unchanged.
+- `zaytra validate` includes both checks, and CI runs it on every pull request, with the base branch
+  as `--base`, after `zaytra specs sync --system-only`, since `specs/system/` is not committed; the
+  committed rules and schema are compared, not rewritten. The change check reads the specs from the
+  same snapshot as the change: the index with `--staged`, `HEAD` with `--base`. A hook can be
+  skipped locally; CI cannot.
+- A change to a delivered spec or document changes the `zaytra` package and needs a changeset for
+  it.
+
 ## Framework repository
 
 The `zaytra-labs/zaytra` monorepo remains the workplace for core development with workspaces. The
@@ -387,6 +527,14 @@ ready shell against it.
 7. `npx zaytra create` (the `minimal` and `example` templates) and `zaytra add`.
 8. `examples/basic` and CI on tarballs; a pipeline publishing both packages with the same version.
 9. `zaytra upgrade` and the first codemods.
+10. Specifications: layer-aware validator and composition in `@zaytra/cli`, qualified `zaytra:`
+    references with layer-aware resolution and the `zaytra:` pattern in `specs/schema/`,
+    `distribution: public` in `specs/docs/`, `dist/specs/` in `zaytra`, `zaytra specs sync` with
+    link rewriting, the new `validate` rules, the test scan extended to `apps/` and
+    `zaytra specs check-changes`; in the monorepo, fixing the `implementation` paths that no longer
+    exist and adding the composition spec of `bootstrap`, then `CLAUDE.md`, `.githooks/pre-commit`
+    and the change check in CI; in the project template and `examples/basic`, the specs section,
+    `AGENTS.md`, `CLAUDE.md`, the hook and the CI workflow running `zaytra validate`.
 
 ## Open questions
 

@@ -9,7 +9,7 @@ The Zaytra platform in a single package: services, Apps, DBOS, gateway configura
 npx zaytra create my-app
 ```
 
-The `zaytra` command runs `@zaytra/cli` of the same version, a dependency of this package. Inside a
+The `zaytra` command runs `@zaytra/cli` of the exact version this package depends on. Inside a
 project it runs the project's `@zaytra/cli`.
 
 ## Installation

@@ -11,16 +11,24 @@ This vault is the normative graph of the behaviour of Zaytra products and servic
 
 ## Services
 
-- [[specs/canonical/services/audit/index|Audit service]]
 - [[specs/canonical/services/apps/index|Apps service]]
+- [[specs/canonical/services/audit/index|Audit service]]
+- [[specs/canonical/services/bootstrap/index|Bootstrap service]]
 - [[specs/canonical/services/events/index|Events service]]
 - [[specs/canonical/services/iam/index|IAM service]]
 - [[specs/canonical/services/media/index|Media service]]
 - [[specs/canonical/services/notifications/index|Notifications service]]
 - [[specs/canonical/services/project/index|Project service]]
+- [[specs/canonical/services/workflow-control/index|Workflow control service]]
+
+## Apps
+
+- [[specs/canonical/apps/zaytra-smtp/index|SMTP App]]
+- [[specs/canonical/apps/test-twilio/index|Test Twilio App]]
 
 ## Shared documentation
 
+- [[specs/docs/architecture/executable-specifications|How executable specifications work]]
 - [[specs/docs/index|Documentation overview]]
 - [[specs/docs/architecture/service-structure|Zaytra architecture]]
 - [[specs/docs/adrs/decisions|Architecture decisions]]
