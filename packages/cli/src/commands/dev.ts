@@ -15,8 +15,7 @@ export async function devCommand(options: DevOptions) {
   } else {
     console.log(chalk.gray("Starting orchestrator (all services)...\n"));
     console.log(chalk.gray("Services will be available at:"));
-    console.log(chalk.gray("  • Apps API:      http://localhost:10001/graphql"));
-    console.log(chalk.gray("  • Metrics:       http://localhost:3030/metrics\n"));
+    console.log(chalk.gray("  • Apps API:      http://localhost:10001/graphql\n"));
   }
 
   await runDev(runtime);

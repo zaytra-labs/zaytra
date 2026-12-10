@@ -13,8 +13,9 @@ services plug into the core through the registries described below.
 - In local development, `bootstrap` runs the `monolith` runtime defined in `zaytra.yml`. It combines
   API, worker, and scheduler roles in one process. The `runtimes` configuration also supports
   separate processes for these roles.
-- **DBOS** runs durable commands and background work. **PostgreSQL** stores business data, **MinIO**
-  stores files, and **Redis** supports caching and Apps HTTP ingress rate limits.
+- **DBOS** runs durable commands and background work. **PostgreSQL** stores business data, an
+  S3-compatible store (RustFS locally) keeps files, and **Redis** supports caching and Apps HTTP
+  ingress rate limits.
 - Each service owns its domain and data. Cross-service operations go through the owning service's
   API rather than writing directly to another service's tables.
 
@@ -30,9 +31,9 @@ For more detail, see the [architecture overview](specs/docs/architecture/overvie
 
 ## Getting started
 
-You need Node.js 20+, Yarn 4.10.3 (pinned in `package.json`), and Docker with Compose. The root
-`docker-compose.yml` starts PostgreSQL 18, MinIO, Redis with an Upstash-compatible REST API, and
-Mailpit.
+You need Node.js 22.18+, Yarn 4.10.3 (pinned in `package.json`), and Docker with Compose. The root
+`docker-compose.yml` starts PostgreSQL 18, RustFS (S3-compatible storage), Redis with an
+Upstash-compatible REST API, and Mailpit.
 
 1. Install dependencies and start local infrastructure:
 
@@ -76,7 +77,7 @@ Local addresses from `zaytra.yml`:
 | ------------- | -------------------------------------------------------------- |
 | Admin UI      | [http://localhost:8080](http://localhost:8080)                 |
 | Admin GraphQL | [http://localhost:4001/graphql](http://localhost:4001/graphql) |
-| MinIO Console | [http://localhost:9001](http://localhost:9001)                 |
+| S3 Console    | [http://localhost:9001](http://localhost:9001)                 |
 | Mailpit       | [http://localhost:8025](http://localhost:8025)                 |
 
 ## Common commands

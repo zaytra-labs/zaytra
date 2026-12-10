@@ -176,7 +176,7 @@ function canonicalPaths(rootDir: string): string[] {
 }
 
 function testSources(rootDir: string): string {
-  return globSync("{services,packages,e2e,admin}/**/*.{spec,test}.{ts,tsx}", {
+  return globSync("{services,packages,infra,e2e,admin}/**/*.{spec,test}.{ts,tsx}", {
     cwd: rootDir,
     absolute: true,
     nodir: true,

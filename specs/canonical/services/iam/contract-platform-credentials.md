@@ -79,6 +79,12 @@ A service registers a new resource and the member role allows writing. The membe
 allows reading and writing this resource in the selected project, but not administration and not
 access in another project or organization. The gateway accepts this context.
 
+#### SC-crb2 — Extension resource of a defineService service
+
+A client project service built with `defineService` registers a resource through the contributions
+of its `src/service.ts`. The gateway starts, reads the resource from the generated declaration of
+the built service and accepts an Admin Context that grants it, exactly as for a built-in service.
+
 ### BR-r9l1 — Application-auth replicas use shared atomic limits
 
 In staging and production, the standard deployment must use a shared atomic rate limit store. If the

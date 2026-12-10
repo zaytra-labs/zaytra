@@ -9,7 +9,7 @@ import {
   clearUnitRegistryCache,
 } from "@zaytra/service-config/platform";
 import { validateAuthorizeInput } from "@zaytra/rbac";
-import { initializeGatewayRbac } from "./gateway-rbac.js";
+import { initializeGatewayRbac, serviceContributions } from "./gateway-rbac.js";
 it("SC-crb1: the gateway loads the RBAC of a client service from the project manifest", async () => {
   const root = mkdtempSync(join(tmpdir(), "gateway-rbac-"));
   const configFile = process.env.CONFIG_FILE;
@@ -68,4 +68,48 @@ it("SC-crb1: the gateway loads the RBAC of a client service from the project man
     clearUnitRegistryCache();
     rmSync(root, { recursive: true, force: true });
   }
+});
+
+it("SC-crb2: the gateway reads RBAC contributions of a generated defineService entry", () => {
+  const rbac = { resources: { "project.generated": { displayName: "Test", description: "Test" } } };
+  const contributions = serviceContributions(
+    "billing",
+    {
+      loadGeneratedDeclaration: (directory: string) => {
+        assert.equal(directory, "/assets/billing");
+        return { service: "billing", contributions: { rbac } };
+      },
+      loadServiceDefinition: () => Promise.resolve({}),
+    },
+    "/assets/billing",
+  );
+  assert.deepEqual(contributions, { rbac });
+  assert.equal(
+    serviceContributions(
+      "billing",
+      { loadGeneratedDeclaration: () => ({ service: "billing" }) },
+      "/assets/billing",
+    ),
+    undefined,
+  );
+  assert.throws(
+    () =>
+      serviceContributions(
+        "billing",
+        { loadGeneratedDeclaration: () => ({ service: "orders" }) },
+        "/assets/billing",
+      ),
+    /foreign generated declaration/,
+  );
+});
+
+it("SC-crb2: the gateway reads RBAC contributions of an explicit defineService export", () => {
+  const rbac = { resources: { "project.defined": { displayName: "Test", description: "Test" } } };
+  const definition = {
+    name: "billing",
+    options: { contributions: { rbac } },
+    [Symbol.for("zaytra.service-definition")]: true,
+  };
+  assert.deepEqual(serviceContributions("billing", { default: definition }, "."), { rbac });
+  assert.throws(() => serviceContributions("billing", {}, "."), /no runtime declaration/);
 });

@@ -49,7 +49,7 @@ English. Scenarios are plain English prose without Gherkin steps.
 - **API:** GraphQL Federation (Apollo Server + Hive Gateway + Mesh Compose)
 - **Database:** PostgreSQL + Drizzle ORM + Knex (apps)
 - **Workflows:** DBOS SDK
-- **Storage:** MinIO
+- **Storage:** S3-compatible (RustFS locally)
 - **Cache:** Upstash Redis, cache-manager + Keyv
 - **Auth:** better-auth
 - **RBAC:** Casbin

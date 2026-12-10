@@ -7,6 +7,11 @@
  * `editorjs-toolbar`, `rich-text`), is bundled into chunks; at startup Node resolves only the packages
  * that Next keeps external. They become `dependencies` of the `zaytra` package and are installed into
  * the client project's `node_modules`.
+ *
+ * Turbopack loads some externals under hashed aliases (`graphql-<hash>`) through symlinks in
+ * `.next/node_modules/`, which `npm pack` drops too; the server chunks are rewritten to require the
+ * package names. Absolute paths of the build machine that Next writes into the configuration are
+ * replaced with a neutral root.
  */
 import { execFileSync } from "node:child_process";
 import {
@@ -15,6 +20,7 @@ import {
   mkdirSync,
   readFileSync,
   readdirSync,
+  readlinkSync,
   rmSync,
   writeFileSync,
 } from "node:fs";
@@ -81,6 +87,75 @@ export function shellRuntimePackages(traced: ReadonlyMap<string, PackageManifest
   return [...traced.keys()].filter((name) => !transitive.has(name)).sort();
 }
 
+/** Neutral root that replaces the monorepo path in the shell's serialized Next configuration. */
+export const SHELL_BUILD_ROOT = "/zaytra";
+
+/**
+ * Hashed Turbopack externals: `.next/node_modules/<alias>` symlinks to `node_modules/<package>`.
+ * Returns alias to package name.
+ */
+export function externalAliases(nodeModulesDir: string): Map<string, string> {
+  const aliases = new Map<string, string>();
+  if (!existsSync(nodeModulesDir)) {
+    return aliases;
+  }
+  const entries = readdirSync(nodeModulesDir).flatMap((entry) =>
+    entry.startsWith("@")
+      ? readdirSync(join(nodeModulesDir, entry)).map((name) => `${entry}/${name}`)
+      : [entry],
+  );
+  for (const alias of entries) {
+    const target = readlinkSync(join(nodeModulesDir, alias)).replaceAll("\\", "/");
+    const index = target.lastIndexOf("node_modules/");
+    if (index < 0) {
+      throw new Error(`Unexpected Turbopack external ${alias} -> ${target}`);
+    }
+    aliases.set(alias, target.slice(index + "node_modules/".length));
+  }
+  return aliases;
+}
+
+function textFiles(dir: string, extensions: readonly string[]): string[] {
+  return readdirSync(dir, { recursive: true, withFileTypes: true })
+    .filter((entry) => entry.isFile() && extensions.some((ext) => entry.name.endsWith(ext)))
+    .map((entry) => join(entry.parentPath, entry.name));
+}
+
+/** Points the server chunks at the package names (and their subpaths) instead of the hashed aliases. */
+export function rewriteExternalAliases(serverDir: string, aliases: ReadonlyMap<string, string>) {
+  if (aliases.size === 0) {
+    return;
+  }
+  for (const file of textFiles(serverDir, [".js"])) {
+    const source = readFileSync(file, "utf8");
+    let rewritten = source;
+    for (const [alias, name] of aliases) {
+      // A subpath import keeps the alias as its first segment: `"graphql-<hash>/language"`.
+      rewritten = rewritten
+        .replaceAll(`"${alias}"`, `"${name}"`)
+        .replaceAll(`"${alias}/`, `"${name}/`);
+    }
+    for (const alias of aliases.keys()) {
+      if (rewritten.includes(alias)) {
+        throw new Error(`Turbopack external ${alias} is left unresolved in ${file}`);
+      }
+    }
+    if (rewritten !== source) {
+      writeFileSync(file, rewritten);
+    }
+  }
+}
+
+/** Replaces the absolute monorepo path in the shell's text files with {@link SHELL_BUILD_ROOT}. */
+export function scrubBuildRoot(shellDir: string, rootDir: string) {
+  for (const file of textFiles(shellDir, [".js", ".json"])) {
+    const source = readFileSync(file, "utf8");
+    if (source.includes(rootDir)) {
+      writeFileSync(file, source.replaceAll(rootDir, SHELL_BUILD_ROOT));
+    }
+  }
+}
+
 export function buildAdminShell(rootDir: string, distDir: string): AdminShellBuild {
   const adminDir = join(rootDir, "admin");
   const nextDir = join(adminDir, ".next");
@@ -108,10 +183,19 @@ export function buildAdminShell(rootDir: string, distDir: string): AdminShellBui
   });
   cpSync(join(nextDir, "static"), join(shellDir, ".next", "static"), { recursive: true });
   cpSync(join(adminDir, "public"), join(shellDir, "public"), { recursive: true });
+  const traced = tracedPackages(standaloneDir);
+  const aliases = externalAliases(join(standaloneApp, ".next", "node_modules"));
+  for (const [alias, name] of aliases) {
+    if (!traced.has(name)) {
+      throw new Error(`Turbopack external ${alias} targets ${name}, which is not in the trace`);
+    }
+  }
+  rewriteExternalAliases(join(shellDir, ".next", "server"), aliases);
+  scrubBuildRoot(shellDir, rootDir);
   // `server.js` and chunks are CommonJS, while the `zaytra` package declares `"type": "module"`.
   writeFileSync(
     join(shellDir, "package.json"),
     `${JSON.stringify({ private: true, type: "commonjs" }, null, 2)}\n`,
   );
-  return { dir: shellDir, runtimePackages: shellRuntimePackages(tracedPackages(standaloneDir)) };
+  return { dir: shellDir, runtimePackages: shellRuntimePackages(traced) };
 }
