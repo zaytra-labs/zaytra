@@ -33,6 +33,17 @@ List files and read selected documents when:
 - a broad area is mentioned: GraphQL, repositories, resolvers, federation, codegen or configuration;
 - the path to the relevant document is already known.
 
+## Distribution to customer projects
+
+- These rules are the same in every Zaytra project. In a customer project `specs/docs/` holds the
+  product architecture, ADRs and patterns, and the public platform documentation is in
+  `specs/system/docs/`, read-only.
+- A document of the platform is delivered to customer projects only when its frontmatter has
+  `distribution: public`. Set it on architecture, configuration, pattern and ADR documents that
+  describe public contracts: exports, project structure, extension mechanisms and public events.
+  Plans, internal ADRs and documents about the internals of platform services stay without it.
+- A public document must not link to a document that is not public.
+
 ## Structure
 
 - `architecture/`: the architecture of the current system;
@@ -56,4 +67,5 @@ List files and read selected documents when:
 - Put package documentation in `packages/<package>/`.
 - Do not mix documentation with canonical specs or implementation plans.
 - Do not edit generated/index directories if they appear.
-- All wiki links from this layer must start with `specs/docs/`.
+- All wiki links from this layer must start with `specs/docs/`. In a customer project a link to the
+  platform documentation starts with `specs/system/docs/`.

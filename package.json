@@ -15,6 +15,7 @@
   "packageManager": "yarn@4.10.3",
   "scripts": {
     "zaytra": "tsx --conditions=zaytra-source packages/cli/src/cli.ts",
+    "postinstall": "node -e \"try{require('node:child_process').execFileSync('git',['config','core.hooksPath','.githooks'],{stdio:'ignore'})}catch{}\"",
     "dev": "yarn zaytra dev",
     "build": "yarn zaytra build",
     "build:dbos": "yarn workspace @dbos-inc/otel build && yarn workspace @dbos-inc/dbos-sdk build && yarn workspace @dbos-inc/drizzle-datasource build",

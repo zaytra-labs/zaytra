@@ -1,0 +1,50 @@
+name: Specs
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+  push:
+    branches: [main, extensions]
+
+concurrency:
+  group: specs-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  specs:
+    name: Validate specs and spec changes
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Cache Yarn
+        uses: actions/cache@v4
+        with:
+          path: .yarn/cache
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: yarn-${{ runner.os }}-
+
+      - name: Install
+        run: yarn install --immutable
+
+      - name: Validate specs
+        run: yarn zaytra specs validate
+
+      # A pull request that changes an implementation file without its spec needs the
+      # no-spec-change label (specs/AGENTS.md, "Workflow and checks").
+      - name: Check spec changes
+        if: github.event_name == 'pull_request'
+        run: >-
+          yarn zaytra specs check-changes --base "origin/${{ github.base_ref }}" ${{
+          contains(github.event.pull_request.labels.*.name, 'no-spec-change') && '--allow-unchanged'
+          || '' }}

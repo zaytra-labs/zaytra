@@ -10,8 +10,8 @@ parent: "[[specs/canonical/services/media/index]]"
 api:
   - MediaQuery.cdnAdapterCapabilities
 implementation:
-  - services/media/src/api/graphql-admin/base.graphql
-  - services/media/src/api/graphql-admin/cdn.graphql
+  - services/media/src/api/graphql-admin/schema/base.graphql
+  - services/media/src/api/graphql-admin/schema/cdn.graphql
 includes:
   - spec: "qge5"
     ref: "[[specs/canonical/services/media/query-query-media-query]]"

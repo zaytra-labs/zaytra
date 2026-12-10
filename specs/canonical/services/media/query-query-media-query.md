@@ -10,7 +10,7 @@ parent: "[[specs/canonical/services/media/index]]"
 api:
   - Query.mediaQuery
 implementation:
-  - services/media/src/api/graphql-admin/base.graphql
+  - services/media/src/api/graphql-admin/schema/base.graphql
 includes:
   - spec: "6ce4"
     ref: "[[specs/canonical/shared/admin-query-resolver]]"

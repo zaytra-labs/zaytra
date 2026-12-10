@@ -1,7 +1,7 @@
 # @zaytra/cli
 
 Zaytra project CLI: project and unit creation, codegen, build, migrations, dev, admin modules,
-image. Released under the same version as the `zaytra` package.
+image. Versioned independently; the `zaytra` package depends on the exact CLI version it works with.
 
 ```bash
 npx zaytra create my-project

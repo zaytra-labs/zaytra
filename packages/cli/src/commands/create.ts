@@ -49,7 +49,11 @@ export async function createCommand(directory: string, options: CreateCommandOpt
       `  cd ${cd}`,
       ...(project.installed
         ? []
-        : [`  ${project.packageManager} install`, `  ${run} zaytra codegen`]),
+        : [
+            `  ${project.packageManager} install`,
+            `  ${run} zaytra specs sync`,
+            `  ${run} zaytra codegen`,
+          ]),
       "  docker compose up -d",
       `  ${run} zaytra db migrate`,
       `  ${run} zaytra dev`,

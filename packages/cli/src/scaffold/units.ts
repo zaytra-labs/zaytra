@@ -1,5 +1,6 @@
-import { existsSync } from "node:fs";
-import { join } from "node:path";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { compositionSpecPath, compositionSpecSource, newSpecId } from "../specs/canonical.js";
 import {
   ADMIN_DEPENDENCIES,
   APP_DEPENDENCIES,
@@ -29,11 +30,31 @@ export interface TakenNames {
 
 function updateDependencies(root: string, required: UnitDependencies): string[] {
   const manifest = readPackageJson(root);
-  const added = addDependencies(manifest, required);
+  const added = addDependencies(manifest, required, root);
   if (added.length > 0) {
     writePackageJson(root, manifest);
   }
   return added;
+}
+
+/**
+ * The draft composition spec of a new unit (`specs/AGENTS.md`: a new service or App gets its
+ * composition spec in the same change). An existing spec is kept.
+ */
+function writeCompositionSpec(
+  root: string,
+  kind: "service" | "app",
+  name: string,
+  implementation: readonly string[],
+): string[] {
+  const path = compositionSpecPath(kind, name);
+  const target = join(root, path);
+  if (existsSync(target)) {
+    return [];
+  }
+  mkdirSync(dirname(target), { recursive: true });
+  writeFileSync(target, compositionSpecSource(kind, name, newSpecId(root), implementation));
+  return [path];
 }
 
 function assertFree(root: string, directory: string, taken: ReadonlySet<string>, name: string) {
@@ -66,9 +87,10 @@ export function scaffoldService(
     join(root, directory),
     unitVariables(name),
   );
+  const spec = writeCompositionSpec(root, "service", name, [`${directory}/src/service.ts`]);
   return {
     directory,
-    files: files.map((file) => join(directory, file)),
+    files: [...files.map((file) => join(directory, file)), ...spec],
     addedDependencies: updateDependencies(root, SERVICE_DEPENDENCIES),
     notes: [
       `zaytra.yml: services.${name} (admin_graphql ${registration.port}) in runtime ${registration.runtime}`,
@@ -85,9 +107,10 @@ export function scaffoldApp(root: string, code: string, taken: TakenNames): Scaf
   const files = renderTemplate(templatePath("units", "app"), join(root, directory), {
     ...unitVariables(code),
   });
+  const spec = writeCompositionSpec(root, "app", code, [`${directory}/app.manifest.ts`]);
   return {
     directory,
-    files: files.map((file) => join(directory, file)),
+    files: [...files.map((file) => join(directory, file)), ...spec],
     addedDependencies: updateDependencies(root, APP_DEPENDENCIES),
     notes: [`zaytra.yml: services.apps.applications.${code} enabled`],
   };

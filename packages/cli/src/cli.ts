@@ -18,9 +18,15 @@ import { migrateCommand } from "./commands/migrate.js";
 import { openApiCommand } from "./commands/openapi.js";
 import { prettierCommand } from "./commands/prettier.js";
 import { schemaBuildCommand } from "./commands/schema.js";
-import { specsComposeCommand, specsValidateCommand } from "./commands/specs.js";
+import { setupCommand } from "./commands/setup.js";
+import {
+  specsCheckChangesCommand,
+  specsComposeCommand,
+  specsSyncCommand,
+  specsValidateCommand,
+} from "./commands/specs.js";
 import cliPackage from "../package.json" with { type: "json" };
-import { getProject, installedPackageVersion, type Project } from "./project.js";
+import { getProject, installedPackageManifest, type Project } from "./project.js";
 import { discoverProjectUnits } from "./project-units.js";
 
 /** Project of the current directory; outside a project the CLI shows help, and commands report an error. */
@@ -32,13 +38,17 @@ function currentProject(): Project | undefined {
   }
 }
 
-/** The CLI and the `zaytra` package are released under one version; a mismatch breaks the build conventions. */
+/**
+ * The CLI and the `zaytra` package are versioned independently; `zaytra` depends on the exact
+ * `@zaytra/cli` version it works with, and another CLI version breaks the build conventions.
+ */
 function warnOnVersionMismatch(project: Project): void {
-  const packageVersion = installedPackageVersion(project);
-  if (packageVersion && packageVersion !== cliPackage.version) {
+  const installed = installedPackageManifest(project);
+  const required = installed?.dependencies?.["@zaytra/cli"];
+  if (installed && required && required !== cliPackage.version) {
     console.warn(
       chalk.yellow(
-        `⚠️  zaytra ${packageVersion} is installed, but @zaytra/cli is ${cliPackage.version}; install the same version of both`,
+        `⚠️  zaytra ${installed.version} requires @zaytra/cli ${required}, but @zaytra/cli is ${cliPackage.version}; install @zaytra/cli@${required}`,
       ),
     );
   }
@@ -132,7 +142,10 @@ program
 
 program
   .command("validate")
-  .description("Run validation checks for the current diff")
+  .description("Run validation checks, including specs, for the current diff")
+  .option("--base <ref>", "Check the change <ref>...HEAD, as CI does for a pull request")
+  .option("--staged", "Check the staged change")
+  .option("--allow-unchanged", "Accept implementation changes without spec changes")
   .action(validateCommand);
 
 program
@@ -223,28 +236,57 @@ e2e
   .description("Generate operation types for e2e/**/*.graphql from the project supergraph")
   .action(e2eCodegenCommand);
 
-// Formatting and canonical specs exist only in the framework monorepo.
+// Executable specifications work the same way in the monorepo and in a customer project.
+const specs = program
+  .command("specs")
+  .description("Executable specifications: validation, composition, platform sync, change check");
+
+specs
+  .command("validate")
+  .description("Validate the specs of the project and the platform specs in specs/system/")
+  .action(specsValidateCommand);
+
+specs
+  .command("compose <spec>")
+  .description(
+    "Compose the effective specification with recursive includes (zaytra:<id> for a platform spec)",
+  )
+  .option("-o, --output <file>", "Write the composed overview to a new file")
+  .action(specsComposeCommand);
+
+specs
+  .command("sync")
+  .description(
+    "Write the rules, the schema and the platform specs of the installed zaytra into specs/",
+  )
+  .option(
+    "--system-only",
+    "Write only specs/system/ and keep the committed rules and schema, as CI does",
+  )
+  .action(specsSyncCommand);
+
+specs
+  .command("check-changes")
+  .description("Fail when a file in the implementation of a spec changed without that spec")
+  .option("--base <ref>", "Compare <ref>...HEAD, as CI does for a pull request")
+  .option("--staged", "Compare the staged changes with HEAD, as the pre-commit hook does")
+  .option("--allow-unchanged", "Accept a change that does not alter observable behaviour")
+  .action(specsCheckChangesCommand);
+
+program
+  .command("setup")
+  .description(
+    "Set up a checkout after installing (postinstall): activate the spec git hook and sync specs",
+  )
+  .action(setupCommand);
+
+// Formatting exists only in the framework monorepo; customer projects configure prettier.
 if (project?.framework) {
   program
     .command("prettier [paths...]")
     .description("Format canonical project paths with Prettier")
     .option("--check", "Check formatting without changing files")
     .action(prettierCommand);
-
-  const specs = program
-    .command("specs")
-    .description("Validation and composition of specifications");
-
-  specs
-    .command("validate")
-    .description("Validate canonical specifications")
-    .action(specsValidateCommand);
-
-  specs
-    .command("compose <spec>")
-    .description("Compose the effective specification with recursive includes")
-    .option("-o, --output <file>", "Write the composed overview to a new file")
-    .action(specsComposeCommand);
 }
 
 // Parse and run

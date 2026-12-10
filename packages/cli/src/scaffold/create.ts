@@ -1,5 +1,5 @@
 import { execa } from "execa";
-import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
   KERNEL_PACKAGES,
@@ -12,6 +12,7 @@ import {
 import { developmentSecrets, renderDotenv } from "./env.js";
 import { packageName } from "./naming.js";
 import { renderTemplate, templatePath } from "./templates.js";
+import { activateGitHooks } from "../commands/setup.js";
 
 export const PROJECT_TEMPLATES = ["minimal"] as const;
 export type ProjectTemplate = (typeof PROJECT_TEMPLATES)[number];
@@ -51,6 +52,13 @@ function assertEmptyTarget(root: string): void {
   }
 }
 
+/** Install command of the CI workflow for each package manager. */
+const CI_INSTALL: Record<PackageManager, string> = {
+  npm: "npm ci",
+  yarn: "corepack enable && yarn install --immutable",
+  pnpm: "corepack enable && pnpm install --frozen-lockfile",
+};
+
 function projectPackageJson(name: string, options: CreateProjectOptions): PackageJson {
   const manifest: PackageJson = {
     name,
@@ -63,6 +71,8 @@ function projectPackageJson(name: string, options: CreateProjectOptions): Packag
       codegen: "zaytra codegen",
       migrate: "zaytra db migrate",
       start: "zaytra-runtime",
+      // Activates `.githooks/pre-commit` and syncs the platform specs; never fails the install.
+      postinstall: "zaytra setup",
     },
     engines: { node: ">=22.18" },
   };
@@ -89,12 +99,41 @@ function writePackageManagerConfig(root: string, packageManager: PackageManager)
   }
 }
 
-/** Post-install steps: GraphQL types, the supergraph and admin module operation types. */
+/**
+ * Post-install steps: the rules, the schema and the platform specs of the installed `zaytra`, GraphQL
+ * types, the supergraph and admin module operation types.
+ */
 export const POST_INSTALL_STEPS: readonly (readonly string[])[] = [
+  ["specs", "sync"],
   ["codegen"],
   ["schema", "build"],
   ["admin", "codegen"],
 ];
+
+async function isInsideGitWorkTree(root: string): Promise<boolean> {
+  try {
+    const { stdout } = await execa("git", ["rev-parse", "--is-inside-work-tree"], { cwd: root });
+    return stdout.trim() === "true";
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A new git repository with the spec hook active (`.githooks/pre-commit`). A project created inside
+ * an existing repository is left to it: neither a nested repository nor a change to its hooks.
+ */
+async function initGit(root: string): Promise<"created" | "inside-repository" | "no-git"> {
+  try {
+    if (await isInsideGitWorkTree(root)) {
+      return "inside-repository";
+    }
+    await execa("git", ["init", "--quiet"], { cwd: root });
+    return activateGitHooks(root) ? "created" : "no-git";
+  } catch {
+    return "no-git";
+  }
+}
 
 async function runProjectCli(root: string, args: readonly string[]): Promise<void> {
   await execa(join(root, "node_modules", ".bin", "zaytra"), args, { cwd: root, stdio: "inherit" });
@@ -102,7 +141,9 @@ async function runProjectCli(root: string, args: readonly string[]): Promise<voi
 
 /**
  * New client project: fixed structure, `zaytra.yml`, `.env` with local keys,
- * docker compose infrastructure, the image Dockerfile and the deployment profile. After installing
+ * docker compose infrastructure, the image Dockerfile, the deployment profile, `specs/`, `AGENTS.md`
+ * and `CLAUDE.md` for coding agents, the spec pre-commit hook and the CI workflow running
+ * `zaytra validate`. After installing
  * dependencies types are generated, so the project immediately passes `zaytra db migrate` and
  * `zaytra dev`.
  */
@@ -116,7 +157,11 @@ export async function createProject(
   const name = packageName(basename(root));
   const packageManager = options.packageManager ?? detectPackageManager();
 
-  renderTemplate(templatePath("project"), root, { name });
+  renderTemplate(templatePath("project"), root, {
+    name,
+    installCommand: CI_INSTALL[packageManager],
+  });
+  chmodSync(join(root, ".githooks", "pre-commit"), 0o755);
   writePackageJson(root, projectPackageJson(name, options));
   writeFileSync(
     join(root, ".env"),
@@ -124,6 +169,14 @@ export async function createProject(
   );
   writePackageManagerConfig(root, packageManager);
   log(`Created ${options.template} project in ${root}`);
+  const git = await initGit(root);
+  if (git === "created") {
+    log("Git repository with hooks from .githooks (spec checks before a commit)");
+  } else if (git === "inside-repository") {
+    log(
+      "The directory is inside another git repository: its hooks are not changed; run the spec checks of .githooks/pre-commit from that repository's hooks",
+    );
+  }
 
   if (!options.install) {
     return { root, name, packageManager, installed: false };

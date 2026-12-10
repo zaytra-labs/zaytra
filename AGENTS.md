@@ -38,7 +38,14 @@ acceptance scenarios.
 
 Every accepted business rule must be linked to at least one scenario. Short IDs use the format
 `BR-<short-id>` for business rules and `SC-<short-id>` for scenarios. Follow `specs/AGENTS.md` when
-creating or changing specifications.
+creating or changing specifications. After any change, run `yarn zaytra specs validate` and
+`yarn zaytra specs check-changes --staged`; the pre-commit hook in `.githooks/` and CI run the same
+checks. `CLAUDE.md` imports this file.
+
+Customer projects work with specs exactly as this repository does: the same `specs/` layout, rules,
+schema, commands and checks. The specs of this repository are delivered in the `zaytra` package and
+appear in `specs/system/` of a customer project as read-only platform context (see
+`specs/docs/adrs/framework-distribution.md`, section "Specifications").
 
 All normative text, headings, requirement titles and scenarios in canonical specs are written in
 English. Scenarios are plain English prose without Gherkin steps.

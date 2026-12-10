@@ -10,7 +10,7 @@ parent: "[[specs/canonical/services/media/index]]"
 api:
   - MediaQuery.files
 implementation:
-  - services/media/src/api/graphql-admin/base.graphql
+  - services/media/src/api/graphql-admin/schema/base.graphql
 includes:
   - spec: "qge5"
     ref: "[[specs/canonical/services/media/query-query-media-query]]"

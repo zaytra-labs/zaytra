@@ -118,7 +118,7 @@ The rspack config started from the spike R8 config:
   with `singleton: true`, `import: false` and `requiredVersion: ^<shell version>` from
   `ADMIN_SHARED_VERSIONS`. The remote ships no copies of React, antd, Apollo, `react-intl`,
   `react-hook-form`, `zaytra/admin` and fails immediately if the shell did not provide a module. The
-  CLI embeds the same list source as the shell, so the CLI and `zaytra` must be the same version;
+  CLI embeds the same list source as the shell, so the CLI must be the version `zaytra` requires;
 - `builtin:swc-loader` with the automatic JSX runtime: `react/jsx-runtime` is bundled into the
   remote, so `react` must be installed in the project, with the same major as the shell's React (the
   element format is stable within a major); `zaytra admin build` and `admin dev` check this before

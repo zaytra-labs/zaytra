@@ -1,19 +1,64 @@
 import { readFileSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { join } from "node:path";
 import cliPackage from "../../package.json" with { type: "json" };
-import zaytraPackage from "../../../zaytra/package.json" with { type: "json" };
+import builtZaytraPackage from "../../../zaytra/package.json" with { type: "json" };
 
 /**
- * Client project dependency versions. `zaytra` and `@zaytra/cli` are released under the same version as the CLI;
- * third-party packages take their range from the manifest of the `zaytra` package of the same version, so project
- * code compiles against the same libraries as the platform.
+ * Client project dependency versions. `zaytra` and `@zaytra/cli` are versioned independently: the project gets
+ * the running CLI version and the version of the `zaytra` manifest below, whose `@zaytra/cli` dependency is that
+ * CLI version. Third-party packages take their range from the same manifest, so project code compiles against the
+ * same libraries as the platform.
  */
 export const KERNEL_PACKAGES = ["zaytra", "@zaytra/cli"] as const;
 
+/** Set by the `zaytra` bin of the `zaytra` package to its own `package.json` before it runs the CLI. */
+export const ZAYTRA_PACKAGE_JSON_ENV = "ZAYTRA_PACKAGE_JSON";
+
+interface ZaytraManifest {
+  version: string;
+  dependencies: Record<string, string>;
+  devDependencies: Record<string, string>;
+  peerDependencies: Record<string, string>;
+  peerDependenciesMeta: Record<string, { optional?: boolean }>;
+}
+
+function readManifest(path: string): ZaytraManifest {
+  return JSON.parse(readFileSync(path, "utf8")) as ZaytraManifest;
+}
+
+/** The `zaytra` package installed in the project at `root`, if any. */
+function installedZaytraPackage(root: string): ZaytraManifest | undefined {
+  try {
+    return readManifest(createRequire(join(root, "package.json")).resolve("zaytra/package.json"));
+  } catch {
+    return undefined;
+  }
+}
+
+/**
+ * The `zaytra` manifest that defines the project versions. In an existing project (`root`) it is the
+ * installed `zaytra`, which may be newer than the CLI, so a new unit gets the ranges of the platform
+ * the project runs on. For a new project it is the package whose `zaytra` bin runs this CLI (so
+ * `npx zaytra create` writes the `zaytra` version that was run) if it requires this CLI version,
+ * otherwise the manifest the CLI was built with.
+ */
+function zaytraPackage(root?: string): ZaytraManifest {
+  const installed = root ? installedZaytraPackage(root) : undefined;
+  if (installed) {
+    return installed;
+  }
+  const path = process.env[ZAYTRA_PACKAGE_JSON_ENV];
+  const running = path ? readManifest(path) : undefined;
+  return running?.dependencies?.["@zaytra/cli"] === cliPackage.version
+    ? running
+    : (builtZaytraPackage as unknown as ZaytraManifest);
+}
+
 /** Required peer dependencies of `zaytra`: process-wide singleton libraries. */
 export function requiredPeers(): string[] {
-  const optional = zaytraPackage.peerDependenciesMeta as Record<string, { optional?: boolean }>;
-  return Object.keys(zaytraPackage.peerDependencies).filter((name) => !optional[name]?.optional);
+  const { peerDependencies, peerDependenciesMeta } = zaytraPackage();
+  return Object.keys(peerDependencies).filter((name) => !peerDependenciesMeta[name]?.optional);
 }
 
 /** Packages absent from the `zaytra` manifest: project tools with their own range. */
@@ -21,18 +66,23 @@ const PROJECT_TOOLS: Record<string, string> = {
   "@playwright/test": "^1.56.1",
 };
 
-export function versionOf(name: string): string {
-  if ((KERNEL_PACKAGES as readonly string[]).includes(name)) {
+/** Version range of a dependency; `root` is the project that gets it, if it already exists. */
+export function versionOf(name: string, root?: string): string {
+  if (name === "@zaytra/cli") {
     return cliPackage.version;
+  }
+  if (name === "zaytra") {
+    return zaytraPackage(root).version;
   }
   // Development tools are taken from devDependencies: the peer range of `@types/node` (`>=20`) is wider
   // than the version the package is tested with.
+  const manifest = zaytraPackage(root);
   const sources = [
-    zaytraPackage.devDependencies,
-    zaytraPackage.peerDependencies,
-    zaytraPackage.dependencies,
+    manifest.devDependencies,
+    manifest.peerDependencies,
+    manifest.dependencies,
     PROJECT_TOOLS,
-  ] as Record<string, string>[];
+  ];
   for (const source of sources) {
     const version = source[name];
     if (version) {
@@ -70,8 +120,13 @@ export interface UnitDependencies {
 /**
  * Adds dependencies that the template code imports and returns the added names. Already
  * declared packages are not changed: the project owner chooses the version in the project.
+ * `root` is the existing project whose installed `zaytra` gives the ranges.
  */
-export function addDependencies(manifest: PackageJson, required: UnitDependencies): string[] {
+export function addDependencies(
+  manifest: PackageJson,
+  required: UnitDependencies,
+  root?: string,
+): string[] {
   const added: string[] = [];
   for (const field of ["dependencies", "devDependencies"] as const) {
     const names = required[field] ?? [];
@@ -81,7 +136,7 @@ export function addDependencies(manifest: PackageJson, required: UnitDependencie
     const current = { ...manifest[field] };
     for (const name of names) {
       if (!manifest.dependencies?.[name] && !manifest.devDependencies?.[name]) {
-        current[name] = versionOf(name);
+        current[name] = versionOf(name, root);
         added.push(name);
       }
     }

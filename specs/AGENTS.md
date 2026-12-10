@@ -5,6 +5,30 @@ specifications live only in `specs/canonical/`, shared documentation lives in `s
 Implementation details live in the source code, and the rationale for architecture decisions lives
 in `specs/docs/adrs/`.
 
+These rules are the same in every Zaytra project: the framework monorepo and customer projects have
+the same `specs/` layout, rules, schema, commands and checks. In a customer project this file,
+`specs/docs/AGENTS.md` and `specs/schema/` are written by `zaytra specs sync` and must not be
+edited. How the framework works is explained in `architecture/executable-specifications.md` of the
+platform documentation: `specs/docs/` in the monorepo, `specs/system/docs/` in a customer project.
+This file is delivered unchanged, so it links only to paths that exist in both.
+
+## Layers
+
+- `specs/canonical/` and `specs/docs/` hold the specs and documentation of this project: the
+  platform in the monorepo, the product in a customer project.
+- `specs/system/` holds the specs and public documentation of the platform the project builds on,
+  written by `zaytra specs sync` from the installed `zaytra` package. It is read-only and empty in
+  the monorepo, which builds on nothing.
+- Spec, business rule and scenario IDs are unique within a layer.
+- A reference to a spec of this project is unqualified. A reference to a spec in `specs/system/` is
+  qualified with `zaytra:` (see "Composition").
+- References go only from a project to the platform. Composition only adds requirements: a spec
+  cannot change, override or relax a platform requirement. A stricter rule is a requirement of the
+  spec itself.
+- Before writing a spec, read the specs and documentation relevant to the task in both
+  `specs/canonical/` and `specs/system/`, and rely on platform behaviour through `includes`,
+  `depends_on` and `related` instead of restating it.
+
 ## Language
 
 - All normative text, headings, requirement titles, scenarios and explanations in canonical specs
@@ -28,10 +52,11 @@ in `specs/docs/adrs/`.
   `specs/canonical/services/<service>/index.md`; features and contracts owned by the service are
   separate files in the same folder.
 - Flat service files directly in `specs/canonical/services/` are not allowed.
-- Each specification has a globally unique and stable `id`.
+- Each specification has a stable `id` that is unique within its layer.
 - Relations use the typed fields `parent`, `depends_on`, `related` and `related_adrs`.
-- Each normative business rule has a stable ID in the format `BR-<short-id>`.
-- Each acceptance scenario has a stable ID in the format `SC-<short-id>`.
+- Each normative business rule has a stable ID in the format `BR-<short-id>`, unique within its
+  layer.
+- Each acceptance scenario has a stable ID in the format `SC-<short-id>`, unique within its layer.
 - Each accepted business rule is linked to at least one acceptance scenario.
 - Renaming or moving a file must not change its ID.
 - After the frontmatter, a canonical specification contains only the `## Requirements` section with
@@ -63,16 +88,25 @@ includes:
     ref: "[[specs/canonical/shared/durable-mutation]]"
 ```
 
-- `spec` is the stable identifier for tooling.
+- `spec` is the stable identifier for tooling. A spec in `specs/system/` is referenced with the
+  `zaytra:` prefix, and its `ref` resolves inside `specs/system/`:
+
+```yaml
+includes:
+  - spec: zaytra:u5k2
+    ref: "[[specs/system/canonical/shared/durable-mutation]]"
+```
+
 - `ref` is an Obsidian graph link that must resolve to the same spec ID.
 - Includes are recursive and can point to shared specs, libraries, features, contracts or services.
 - Composition only adds requirements. A consumer cannot override an imported requirement.
-- Repeated includes are deduplicated by stable specification and requirement IDs.
+- Repeated includes are deduplicated by layer and by stable specification and requirement IDs.
 - Cycles and conflicting requirement or scenario IDs are validation errors.
 - The `shared` type contains reusable normative requirements.
 - The `library` type groups several specifications and may have no requirements of its own.
 
-The `zaytra specs compose <spec-id>` command produces a flat effective view.
+The `zaytra specs compose <spec-id>` command produces a flat effective view. Requirements from
+`specs/system/` appear in it as `zaytra:BR-<short-id>` and are marked read-only.
 
 ## Content boundaries
 
@@ -82,6 +116,30 @@ The `zaytra specs compose <spec-id>` command produces a flat effective view.
 - Do not use specifications as implementation plans, a changelog or a task tracker.
 - For architectural rationale, link to an ADR instead of duplicating its text.
 - Phrase normative requirements with "must" and "must not".
+
+## Workflow and checks
+
+- Before planning or changing behaviour, find the specs that cover it and read their effective view
+  with `zaytra specs compose <spec-id>`, including the platform requirements it pulls in.
+- A change in observable behaviour updates the spec in the same change. New behaviour gets a
+  business rule and at least one scenario; removed behaviour removes the requirement, and a spec
+  with no normative requirements left gets the status `retired`. IDs are never reused.
+- A new service or App gets its composition spec in `specs/canonical/services/<name>/index.md` or
+  `specs/canonical/apps/<code>/index.md` in the same change.
+- Keep `implementation` accurate: list the source files that realise the spec, and update the list
+  when files move.
+- After any change, run `zaytra specs validate` and `zaytra specs check-changes --staged` (through
+  `yarn zaytra` in the monorepo, `npx zaytra` or the package manager of a customer project) and fix
+  every error before finishing the task. `check-changes` fails when a file listed in the
+  `implementation` of a spec changed without that spec. Use `--allow-unchanged` only when the change
+  does not alter observable behaviour, and say so in the pull request, which then needs the
+  `no-spec-change` label.
+- The pre-commit hook in `.githooks/pre-commit` runs both checks, and CI runs them on every pull
+  request with the base branch as `--base` (through `zaytra validate` in a customer project). Do not
+  skip the hook with `--no-verify`.
+- In a customer project, run `zaytra specs sync` after installing another `zaytra` version and
+  commit the rules and schema it writes; `zaytra specs validate` fails while the managed files or
+  `specs/system/` differ from it. Installing dependencies writes only `specs/system/`.
 
 ## Lifecycle
 

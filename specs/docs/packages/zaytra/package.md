@@ -9,9 +9,9 @@ tags:
 # The `zaytra` package
 
 `packages/zaytra` is the published platform package; `@zaytra/cli`
-([[specs/docs/packages/zaytra/project-cli]]) is released together with it under the same version.
-All other workspaces (`@zaytra/*`) are marked `"private": true` and reach the customer only inside
-this package's bundle. Distribution decisions are described in
+([[specs/docs/packages/zaytra/project-cli]]) is versioned independently, and this package depends on
+its exact version. All other workspaces (`@zaytra/*`) are marked `"private": true` and reach the
+customer only inside this package's bundle. Distribution decisions are described in
 [[specs/docs/adrs/framework-distribution]].
 
 ## Contents
@@ -57,8 +57,9 @@ subpaths, `services/<name>/runtime`, `apps/<code>/index`, `bootstrap/main`,
 - `@zaytra/*` are inlined from source, so a module shared by several subpaths ends up in the bundle
   once; a metafile check fails if an internal module ends up in two outputs.
 - All other bare imports stay external and become the package's `dependencies`.
-- `@zaytra/cli` is a dependency at the package's own version: the `zaytra` bin resolves it at run
-  time, so the build adds it explicitly, and `release version` updates it with both manifests.
+- `@zaytra/cli` is a dependency at its exact current version: the `zaytra` bin resolves it at run
+  time, so the build adds it explicitly, and `changeset version` updates it when the CLI version
+  changes.
 - DBOS CommonJS code works in the ESM output through a banner with `createRequire`.
 - The DBOS CLI path (`dbosCliPath.ts`) is replaced with `dist/dbos/cli.js` at build time.
 
