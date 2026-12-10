@@ -48,5 +48,18 @@
     "@zaytra/project-service": "0.0.1",
     "@zaytra/workflow-control-service": "0.0.1"
   },
-  "changesets": []
+  "changesets": [
+    "admin-gateway-define-service",
+    "admin-shell-chunks",
+    "cli-executable-specs",
+    "cli-independent-version",
+    "cli-node-engines",
+    "cli-package-metadata",
+    "cli-postgres-version-check",
+    "cli-rustfs-storage",
+    "runtime-dotenv",
+    "zaytra-independent-version",
+    "zaytra-package-metadata",
+    "zaytra-platform-specs"
+  ]
 }
