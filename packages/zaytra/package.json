@@ -3,6 +3,15 @@
   "version": "0.1.0-beta.1",
   "description": "Zaytra platform runtime: platform services, gateway, SDK subpaths, the zaytra-runtime launcher and the zaytra CLI command",
   "license": "Apache-2.0",
+  "homepage": "https://github.com/zaytra-labs/zaytra#readme",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/zaytra-labs/zaytra.git",
+    "directory": "packages/zaytra"
+  },
+  "bugs": {
+    "url": "https://github.com/zaytra-labs/zaytra/issues"
+  },
   "type": "module",
   "engines": {
     "node": ">=22.18"

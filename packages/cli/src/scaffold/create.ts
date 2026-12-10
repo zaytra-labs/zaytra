@@ -64,7 +64,7 @@ function projectPackageJson(name: string, options: CreateProjectOptions): Packag
       migrate: "zaytra db migrate",
       start: "zaytra-runtime",
     },
-    engines: { node: ">=22.12" },
+    engines: { node: ">=22.18" },
   };
   // The CLI is also needed in the image: migrations are run by `zaytra db migrate` from production dependencies.
   addDependencies(manifest, {

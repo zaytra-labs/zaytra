@@ -69,7 +69,7 @@ applications. The panel works with the Admin API (port 4001).
 ┌───────────────────────────────────────────────────────────────────┐
 │                        Data Layer                                  │
 │    ┌───────────────┐    ┌───────────────┐    ┌───────────────┐   │
-│    │  PostgreSQL   │    │     MinIO     │    │     Redis     │   │
+│    │  PostgreSQL   │    │      S3       │    │     Redis     │   │
 │    └───────────────┘    └───────────────┘    └───────────────┘   │
 └───────────────────────────────────────────────────────────────────┘
 ```
@@ -82,7 +82,7 @@ applications. The panel works with the Admin API (port 4001).
 | **API**            | GraphQL Federation (Apollo Server + Hive Gateway) |
 | **Database**       | PostgreSQL + Drizzle ORM                          |
 | **Workflows**      | DBOS SDK (durable execution)                      |
-| **Storage**        | MinIO (S3-compatible)                             |
+| **Storage**        | S3-compatible (RustFS locally)                    |
 | **Cache**          | Redis (Upstash), cache-manager + Keyv             |
 | **Authentication** | better-auth                                       |
 | **RBAC**           | Casbin                                            |

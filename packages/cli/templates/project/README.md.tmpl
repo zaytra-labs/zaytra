@@ -14,6 +14,10 @@ A project on the Zaytra platform. Platform services, the gateway and the admin p
 
 ## Running
 
+Requirements: Node.js 22.18 or newer and Docker with Compose. `docker-compose.yml` starts PostgreSQL
+18 (migrations use the built-in `uuidv7()`), Redis with a REST API, RustFS (S3-compatible storage)
+and Mailpit. An external database must also run PostgreSQL 18 or newer.
+
 ```bash
 docker compose up -d
 npx zaytra db migrate
@@ -21,7 +25,8 @@ npx zaytra dev
 ```
 
 `zaytra dev` builds the project units and starts the platform backend together with them. The gateway and
-the admin panel are started by `npx zaytra-runtime` (the mode is selected by `ZAYTRA_MODE`).
+the admin panel are started by `npx zaytra-runtime` (the mode is selected by `ZAYTRA_MODE`); it reads
+`.env` from the current directory, and variables already set in the environment take precedence.
 
 ## Units
 

@@ -248,23 +248,43 @@ async function migratableUnits(project: Project): Promise<MigratableUnit[]> {
   ];
 }
 
+/** Platform migrations use built-in `uuidv7()`, which first appeared in PostgreSQL 18. */
+export const MIN_POSTGRES_VERSION_NUM = 180000;
+
+/** An error for a server older than PostgreSQL 18 (`server_version_num`), otherwise undefined. */
+export function postgresVersionError(serverVersionNum: number): string | undefined {
+  if (serverVersionNum >= MIN_POSTGRES_VERSION_NUM) {
+    return undefined;
+  }
+  const major = Math.floor(serverVersionNum / 10000);
+  return `PostgreSQL 18 or newer is required (migrations use uuidv7()); the server runs PostgreSQL ${major}`;
+}
+
+type CacheSchemaResult = "done" | "failed" | "unsupported";
+
 /**
  * The `cache` schema in the business data database: the `CACHE_SCHEMA_SQL` statements are idempotent and run on
- * every start, before unit migrations.
+ * every start, before unit migrations. A server older than PostgreSQL 18 is `unsupported`.
  */
-async function migrateCacheSchema(databaseUrl: string): Promise<boolean> {
+async function migrateCacheSchema(databaseUrl: string): Promise<CacheSchemaResult> {
   console.log("📦 Migrating platform cache schema...");
   console.log(`   Database: ${databaseUrl.replace(/:[^:@]+@/, ":***@")}`);
   const { default: pg } = await import("pg");
   const client = new pg.Client({ connectionString: databaseUrl });
   try {
     await client.connect();
+    const { rows } = await client.query<{ server_version_num: string }>("SHOW server_version_num");
+    const versionError = postgresVersionError(Number(rows[0]?.server_version_num));
+    if (versionError) {
+      console.error(`   ❌ ${versionError}`);
+      return "unsupported";
+    }
     await client.query(CACHE_SCHEMA_SQL);
     console.log(`   ✅ Done`);
-    return true;
+    return "done";
   } catch (error: any) {
     console.error(`   ❌ cache: ${error.message}`);
-    return false;
+    return "failed";
   } finally {
     await client.end().catch(() => {});
   }
@@ -337,7 +357,11 @@ export async function runMigrations(target?: {
   );
   let cacheFailed = 0;
   for (const databaseUrl of businessDatabases) {
-    if (!(await migrateCacheSchema(databaseUrl))) {
+    const result = await migrateCacheSchema(databaseUrl);
+    if (result === "unsupported") {
+      return false;
+    }
+    if (result === "failed") {
       cacheFailed++;
     }
   }

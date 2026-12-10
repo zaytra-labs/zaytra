@@ -42,8 +42,8 @@ Installation requires npm 11 (`npx -y npm@11 install`): npm 10 from Node 22 lose
 dependencies of the `better-auth` peer set.
 
 The `docker-compose.yml` template starts PostgreSQL 18 (migrations use `uuidv7()`), Redis with a
-REST API, MinIO and Mailpit; `docker/postgres/init.sql` creates the `portal` and `zaytra_dbos`
-databases.
+REST API, RustFS (S3-compatible storage) and Mailpit; `docker/postgres/init.sql` creates the
+`portal` and `zaytra_dbos` databases.
 
 ## `zaytra add`
 

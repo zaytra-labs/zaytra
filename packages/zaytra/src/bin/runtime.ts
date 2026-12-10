@@ -22,6 +22,7 @@ import { connect as connectTls } from "node:tls";
 import type { Duplex } from "node:stream";
 import { getConfig, resolveConfigPath, resolveProjectRoot } from "@zaytra/service-config";
 import { isAdminModulePath, serveAdminModule } from "./admin-modules.js";
+import { loadProjectEnv } from "./project-env.js";
 import {
   PLATFORM_MANIFEST_ENV,
   PLATFORM_MANIFEST_FILE,
@@ -33,6 +34,7 @@ const require = createRequire(import.meta.url);
 const packageRoot = dirname(require.resolve("zaytra/package.json"));
 const distDir = join(packageRoot, "dist");
 
+loadProjectEnv();
 const config = getConfig();
 const projectRoot = resolveProjectRoot();
 /** The project's built admin modules (`zaytra admin build`), served by ingress (D12). */
