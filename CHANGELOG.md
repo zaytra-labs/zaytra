@@ -1,41 +1,9 @@
 # Changelog
 
-Changes to the `zaytra` and `@zaytra/cli` packages. The packages are released under a single
-version. A public API change (`packages/zaytra/api/*.api.md`) without an entry in this file does not
-pass CI.
-
-## Unreleased
-
-### `@zaytra/cli`
-
-- The project template runs RustFS for S3-compatible storage and creates the `media` bucket with the
-  AWS CLI: MinIO no longer publishes the `minio/minio` and `minio/mc` images. Data lives in the
-  `s3-data` volume.
-
-- `zaytra db migrate` stops with a clear error on PostgreSQL older than 18, which lacks the built-in
-  `uuidv7()` used by platform migrations.
-
-- `zaytra create` writes `engines.node` `>=22.18`, matching the packages. `zaytra dev` no longer
-  prints a metrics address that nothing listens on.
-
-- The package manifest declares `repository`, `homepage` and `bugs`; test fixtures are no longer
-  packed.
-
-### `zaytra`
-
-- The admin panel renders again from the installed package: server chunks require `graphql`,
-  `import-in-the-middle` and `require-in-the-middle` by their package names instead of the hashed
-  Turbopack aliases whose `.next/node_modules` links `npm pack` dropped. The shell no longer
-  contains absolute paths of the build machine.
-
-- The admin gateway starts with project services built on `defineService`: it reads RBAC
-  contributions from the generated declaration and from an explicit `defineService` export, not only
-  from the Nest `runtimeDeclaration`.
-
-- `zaytra-runtime` reads `.env` from the current directory, as bootstrap does; variables already set
-  in the environment take precedence.
-
-- The package manifest declares `repository`, `homepage` and `bugs`.
+Changes to the `zaytra` and `@zaytra/cli` packages up to `0.1.0-beta.1`. Later releases are
+described in [`packages/zaytra/CHANGELOG.md`](packages/zaytra/CHANGELOG.md) and
+[`packages/cli/CHANGELOG.md`](packages/cli/CHANGELOG.md), which Changesets writes from the
+`.changeset/*.md` files of merged pull requests.
 
 ## 0.1.0-beta.1 — 2026-12-09
 

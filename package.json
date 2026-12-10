@@ -35,6 +35,10 @@
     "migrate": "yarn zaytra db migrate",
     "gateway": "yarn zaytra gateway",
     "schema:check": "yarn zaytra schema build",
+    "changeset": "npx -y @changesets/cli@2.31.1",
+    "changeset:check": "node scripts/validate-changesets.mjs",
+    "version:packages": "yarn changeset version && yarn install --mode=update-lockfile",
+    "release:publish": "yarn workspace zaytra release publish",
     "e2e:migration": "node e2e/scripts/run.mjs",
     "e2e:migration:codegen": "node e2e/scripts/codegen.mjs",
     "e2e:migration:s3": "node e2e/scripts/minio.mjs"

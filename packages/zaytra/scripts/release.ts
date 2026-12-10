@@ -1,25 +1,33 @@
-import { readFileSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, renameSync, readdirSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 
 /**
- * Releases `zaytra` and `@zaytra/cli` under one version: the CLI checks that the project version matches
- * the installed package, `zaytra create` writes both dependencies with the CLI version, and the
- * `zaytra` bin of the `zaytra` package delegates to its `@zaytra/cli` dependency of the same version.
+ * Releases `zaytra` and `@zaytra/cli`. The packages are versioned independently by Changesets
+ * (`yarn version:packages`); `zaytra` depends on the exact `@zaytra/cli` version, so a new CLI version
+ * also raises the `zaytra` version, while a change to `zaytra` alone releases only `zaytra`. The
+ * `zaytra` bin delegates to that `@zaytra/cli` dependency, and the CLI checks that the installed
+ * `zaytra` requires its version.
  *
- * - `version <x.y.z>` writes the version to both manifests and to the `@zaytra/cli` dependency of
- *   `zaytra`, and turns the `Unreleased` section
- *   in `CHANGELOG.md` into a version section;
- * - `check` verifies the versions are equal, `zaytra` depends on that `@zaytra/cli` version and `CHANGELOG.md` has a section for the current version; prints the version and
- *   the dist-tag (`beta` for a prerelease, otherwise `latest`).
+ * - `check` verifies that `zaytra` depends on the current `@zaytra/cli` version and that the
+ *   `CHANGELOG.md` of each package whose version is not on npm yet has a non-empty section for that
+ *   version; prints `<name>=<version> <dist-tag>` per such package (`beta` for a prerelease,
+ *   otherwise `latest`).
+ * - `publish` is the publish command of the release workflow: it publishes the packages whose
+ *   version is not on npm yet, `@zaytra/cli` first, and does nothing when both are published. It
+ *   checks the release, builds and packs both packages, publishes the new versions under their
+ *   dist-tags and creates the missing `<name>@<version>` git tags of released versions (also when
+ *   nothing is left to publish); its `New tag:` output for every missing tag or GitHub release tells
+ *   the Changesets action what to push and release.
  */
 
-export const RELEASED_PACKAGES = ["packages/zaytra", "packages/cli"] as const;
+/** Published packages in publishing order: `zaytra` depends on `@zaytra/cli`. */
+export const RELEASED_PACKAGES = ["packages/cli", "packages/zaytra"] as const;
 const ZAYTRA_PACKAGE = "packages/zaytra";
 const CLI_PACKAGE = "@zaytra/cli";
 export const CHANGELOG_FILE = "CHANGELOG.md";
-const UNRELEASED = "## Unreleased";
-const SEMVER = /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?$/;
 
 interface Manifest {
   name: string;
@@ -28,34 +36,34 @@ interface Manifest {
   [key: string]: unknown;
 }
 
-function manifestPath(rootDir: string, packageDir: string): string {
-  return join(rootDir, packageDir, "package.json");
-}
-
 function readManifest(rootDir: string, packageDir: string): Manifest {
-  return JSON.parse(readFileSync(manifestPath(rootDir, packageDir), "utf8")) as Manifest;
+  return JSON.parse(readFileSync(join(rootDir, packageDir, "package.json"), "utf8")) as Manifest;
 }
 
-/** The shared version of the packages; different versions are an error. */
-export function releaseVersion(rootDir: string): string {
-  const manifests = RELEASED_PACKAGES.map((dir) => readManifest(rootDir, dir));
-  const versions = new Set(manifests.map((manifest) => manifest.version));
-  if (versions.size !== 1) {
-    throw new Error(
-      `Released packages must share one version: ${manifests.map((m) => `${m.name}@${m.version}`).join(", ")}`,
-    );
-  }
-  const version = manifests[0]!.version;
+export interface ReleasedPackage {
+  readonly dir: string;
+  readonly name: string;
+  readonly version: string;
+  readonly tag: "beta" | "latest";
+}
+
+/** The released packages with their versions; `zaytra` must depend on the current CLI version. */
+export function releasedPackages(rootDir: string): ReleasedPackage[] {
+  const packages = RELEASED_PACKAGES.map((dir) => {
+    const { name, version } = readManifest(rootDir, dir);
+    return { dir, name, version, tag: distTag(version) };
+  });
+  const cliVersion = packages.find((pkg) => pkg.name === CLI_PACKAGE)!.version;
   const cliRange = readManifest(rootDir, ZAYTRA_PACKAGE).dependencies?.[CLI_PACKAGE];
-  if (cliRange !== version) {
+  if (cliRange !== cliVersion) {
     throw new Error(
-      `zaytra must depend on ${CLI_PACKAGE}@${version}, found ${cliRange ?? "no dependency"}`,
+      `zaytra must depend on ${CLI_PACKAGE}@${cliVersion}, found ${cliRange ?? "no dependency"}`,
     );
   }
-  return version;
+  return packages;
 }
 
-/** Text of the `## <version>` (or `## Unreleased`) section without the heading, or `undefined` if there is no such section. */
+/** Text of the `## <version>` section without the heading, or `undefined` if there is no such section. */
 export function changelogSection(changelog: string, version: string): string | undefined {
   const lines = changelog.split("\n");
   const start = lines.findIndex((line) => new RegExp(`^## ${escape(version)}(?:\\s|$)`).test(line));
@@ -77,59 +85,184 @@ export function distTag(version: string): "beta" | "latest" {
   return version.includes("-") ? "beta" : "latest";
 }
 
-/** Pre-publish check: a single version and a non-empty changelog section. */
-export function checkRelease(rootDir: string): { version: string; tag: "beta" | "latest" } {
-  const version = releaseVersion(rootDir);
-  const changelog = readFileSync(join(rootDir, CHANGELOG_FILE), "utf8");
-  if (!changelogSection(changelog, version)) {
-    throw new Error(`${CHANGELOG_FILE} has no entries for ${version}`);
+/** Pre-publish check of the given packages (all by default): a changelog section for each version. */
+export function checkRelease(rootDir: string, names?: readonly string[]): ReleasedPackage[] {
+  const packages = releasedPackages(rootDir).filter((pkg) => !names || names.includes(pkg.name));
+  for (const { dir, version } of packages) {
+    const path = join(rootDir, dir, CHANGELOG_FILE);
+    const changelog = existsSync(path) ? readFileSync(path, "utf8") : "";
+    if (!changelogSection(changelog, version)) {
+      throw new Error(`${dir}/${CHANGELOG_FILE} has no entries for ${version}`);
+    }
   }
-  return { version, tag: distTag(version) };
+  return packages;
 }
 
-/** New version of both packages; `Unreleased` entries become the version section. */
-export function setReleaseVersion(rootDir: string, version: string, date: string): void {
-  if (!SEMVER.test(version)) {
-    throw new Error(`Invalid version "${version}"`);
+function run(rootDir: string, command: string, args: string[]): void {
+  console.log(`$ ${command} ${args.join(" ")}`);
+  const result = spawnSync(command, args, { cwd: rootDir, stdio: "inherit" });
+  if (result.status !== 0) {
+    throw new Error(`${command} ${args.join(" ")} failed with exit code ${result.status}`);
   }
-  const changelogPath = join(rootDir, CHANGELOG_FILE);
-  const changelog = readFileSync(changelogPath, "utf8");
-  if (changelogSection(changelog, version) !== undefined) {
-    throw new Error(`${CHANGELOG_FILE} already has a section for ${version}`);
-  }
-  const unreleased = changelog.indexOf(`${UNRELEASED}\n`);
-  if (unreleased < 0 || !changelogSection(changelog, "Unreleased")) {
-    throw new Error(`${CHANGELOG_FILE}: describe the release under "${UNRELEASED}" first`);
-  }
-  writeFileSync(
-    changelogPath,
-    changelog.replace(`${UNRELEASED}\n`, `${UNRELEASED}\n\n## ${version} — ${date}\n`),
+}
+
+function isPublished(rootDir: string, name: string, version: string): boolean {
+  const result = spawnSync("npm", ["view", `${name}@${version}`, "version", "--json"], {
+    cwd: rootDir,
+    encoding: "utf8",
+  });
+  return result.status === 0 && result.stdout.trim().length > 0;
+}
+
+function unpublishedPackages(rootDir: string): ReleasedPackage[] {
+  return releasedPackages(rootDir).filter(
+    ({ name, version }) => !isPublished(rootDir, name, version),
   );
-  for (const dir of RELEASED_PACKAGES) {
-    const manifest = readManifest(rootDir, dir);
-    manifest.version = version;
-    if (dir === ZAYTRA_PACKAGE) {
-      manifest.dependencies = { ...manifest.dependencies, [CLI_PACKAGE]: version };
-    }
-    writeFileSync(manifestPath(rootDir, dir), `${JSON.stringify(manifest, null, 2)}\n`);
+}
+
+export interface ReleaseTag {
+  readonly tag: string;
+  /** The git tag does not exist yet and is created; otherwise only its GitHub release is missing. */
+  readonly create: boolean;
+}
+
+/**
+ * Releases to finish: the current version of a package that is on npm and has a changelog section
+ * (versions released before Changesets have none), whose `<name>@<version>` git tag or GitHub
+ * release is missing.
+ */
+export function unfinishedReleases(
+  rootDir: string,
+  exists: { tag: (tag: string) => boolean; release: (tag: string) => boolean },
+): ReleaseTag[] {
+  return releasedPackages(rootDir)
+    .filter(({ dir, version }) => {
+      const path = join(rootDir, dir, CHANGELOG_FILE);
+      return (
+        existsSync(path) && changelogSection(readFileSync(path, "utf8"), version) !== undefined
+      );
+    })
+    .map(({ name, version }) => `${name}@${version}`)
+    .flatMap((tag): ReleaseTag[] => {
+      if (!exists.tag(tag)) {
+        return [{ tag, create: true }];
+      }
+      return exists.release(tag) ? [] : [{ tag, create: false }];
+    });
+}
+
+function hasGitTag(rootDir: string, tag: string): boolean {
+  return (
+    spawnSync("git", ["rev-parse", "--quiet", "--verify", `refs/tags/${tag}`], { cwd: rootDir })
+      .status === 0
+  );
+}
+
+/** Whether the GitHub release of the tag exists; outside GitHub Actions releases are not checked. */
+function hasGitHubRelease(rootDir: string, tag: string): boolean {
+  const repository = process.env.GITHUB_REPOSITORY;
+  if (!repository) {
+    return true;
   }
+  const result = spawnSync(
+    "gh",
+    ["api", `repos/${repository}/releases/tags/${encodeURIComponent(tag)}`, "--silent"],
+    { cwd: rootDir, encoding: "utf8" },
+  );
+  if (result.status === 0) {
+    return true;
+  }
+  if (/HTTP 404/.test(`${result.stderr}${result.stdout}`)) {
+    return false;
+  }
+  throw new Error(`Cannot check the GitHub release ${tag}: ${result.stderr || result.error}`);
+}
+
+/**
+ * Finishes the releases of the published versions: creates missing tags and reports every tag
+ * whose tag or GitHub release is missing in a `New tag:` line. The Changesets action reads these
+ * lines, pushes the tags and creates the GitHub releases. Tags and releases are checked apart from
+ * publishing, so a rerun after an interrupted job still finishes versions that are already on npm.
+ */
+function tagReleases(rootDir: string): void {
+  const unfinished = unfinishedReleases(rootDir, {
+    tag: (tag) => hasGitTag(rootDir, tag),
+    release: (tag) => hasGitHubRelease(rootDir, tag),
+  });
+  for (const { tag, create } of unfinished) {
+    if (create) {
+      run(rootDir, "git", ["tag", "--annotate", tag, "--message", tag]);
+    }
+    console.log(`New tag: ${tag}`);
+  }
+}
+
+/** Builds, packs and publishes the packages whose version is not on npm yet, then tags them. */
+export function publishRelease(rootDir: string): void {
+  const unpublished = unpublishedPackages(rootDir);
+  if (unpublished.length === 0) {
+    console.log("zaytra and @zaytra/cli are already published");
+    tagReleases(rootDir);
+    return;
+  }
+  checkRelease(
+    rootDir,
+    unpublished.map(({ name }) => name),
+  );
+
+  run(rootDir, "yarn", ["zaytra", "build", "--no-typecheck", "--no-prettier", "--no-eslint"]);
+  run(rootDir, "yarn", ["workspace", "zaytra", "build"]);
+  run(rootDir, "yarn", ["workspace", CLI_PACKAGE, "build"]);
+
+  const packDir = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "zaytra-pack-"));
+  run(rootDir, "npm", ["pack", `./${ZAYTRA_PACKAGE}`, "--pack-destination", packDir]);
+  const zaytraTarball = readdirSync(packDir).find((file) => /^zaytra-\d.*\.tgz$/.test(file));
+  if (!zaytraTarball) {
+    throw new Error(`npm pack wrote no zaytra tarball to ${packDir}`);
+  }
+  renameSync(join(packDir, zaytraTarball), join(packDir, "zaytra.tgz"));
+  // yarn pack replaces `workspace:` ranges with the package versions.
+  run(rootDir, "yarn", [
+    "workspace",
+    CLI_PACKAGE,
+    "pack",
+    "--out",
+    join(packDir, "zaytra-cli.tgz"),
+  ]);
+
+  const tarballs: Record<string, string> = {
+    zaytra: "zaytra.tgz",
+    [CLI_PACKAGE]: "zaytra-cli.tgz",
+  };
+  for (const { name, tag } of unpublished) {
+    run(rootDir, "npm", [
+      "publish",
+      join(packDir, tarballs[name]!),
+      "--tag",
+      tag,
+      "--access",
+      "public",
+    ]);
+  }
+
+  tagReleases(rootDir);
 }
 
 function main(argv: string[]): void {
   const rootDir = join(dirname(fileURLToPath(import.meta.url)), "../../..");
-  const [command, value] = argv;
-  if (command === "version" && value) {
-    setReleaseVersion(rootDir, value, new Date().toISOString().slice(0, 10));
-    console.log(`Released packages set to ${value}`);
-    return;
-  }
+  const [command] = argv;
   if (command === "check") {
-    const { version, tag } = checkRelease(rootDir);
-    console.log(`version=${version}`);
-    console.log(`tag=${tag}`);
+    const names = unpublishedPackages(rootDir).map(({ name }) => name);
+    for (const { name, version, tag } of checkRelease(rootDir, names)) {
+      console.log(`${name}=${version} ${tag}`);
+    }
     return;
   }
-  throw new Error("Usage: release.ts version <x.y.z> | check");
+  if (command === "publish") {
+    publishRelease(rootDir);
+    return;
+  }
+  throw new Error("Usage: release.ts check | publish");
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

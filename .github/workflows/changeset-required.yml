@@ -1,0 +1,29 @@
+name: Changeset Required
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  changeset:
+    name: Require changeset for package source changes
+    if: ${{ !startsWith(github.head_ref, 'changeset-release/') }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      # Sources of `zaytra` and `@zaytra/cli` (including the public API reports in
+      # `packages/zaytra/api/`) change only together with a changeset that names the package.
+      - name: Check changeset
+        env:
+          BASE_REF: ${{ github.base_ref }}
+        run: node scripts/validate-changesets.mjs --mode pr --base "origin/${BASE_REF}"

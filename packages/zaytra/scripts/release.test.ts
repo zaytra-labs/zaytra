@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { changelogSection, checkRelease, distTag, setReleaseVersion } from "./release.js";
+import { changelogSection, checkRelease, distTag, unfinishedReleases } from "./release.js";
 
 let rootDir: string;
 
@@ -20,29 +20,24 @@ function writePackage(
   );
 }
 
-function manifest(dir: string) {
-  return JSON.parse(readFileSync(join(rootDir, dir, "package.json"), "utf8"));
-}
-
-function version(dir: string): string {
-  return manifest(dir).version;
+function writeChangelog(dir: string, contents: string): void {
+  writeFileSync(join(rootDir, dir, "CHANGELOG.md"), contents);
 }
 
 beforeEach(() => {
   rootDir = mkdtempSync(join(tmpdir(), "zaytra-release-"));
   writePackage("packages/zaytra", "zaytra", "0.1.0", { "@zaytra/cli": "0.1.0", pg: "8.22.0" });
   writePackage("packages/cli", "@zaytra/cli", "0.1.0");
-  writeFileSync(
-    join(rootDir, "CHANGELOG.md"),
-    "# Changelog\n\n## Unreleased\n\n- New API\n\n## 0.1.0 — 2026-01-01\n\n- First\n",
-  );
+  writeChangelog("packages/zaytra", "# zaytra\n\n## 0.1.0\n\n### Patch Changes\n\n- First\n");
+  writeChangelog("packages/cli", "# @zaytra/cli\n\n## 0.1.0\n\n### Patch Changes\n\n- First\n");
 });
 
 afterEach(() => rmSync(rootDir, { recursive: true, force: true }));
 
 describe("release", () => {
   it("reads a changelog section up to the next version", () => {
-    const changelog = readFileSync(join(rootDir, "CHANGELOG.md"), "utf8");
+    const changelog = "# zaytra\n\n## 0.2.0-beta.0\n\n- Second\n\n## 0.1.0\n\n- First\n";
+    assert.equal(changelogSection(changelog, "0.2.0-beta.0"), "- Second");
     assert.equal(changelogSection(changelog, "0.1.0"), "- First");
     assert.equal(changelogSection(changelog, "0.1"), undefined);
   });
@@ -52,15 +47,15 @@ describe("release", () => {
     assert.equal(distTag("0.2.0"), "latest");
   });
 
-  it("accepts one version with a changelog section", () => {
-    assert.deepEqual(checkRelease(rootDir), { version: "0.1.0", tag: "latest" });
-  });
-
-  it("rejects different versions of zaytra and @zaytra/cli", () => {
-    writePackage("packages/cli", "@zaytra/cli", "0.1.1");
-    assert.throws(
-      () => checkRelease(rootDir),
-      /share one version: zaytra@0.1.0, @zaytra\/cli@0.1.1/,
+  it("checks the packages in publishing order with their own versions and tags", () => {
+    writePackage("packages/zaytra", "zaytra", "0.2.0-beta.0", { "@zaytra/cli": "0.1.0" });
+    writeChangelog("packages/zaytra", "# zaytra\n\n## 0.2.0-beta.0\n\n- Second\n");
+    assert.deepEqual(
+      checkRelease(rootDir).map(({ name, version, tag }) => [name, version, tag]),
+      [
+        ["@zaytra/cli", "0.1.0", "latest"],
+        ["zaytra", "0.2.0-beta.0", "beta"],
+      ],
     );
   });
 
@@ -69,29 +64,50 @@ describe("release", () => {
     assert.throws(() => checkRelease(rootDir), /depend on @zaytra\/cli@0.1.0, found \^0.1.0/);
   });
 
-  it("rejects a version without changelog entries", () => {
-    writePackage("packages/zaytra", "zaytra", "0.2.0", { "@zaytra/cli": "0.2.0" });
+  it("rejects a version without entries in the changelog of its package", () => {
     writePackage("packages/cli", "@zaytra/cli", "0.2.0");
-    assert.throws(() => checkRelease(rootDir), /no entries for 0.2.0/);
+    writePackage("packages/zaytra", "zaytra", "0.1.0", { "@zaytra/cli": "0.2.0" });
+    writeChangelog("packages/cli", "# @zaytra/cli\n\n## 0.2.0\n\n## 0.1.0\n\n- First\n");
+    assert.throws(
+      () => checkRelease(rootDir),
+      /packages\/cli\/CHANGELOG.md has no entries for 0.2.0/,
+    );
   });
 
-  it("moves Unreleased entries under the new version of both packages", () => {
-    setReleaseVersion(rootDir, "0.2.0-beta.0", "2026-10-20");
-    assert.equal(version("packages/zaytra"), "0.2.0-beta.0");
-    assert.equal(version("packages/cli"), "0.2.0-beta.0");
-    assert.deepEqual(manifest("packages/zaytra").dependencies, {
-      "@zaytra/cli": "0.2.0-beta.0",
-      pg: "8.22.0",
-    });
-    const changelog = readFileSync(join(rootDir, "CHANGELOG.md"), "utf8");
-    assert.equal(changelogSection(changelog, "0.2.0-beta.0"), "- New API");
-    assert.match(changelog, /## Unreleased\n\n## 0\.2\.0-beta\.0 — 2026-10-20\n/);
-    assert.deepEqual(checkRelease(rootDir), { version: "0.2.0-beta.0", tag: "beta" });
+  it("checks only the packages being published", () => {
+    writePackage("packages/cli", "@zaytra/cli", "0.2.0");
+    writePackage("packages/zaytra", "zaytra", "0.1.1", { "@zaytra/cli": "0.2.0" });
+    writeChangelog("packages/zaytra", "# zaytra\n\n## 0.1.1\n\n- Updated dependencies\n");
+    assert.deepEqual(
+      checkRelease(rootDir, ["zaytra"]).map(({ name }) => name),
+      ["zaytra"],
+    );
+  });
+  it("finishes released versions without a tag or a GitHub release", () => {
+    writePackage("packages/cli", "@zaytra/cli", "0.2.0");
+    writePackage("packages/zaytra", "zaytra", "0.1.0", { "@zaytra/cli": "0.2.0" });
+    writeChangelog("packages/cli", "# @zaytra/cli\n\n## 0.2.0\n\n- Second\n");
+    const none = () => false;
+    assert.deepEqual(unfinishedReleases(rootDir, { tag: none, release: none }), [
+      { tag: "@zaytra/cli@0.2.0", create: true },
+      { tag: "zaytra@0.1.0", create: true },
+    ]);
+    assert.deepEqual(
+      unfinishedReleases(rootDir, {
+        tag: () => true,
+        release: (tag) => tag === "zaytra@0.1.0",
+      }),
+      [{ tag: "@zaytra/cli@0.2.0", create: false }],
+    );
+    assert.deepEqual(unfinishedReleases(rootDir, { tag: () => true, release: () => true }), []);
   });
 
-  it("refuses a release without Unreleased entries", () => {
-    setReleaseVersion(rootDir, "0.2.0", "2026-10-20");
-    assert.throws(() => setReleaseVersion(rootDir, "0.3.0", "2026-10-21"), /under "## Unreleased"/);
-    assert.throws(() => setReleaseVersion(rootDir, "0.2.0", "2026-10-21"), /already has a section/);
+  it("does not tag versions released before the package changelog", () => {
+    writeChangelog("packages/zaytra", "# zaytra\n");
+    const none = () => false;
+    assert.deepEqual(
+      unfinishedReleases(rootDir, { tag: none, release: none }).map(({ tag }) => tag),
+      ["@zaytra/cli@0.1.0"],
+    );
   });
 });
