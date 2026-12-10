@@ -47,12 +47,19 @@ The end-to-end suite in [`e2e/`](e2e/README.md) needs Docker and takes a long ti
 (`e2e/snapshots/`) are compared byte for byte and are updated only on purpose, after the reason for
 the contract change has been checked. Mention every snapshot change in the pull request description.
 
-## Public API and changelog
+## Changesets
 
-A change to the public API of the `zaytra` package changes the API reports in `packages/zaytra/api/`
-and must come with an entry in [`CHANGELOG.md`](CHANGELOG.md) under `Unreleased`. CI rejects a pull
-request that changes the reports without an entry. User-visible changes to `@zaytra/cli` are
-recorded there as well.
+A change to the published packages `zaytra` or `@zaytra/cli` comes with a changeset: run
+`yarn changeset`, pick the package and a `patch` or `minor` bump, and describe the change for the
+users of the package. A change needs a changeset when it changes a file whose content ends up in the
+package tarball, directly or through the build: the services, Apps, packages, admin shell and
+federation config bundled into `zaytra`, everything in `packages/cli` and `deploy/framework`, the
+internal packages the CLI bundles (they need a changeset for both packages, since the two are
+versioned independently), the root `LICENSE`, and the public API reports in `packages/zaytra/api/`.
+Tests, fixtures, documentation and lint, format and test configuration do not. CI rejects a pull
+request that changes these sources without a changeset and a pull request that adds only a
+changeset. The texts end up in `packages/zaytra/CHANGELOG.md` and `packages/cli/CHANGELOG.md` when
+the "Version packages" pull request is merged.
 
 ## Database migrations
 

@@ -10,30 +10,6 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  # A change to the public API of the `zaytra` package must come with a CHANGELOG.md entry. Whether
-  # the api-extractor reports themselves are up to date is checked by the package build in
-  # build-and-test (`CI` is set).
-  changelog:
-    name: Public API changelog
-    if: github.event_name == 'pull_request'
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          fetch-depth: 0
-
-      - name: API reports change only with a CHANGELOG entry
-        env:
-          BASE_REF: ${{ github.base_ref }}
-        run: |
-          changed="$(git diff --name-only "origin/${BASE_REF}...HEAD")"
-          if grep -q '^packages/zaytra/api/' <<<"$changed" && ! grep -qx 'CHANGELOG.md' <<<"$changed"; then
-            echo "packages/zaytra/api changed without a CHANGELOG.md entry:"
-            grep '^packages/zaytra/api/' <<<"$changed"
-            exit 1
-          fi
-
   language:
     name: English only
     runs-on: ubuntu-latest
