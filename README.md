@@ -2,9 +2,9 @@
 
 # Zaytra
 
-**The open-source SaaS backend built for coding agents.**<br>
-A multi-tenant core with auth, roles, audit and durable workflows, plus a fixed structure and
-executable specs that keep agent-written code inside the rules.
+**The open-source SaaS backend built for coding agents.**<br> A multi-tenant core with auth, roles,
+audit and durable workflows, plus a fixed structure and executable specs that keep agent-written
+code inside the rules.
 
 [![CI](https://github.com/zaytra-labs/zaytra/actions/workflows/ci.yml/badge.svg)](https://github.com/zaytra-labs/zaytra/actions/workflows/ci.yml)
 [![npm](https://img.shields.io/npm/v/zaytra/beta?label=npm)](https://www.npmjs.com/package/zaytra)
@@ -13,11 +13,8 @@ executable specs that keep agent-written code inside the rules.
 [![Follow on X](https://img.shields.io/badge/follow-%40getzaytra-black?logo=x)](https://x.com/getzaytra)
 [![GitHub stars](https://img.shields.io/github/stars/zaytra-labs/zaytra?style=social)](https://github.com/zaytra-labs/zaytra)
 
-[Quickstart](https://zaytra.com/docs/start/quickstart) ·
-[Docs](https://zaytra.com/docs) ·
-[Website](https://zaytra.com) ·
-[Changelog](CHANGELOG.md) ·
-[X](https://x.com/getzaytra)
+[Quickstart](https://zaytra.com/docs/start/quickstart) · [Docs](https://zaytra.com/docs) ·
+[Website](https://zaytra.com) · [Changelog](CHANGELOG.md) · [X](https://x.com/getzaytra)
 
 </div>
 
@@ -52,22 +49,34 @@ code cannot skip.
 
 ## Quickstart
 
-Requires Node.js 22.18+ and PostgreSQL 18+.
+Use Node.js 22.18+ and Docker with Compose. Compose starts PostgreSQL 18 and the local services. Use
+npm 11, Yarn or pnpm. With npm 10, follow the
+[installation guide](https://zaytra.com/docs/start/installation/) to avoid missing dependencies.
 
 ```bash
 npx zaytra create my-saas
 cd my-saas
+docker compose up -d
 npx zaytra db migrate
 npx zaytra dev
 ```
 
-Add your own service:
+Leave the backend running. Open a second terminal in `my-saas` and start the GraphQL gateway and
+admin panel.
 
 ```bash
-npx zaytra add service billing
+ZAYTRA_MODE=edge npx zaytra-runtime
 ```
 
-See the [quickstart guide](https://zaytra.com/docs/start/quickstart) for the full setup.
+Open [localhost:8080](http://localhost:8080), create an account and select a project.
+
+See the [full quickstart](https://zaytra.com/docs/start/quickstart/) to add your first service.
+
+## Coding agents
+
+New projects include `AGENTS.md` and `CLAUDE.md`. Give your agent the
+[documentation index](https://zaytra.com/llms.txt) or the
+[full text](https://zaytra.com/llms-full.txt).
 
 ## Documentation
 
@@ -79,8 +88,8 @@ See the [quickstart guide](https://zaytra.com/docs/start/quickstart) for the ful
 
 ## Status
 
-Zaytra is in public beta. APIs may change between releases; every public API change is listed in
-the [changelog](CHANGELOG.md).
+Zaytra is in public beta. APIs may change between releases; every public API change is listed in the
+[changelog](CHANGELOG.md).
 
 ## Contributing
 

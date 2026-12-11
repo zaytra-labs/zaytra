@@ -18,12 +18,11 @@ described in [`packages/zaytra/CHANGELOG.md`](packages/zaytra/CHANGELOG.md) and
 
 - `zaytra deploy generate` prepares stacks for an existing Docker Swarm cluster: Terraform, provider
   adapters (Hetzner, DigitalOcean, Contabo, OVH, Vultr), cloud-init, Swarm bootstrap, capacity
-  planning, and Grafana dashboards and alerts are removed from the first release and are developed
-  in the `extensions` branch. The environment profile no longer contains `sshUser`,
-  `infrastructure`, `cloudflare` and `observability.grafana`; pinning runtimes to nodes is set with
-  `cluster.runtimeNodes`. The executor receives the Cloudflare Tunnel connector token from
-  `CLOUDFLARE_TUNNEL_TOKEN`. Overrides are accepted only for Swarm. The
-  `zaytra deploy infrastructure` command is removed.
+  planning, and Grafana dashboards and alerts are outside the scope of the first release. The
+  environment profile no longer contains `sshUser`, `infrastructure`, `cloudflare` and
+  `observability.grafana`; pinning runtimes to nodes is set with `cluster.runtimeNodes`. The
+  executor receives the Cloudflare Tunnel connector token from `CLOUDFLARE_TUNNEL_TOKEN`. Overrides
+  are accepted only for Swarm. The `zaytra deploy infrastructure` command is removed.
 
 - `zaytra db migrate` creates the cache tag version schema `cache` (`CACHE_SCHEMA_SQL`, ADR-022) on
   each business database of the units before their migrations; a repeated run changes nothing.
@@ -101,8 +100,7 @@ described in [`packages/zaytra/CHANGELOG.md`](packages/zaytra/CHANGELOG.md) and
   installation; the SMTP App derives the `Message-ID` from it.
 
 - The `WEBHOOK` notification channel is removed from the first release: `NotificationChannel`
-  contains only `EMAIL` and `SMS`, and the `WebhookDeliveryInput` type is removed. Webhooks are
-  developed in the `extensions` branch and will return as a separate service.
+  contains only `EMAIL` and `SMS`, and the `WebhookDeliveryInput` type is removed.
 
 - `zaytra/cache`: tag versions are stored in Postgres (`cache.tag_versions`, the `cache.tag_changes`
   journal, the `cache.epoch` epoch; ADR-022), and Upstash stores only L2 values

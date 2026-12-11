@@ -3,13 +3,26 @@
 Zaytra project CLI: project and unit creation, codegen, build, migrations, dev, admin modules,
 image. Versioned independently; the `zaytra` package depends on the exact CLI version it works with.
 
+Use Node.js 22.18+ and Docker with Compose. Compose starts PostgreSQL 18 and the local services. Use
+npm 11, Yarn or pnpm. With npm 10, follow the
+[installation guide](https://zaytra.com/docs/start/installation/) to avoid missing dependencies.
+
 ```bash
-npx zaytra create my-project
-cd my-project
+npx zaytra create my-saas
+cd my-saas
 docker compose up -d
 npx zaytra db migrate
 npx zaytra dev
 ```
+
+Leave the backend running. Open a second terminal in `my-saas` and start the GraphQL gateway and
+admin panel.
+
+```bash
+ZAYTRA_MODE=edge npx zaytra-runtime
+```
+
+Open [localhost:8080](http://localhost:8080), create an account and select a project.
 
 `npx zaytra` resolves to the `zaytra` package, whose `zaytra` command runs this CLI, so `create`
 works before a project exists. Inside the project the same command runs the project's `@zaytra/cli`.
