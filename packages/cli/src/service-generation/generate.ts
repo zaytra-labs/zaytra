@@ -121,7 +121,8 @@ ${analysis.dynamic ? 'export const loadDynamicDeclaration = () => import("../dec
   );
   const componentType = (kind: keyof Analysis["components"]) =>
     `{${analysis.components[kind].map((c, i) => `${json(c.key)}: ${kind}${i}`).join(";")}}`;
-  const members = `protected get repos(): Repositories { return runtimeOf(this).repos as Repositories; }
+  const members = `protected get config(): Config { return runtimeOf(this).config as Config; }
+protected get repos(): Repositories { return runtimeOf(this).repos as Repositories; }
 protected get services(): Services { return runtimeOf(this).services as Services; }
 protected get ctx(): ServiceContext { return runtimeOf(this).contexts.require() as ServiceContext; }
 protected get workflows(): ServiceContext["workflows"] { return this.ctx.workflows; }`;
@@ -133,6 +134,7 @@ ${analysis.options ? 'import type options from "../service.js";' : ""}
 ${typeImports.join("\n")}
 type Options = ${analysis.options ? "typeof options" : "{}"};
 type Factories = Options extends {services: infer S} ? S : {};
+export type Config = Options extends {config: {parse: (...args: any[]) => infer C}} ? C : Record<string, any>;
 export type Services = {[K in keyof Factories]: Factories[K] extends {create: (...args: any[]) => infer R} ? Awaited<R> : never};
 export type Repositories = ${componentType("repositories")};
 export type Loaders = ${componentType("loaders")};

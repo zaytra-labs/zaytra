@@ -5,6 +5,7 @@ import {
   composeGlobalId,
   parseGlobalId,
   GlobalIdEntity,
+  isGlobalIdType,
   registerGlobalIdTypes,
 } from "../src/core.js";
 import { encodeGlobalIdByType, decodeGlobalIdByType } from "../src/idCodec.js";
@@ -35,7 +36,7 @@ test("wire codes remain unique and existing codes cannot be reassigned", () => {
     createHash("sha256")
       .update(JSON.stringify(entries.filter(([, code]) => code < 1000)))
       .digest("hex"),
-    "fe15153e7784edd34d9c56159d2b22a8922a2e8edcaaf2d22a8833b5c086700b",
+    "a0dd6986d9e15cbf64dfd85341ada12927d9c030e2cf0df0996c17c168c5cd88",
   );
 });
 
@@ -101,4 +102,15 @@ test("registered types round-trip and cannot take platform or duplicate codes", 
   assert.throws(() => registerGlobalIdTypes({ Receipt: 1000 }), /duplicate Global ID type code/);
   assert.throws(() => registerGlobalIdTypes({ Invoice: 1001 }), /duplicate Global ID type/);
   assert.throws(() => registerGlobalIdTypes({ "bad type": 1002 }), /Invalid/);
+});
+
+test("platform and registered types are known, other names are not", () => {
+  registerGlobalIdTypes({ Monitor: 1100 });
+  assert.equal(isGlobalIdType(GlobalIdEntity.SmtpConnection), true);
+  assert.equal(isGlobalIdType("Monitor"), true);
+  assert.equal(isGlobalIdType("Incident"), false);
+});
+
+test("built-in Apps take platform codes, so the registered range stays free", () => {
+  for (const code of Object.values(GLOBAL_ID_TYPE_CODES)) assert.ok(code < 1000);
 });

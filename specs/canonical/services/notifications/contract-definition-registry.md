@@ -15,6 +15,8 @@ implementation:
   - services/notifications/src/workflows/MaterializationWorkflowBase.ts
   - services/notifications/src/actions/NotificationBrokerActions.ts
   - packages/service-config/src/declaration.ts
+  - services/notifications/src/infrastructure/templates/HandlebarsTemplateEngine.ts
+  - services/notifications/src/infrastructure/templates/NotificationTemplateRenderer.ts
 tags:
   - notifications
   - registry
@@ -139,6 +141,26 @@ contained no data.
 A definition with the `STAFF` audience has two configured recipients. An administrator sends a test
 to `qa@example.com`. One delivery to `qa@example.com` is created, and the configured recipients
 receive no email.
+
+### BR-nd9e — Template values are escaped only in HTML
+
+Rendering must escape interpolated values as HTML only in the HTML body of an email. The email
+subject, the plain-text part of an email and the SMS body must contain the values as they are,
+without HTML entities. The plain-text part generated from the HTML body when a template has no
+plain-text source must not contain HTML entities either: every named and numeric HTML5 entity is
+decoded exactly once, and text that only looks like an entity stays as it is.
+
+#### SC-nd9a — A link in the plain-text part of an email stays usable
+
+A template renders the link `https://app.example/verify?token=a1&next=/home` and the project name
+`Tom & Jerry` in the subject, the HTML body and the plain-text part. The HTML body contains the
+escaped values; the subject is `Welcome to Tom & Jerry` and the plain-text part contains the link
+character for character.
+
+#### SC-nd9b — An SMS contains the values as they are
+
+An SMS template renders the project name `Tom & Jerry` and a link with query parameters. The SMS
+text contains `Tom & Jerry` and the link without `&amp;` or `&#x3D;`.
 
 ### BR-nd4q — The retention period is defined by the definition
 

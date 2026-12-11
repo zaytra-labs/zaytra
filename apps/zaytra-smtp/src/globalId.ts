@@ -1,13 +1,7 @@
-import { registerGlobalIdTypes } from "@zaytra/graphql-global-id";
+import { GlobalIdEntity } from "@zaytra/graphql-global-id";
 
-declare module "@zaytra/graphql-global-id" {
-  interface GlobalIdTypeRegistry {
-    SmtpConnection: true;
-  }
-}
-
-/** Global ID type of an SMTP connection; owned by this App, not by the platform enum. */
-export const SMTP_CONNECTION_GLOBAL_ID_TYPE = "SmtpConnection" as const;
-
-// Permanent wire code. Never renumber or reuse it.
-registerGlobalIdTypes({ [SMTP_CONNECTION_GLOBAL_ID_TYPE]: 1100 });
+/**
+ * Global ID type of an SMTP connection. The App ships with the platform, so its type and code are
+ * part of the platform table and do not take a code from the range of project services and Apps.
+ */
+export const SMTP_CONNECTION_GLOBAL_ID_TYPE = GlobalIdEntity.SmtpConnection;

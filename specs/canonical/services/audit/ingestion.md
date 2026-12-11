@@ -14,7 +14,12 @@ api:
 implementation:
   - services/audit/src/handlers/AuditEventHandlers.ts
   - services/audit/src/domain/AuditEvent.ts
+  - packages/event-contracts/src/audit.ts
+  - packages/event-contracts/src/audit-schema.ts
+  - packages/service-framework/src/registries.ts
   - services/audit/src/repositories/AuditEntryRepository.ts
+  - services/audit/src/repositories/global-id-where-mappers.ts
+  - services/audit/src/resolvers/admin/AuditEntryMapper.ts
   - services/audit/migrations/domains/0000_foundation/0000_foundation__schema.sql
 tags:
   - audit
@@ -30,16 +35,28 @@ tags:
 Audit must declare a batch handler only for the types from the shared list `AUDITED_EVENT_TYPES` and
 must not subscribe to all events. The audit envelope must be built by a shared typed builder that
 accepts only a type from this list, so an envelope for an unlisted type, including a computed name,
-is not created. A new event type with an audit envelope requires extending the list. Events of other
-types are not delivered to Audit. History records are ordered by the event time and sequence, not by
-processing time, so reordered delivery of different types of the same aggregate does not change the
-history.
+is not created. The builder must validate the envelope against the same rules Audit applies on
+delivery and throw on a violation, so the step that publishes the event fails and the event is not
+published. The builder does not undo a mutation committed by an earlier step of the command: a
+producer that must keep the mutation and the envelope atomic builds the envelope inside the step
+that writes the mutation. A new event type with an audit envelope requires extending the list.
+Events of other types are not delivered to Audit. History records are ordered by the event time and
+sequence, not by processing time, so reordered delivery of different types of the same aggregate
+does not change the history.
 
 #### SC-h7n2 — Delivery of listed types only
 
 A producer publishes an event of a listed type with an audit envelope and an event of an unlisted
 type. Audit receives the first one in a batch call and creates an entry; the second one is not
 delivered to it.
+
+#### SC-a7n4 — Invalid envelope fails the producer
+
+A producer builds an audit envelope for a listed event type, but the envelope repeats an operation
+position. The builder throws an error that names the event type and the invalid field. The workflow
+step that publishes the event fails, so the command reports an error instead of success, and no
+event with this envelope is published. A mutation that an earlier step of the command already
+committed is not rolled back.
 
 #### SC-p3d8 — Different types of one aggregate processed out of order
 
@@ -78,8 +95,49 @@ non-retryable, and no audit state is created.
 
 Audit accepts an envelope of version `1` in which `payload.projectId` matches `audit.projectId`, and
 the type and ID of the event subject match `audit.aggregate`. The event sequence is positive, and a
-user actor contains an ID. A violation of any of these conditions returns `AUDIT_EVENT_REJECTED`
-without a partial write.
+user actor contains an ID. Identity types in the envelope are Global ID types of any owner: a
+platform service, a built-in App, or a project service that declares them in
+`contributions.globalIdTypes`; a type that is not registered in the Audit runtime is rejected,
+because its history could not return a Global ID for it. A type has one owner: two services that
+declare the same type fail runtime startup, and an invalid or taken code fails it with the name of
+the service. An entry stored earlier stays readable when its type is no longer registered, for
+example after its service is removed from the configuration: the history returns the type name and
+the stored ID as it is instead of a Global ID. A violation of any of these conditions returns
+`AUDIT_EVENT_REJECTED` without a partial write.
+
+#### SC-a7n5 — Aggregate of an App or project type
+
+A service of a customer project declares the Global ID type `Monitor` in
+`contributions.globalIdTypes` and publishes an event whose subject and audit aggregate have the type
+`Monitor`. Audit accepts the event and stores the entry: the aggregate type, operation target types
+and application subject types may be any Global ID type name, not only a type of a platform service.
+
+#### SC-a7n7 — Audit runs in another runtime than the owner of the type
+
+A project service declares the Global ID type `Monitor` in `contributions.globalIdTypes` and runs in
+another runtime than Audit. Audit stores its events, and the history returns their aggregates and
+targets with `Monitor` Global IDs, because every runtime registers the types declared by all
+configured services.
+
+#### SC-a7n8 — An unregistered identity type
+
+A producer builds an envelope whose aggregate type is `Monitro`, a misspelling of the registered
+`Monitor`. The builder throws an error that names `aggregate.type`; an event with such an envelope
+that still reaches Audit is rejected with a non-retryable `AUDIT_EVENT_REJECTED`, and no audit state
+is created.
+
+#### SC-a7p1 — A Global ID type declared by two services
+
+Two configured services declare the Global ID type `Monitor` in `contributions.globalIdTypes`. The
+runtime does not start, and the error names both services and the type. A service that declares a
+code below 1000 or a code of another type fails startup with an error that names the service.
+
+#### SC-a7p2 — History of a type that is no longer registered
+
+Audit stored entries of the type `Monitor`, and the service that declares `Monitor` is then removed
+from the configuration. The history still returns these entries: their aggregate, operation targets
+and application subjects have the type `Monitor` and the stored ID instead of a Global ID, and the
+other entries of the page are returned as before.
 
 #### SC-f2y7 — Inconsistent aggregate identity
 
@@ -127,9 +185,14 @@ non-retryable `AUDIT_EVENT_REJECTED` and does not create audit state.
 
 ### BR-x3c6 — Operations have an unambiguous order
 
-The audit envelope contains at least one operation. Each operation has a unique non-negative
-`position`; the stored and returned sequence of operations is ordered by `position`. A repeated
-position is rejected with `AUDIT_EVENT_REJECTED`.
+The audit envelope may contain no operations; such an entry records only the action on the
+aggregate. Each operation has a unique non-negative `position`; the stored and returned sequence of
+operations is ordered by `position`. A repeated position is rejected with `AUDIT_EVENT_REJECTED`.
+
+#### SC-a7n6 — Envelope without operations
+
+A producer publishes a `CREATE` envelope with `operations: []`. Audit stores the entry with the
+aggregate as its only target and returns it with an empty list of operations.
 
 #### SC-x5d9 — Operations delivered out of order
 
@@ -163,7 +226,8 @@ hidden value contains data. No audit state is created.
 
 A change contains a `VISIBLE` value that is not a valid JSON value or does not allow a canonical
 representation. The event is rejected before writing; `null` remains a valid visible value and is
-stored as `null`.
+stored as `null`. The producer rejects a `VISIBLE` value of `undefined` when building the envelope,
+before JSON serialization can drop the field.
 
 ### BR-d4t6 — Changes preserve the semantics declared by the producer
 

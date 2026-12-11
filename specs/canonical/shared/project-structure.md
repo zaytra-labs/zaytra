@@ -204,7 +204,9 @@ fails with a taken-name error; `services/iam/` is not created, and `zaytra.yml` 
 `zaytra add admin <module> --service <name>` must create `admin/<module>/` with the service
 specified in the module description, and `zaytra add admin --app <code>` must create
 `apps/<code>/admin/` for a project App whose module name equals the App code. The service must exist
-in the project or the platform, and the App must exist in the project's `apps/`.
+in the project or the platform, and the App must exist in the project's `apps/`. The generator must
+add to the project's `devDependencies` every library that the shell shares with admin modules, so
+the declarations of `zaytra/admin` resolve in the project's type check.
 
 #### SC-pj8f — UI for a project App
 
@@ -216,6 +218,12 @@ is created with a module description without a service field, and `zaytra admin 
 
 The developer runs `zaytra add admin reports --service missing`. The command fails with an error
 that the service `missing` was not found and creates no files.
+
+#### SC-pj8k — Shared admin libraries are installed
+
+The developer runs `zaytra add admin --app crm` in a new project. `package.json` gets
+`react-hook-form`, `ag-grid-community`, `ag-grid-react` and the other libraries the shell shares, so
+a column callback of `DataGrid<Monitor>` gets the `Monitor` row type.
 
 ### BR-pj8e — Framework packages are released with their CLI dependency and a changelog entry
 
@@ -269,3 +277,27 @@ already exists.
 In a new project the developer runs `zaytra add service billing`.
 `specs/canonical/services/billing/index.md` appears with the status `draft` and
 `services/billing/src/service.ts` in `implementation`, and `zaytra specs validate` passes.
+
+### BR-pj9c — Development mode does not outlive the CLI
+
+`zaytra dev` must stop the bootstrap process it started when the CLI receives `SIGINT`, `SIGTERM` or
+`SIGHUP`, and when the CLI exits for any other reason. A bootstrap process that does not stop within
+a bounded time after `SIGTERM` must be killed. After a shutdown has begun, a pending restart must
+not start bootstrap again.
+
+#### SC-pj9c — The CLI is terminated by its supervisor
+
+`zaytra dev` runs under a process manager, which sends `SIGTERM` to the CLI. The CLI stops
+bootstrap, waits for it to exit and exits; no bootstrap process is left holding the project ports.
+
+### BR-pj9e — Generated resolver types accept a database date
+
+Code generation of a unit's GraphQL types must type a `DateTime` result as a string or a `Date`, so
+a resolver can return the value a database driver reads; a `DateTime` input stays an ISO 8601
+string.
+
+#### SC-pj9e — A resolver returns a timestamp column
+
+A project resolver of a field of type `DateTime!` returns the `createdAt` column that Drizzle reads
+as a `Date`. The project type check passes without a conversion, and the API returns an ISO 8601
+string.

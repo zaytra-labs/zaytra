@@ -34,10 +34,13 @@ import {
   sharedSchemaFiles,
 } from "../unit-conventions.js";
 
-/** TypeScript types of the shared SDL scalars; the unit's own scalars are serialized as strings. */
+/**
+ * TypeScript types of the shared SDL scalars; the unit's own scalars are serialized as strings. A
+ * resolver may return a `DateTime` as the `Date` that a database driver reads; inputs stay strings.
+ */
 const scalars = {
   BigInt: "string",
-  DateTime: "string",
+  DateTime: { input: "string", output: "string | Date" },
   Decimal: "string",
   Email: "string",
   JSON: "Record<string, unknown>",

@@ -5,6 +5,12 @@ const MAX_RENDERED_SIZE = 512 * 1024;
 const MAX_RENDER_TIME_MS = 250;
 const MAX_COMPILED_TEMPLATES = 1_000;
 
+/**
+ * `html` escapes interpolated values for an HTML body. `text` keeps them as they are, for an email
+ * subject, a plain-text email part and an SMS, where an HTML entity would reach the reader as is.
+ */
+export type TemplateOutputFormat = "html" | "text";
+
 export class HandlebarsTemplateEngine {
   private readonly handlebars = Handlebars.create();
   private readonly cache = new Map<string, Handlebars.TemplateDelegate>();
@@ -46,19 +52,26 @@ export class HandlebarsTemplateEngine {
   }
 
   /** `locale` is the locale of the selected template; dates use the project time zone. */
-  render(source: string, data: Record<string, unknown>, cacheKey: string, locale: string): string {
+  render(
+    source: string,
+    data: Record<string, unknown>,
+    cacheKey: string,
+    locale: string,
+    format: TemplateOutputFormat,
+  ): string {
     const startedAt = performance.now();
     if (Buffer.byteLength(source, "utf8") > MAX_TEMPLATE_SIZE) {
       throw new Error("Template source exceeds the size limit");
     }
-    let template = this.cache.get(cacheKey);
+    const key = `${format}:${cacheKey}`;
+    let template = this.cache.get(key);
     if (!template) {
       template = this.handlebars.compile(source, {
         strict: true,
-        noEscape: false,
+        noEscape: format === "text",
         preventIndent: true,
       });
-      this.cache.set(cacheKey, template);
+      this.cache.set(key, template);
       if (this.cache.size > MAX_COMPILED_TEMPLATES) {
         const oldest = this.cache.keys().next().value as string | undefined;
         if (oldest) {

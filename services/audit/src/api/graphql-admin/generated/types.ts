@@ -21,7 +21,7 @@ export type Scalars = {
   /** An arbitrary-size integer serialized as a decimal string. */
   BigInt: { input: string; output: string; }
   /** An ISO 8601 date-time string. */
-  DateTime: { input: string; output: string; }
+  DateTime: { input: string; output: string | Date; }
   /** An arbitrary-precision signed decimal serialized as a string. */
   Decimal: { input: string; output: string; }
   /** A syntactically valid email address. */

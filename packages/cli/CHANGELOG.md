@@ -1,5 +1,22 @@
 # @zaytra/cli
 
+## 0.1.0-beta.4
+
+### Patch Changes
+
+- 9781b1b: - `zaytra dev` stops bootstrap on `SIGTERM` and `SIGHUP` as well as `SIGINT`, kills it if
+  it does not stop within 10 seconds, and does not leave it running when the CLI exits.
+  - Generated resolver types accept a `Date` for a `DateTime` result.
+  - `zaytra add admin` installs every library the shell shares with modules, including
+    `react-hook-form`, `ag-grid-community` and `ag-grid-react`, so `DataGrid<T>` column callbacks
+    get the row type.
+  - `zaytra specs validate` lets an accepted project spec include a draft platform spec.
+- 9781b1b: The bundled platform packages reject a Global ID type that two services declare and name
+  the service whose Global ID code is invalid or taken.
+- 9781b1b: `ServiceWorkflow` and `ServiceAggregateUpdateWorkflow` expose `this.config`, like the
+  other base classes of a service. The generated `#service` types `this.config` from the `config`
+  schema of the service.
+
 ## 0.1.0-beta.3
 
 ### Patch Changes

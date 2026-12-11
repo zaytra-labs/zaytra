@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { decodeHTML } from "entities";
 import type {
   NotificationChannel,
   NotificationDefinitionKey,
@@ -308,6 +309,7 @@ export class NotificationTemplateRenderer {
           input.data,
           `${input.cachePrefix}:subject`,
           input.locale,
+          "text",
         )
       : undefined;
     const body = this.engine.render(
@@ -315,6 +317,7 @@ export class NotificationTemplateRenderer {
       input.data,
       `${input.cachePrefix}:body`,
       input.locale,
+      input.channel === "EMAIL" ? "html" : "text",
     );
     if (input.channel === "EMAIL") {
       assertSafeEmailHtml(body);
@@ -324,6 +327,7 @@ export class NotificationTemplateRenderer {
             input.data,
             `${input.cachePrefix}:text`,
             input.locale,
+            "text",
           )
         : htmlToText(body);
       const contentHash = hash(JSON.stringify({ subject, html: body, text }));
@@ -431,15 +435,14 @@ function assertSafeEmailHtml(html: string): void {
   }
 }
 
-function htmlToText(html: string): string {
-  return html
+/** Plain-text part of an email whose template has no plain-text source. */
+export function htmlToText(html: string): string {
+  const text = html
     .replace(/<\s*br\s*\/?>/gi, "\n")
     .replace(/<\/\s*(p|div|li|h[1-6])\s*>/gi, "\n")
-    .replace(/<[^>]+>/g, "")
-    .replace(/&nbsp;/g, " ")
-    .replace(/&amp;/g, "&")
-    .replace(/&lt;/g, "<")
-    .replace(/&gt;/g, ">")
+    .replace(/<[^>]+>/g, "");
+  // Every HTML5 entity in one pass: `&amp;lt;` becomes `&lt;` and is not decoded twice.
+  return decodeHTML(text)
     .replace(/\n{3,}/g, "\n\n")
     .trim();
 }

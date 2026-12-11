@@ -91,13 +91,14 @@ The Admin frontend lives in `admin/`.
 
 Built-in services extend the platform through `contributions` in `runtime-declaration.ts`, and new
 `defineService` services through `src/service.ts`, not by editing closed lists: `auditedEvents`,
-`rbac` (resources and role grants), `notificationDefinitions` and `appCapabilities`. Services and
-Apps are discovered by structure (`services/<name>/src/runtime.ts` for Nest,
-`services/<name>/src/service.ts` for defineService, `apps/<code>/app.manifest.ts`) and are loaded
-from the platform manifest `platform.json` written by the build (`.zaytra/build/platform.json` in
-the monorepo, `dist/platform.json` in the `zaytra` package) and from the client project manifest
-`.zaytra/build/project.json`; an App's code is the name of its directory. Global ID types are
-registered through `registerGlobalIdTypes` with codes from 1000.
+`globalIdTypes`, `rbac` (resources and role grants), `notificationDefinitions` and
+`appCapabilities`. Services and Apps are discovered by structure (`services/<name>/src/runtime.ts`
+for Nest, `services/<name>/src/service.ts` for defineService, `apps/<code>/app.manifest.ts`) and are
+loaded from the platform manifest `platform.json` written by the build
+(`.zaytra/build/platform.json` in the monorepo, `dist/platform.json` in the `zaytra` package) and
+from the client project manifest `.zaytra/build/project.json`; an App's code is the name of its
+directory. Global ID types are registered through `contributions.globalIdTypes` (or
+`registerGlobalIdTypes` for one runtime) with codes from 1000.
 
 New `defineService` services are discovered by `services/<name>/src/`; the CLI generates the entry,
 the declaration and `#service`. Built-in services keep their Nest entry; both bootstrap formats are
