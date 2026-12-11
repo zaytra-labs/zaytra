@@ -1,6 +1,6 @@
 {
   "name": "zaytra",
-  "version": "0.1.0-beta.3",
+  "version": "0.1.0-beta.4",
   "description": "Zaytra platform runtime: platform services, gateway, SDK subpaths, the zaytra-runtime launcher and the zaytra CLI command",
   "license": "Apache-2.0",
   "homepage": "https://github.com/zaytra-labs/zaytra#readme",
@@ -149,7 +149,7 @@
     "@sentry/node": "^10.78.0",
     "@typescript-eslint/parser": "^8.47.0",
     "@upstash/redis": "1.35.7",
-    "@zaytra/cli": "0.1.0-beta.3",
+    "@zaytra/cli": "0.1.0-beta.4",
     "better-auth": "1.7.30",
     "canonicalize": "^2.0.0",
     "casbin": "^5.32.0",
