@@ -1,4 +1,4 @@
-import { retainWorkflowHistory } from "@dbos-inc/dbos-sdk";
+import { retainWorkflowHistory, type HistoryRetentionResult } from "@dbos-inc/dbos-sdk";
 import { DBOS_TRANSACTION_SCHEMA } from "@zaytra/service-runtime";
 import type { Pool } from "pg";
 import { historyRetentionCutoff } from "../control/historyRetention.js";
@@ -23,7 +23,16 @@ export class HistoryRetentionRepository {
     readonly schema: string,
   ) {}
 
-  async cleanup() {
+  async cleanup(): Promise<HistoryRetentionResult> {
+    // DBOS creates its system schema when it launches, which may happen after the first tick of a
+    // fresh database: there is no history to retain yet.
+    const { rows } = await this.system.query<{ ready: boolean }>(
+      "SELECT to_regclass($1) IS NOT NULL AS ready",
+      [`${this.schema}.history_gc_state`],
+    );
+    if (!rows[0]?.ready) {
+      return { busy: false, pages: 0, deleted: 0 };
+    }
     const now = Date.now();
     const policies = await this.system.query<{
       name: string;

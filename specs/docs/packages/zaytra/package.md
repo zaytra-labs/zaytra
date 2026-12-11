@@ -166,6 +166,26 @@ from `ZAYTRA_SMOKE_ENV_FILE` (default `.env` in the root); missing Admin context
 are generated for a single run. In CI, the smoke test with `--runtime` runs against
 `docker compose up postgres redis redis-rest`.
 
+The `Smoke` workflow (`.github/workflows/smoke.yml`) runs it, then checks the client path from the
+tarballs: `zaytra create` outside the workspaces, `zaytra add service billing` (a `defineService`
+service), an App and admin modules, the build and the migrations against the project's own
+`docker-compose.yml`. `scripts/smoke-client-project.mjs` then starts `zaytra-runtime` with
+`ZAYTRA_MODE=all` and checks:
+
+- the admin API through the admin gateway: sign up, organization and project creation, a platform
+  query and `billingQuery { status }` answering `"ok"`, and an unauthenticated request refused;
+- the admin panel in Chromium: sign in, profile completion, the organization page, the project card
+  opening the project home page, project pages and the `billing` admin module, with no page errors,
+  no 404 and no 5xx responses.
+
+The runtime log and screenshots are uploaded as the `client-project-smoke` artifact. Locally, run
+the script against a built and migrated project; `CHROMIUM_EXECUTABLE_PATH` selects a browser that
+is not installed by `playwright install`:
+
+```bash
+node scripts/smoke-client-project.mjs --project ../client --service billing --admin-module billing
+```
+
 The `npm pack` report is written to `packages/zaytra/.build/pack-report.json`; the tarball budget is
 15 MiB. Measurement of 2026-10-20 (version 0.0.3, without admin shell): 1.45 MiB packed, 7.27 MiB
 unpacked, 462 files.

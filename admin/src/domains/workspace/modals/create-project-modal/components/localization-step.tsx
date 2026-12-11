@@ -91,6 +91,8 @@ export function LocalizationStep() {
               id="create-project-country"
               size="large"
               showSearch
+              // Search by the country or language name, not by its code.
+              optionFilterProp="label"
               style={{ width: "100%" }}
               placeholder={adminIntl.formatMessage({
                 id: "admin.workspace.createProjectModal.localizationStep.selectCountry",
@@ -127,6 +129,8 @@ export function LocalizationStep() {
               mode="multiple"
               size="large"
               showSearch
+              // Search by the country or language name, not by its code.
+              optionFilterProp="label"
               style={{ width: "100%" }}
               placeholder={adminIntl.formatMessage({
                 id: "admin.workspace.createProjectModal.localizationStep.selectLanguages",

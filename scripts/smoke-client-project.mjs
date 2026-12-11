@@ -1,0 +1,331 @@
+// Smoke test of a client project created by `zaytra create` from the package tarballs: starts
+// `zaytra-runtime` with every process (`ZAYTRA_MODE=all`), checks that the admin API answers through
+// the admin gateway, including a project service built on `defineService`, and that the admin panel
+// signs in, opens the organization and the project and renders project pages without server errors.
+//
+// The project must be built and migrated (`zaytra codegen`, `zaytra build`, `zaytra schema build`,
+// `zaytra admin build`, `zaytra db migrate`) and its infrastructure must run (`docker compose up`).
+//
+// Usage:
+//   node scripts/smoke-client-project.mjs --project <dir> --service <name> [--admin-module <name>]
+//     [--artifacts <dir>]
+//
+// The service is a project service created by `zaytra add service <name>`: its scaffolded
+// `<name>Query { status }` must answer "ok". The admin module, when given, is a module created by
+// `zaytra add admin <name> --service <service>`; its page must render inside the admin shell.
+import { spawn } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { join, resolve } from "node:path";
+import { parseArgs } from "node:util";
+import { chromium } from "@playwright/test";
+import { parse as parseYaml } from "yaml";
+
+const STARTUP_TIMEOUT_MS = 240_000;
+const NAVIGATION_TIMEOUT_MS = 60_000;
+
+const { values } = parseArgs({
+  options: {
+    project: { type: "string" },
+    service: { type: "string" },
+    "admin-module": { type: "string" },
+    artifacts: { type: "string" },
+  },
+});
+if (!values.project || !values.service) {
+  throw new Error("Usage: smoke-client-project.mjs --project <dir> --service <name>");
+}
+const projectDir = resolve(values.project);
+const serviceName = values.service;
+const adminModule = values["admin-module"];
+const artifactsDir = resolve(values.artifacts ?? join(projectDir, ".smoke"));
+mkdirSync(artifactsDir, { recursive: true });
+
+const config = parseYaml(readFileSync(join(projectDir, "zaytra.yml"), "utf8"));
+const healthPort = config.runtimes[config.global.runtime].health_port;
+const gatewayUrl = `http://127.0.0.1:${config.gateway.admin.port}`;
+const adminUrl = `http://127.0.0.1:${config.admin.ingress.port}`;
+
+function step(message) {
+  console.log(`\n▶ ${message}`);
+}
+
+function assert(condition, message) {
+  if (!condition) {
+    throw new Error(message);
+  }
+}
+
+const sleep = (ms) => new Promise((done) => setTimeout(done, ms));
+
+/** Starts every runtime process of the project; its output is kept for the failure report. */
+function startRuntime() {
+  step("zaytra-runtime ZAYTRA_MODE=all");
+  const log = [];
+  const child = spawn(join(projectDir, "node_modules", ".bin", "zaytra-runtime"), [], {
+    cwd: projectDir,
+    stdio: ["ignore", "pipe", "pipe"],
+    env: { ...process.env, ZAYTRA_MODE: "all" },
+  });
+  for (const stream of [child.stdout, child.stderr]) {
+    stream.setEncoding("utf8");
+    stream.on("data", (chunk) => log.push(chunk));
+  }
+  const exited = new Promise((done) => child.once("exit", done));
+  return {
+    child,
+    log,
+    async stop() {
+      if (child.exitCode === null) {
+        child.kill("SIGTERM");
+        const timeout = sleep(30_000).then(() => child.kill("SIGKILL"));
+        await Promise.race([exited, timeout]);
+      }
+      writeFileSync(join(artifactsDir, "runtime.log"), log.join(""));
+    },
+  };
+}
+
+async function reachable(check) {
+  try {
+    return await check();
+  } catch {
+    return false;
+  }
+}
+
+async function waitUntilReady(runtime) {
+  const checks = {
+    [`backend /ready on port ${healthPort}`]: async () => {
+      const response = await fetch(`http://127.0.0.1:${healthPort}/ready`);
+      return response.status === 200 || response.status === 204;
+    },
+    [`admin gateway ${gatewayUrl}`]: async () => {
+      const response = await fetch(`${gatewayUrl}/graphql`, {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ query: "{ __typename }" }),
+      });
+      return response.status === 200;
+    },
+    [`admin panel ${adminUrl}`]: async () => (await fetch(`${adminUrl}/sign-in`)).status === 200,
+  };
+  const pending = new Set(Object.keys(checks));
+  const deadline = Date.now() + STARTUP_TIMEOUT_MS;
+  while (pending.size > 0) {
+    if (runtime.child.exitCode !== null) {
+      throw new Error(`zaytra-runtime exited with ${runtime.child.exitCode}`);
+    }
+    if (Date.now() > deadline) {
+      throw new Error(`Not ready in ${STARTUP_TIMEOUT_MS / 1000}s: ${[...pending].join(", ")}`);
+    }
+    for (const name of [...pending]) {
+      if (await reachable(checks[name])) {
+        console.log(`  ${name}: ok`);
+        pending.delete(name);
+      }
+    }
+    await sleep(1000);
+  }
+}
+
+async function graphql(query, variables = {}, headers = {}) {
+  const response = await fetch(`${gatewayUrl}/graphql`, {
+    method: "POST",
+    headers: { "content-type": "application/json", ...headers },
+    body: JSON.stringify({ query, variables }),
+  });
+  const text = await response.text();
+  assert(response.status === 200, `Gateway answered ${response.status}: ${text}`);
+  return JSON.parse(text);
+}
+
+/** Data of a query that must succeed; a GraphQL error fails the smoke test. */
+async function data(query, variables, headers) {
+  const body = await graphql(query, variables, headers);
+  assert(!body.errors, `GraphQL errors: ${JSON.stringify(body.errors)}`);
+  return body.data;
+}
+
+function noUserErrors(payload, operation) {
+  assert(
+    payload.userErrors.length === 0,
+    `${operation} failed: ${JSON.stringify(payload.userErrors)}`,
+  );
+}
+
+/** A user with an organization and a project, created through the public admin API. */
+async function createWorkspace() {
+  step("admin API: sign up, organization and project");
+  const suffix = randomUUID().slice(0, 8);
+  const credentials = { email: `smoke-${suffix}@example.com`, password: `Smoke!${suffix}Aa1` };
+  const { signUp } = (
+    await data(
+      `mutation ($input: UserSignUpInput!) {
+        authMutation { signUp(input: $input) { token { accessToken } userErrors { code message } } }
+      }`,
+      { input: credentials },
+    )
+  ).authMutation;
+  noUserErrors(signUp, "signUp");
+  const auth = { authorization: `Bearer ${signUp.token.accessToken}` };
+
+  const organization = { name: `smoke-org-${suffix}`, displayName: `Smoke org ${suffix}` };
+  const { organizationCreate } = (
+    await data(
+      `mutation ($input: OrganizationCreateInput!) {
+        organizationMutation {
+          organizationCreate(input: $input) { organization { id } userErrors { code message } }
+        }
+      }`,
+      { input: organization },
+      auth,
+    )
+  ).organizationMutation;
+  noUserErrors(organizationCreate, "organizationCreate");
+  const organizationId = organizationCreate.organization.id;
+
+  const project = { name: `smoke-project-${suffix}`, displayName: `Smoke project ${suffix}` };
+  const { projectCreate } = (
+    await data(
+      `mutation ($input: ProjectCreateInput!) {
+        projectMutation { projectCreate(input: $input) { project { name } userErrors { code message } } }
+      }`,
+      { input: { organizationId, ...project, locales: ["en"] } },
+      { ...auth, "x-organization-id": organizationId },
+    )
+  ).projectMutation;
+  noUserErrors(projectCreate, "projectCreate");
+  console.log(`  ${credentials.email} → ${organization.name}/${project.name}: ok`);
+  return {
+    credentials,
+    organization,
+    project,
+    headers: {
+      ...auth,
+      "x-organization-id": organizationId,
+      "x-project-name": projectCreate.project.name,
+    },
+  };
+}
+
+async function checkApi(workspace) {
+  step("admin API: platform and project services");
+  const platform = await data("{ projectQuery { __typename } }", {}, workspace.headers);
+  assert(platform.projectQuery.__typename === "ProjectQuery", "projectQuery did not answer");
+  console.log("  projectQuery (platform service): ok");
+
+  const field = `${serviceName.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())}Query`;
+  const service = await data(`{ ${field} { status } }`, {}, workspace.headers);
+  assert(
+    service[field].status === "ok",
+    `${field}.status answered ${JSON.stringify(service[field])} instead of "ok"`,
+  );
+  console.log(`  ${field} (defineService project service): ok`);
+
+  const anonymous = await graphql(`{ ${field} { status } }`);
+  assert(
+    anonymous.errors?.some((error) => error.extensions?.code === "UNAUTHENTICATED"),
+    `${field} answered a request without credentials: ${JSON.stringify(anonymous)}`,
+  );
+  console.log(`  ${field} without credentials: UNAUTHENTICATED`);
+}
+
+async function checkAdmin(workspace) {
+  step("admin panel");
+  // CHROMIUM_EXECUTABLE_PATH runs a browser that is not installed by `playwright install`.
+  const browser = await chromium.launch(
+    process.env.CHROMIUM_EXECUTABLE_PATH
+      ? { executablePath: process.env.CHROMIUM_EXECUTABLE_PATH }
+      : {},
+  );
+  const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
+  page.setDefaultTimeout(NAVIGATION_TIMEOUT_MS);
+  const failures = [];
+  page.on("pageerror", (error) => failures.push(`page error: ${error.message}`));
+  page.on("response", (response) => {
+    if (response.status() >= 500) {
+      failures.push(`${response.status()} ${response.request().method()} ${response.url()}`);
+    }
+  });
+  const expectPage = async (label, check) => {
+    await page.waitForLoadState("networkidle");
+    const text = await page.locator("body").innerText();
+    assert(!text.includes("This page could not be found"), `${label}: 404 at ${page.url()}`);
+    if (check) {
+      await check();
+    }
+    assert(failures.length === 0, `${label}: ${failures.join("; ")}`);
+    console.log(`  ${label}: ok`);
+  };
+  try {
+    await page.goto(`${adminUrl}/sign-in`);
+    await page.locator('input[name="email"]').fill(workspace.credentials.email);
+    await page.locator('input[name="password"]').fill(workspace.credentials.password);
+    await page.locator('button[type="submit"]').click();
+    await page.waitForURL(/\/(workspace|onboarding\/complete-profile)/);
+    if (page.url().includes("/onboarding/complete-profile")) {
+      const names = page.locator("form input:visible");
+      await names.nth(0).fill("Smoke");
+      await names.nth(1).fill("Test");
+      await page.locator('button[type="submit"]').click();
+    }
+    await page.waitForURL(/\/workspace$/);
+    await expectPage("sign in and workspace");
+
+    await page.getByText(workspace.organization.displayName, { exact: true }).first().click();
+    await page.waitForURL(new RegExp(`/workspace/${workspace.organization.name}$`));
+    await expectPage("organization page");
+
+    // The project card opens the project home page.
+    await page.getByText(workspace.project.displayName, { exact: true }).first().click();
+    const projectPath = `/${workspace.organization.name}/${workspace.project.name}`;
+    await page.waitForURL((url) => url.pathname.startsWith(`${projectPath}/`));
+    await expectPage(`project home ${new URL(page.url()).pathname}`, async () => {
+      await page.getByText(workspace.project.displayName).first().waitFor();
+    });
+
+    const pages = [
+      { path: "files" },
+      { path: "system/settings/apps" },
+      { path: "system/activity/audit-log" },
+    ];
+    if (adminModule) {
+      // The page scaffolded by `zaytra add admin` names the module and the current project.
+      pages.push({
+        path: `modules/${adminModule}`,
+        text: `module of project ${workspace.project.name}`,
+      });
+    }
+    for (const { path, text } of pages) {
+      await page.goto(`${adminUrl}${projectPath}/${path}`);
+      await expectPage(`project page ${path}`, async () => {
+        if (text) {
+          await page.getByText(text).waitFor();
+        }
+      });
+      await page.screenshot({ path: join(artifactsDir, `${path.replaceAll("/", "-")}.png`) });
+    }
+  } catch (error) {
+    await page.screenshot({ path: join(artifactsDir, "admin-failure.png"), fullPage: true });
+    throw error;
+  } finally {
+    await browser.close();
+  }
+}
+
+const runtime = startRuntime();
+try {
+  await waitUntilReady(runtime);
+  const workspace = await createWorkspace();
+  await checkApi(workspace);
+  await checkAdmin(workspace);
+  console.log("\n✅ client project smoke test passed");
+} catch (error) {
+  console.error(`\n❌ client project smoke test failed: ${error.message}`);
+  console.error(`\n--- zaytra-runtime output (last 200 lines) ---`);
+  console.error(runtime.log.join("").split("\n").slice(-200).join("\n"));
+  process.exitCode = 1;
+} finally {
+  await runtime.stop();
+}

@@ -22,15 +22,21 @@ import type { ServiceRuntime } from "../runtime.js";
 const RUNTIME = Symbol.for("zaytra.service-context.runtime");
 const REGISTRY = Symbol.for("zaytra.service-context.resolver-registry");
 
-/** Binds the request context to the service runtime and its resolver registry. */
+/**
+ * Binds the request context to the service runtime and its resolver registry.
+ *
+ * The bindings are enumerable symbol properties: Apollo Server clones the context of every operation
+ * with `Object.assign`, which copies enumerable symbols and drops non-enumerable ones. Symbols stay
+ * out of `Object.keys` and `JSON.stringify`.
+ */
 export function bindGraphqlContext(
   context: ServiceContext,
   runtime: ServiceRuntime,
   registry: ((ctx: ServiceContext) => object) | undefined,
 ): void {
-  Object.defineProperty(context, RUNTIME, { value: runtime, enumerable: false });
+  Object.defineProperty(context, RUNTIME, { value: runtime, enumerable: true });
   if (registry) {
-    Object.defineProperty(context, REGISTRY, { value: registry, enumerable: false });
+    Object.defineProperty(context, REGISTRY, { value: registry, enumerable: true });
   }
 }
 

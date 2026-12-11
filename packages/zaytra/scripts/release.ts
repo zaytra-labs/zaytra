@@ -21,6 +21,9 @@ import { fileURLToPath } from "node:url";
  *   dist-tags and creates the missing `<name>@<version>` git tags of released versions (also when
  *   nothing is left to publish); its `New tag:` output for every missing tag or GitHub release tells
  *   the Changesets action what to push and release.
+ * - Until a package has a stable version on npm (`0.0.x` does not count), `latest` follows its
+ *   newest prerelease too: `npx zaytra create` and `npm install zaytra` resolve `latest`, and an old
+ *   beta there hands new projects a build with known defects.
  */
 
 /** Published packages in publishing order: `zaytra` depends on `@zaytra/cli`. */
@@ -85,6 +88,16 @@ export function distTag(version: string): "beta" | "latest" {
   return version.includes("-") ? "beta" : "latest";
 }
 
+/**
+ * Whether `latest` must also point to a newly published prerelease: npm always keeps a `latest` tag,
+ * and while no stable version exists it would otherwise stay on an old prerelease. `0.0.x` versions
+ * predate the Changesets releases and do not count as stable.
+ */
+export function prereleaseIsLatest(version: string, publishedVersions: readonly string[]): boolean {
+  const stable = (published: string) => !published.includes("-") && !published.startsWith("0.0.");
+  return distTag(version) === "beta" && !publishedVersions.some(stable);
+}
+
 /** Pre-publish check of the given packages (all by default): a changelog section for each version. */
 export function checkRelease(rootDir: string, names?: readonly string[]): ReleasedPackage[] {
   const packages = releasedPackages(rootDir).filter((pkg) => !names || names.includes(pkg.name));
@@ -112,6 +125,37 @@ function isPublished(rootDir: string, name: string, version: string): boolean {
     encoding: "utf8",
   });
   return result.status === 0 && result.stdout.trim().length > 0;
+}
+
+function publishedVersions(rootDir: string, name: string): string[] {
+  const result = spawnSync("npm", ["view", name, "versions", "--json"], {
+    cwd: rootDir,
+    encoding: "utf8",
+  });
+  if (result.status !== 0) {
+    throw new Error(`Cannot read the published versions of ${name}: ${result.stderr}`);
+  }
+  const versions = JSON.parse(result.stdout || "[]") as string | string[];
+  return Array.isArray(versions) ? versions : [versions];
+}
+
+/**
+ * Moves `latest` to a prerelease of a package without stable versions. Trusted publishing (OIDC)
+ * authorises `npm publish` only, so without an npm token the tag cannot be moved: the job then
+ * reports the command to run instead of failing after the packages are already published.
+ */
+function tagPrereleaseLatest(rootDir: string, name: string, version: string): void {
+  if (!prereleaseIsLatest(version, publishedVersions(rootDir, name))) {
+    return;
+  }
+  const args = ["dist-tag", "add", `${name}@${version}`, "latest"];
+  console.log(`$ npm ${args.join(" ")}`);
+  const result = spawnSync("npm", args, { cwd: rootDir, stdio: "inherit" });
+  if (result.status !== 0) {
+    console.log(
+      `::warning title=latest dist-tag not moved::Run \`npm ${args.join(" ")}\`: no stable ${name} version exists, so latest must follow the newest prerelease.`,
+    );
+  }
 }
 
 function unpublishedPackages(rootDir: string): ReleasedPackage[] {
@@ -243,6 +287,9 @@ export function publishRelease(rootDir: string): void {
       "--access",
       "public",
     ]);
+  }
+  for (const { name, version } of unpublished) {
+    tagPrereleaseLatest(rootDir, name, version);
   }
 
   tagReleases(rootDir);
