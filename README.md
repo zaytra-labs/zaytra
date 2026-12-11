@@ -1,134 +1,92 @@
+<div align="center">
+
 # Zaytra
 
-Zaytra is a modular platform core under active development. It provides identity and access,
-projects, media, notifications, events, audit, Apps and durable workflows behind an **Admin GraphQL
-API**. Domain services own their data and business rules, and GraphQL Federation combines their
-subgraphs into one API. A single installation can serve multiple organizations and projects. Product
-services plug into the core through the registries described below.
+**The open-source SaaS backend built for coding agents.**<br>
+A multi-tenant core with auth, roles, audit and durable workflows, plus a fixed structure and
+executable specs that keep agent-written code inside the rules.
 
-## Architecture
+[![CI](https://github.com/zaytra-labs/zaytra/actions/workflows/ci.yml/badge.svg)](https://github.com/zaytra-labs/zaytra/actions/workflows/ci.yml)
+[![npm](https://img.shields.io/npm/v/zaytra/beta?label=npm)](https://www.npmjs.com/package/zaytra)
+[![npm downloads](https://img.shields.io/npm/dm/zaytra)](https://www.npmjs.com/package/zaytra)
+[![License](https://img.shields.io/badge/license-Apache--2.0-blue)](LICENSE)
+[![Follow on X](https://img.shields.io/badge/follow-%40getzaytra-black?logo=x)](https://x.com/getzaytra)
+[![GitHub stars](https://img.shields.io/github/stars/zaytra-labs/zaytra?style=social)](https://github.com/zaytra-labs/zaytra)
 
-- Services use **NestJS** and **Fastify**. The Admin gateway uses **Hive Gateway** to serve the
-  composed GraphQL schema.
-- In local development, `bootstrap` runs the `monolith` runtime defined in `zaytra.yml`. It combines
-  API, worker, and scheduler roles in one process. The `runtimes` configuration also supports
-  separate processes for these roles.
-- **DBOS** runs durable commands and background work. **PostgreSQL** stores business data, an
-  S3-compatible store (RustFS locally) keeps files, and **Redis** supports caching and Apps HTTP
-  ingress rate limits.
-- Each service owns its domain and data. Cross-service operations go through the owning service's
-  API rather than writing directly to another service's tables.
+[Quickstart](https://zaytra.com/docs/start/quickstart) ·
+[Docs](https://zaytra.com/docs) ·
+[Website](https://zaytra.com) ·
+[Changelog](CHANGELOG.md) ·
+[X](https://x.com/getzaytra)
 
-- Services extend the platform through their runtime declarations (`contributions`) instead of
-  editing closed lists: audited event types, RBAC resources and role grants, notification
-  definitions and App capability contracts. Services and Apps are loaded from the platform manifest
-  (`platform.json`) and the client project manifest (`project.json`) written by the build, and
-  Global ID types are registered with codes from 1000.
+</div>
 
-For more detail, see the [architecture overview](specs/docs/architecture/overview.md),
-[request flow](specs/docs/architecture/request-flow.md), and
-[runtime roles](specs/docs/architecture/runtime-execution-roles.md).
+## About
 
-## Getting started
+Every SaaS needs sign-in, organizations, roles, an audit trail, email, file uploads, background jobs
+and an admin panel before the first customer arrives. A coding agent can write features fast, but it
+will not reliably get tenancy, permissions and failure handling right on its own.
 
-You need Node.js 22.18+, Yarn 4.10.3 (pinned in `package.json`), and Docker with Compose. The root
-`docker-compose.yml` starts PostgreSQL 18, RustFS (S3-compatible storage), Redis with an
-Upstash-compatible REST API, and Mailpit.
+Zaytra is that foundation, finished. It is a set of services behind one GraphQL API with an admin
+panel on top. Your agent adds your services next to them, and the platform enforces the rules your
+code cannot skip.
 
-1. Install dependencies and start local infrastructure:
+## Features
 
-   ```bash
-   corepack enable
-   yarn install
-   docker compose up -d
-   ```
+- **Identity and access**: organizations, members, invitations, roles; sign-in with password, email
+  or phone codes and social login; OAuth and JWT tokens.
+- **Permissions**: role-based access control checked before your code runs; every service declares
+  its own resources.
+- **Multi-tenancy**: isolated organizations and projects in one installation.
+- **Audit**: who changed what and when, for every record.
+- **Durable workflows**: background work resumes from saved checkpoints after a restart.
+- **Events, notifications, media**: reliable domain events, email and SMS templates, S3-compatible
+  file storage.
+- **Apps**: integrations such as payments, email or CRM plug in as Apps, not patches to the core.
+- **Admin panel**: built in and extensible with your own pages.
+- **Agent-ready**: a fixed project structure, a CLI that scaffolds typed services and rejects code
+  that breaks the contract, and business rules with acceptance scenarios that serve as the agent's
+  context. Works with Claude Code, Cursor and any agent that reads a repository.
+- **Postgres to microservices**: start as one process on one database, split services later by
+  changing configuration, not code. Self-hosted, no vendor cloud.
 
-2. Create `.env` in the repository root from the [sample file](.env.example). Set the secrets and
-   connection details required for your setup. `zaytra.yml` interpolates environment variables. See
-   the [bootstrap configuration guide](specs/docs/configuration/bootstrap-config.md) for details. Do
-   not commit real secrets.
+## Quickstart
 
-3. Apply migrations and start the local runtime:
+Requires Node.js 22.18+ and PostgreSQL 18+.
 
-   ```bash
-   yarn zaytra db migrate
-   yarn zaytra dev
-   ```
+```bash
+npx zaytra create my-saas
+cd my-saas
+npx zaytra db migrate
+npx zaytra dev
+```
 
-   `dev` builds the Apps and services, starts bootstrap, and rebuilds them when source files change.
-   To start one configured runtime, use `yarn zaytra dev --runtime <name>`.
+Add your own service:
 
-4. Build the GraphQL schema and start the gateway in another terminal:
+```bash
+npx zaytra add service billing
+```
 
-   ```bash
-   yarn zaytra schema build
-   yarn zaytra gateway
-   ```
+See the [quickstart guide](https://zaytra.com/docs/start/quickstart) for the full setup.
 
-   To use the Admin UI, start Next.js in a third terminal:
+## Documentation
 
-   ```bash
-   yarn --cwd admin dev
-   ```
+- [Introduction](https://zaytra.com/docs)
+- [Add a service](https://zaytra.com/docs/services/add-a-service)
+- [Platform services](https://zaytra.com/docs/platform/identity)
+- [Apps](https://zaytra.com/docs/apps)
+- [Deploy](https://zaytra.com/docs/deploy/local)
 
-Local addresses from `zaytra.yml`:
+## Status
 
-| Component     | Address                                                        |
-| ------------- | -------------------------------------------------------------- |
-| Admin UI      | [http://localhost:8080](http://localhost:8080)                 |
-| Admin GraphQL | [http://localhost:4001/graphql](http://localhost:4001/graphql) |
-| S3 Console    | [http://localhost:9001](http://localhost:9001)                 |
-| Mailpit       | [http://localhost:8025](http://localhost:8025)                 |
+Zaytra is in public beta. APIs may change between releases; every public API change is listed in
+the [changelog](CHANGELOG.md).
 
-## Common commands
+## Contributing
 
-Run these commands from the repository root:
+Contributions are welcome. See [CONTRIBUTING.md](CONTRIBUTING.md) for the development setup. Report
+security issues as described in [SECURITY.md](SECURITY.md).
 
-| Task                               | Command                         |
-| ---------------------------------- | ------------------------------- |
-| Start the local runtime            | `yarn zaytra dev`               |
-| Build packages, Apps, and services | `yarn zaytra build`             |
-| Build shared packages only         | `yarn zaytra build --packages`  |
-| Apply all database migrations      | `yarn zaytra db migrate`        |
-| Migrate one service                | `yarn zaytra db migrate -s iam` |
-| Generate GraphQL TypeScript types  | `yarn zaytra codegen`           |
-| Export and compose GraphQL schemas | `yarn zaytra schema build`      |
-| Start the gateway                  | `yarn zaytra gateway`           |
-| Check formatting                   | `yarn zaytra prettier --check`  |
-| Validate canonical specifications  | `yarn zaytra specs validate`    |
+## License
 
-Use `yarn zaytra <command> --help` for command options. Root scripts such as `yarn dev`,
-`yarn build`, and `yarn migrate` call the corresponding CLI commands.
-
-## Tests
-
-Packages and services provide their own `test` scripts, for example
-`yarn workspace @zaytra/rbac test`. Formatting and lint checks are available through
-`yarn format:check` and `yarn lint`.
-
-## Repository layout
-
-| Path                                     | Purpose                                           |
-| ---------------------------------------- | ------------------------------------------------- |
-| [`services/`](services/)                 | Domain services and `bootstrap`                   |
-| [`apps/`](apps/)                         | Hosted Apps and integrations                      |
-| [`packages/`](packages/)                 | Shared libraries and the CLI                      |
-| [`infra/federation/`](infra/federation/) | Gateway configuration and the supergraph snapshot |
-| [`admin/`](admin/)                       | Admin frontend                                    |
-| [`specs/canonical/`](specs/canonical/)   | Normative business rules and acceptance scenarios |
-| [`specs/docs/`](specs/docs/)             | Architecture, ADRs, patterns, and configuration   |
-| [`deploy/`](deploy/)                     | Deployment configuration and tooling              |
-
-The local `monolith` runtime includes `apps`, `audit`, `events`, `iam`, `media`, `notifications`,
-`project`, and `workflow-control`. The authoritative service and role list is in the `runtimes`
-section of [`zaytra.yml`](zaytra.yml).
-
-## Documentation and changes
-
-Before changing behavior, read the relevant
-[architecture and implementation documentation](specs/docs/) and
-[canonical contracts](specs/canonical/). Every accepted business rule in a canonical specification
-is linked to at least one acceptance scenario. Follow [`specs/AGENTS.md`](specs/AGENTS.md) and
-[`specs/docs/AGENTS.md`](specs/docs/AGENTS.md) when editing those documents.
-
-Licensed under the [Apache License 2.0](LICENSE).
+[Apache-2.0](LICENSE)
