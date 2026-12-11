@@ -1,5 +1,46 @@
 # zaytra
 
+## 0.1.0-beta.4
+
+### Patch Changes
+
+- 9781b1b: Audit accepts envelopes whose aggregate, operation targets and application subjects have
+  Global ID types of Apps and project services, and envelopes without operations.
+  `aggregateMutationAudit()` validates the envelope with the schema Audit applies and throws on an
+  invalid one, so a mutation no longer reports success while Audit rejects its event later.
+  `isGlobalIdType()` from `zaytra/graphql` tells whether a type is a platform type or was registered
+  in the process.
+
+  A service declares its Global ID types in `contributions.globalIdTypes`; every runtime registers
+  them before modules load, so Audit in another runtime reads the history of their aggregates.
+
+  An identity type that is not a registered Global ID type is rejected by the builder and by Audit,
+  so a misspelled type cannot be stored and break reading the history.
+
+  Two services that declare the same Global ID type stop the runtime at startup, and an invalid or
+  taken code names the service. The audit history stays readable when a type is no longer
+  registered: it returns the stored ID as it is instead of failing the whole page.
+
+  The producer rejects a `VISIBLE` audit value of `undefined` before JSON serialization drops the
+  field. An explicit `null` survives delivery.
+
+- 9781b1b: Notification templates escape values as HTML only in the HTML body of an email. The
+  subject, the plain-text part and SMS text contain values as they are, so links with query
+  parameters work in the plain-text part, and the plain-text part generated from HTML decodes every
+  entity.
+- 9781b1b: `ServiceWorkflow` and `ServiceAggregateUpdateWorkflow` expose `this.config`, like the
+  other base classes of a service. The generated `#service` types `this.config` from the `config`
+  schema of the service.
+- 9781b1b: The built-in SMTP App uses the platform Global ID type `SmtpConnection` (code 31) instead
+  of code 1100, so every code from 1000 is free for project services and Apps.
+
+  Clients upgrading from beta.3 must refresh previously issued SMTP connection IDs.
+
+- Updated dependencies [9781b1b]
+- Updated dependencies [9781b1b]
+- Updated dependencies [9781b1b]
+  - @zaytra/cli@0.1.0-beta.4
+
 ## 0.1.0-beta.3
 
 ### Patch Changes

@@ -11161,7 +11161,7 @@ __metadata:
   languageName: unknown
   linkType: soft
 
-"@zaytra/cli@npm:0.1.0-beta.3, @zaytra/cli@workspace:packages/cli":
+"@zaytra/cli@npm:0.1.0-beta.4, @zaytra/cli@workspace:packages/cli":
   version: 0.0.0-use.local
   resolution: "@zaytra/cli@workspace:packages/cli"
   dependencies:
@@ -22606,7 +22606,7 @@ __metadata:
     "@types/semver": "npm:^7.7.0"
     "@typescript-eslint/parser": "npm:^8.47.0"
     "@upstash/redis": "npm:1.35.7"
-    "@zaytra/cli": "npm:0.1.0-beta.3"
+    "@zaytra/cli": "npm:0.1.0-beta.4"
     better-auth: "npm:1.7.30"
     canonicalize: "npm:^2.0.0"
     casbin: "npm:^5.32.0"
