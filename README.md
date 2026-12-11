@@ -39,7 +39,7 @@ code cannot skip.
   its own resources.
 - **Multi-tenancy**: isolated organizations and projects in one installation.
 - **Audit**: who changed what and when, for every record.
-- **Durable workflows**: background work that survives restarts and never runs a step twice.
+- **Durable workflows**: background work resumes from saved checkpoints after a restart.
 - **Events, notifications, media**: reliable domain events, email and SMS templates, S3-compatible
   file storage.
 - **Apps**: integrations such as payments, email or CRM plug in as Apps, not patches to the core.
@@ -52,7 +52,7 @@ code cannot skip.
 
 ## Quickstart
 
-Requires Node.js 22.18+ and PostgreSQL 18.
+Requires Node.js 22.18+ and PostgreSQL 18+.
 
 ```bash
 npx zaytra create my-saas
