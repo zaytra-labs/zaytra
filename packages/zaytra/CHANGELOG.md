@@ -1,5 +1,14 @@
 # zaytra
 
+## 0.1.0-beta.5
+
+### Patch Changes
+
+- 8ba5ce1: Both npm packages link to zaytra.com and explain how to start the backend, GraphQL
+  gateway and admin panel.
+- Updated dependencies [8ba5ce1]
+  - @zaytra/cli@0.1.0-beta.5
+
 ## 0.1.0-beta.4
 
 ### Patch Changes

@@ -64,6 +64,7 @@
     "cli-rustfs-storage",
     "define-service-graphql-context",
     "notification-text-escaping",
+    "onboarding-package-docs",
     "prerelease-latest-tag",
     "runtime-dotenv",
     "service-workflow-config",
