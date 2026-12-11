@@ -1,5 +1,15 @@
 # @zaytra/cli
 
+## 0.1.0-beta.3
+
+### Patch Changes
+
+- 5046e7c: `zaytra create` and the project README show how to start the admin gateway and the admin
+  panel (`ZAYTRA_MODE=edge npx zaytra-runtime`) next to `zaytra dev`.
+- 5046e7c: Releases move the `latest` dist-tag to a new prerelease while the package has no stable
+  version, so `npx zaytra create` and `npm install zaytra` install the current beta instead of the
+  first one.
+
 ## 0.1.0-beta.2
 
 ### Minor Changes
