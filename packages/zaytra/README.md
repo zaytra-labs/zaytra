@@ -5,9 +5,26 @@ The Zaytra platform in a single package: services, Apps, DBOS, gateway configura
 
 ## New project
 
+Use Node.js 22.18+ and Docker with Compose. Compose starts PostgreSQL 18 and the local services. Use
+npm 11, Yarn or pnpm. With npm 10, follow the
+[installation guide](https://zaytra.com/docs/start/installation/) to avoid missing dependencies.
+
 ```bash
-npx zaytra create my-app
+npx zaytra create my-saas
+cd my-saas
+docker compose up -d
+npx zaytra db migrate
+npx zaytra dev
 ```
+
+Leave the backend running. Open a second terminal in `my-saas` and start the GraphQL gateway and
+admin panel.
+
+```bash
+ZAYTRA_MODE=edge npx zaytra-runtime
+```
+
+Open [localhost:8080](http://localhost:8080), create an account and select a project.
 
 The `zaytra` command runs `@zaytra/cli` of the exact version this package depends on. Inside a
 project it runs the project's `@zaytra/cli`.

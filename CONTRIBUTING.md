@@ -5,10 +5,12 @@ a change must follow and how to submit it.
 
 To report a security vulnerability, do not open an issue: follow [SECURITY.md](SECURITY.md).
 
+Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
+
 ## Getting started
 
-Follow [Getting started](README.md#getting-started) in the README to install dependencies, start the
-local infrastructure and run the platform. You need Node.js 22.12 or later, Yarn 4.10.3 (pinned in
+Follow the [development setup](DEVELOPMENT.md#getting-started) to install dependencies, start the
+local infrastructure and run the platform. You need Node.js 22.18 or later, Yarn 4.10.3 (pinned in
 `package.json`, enabled with `corepack enable`) and Docker with Compose.
 
 ## Before you change code

@@ -3,7 +3,16 @@
   "version": "0.1.0-beta.4",
   "description": "Zaytra platform runtime: platform services, gateway, SDK subpaths, the zaytra-runtime launcher and the zaytra CLI command",
   "license": "Apache-2.0",
-  "homepage": "https://github.com/zaytra-labs/zaytra#readme",
+  "homepage": "https://zaytra.com/",
+  "keywords": [
+    "zaytra",
+    "saas",
+    "typescript",
+    "graphql",
+    "multi-tenant",
+    "coding-agents",
+    "backend"
+  ],
   "repository": {
     "type": "git",
     "url": "git+https://github.com/zaytra-labs/zaytra.git",
