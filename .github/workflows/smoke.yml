@@ -1,0 +1,119 @@
+name: Smoke
+
+# Delivery smoke tests: the `zaytra` and `@zaytra/cli` packages are checked the way a customer
+# receives them. The package smoke test installs the `zaytra` tarball and starts its backend; the
+# client project smoke test creates a project with `zaytra create` from the tarballs outside the
+# monorepo workspaces, adds a `defineService` service, an App and admin modules, starts every
+# runtime process and checks the admin API through the gateway and the admin panel in a browser.
+
+on:
+  pull_request:
+  push:
+    branches: [main, extensions]
+
+concurrency:
+  group: smoke-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  smoke:
+    name: Package and client project
+    # Playwright 1.56 installs Chromium and its system dependencies up to Ubuntu 24.04; ubuntu-latest
+    # is newer.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Cache Yarn
+        uses: actions/cache@v4
+        with:
+          path: .yarn/cache
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: yarn-${{ runner.os }}-
+
+      - name: Install
+        run: yarn install --immutable
+
+      # The admin shell is a separate Yarn project; the `zaytra` package builds it standalone.
+      - name: Install admin
+        run: yarn --cwd admin install --immutable
+
+      - name: Install the browser
+        run: yarn playwright install --with-deps chromium
+
+      - name: Build
+        run: yarn zaytra build --no-typecheck --no-prettier --no-eslint
+
+      - name: Build zaytra package
+        run: yarn workspace zaytra build
+
+      - name: Start platform dependencies
+        run: |
+          docker compose up -d --wait postgres redis redis-rest
+          cp .env.example .env
+          yarn zaytra db migrate
+
+      - name: Smoke test zaytra package
+        run: yarn workspace zaytra smoke --runtime
+
+      # The client project runs its own infrastructure from its docker-compose.yml on the same ports.
+      - name: Stop platform dependencies
+        run: docker compose down --volumes
+
+      - name: Pack zaytra and @zaytra/cli
+        run: |
+          pack="$RUNNER_TEMP/pack"
+          mkdir -p "$pack"
+          yarn workspace @zaytra/cli build
+          yarn workspace @zaytra/cli pack --out "$pack/zaytra-cli.tgz"
+          npm pack ./packages/zaytra --pack-destination "$pack"
+          mv "$pack"/zaytra-[0-9]*.tgz "$pack/zaytra.tgz"
+
+      # npm 11: npm 10 loses nested dependencies.
+      - name: Create a client project from tarballs
+        run: |
+          pack="$RUNNER_TEMP/pack"
+          node packages/cli/dist/cli.js create "$RUNNER_TEMP/client" --no-install \
+            --zaytra "file:$pack/zaytra.tgz" --cli "file:$pack/zaytra-cli.tgz"
+          cd "$RUNNER_TEMP/client"
+          npx -y npm@11 install --no-audit --no-fund
+          npx zaytra specs sync
+          npx zaytra specs validate
+          npx zaytra add service billing
+          npx zaytra add app crm
+          npx zaytra add admin billing --service billing
+          npx zaytra add admin --app crm
+          npx -y npm@11 install --no-audit --no-fund
+          npx zaytra specs validate
+
+      - name: Build and migrate the client project
+        working-directory: ${{ runner.temp }}/client
+        run: |
+          docker compose up -d --wait
+          npx zaytra codegen
+          npx zaytra build
+          npx zaytra schema build
+          npx zaytra admin codegen
+          npx zaytra admin build
+          npx zaytra db migrate
+
+      - name: Smoke test the client project
+        run: >-
+          node scripts/smoke-client-project.mjs --project "$RUNNER_TEMP/client" --service billing
+          --admin-module billing --artifacts "$RUNNER_TEMP/smoke"
+
+      - name: Upload smoke artifacts
+        if: ${{ always() }}
+        uses: actions/upload-artifact@v4
+        with:
+          name: client-project-smoke
+          path: ${{ runner.temp }}/smoke
+          if-no-files-found: ignore

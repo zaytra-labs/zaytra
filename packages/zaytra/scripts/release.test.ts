@@ -3,7 +3,13 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
-import { changelogSection, checkRelease, distTag, unfinishedReleases } from "./release.js";
+import {
+  changelogSection,
+  checkRelease,
+  distTag,
+  prereleaseIsLatest,
+  unfinishedReleases,
+} from "./release.js";
 
 let rootDir: string;
 
@@ -45,6 +51,14 @@ describe("release", () => {
   it("publishes prereleases under the beta tag", () => {
     assert.equal(distTag("0.2.0-beta.0"), "beta");
     assert.equal(distTag("0.2.0"), "latest");
+  });
+
+  it("moves latest to a prerelease only while no stable version is published", () => {
+    assert.equal(prereleaseIsLatest("0.1.0-beta.3", ["0.1.0-beta.1", "0.1.0-beta.2"]), true);
+    assert.equal(prereleaseIsLatest("0.1.0-beta.3", ["0.1.0-beta.1", "0.1.0-beta.3"]), true);
+    assert.equal(prereleaseIsLatest("0.2.0-beta.0", ["0.1.0-beta.2", "0.1.0"]), false);
+    assert.equal(prereleaseIsLatest("0.1.0-beta.3", ["0.0.4", "0.1.0-beta.2"]), true);
+    assert.equal(prereleaseIsLatest("0.1.0", ["0.1.0-beta.2"]), false);
   });
 
   it("checks the packages in publishing order with their own versions and tags", () => {

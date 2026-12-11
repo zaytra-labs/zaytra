@@ -23,11 +23,16 @@ and Mailpit. An external database must also run PostgreSQL 18 or newer.
 docker compose up -d
 npx zaytra db migrate
 npx zaytra dev
+
+# in a second terminal: the admin gateway and the admin panel on http://localhost:8080
+ZAYTRA_MODE=edge npx zaytra-runtime
 ```
 
 `zaytra dev` builds the project units and starts the platform backend together with them. The gateway and
-the admin panel are started by `npx zaytra-runtime` (the mode is selected by `ZAYTRA_MODE`); it reads
+the admin panel are started by `npx zaytra-runtime` (the mode is selected by `ZAYTRA_MODE`: `edge`
+for the gateways and the admin panel, `backend` for the services, `all` for everything); it reads
 `.env` from the current directory, and variables already set in the environment take precedence.
+After `zaytra add service`, run `npx zaytra schema build`: the gateway reloads the supergraph.
 
 ## Units
 

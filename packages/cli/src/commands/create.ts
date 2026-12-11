@@ -58,6 +58,9 @@ export async function createCommand(directory: string, options: CreateCommandOpt
       `  ${run} zaytra db migrate`,
       `  ${run} zaytra dev`,
       "",
+      "  # in a second terminal: the admin gateway and the admin panel on http://localhost:8080",
+      `  ZAYTRA_MODE=edge ${run} zaytra-runtime`,
+      "",
     ].join("\n"),
   );
 }

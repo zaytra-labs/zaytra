@@ -144,7 +144,9 @@ export default function OrganizationPage({ pathParams }: ModulePageProps) {
 
   const handleProjectClick = useCallback(
     (project: ApiProject) => {
-      router.push(`/${organization?.name}/${project.name}/dashboard`);
+      // The project's general settings are its home page: every project has them, whatever
+      // service and App modules are installed.
+      router.push(`/${organization?.name}/${project.name}/system/settings/general`);
     },
     [router, organization?.name],
   );
