@@ -1,5 +1,25 @@
 # zaytra
 
+## 0.1.0-beta.3
+
+### Patch Changes
+
+- 5046e7c: The admin panel opens a project from the organization page on its general settings page
+  instead of a removed dashboard route that answered 404, and the country and language pickers of
+  the new project wizard search by name.
+- 5046e7c: Resolvers of `defineService` services reach the service runtime again: the runtime and
+  the resolver registry bound to the GraphQL context survive the per-operation context copy of
+  Apollo Server, so the scaffolded `<service>Query { status }` answers instead of failing with
+  "GraphQL context is not bound to a service runtime".
+- 5046e7c: Releases move the `latest` dist-tag to a new prerelease while the package has no stable
+  version, so `npx zaytra create` and `npm install zaytra` install the current beta instead of the
+  first one.
+- 5046e7c: Workflow history retention waits for DBOS to create its system schema: the first start on
+  a fresh database no longer logs `relation "dbos.history_gc_state" does not exist`.
+- Updated dependencies [5046e7c]
+- Updated dependencies [5046e7c]
+  - @zaytra/cli@0.1.0-beta.3
+
 ## 0.1.0-beta.2
 
 ### Minor Changes
