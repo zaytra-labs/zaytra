@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
+import { ADMIN_SHARED_MODULES, sharedPackageName } from "@zaytra/admin-contract";
 import cliPackage from "../../package.json" with { type: "json" };
 import builtZaytraPackage from "../../../zaytra/package.json" with { type: "json" };
 
@@ -155,16 +156,16 @@ export const APP_DEPENDENCIES: UnitDependencies = {};
 
 /**
  * Admin module: React and shell libraries are needed for typecheck and the JSX build; at runtime the remote
- * gets their instances from the shell (shared singleton).
+ * gets their instances from the shell (shared singleton). Every shared module is installed, so the
+ * `zaytra/admin` declarations that refer to them (such as the `DataGrid` column types from
+ * `ag-grid-community`) resolve instead of degrading to `any`.
  */
 export const ADMIN_DEPENDENCIES: UnitDependencies = {
   devDependencies: [
-    "@apollo/client",
-    "@graphql-typed-document-node/core",
-    "@types/react",
-    "antd",
-    "react",
-    "react-dom",
-    "react-intl",
+    ...new Set([
+      ...ADMIN_SHARED_MODULES.filter((module) => module !== "zaytra/admin").map(sharedPackageName),
+      "@graphql-typed-document-node/core",
+      "@types/react",
+    ]),
   ],
 };

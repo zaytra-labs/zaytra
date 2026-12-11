@@ -7,7 +7,7 @@
  */
 
 import { analyzeService, isGeneratedService } from "../service-generation/analyze.js";
-import { spawn, type ChildProcess } from "node:child_process";
+import { spawn } from "node:child_process";
 import { existsSync, watch } from "node:fs";
 import { dirname, join } from "node:path";
 import { ADMIN_DEV_ENV, PLATFORM_MANIFEST_ENV } from "@zaytra/service-config/platform";
@@ -21,6 +21,7 @@ import {
   sharedSchemaFiles,
 } from "../unit-conventions.js";
 import { bootstrapDir, buildBootstrap, buildProjectUnit, buildUnits } from "./build-services.js";
+import { ChildSupervisor } from "./child-supervisor.js";
 
 const BUILD_OPTIONS = { quiet: true, detectCircularImports: false } as const;
 const SOURCE_FILE = /\.(ts|js|json|graphql)$/;
@@ -29,10 +30,16 @@ const SOURCE_FILE = /\.(ts|js|json|graphql)$/;
 const rebuilding = new Map<string, Promise<boolean>>();
 const pendingRebuilds = new Map<string, () => Promise<boolean>>();
 const rebuildTimers = new Map<string, NodeJS.Timeout>();
-let bootstrapProcess: ChildProcess | null = null;
 let restartTimeout: NodeJS.Timeout | null = null;
 let bootstrapLifecycle = Promise.resolve();
 let activeRuntimeName: string | undefined;
+let shuttingDown = false;
+
+/** Signals that stop `zaytra dev`; each one stops bootstrap before the CLI exits. */
+const SHUTDOWN_SIGNALS = ["SIGINT", "SIGTERM", "SIGHUP"] as const;
+/** How long bootstrap may take to stop gracefully before it is killed. */
+const BOOTSTRAP_STOP_TIMEOUT_MS = 10_000;
+const bootstrap = new ChildSupervisor(BOOTSTRAP_STOP_TIMEOUT_MS);
 
 function isWatchedSource(filename: string | null): filename is string {
   return (
@@ -93,25 +100,22 @@ function scheduleRebuild(key: string, task: () => Promise<boolean>) {
   );
 }
 
-async function stopBootstrap(): Promise<void> {
-  const child = bootstrapProcess;
-  bootstrapProcess = null;
-  if (!child || child.exitCode !== null || child.signalCode !== null) {
-    return;
+/**
+ * Stops bootstrap on every way out of `zaytra dev`: a shutdown signal, or an exit for any other
+ * reason, where the child can no longer be awaited and only gets SIGTERM. Without it a SIGTERM or
+ * SIGHUP to the CLI would leave bootstrap running with its ports taken.
+ */
+function stopBootstrapOnExit(): void {
+  for (const signal of SHUTDOWN_SIGNALS) {
+    process.on(signal, () => {
+      if (shuttingDown) {
+        return;
+      }
+      shuttingDown = true;
+      void bootstrap.stop().finally(() => process.exit());
+    });
   }
-
-  await new Promise<void>((resolve) => {
-    const settle = () => {
-      child.off("exit", settle);
-      child.off("error", settle);
-      resolve();
-    };
-    child.once("exit", settle);
-    child.once("error", settle);
-    if (!child.kill("SIGTERM")) {
-      settle();
-    }
-  });
+  process.on("exit", () => bootstrap.signalOnExit());
 }
 
 /** Bootstrap of the monorepo or from the `zaytra` package; the working directory is the project root with `.env`. */
@@ -126,12 +130,15 @@ function bootstrapCommand(project: Project): { entry: string; env: NodeJS.Proces
 }
 
 async function restartBootstrap(project: Project): Promise<void> {
-  await stopBootstrap();
+  await bootstrap.stop();
+  if (shuttingDown) {
+    return;
+  }
 
   console.log("\n🚀 Starting bootstrap...\n");
 
   const { entry, env } = bootstrapCommand(project);
-  bootstrapProcess = spawn(process.execPath, ["--enable-source-maps", entry], {
+  const child = spawn(process.execPath, ["--enable-source-maps", entry], {
     cwd: project.root,
     stdio: "inherit",
     env: {
@@ -142,6 +149,7 @@ async function restartBootstrap(project: Project): Promise<void> {
       ...(activeRuntimeName ? { ZAYTRA_RUNTIME: activeRuntimeName } : {}),
     },
   });
+  bootstrap.attach(child);
 }
 
 let currentProject: Project;
@@ -235,6 +243,7 @@ function watchFramework(project: Project, units: readonly ProjectUnit[]) {
 
 export async function runDev(runtimeName?: string) {
   activeRuntimeName = runtimeName;
+  stopBootstrapOnExit();
   const project = getProject();
   currentProject = project;
   const units = discoverProjectUnits(project);
@@ -263,8 +272,4 @@ export async function runDev(runtimeName?: string) {
   }
 
   console.log("👀 Watching for changes...\n");
-
-  process.on("SIGINT", () => {
-    void stopBootstrap().finally(() => process.exit());
-  });
 }

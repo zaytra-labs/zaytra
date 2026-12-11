@@ -70,12 +70,21 @@ of a project spec must exist, every service in `services/<name>/` and every App 
 must have a composition spec, and a public document must not link to a document that is not public.
 A document that declares `distribution` in its frontmatter, in any YAML spelling, must contain the
 line `distribution: public` exactly.
+An accepted spec must include only accepted specs of its own layer; a platform spec in
+`specs/system/` may be included by an accepted project spec whatever its status, because the
+project cannot change the lifecycle of the platform layer.
 
 #### SC-sx2c — A project spec includes a platform contract
 
 A customer spec with the ID `t9b6` includes `zaytra:t9b6`, the platform tenant isolation contract.
 `zaytra specs validate` passes, and `zaytra specs compose t9b6` lists the platform requirements as
 `zaytra:BR-<id>` marked read-only.
+
+#### SC-sx2m — An accepted project spec includes a draft platform spec
+
+A customer spec is `accepted` and includes `zaytra:t9b6`, which is `draft` in the installed
+`zaytra`. `zaytra specs validate` passes. When the same spec also includes a `draft` spec of the
+project, validation fails and names the included spec.
 
 #### SC-sx2d — An edited platform rules file
 

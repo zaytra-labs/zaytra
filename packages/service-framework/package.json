@@ -26,6 +26,7 @@
     "@zaytra/cache": "*",
     "@zaytra/event-contracts": "*",
     "@zaytra/graphql-admin-foundation": "*",
+    "@zaytra/graphql-global-id": "*",
     "@zaytra/graphql-resolver": "*",
     "@zaytra/graphql-subscription-transport": "*",
     "@zaytra/rbac": "*",

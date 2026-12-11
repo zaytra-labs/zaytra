@@ -334,6 +334,12 @@ describe("zaytra add", () => {
 
     const appUi = scaffoldAdmin(root, "crm", { kind: "app", name: "crm" }, PLATFORM);
     assert.equal(appUi.directory, join("apps", "crm", "admin"));
+    // SC-pj8k: every library the shell shares with modules is installed for typecheck.
+    const devDependencies = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
+      .devDependencies as Record<string, string>;
+    for (const name of ["react-hook-form", "ag-grid-community", "ag-grid-react", "antd-style"]) {
+      assert.ok(devDependencies[name], `${name} is added`);
+    }
     assert.doesNotMatch(
       readFileSync(join(root, "apps/crm/admin/extension.ts"), "utf8"),
       /service:/,

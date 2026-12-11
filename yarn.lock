@@ -11248,9 +11248,12 @@ __metadata:
   resolution: "@zaytra/event-contracts@workspace:packages/event-contracts"
   dependencies:
     "@types/node": "npm:^22.12.0"
+    "@zaytra/graphql-global-id": "npm:*"
     "@zaytra/service-build-tools": "npm:0.0.1"
     canonicalize: "npm:^2.0.0"
+    tsx: "npm:^4.20.6"
     typescript: "npm:^5.5.4"
+    zod: "npm:^4.6.7"
   languageName: unknown
   linkType: soft
 
@@ -11487,6 +11490,7 @@ __metadata:
     "@zaytra/service-runtime": "workspace:*"
     dataloader: "npm:^2.2.3"
     drizzle-orm: "npm:^0.45.2"
+    entities: "npm:^6.0.1"
     fastify: "npm:^5.12.8"
     graphql: "npm:^16.9.0"
     handlebars: "npm:^4.7.10"
@@ -11691,6 +11695,7 @@ __metadata:
     "@zaytra/cache": "npm:*"
     "@zaytra/event-contracts": "npm:*"
     "@zaytra/graphql-admin-foundation": "npm:*"
+    "@zaytra/graphql-global-id": "npm:*"
     "@zaytra/graphql-resolver": "npm:*"
     "@zaytra/graphql-subscription-transport": "npm:*"
     "@zaytra/rbac": "npm:*"
@@ -14064,7 +14069,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"entities@npm:^6.0.0":
+"entities@npm:^6.0.0, entities@npm:^6.0.1":
   version: 6.0.1
   resolution: "entities@npm:6.0.1"
   checksum: 10/62af1307202884349d2867f0aac5c60d8b57102ea0b0e768b16246099512c28e239254ad772d6834e7e14cb1b6f153fc3d0c031934e3183b086c86d3838d874a
@@ -22612,6 +22617,7 @@ __metadata:
     dataloader: "npm:^2.2.3"
     dotenv: "npm:^16.4.5"
     drizzle-adapter: "npm:^1.4.0"
+    entities: "npm:^6.0.1"
     eslint: "npm:^9.24.0"
     fastify: "npm:^5.12.8"
     file-type: "npm:^21.1.1"

@@ -1,4 +1,5 @@
 import { registerAuditedEventTypes } from "@zaytra/event-contracts";
+import { registerGlobalIdTypes } from "@zaytra/graphql-global-id";
 import { registerRbacContribution } from "@zaytra/rbac";
 import {
   collectContributions,
@@ -58,6 +59,34 @@ export const platformContributionRegistries: readonly ContributionRegistry[] = [
     register: (contributions) =>
       registerAuditedEventTypes(contributions.flatMap(({ value }) => [...value])),
   } satisfies ContributionRegistry<"auditedEvents">,
+  {
+    key: "globalIdTypes",
+    schema: z.record(z.string(), z.number().int()),
+    register: (contributions) => {
+      // A type has one owner: two services that declare the same type, even with the same code,
+      // would share its IDs.
+      const owners = new Map<string, string>();
+      for (const { service, value } of contributions) {
+        for (const type of Object.keys(value)) {
+          const owner = owners.get(type);
+          if (owner !== undefined && owner !== service) {
+            throw new Error(`Services ${owner} and ${service} both declare Global ID type ${type}`);
+          }
+          owners.set(type, service);
+        }
+      }
+      for (const { service, value } of contributions) {
+        try {
+          registerGlobalIdTypes(value);
+        } catch (error) {
+          throw new Error(
+            `Service ${service} has an invalid globalIdTypes contribution: ${(error as Error).message}`,
+            { cause: error },
+          );
+        }
+      }
+    },
+  } satisfies ContributionRegistry<"globalIdTypes">,
   {
     key: "notificationDefinitions",
     schema: z.array(z.object({ key: z.string().min(1) }).passthrough()),

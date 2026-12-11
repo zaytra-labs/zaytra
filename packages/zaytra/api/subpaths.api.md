@@ -973,6 +973,7 @@ type GlobalIdTypeRegistry
 type HttpCallbackSubscriptionPluginOptions
 IsGlobalId
 IsGlobalIdArray
+isGlobalIdType
 loadSubgraphTypeDefs
 type Middleware
 type MiddlewareContext

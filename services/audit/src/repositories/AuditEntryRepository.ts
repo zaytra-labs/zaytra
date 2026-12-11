@@ -112,17 +112,20 @@ export class AuditEntryRepository extends BaseRepository {
       return { recordedAt: existing.recordedAt };
     }
 
-    await this.connection.insert(auditOperations).values(
-      input.operations.map((operation) => ({
-        eventId: input.eventId,
-        position: operation.position,
-        operationType: operation.type,
-        action: operation.action,
-        targetType: operation.target?.type ?? null,
-        targetId: operation.target?.id ?? null,
-        changes: operation.changes,
-      })),
-    );
+    // An envelope may carry no operations; an empty insert is an error in Drizzle.
+    if (input.operations.length > 0) {
+      await this.connection.insert(auditOperations).values(
+        input.operations.map((operation) => ({
+          eventId: input.eventId,
+          position: operation.position,
+          operationType: operation.type,
+          action: operation.action,
+          targetType: operation.target?.type ?? null,
+          targetId: operation.target?.id ?? null,
+          changes: operation.changes,
+        })),
+      );
+    }
 
     const targets = new Map<string, { targetType: string; targetId: string }>();
     targets.set(auditIdentityKey(input.aggregateType, input.aggregateId), {
