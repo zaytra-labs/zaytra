@@ -452,7 +452,13 @@ function validateComposition(rootDir: string, specs: readonly CanonicalSpec[]): 
       if (resolve(included.path) !== linkCandidate(rootDir, wikiLinkTarget(include.ref, source))) {
         fail(`${source}: include ${reference} ref points to a different spec`);
       }
-      if (spec.frontmatter.status === "accepted" && included.frontmatter.status !== "accepted") {
+      // The platform layer is read-only context with its own lifecycle: a project cannot accept a
+      // platform spec, so only an include within the same layer must be accepted too.
+      if (
+        spec.frontmatter.status === "accepted" &&
+        included.layer === spec.layer &&
+        included.frontmatter.status !== "accepted"
+      ) {
         fail(`${source}: accepted spec includes non-accepted ${reference}`);
       }
     }

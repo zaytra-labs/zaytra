@@ -117,6 +117,10 @@ export abstract class ServiceWorkflow<TInput = unknown, TOutput = unknown> exten
   constructor(configuredInstanceName?: string) {
     super(undefined, configuredInstanceName);
   }
+  /** The `services.<name>` section of `zaytra.yml`, parsed by the `config` schema of the service. */
+  protected get config(): Record<string, any> {
+    return runtimeOf(this).config;
+  }
   protected get repos(): Record<string, any> {
     return runtimeOf(this).repos;
   }
@@ -144,6 +148,10 @@ export abstract class ServiceAggregateUpdateWorkflow<
 > extends AggregateUpdateWorkflow<TInput, TOperation, TOperationResult, TChanges, TOutput> {
   constructor(configuredInstanceName?: string) {
     super(undefined, configuredInstanceName);
+  }
+  /** The `services.<name>` section of `zaytra.yml`, parsed by the `config` schema of the service. */
+  protected get config(): Record<string, any> {
+    return runtimeOf(this).config;
   }
   protected get repos(): Record<string, any> {
     return runtimeOf(this).repos;

@@ -58,6 +58,26 @@ Codes below `GLOBAL_ID_REGISTERED_CODE_MIN` (1000) are reserved for the platform
 same type with the same code again is idempotent; reusing a code or name with a different value is
 rejected.
 
+A call in a module registers the type only in the runtime that loads the module. A service whose
+types must be known in other runtimes, for example to Audit, which encodes the aggregate and target
+IDs of the history, declares them in `contributions.globalIdTypes` of its runtime declaration or
+`src/service.ts`. Every runtime registers the contributions of all configured services before
+modules load:
+
+```typescript
+// services/billing/src/service.ts
+export default defineServiceOptions({
+  contributions: { globalIdTypes: { Invoice: 1000 } },
+});
+```
+
+A type has one owner: two services that declare the same type stop the runtime at startup, and an
+invalid or taken code is reported with the name of the service.
+
+`isGlobalIdType(type)` tells whether a type is a platform type or registered in the process. Audit
+returns the stored ID as it is for a type that is no longer registered, so old history stays
+readable after a service is removed.
+
 ## GlobalIdType
 
 A union of platform and registered types:

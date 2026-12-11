@@ -5,6 +5,7 @@ export {
   composeGlobalId,
   decodeGlobalId,
   encodeGlobalId,
+  isGlobalIdType,
   parseGlobalId,
   registerGlobalIdTypes,
   type GlobalId,

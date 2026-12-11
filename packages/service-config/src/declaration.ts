@@ -87,6 +87,11 @@ export interface ServiceContributions<TEvent extends string = EventType> {
    * internal event type is accepted only from the service that publishes it.
    */
   readonly auditedEvents?: readonly TEvent[];
+  /**
+   * Global ID types the service owns, by permanent wire code from 1000. Every runtime registers
+   * them before modules load, so a service in another runtime, such as Audit, encodes their IDs.
+   */
+  readonly globalIdTypes?: Readonly<Record<string, number>>;
   /** RBAC resources the service owns and the grants they add to built-in roles. */
   readonly rbac?: RbacContribution;
   /** Notification definitions the service triggers; Notifications owns their delivery. */

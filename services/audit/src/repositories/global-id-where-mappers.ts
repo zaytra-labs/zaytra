@@ -3,6 +3,7 @@ import {
   encodeGlobalId,
   GLOBAL_ID_NAMESPACE,
   GlobalIdEntity,
+  isGlobalIdType,
   type GlobalIdType,
 } from "@zaytra/graphql-global-id";
 
@@ -69,9 +70,13 @@ export function decodeAuditCommentId(globalId: string): string {
   return decoded.id;
 }
 
+/**
+ * Global ID of a stored identity. A type that is no longer registered in this runtime, for example
+ * because its service was removed from the configuration, has no wire code: its raw ID is returned,
+ * so the history that mentions it stays readable.
+ */
 export function encodeAuditIdentity(type: string, id: string): string {
-  assertGlobalIdType(type);
-  return encodeGlobalId(GLOBAL_ID_NAMESPACE, type, id);
+  return isGlobalIdType(type) ? encodeGlobalId(GLOBAL_ID_NAMESPACE, type, id) : id;
 }
 
 export function encodeAuditActorId(type: "USER" | "SERVICE" | "SYSTEM", id: string): string {
@@ -84,8 +89,9 @@ export function encodeAuditActorId(type: "USER" | "SERVICE" | "SYSTEM", id: stri
   return encodeGlobalId(GLOBAL_ID_NAMESPACE, globalIdType, id);
 }
 
+/** Platform types and types registered by services and Apps through `registerGlobalIdTypes`. */
 function assertGlobalIdType(type: string): asserts type is GlobalIdType {
-  if (!Object.values(GlobalIdEntity).includes(type as GlobalIdEntity)) {
+  if (!isGlobalIdType(type)) {
     throw new Error(`Unknown Global ID type: ${type}`);
   }
 }

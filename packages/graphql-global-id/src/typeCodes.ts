@@ -1,6 +1,9 @@
 import { GlobalIdEntity } from "./entities";
 
-/** Codes below this value belong to the platform; registered types use the range above it. */
+/**
+ * Codes below this value belong to the platform services and built-in Apps; types registered by
+ * services and Apps built on the platform use the range from this value.
+ */
 export const GLOBAL_ID_REGISTERED_CODE_MIN = 1000;
 
 // Permanent wire codes. Never renumber or reuse a code. The high bit marks UTF-8 IDs.
@@ -35,4 +38,5 @@ export const GLOBAL_ID_TYPE_CODES = {
   [GlobalIdEntity.AuditSystemActor]: 28,
   [GlobalIdEntity.Project]: 29,
   [GlobalIdEntity.ProjectLocale]: 30,
+  [GlobalIdEntity.SmtpConnection]: 31,
 } as const satisfies Record<GlobalIdEntity, number>;

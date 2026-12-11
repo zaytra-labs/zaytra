@@ -6139,6 +6139,8 @@ export enum GlobalIdEntity {
     // (undocumented)
     Session = "Session",
     // (undocumented)
+    SmtpConnection = "SmtpConnection",
+    // (undocumented)
     User = "User"
 }
 
@@ -6612,6 +6614,9 @@ export function IsGlobalId(input?: ValidationOptions & {
 export function IsGlobalIdArray(input?: ValidationOptions & {
     entityType?: GlobalIdEntity;
 }): (object: any, propertyName: string) => void;
+
+// @public
+export function isGlobalIdType(type: string): type is GlobalIdType;
 
 // @public
 export function isLive(config: {
@@ -9644,6 +9649,7 @@ export abstract class ServiceActions extends ServiceMember {
 // @public
 export abstract class ServiceAggregateUpdateWorkflow<TInput extends ContextualWorkflowInput, TOperation, TOperationResult, TChanges, TOutput> extends AggregateUpdateWorkflow<TInput, TOperation, TOperationResult, TChanges, TOutput> {
     constructor(configuredInstanceName?: string);
+    protected get config(): Record<string, any>;
     // (undocumented)
     protected get ctx(): ServiceContext;
     // (undocumented)
@@ -9789,6 +9795,7 @@ export interface ServiceContributions<TEvent extends string = EventType> {
     readonly adminUi?: readonly AdminUiContributionInput[];
     readonly appCapabilities?: readonly AppCapabilityContractDeclaration[];
     readonly auditedEvents?: readonly TEvent[];
+    readonly globalIdTypes?: Readonly<Record<string, number>>;
     readonly notificationDefinitions?: readonly NotificationDefinitionDeclaration<TEvent>[];
     readonly rbac?: RbacContribution;
 }
@@ -10107,6 +10114,7 @@ export function serviceSourceHash(root: string, externalFiles?: readonly string[
 // @public
 export abstract class ServiceWorkflow<TInput = unknown, TOutput = unknown> extends BrokerWorkflows<TInput, TOutput> {
     constructor(configuredInstanceName?: string);
+    protected get config(): Record<string, any>;
     // (undocumented)
     protected get ctx(): ServiceContext;
     // (undocumented)

@@ -1,100 +1,16 @@
 import { createHash } from "node:crypto";
 import { z } from "zod";
-import type { DomainEvent } from "@zaytra/event-contracts";
-import { GlobalIdEntity } from "@zaytra/graphql-global-id";
+import type { AggregateMutationAudit, DomainEvent } from "@zaytra/event-contracts";
+import { aggregateMutationAuditSchema } from "@zaytra/event-contracts/platform";
 import { AuditEventRejectedError } from "./AuditEventRejectedError.js";
 
-const globalIdTypeSchema = z.nativeEnum(GlobalIdEntity);
-
-const auditValueSchema = z
-  .object({
-    state: z.enum(["VISIBLE", "MASKED", "OMITTED"]),
-    value: z.unknown().optional(),
-  })
-  .strict()
-  .superRefine((value, context) => {
-    const hasValue = Object.prototype.hasOwnProperty.call(value, "value");
-    if (value.state === "VISIBLE" && !hasValue) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["value"],
-        message: "Visible audit values must carry data",
-      });
-    }
-    if (value.state !== "VISIBLE" && hasValue) {
-      context.addIssue({
-        code: z.ZodIssueCode.custom,
-        path: ["value"],
-        message: "Only visible audit values may carry data",
-      });
-    }
-  });
-
-const changeSchema = z
-  .object({
-    path: z.string().min(1).max(512),
-    kind: z.enum(["SET", "ADD", "REMOVE", "MOVE"]),
-    before: auditValueSchema.optional(),
-    after: auditValueSchema.optional(),
-  })
-  .strict();
-
-const operationSchema = z
-  .object({
-    position: z.number().int().nonnegative(),
-    type: z.string().min(1).max(128),
-    action: z.enum(["CREATE", "UPDATE", "DELETE", "MOVE", "LINK", "UNLINK"]),
-    target: z
-      .object({ type: globalIdTypeSchema, id: z.string().min(1) })
-      .strict()
-      .optional(),
-    changes: z.array(changeSchema),
-  })
-  .strict();
-
-const applicationSchema = z
-  .object({
-    groupId: z.string().min(1).max(512),
-    positions: z.array(z.number().int().nonnegative()).min(1),
-    subject: z.object({ type: globalIdTypeSchema, id: z.string().min(1) }).strict(),
-    appliedAt: z.string().datetime({ offset: true }),
-    applicationSequence: z
-      .string()
-      .regex(/^[1-9][0-9]*$/)
-      .refine((value) => BigInt(value) <= 9223372036854775807n),
-  })
-  .strict();
-
+/**
+ * Applications of a stored entry. The envelope was validated when the event was accepted; it is not
+ * validated again, so an entry stays readable after its identity types are no longer registered.
+ */
 export function readAuditApplications(payload: Readonly<Record<string, unknown>>) {
-  return auditSchema.parse(payload.audit).applications ?? [];
+  return (payload.audit as AggregateMutationAudit).applications ?? [];
 }
-
-const auditSchema = z
-  .object({
-    applications: z.array(applicationSchema).optional(),
-    kind: z.literal("aggregate-mutation"),
-    schemaVersion: z.literal(1),
-    projectId: z.string().min(1),
-    action: z.enum(["CREATE", "UPDATE", "DELETE"]),
-    command: z.string().min(1).max(128),
-    aggregate: z.object({ type: globalIdTypeSchema, id: z.string().min(1) }).strict(),
-    operations: z
-      .array(operationSchema)
-      .min(1)
-      .superRefine((operations, context) => {
-        const positions = new Set<number>();
-        for (const operation of operations) {
-          if (positions.has(operation.position)) {
-            context.addIssue({
-              code: z.ZodIssueCode.custom,
-              message: "Audit operation positions must be unique",
-            });
-          }
-          positions.add(operation.position);
-        }
-      }),
-  })
-  .strict();
 
 const incomingEventSchema = z
   .object({
@@ -107,7 +23,7 @@ const incomingEventSchema = z
     payload: z
       .object({
         projectId: z.string().min(1),
-        audit: auditSchema,
+        audit: aggregateMutationAuditSchema,
       })
       .passthrough(),
     parentWorkflowId: z.string().min(1).optional(),

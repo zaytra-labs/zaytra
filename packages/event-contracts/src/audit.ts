@@ -1,3 +1,4 @@
+import { aggregateMutationAuditSchema } from "./audit-schema.js";
 import type { AggregateMutationAudit } from "./types.js";
 
 const auditedEventTypes = new Set<string>();
@@ -20,7 +21,11 @@ export type AggregateMutationAuditInput = Omit<AggregateMutationAudit, "kind" | 
 
 /**
  * The only way to build an audit envelope. The event type must be registered as audited, so an
- * envelope never travels on an event Audit does not subscribe to.
+ * envelope never travels on an event Audit does not subscribe to. The envelope is validated with the
+ * schema Audit applies on delivery, so an invalid envelope fails the caller instead of being
+ * rejected later by the asynchronous Audit handler. The check does not undo a mutation committed by
+ * an earlier workflow step: build the envelope in the step that writes the mutation when both must
+ * be atomic.
  */
 export function aggregateMutationAudit(
   eventType: string,
@@ -29,5 +34,17 @@ export function aggregateMutationAudit(
   if (!auditedEventTypes.has(eventType)) {
     throw new Error(`Event type ${eventType} is not subscribed by Audit`);
   }
-  return { kind: "aggregate-mutation", schemaVersion: 1, ...audit };
+  const envelope: AggregateMutationAudit = {
+    kind: "aggregate-mutation",
+    schemaVersion: 1,
+    ...audit,
+  };
+  const parsed = aggregateMutationAuditSchema.safeParse(envelope);
+  if (!parsed.success) {
+    const issues = parsed.error.issues
+      .map((issue) => `${issue.path.join(".") || "audit"}: ${issue.message}`)
+      .join("; ");
+    throw new Error(`Invalid audit envelope for ${eventType}: ${issues}`);
+  }
+  return envelope;
 }

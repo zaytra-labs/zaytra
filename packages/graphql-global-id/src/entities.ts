@@ -1,6 +1,7 @@
 /**
- * Global ID types owned by the platform services. Services and Apps built on the platform
- * register their own types with `registerGlobalIdTypes` instead of editing this enum.
+ * Global ID types owned by the platform services and the built-in Apps shipped with the platform.
+ * Services and Apps built on the platform register their own types with `registerGlobalIdTypes`
+ * instead of editing this enum, so the registered code range stays free for them.
  */
 export enum GlobalIdEntity {
   // IAM
@@ -39,6 +40,8 @@ export enum GlobalIdEntity {
   // Project
   Project = "Project",
   ProjectLocale = "ProjectLocale",
+  // Built-in Apps
+  SmtpConnection = "SmtpConnection",
 }
 
 /**

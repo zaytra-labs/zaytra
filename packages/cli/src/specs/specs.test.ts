@@ -236,6 +236,28 @@ describe("layers", () => {
     assert.match(composeSpec(root, "zaytra:iam0", loadCanonicalSpecs(root)), /zaytra:BR-ti01/);
   });
 
+  it("SC-sx2m: an accepted project spec includes a draft platform spec", () => {
+    const { packageSpecs } = packaged();
+    const root = customer(packageSpecs);
+    const path = join(root, "specs/canonical/services/billing/index.md");
+    writeFileSync(path, readFileSync(path, "utf8").replace("status: draft", "status: accepted"));
+    write(root, "services/billing/src/billing.test.ts", "// SC-ti01\n");
+    assert.equal(validateSpecs(root).specs, 1);
+    write(
+      root,
+      "specs/canonical/shared/draft.md",
+      spec({ id: "dr01", title: "Draft", requirements: rule("BR-dr01", "SC-dr01") }),
+    );
+    writeFileSync(
+      path,
+      readFileSync(path, "utf8").replace(
+        "includes:\n",
+        'includes:\n  - spec: "dr01"\n    ref: "[[specs/canonical/shared/draft]]"\n',
+      ),
+    );
+    assert.throws(() => validateSpecs(root), /accepted spec includes non-accepted dr01/);
+  });
+
   it("asks for a sync when a platform spec is missing", () => {
     const { packageSpecs } = packaged();
     const root = customer(packageSpecs);

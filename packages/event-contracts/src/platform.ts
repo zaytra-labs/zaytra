@@ -6,6 +6,9 @@
 import type { AuditedPayload, EventEmitParams, EventType, PublicEventMap } from "./events.js";
 import type { DomainEvent } from "./types.js";
 
+/** Schema of the audit envelope; Audit validates delivered events with it. */
+export { aggregateMutationAuditSchema } from "./audit-schema.js";
+
 // ---------------------------------------------------------------------------------------------
 // Internal events: published and consumed by the platform only; they may change at any release.
 // ---------------------------------------------------------------------------------------------

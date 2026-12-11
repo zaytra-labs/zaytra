@@ -72,10 +72,10 @@ test(
       assert.equal(manifest.services.billing?.entry, "services/billing/runtime.js");
       assert.equal(manifest.services.billing?.migrations?.schema, "billing");
       assert.ok(manifest.services.billing?.subgraph);
-      assert.match(
-        readFileSync(join(unit.path, "src/generated/service.ts"), "utf8"),
-        /zaytra\/service/,
-      );
+      const generated = readFileSync(join(unit.path, "src/generated/service.ts"), "utf8");
+      assert.match(generated, /zaytra\/service/);
+      // Every base class, workflows included, reads the service configuration.
+      assert.match(generated, /class ServiceWorkflow<[^{]+\{ protected get config\(\): Config/);
       assert.doesNotMatch(readFileSync(join(assets, "runtime.js"), "utf8"), /@zaytra\//);
       assert.deepEqual(generateService(unit, project)?.declaration, {
         service: "billing",

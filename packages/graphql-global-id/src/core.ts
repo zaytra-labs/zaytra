@@ -34,6 +34,11 @@ export function registerGlobalIdTypes(types: Readonly<Record<string, number>>): 
   }
 }
 
+/** Whether the type is a platform type or was registered in this process. */
+export function isGlobalIdType(type: string): type is GlobalIdType {
+  return CODES_BY_TYPE.has(type);
+}
+
 export interface GlobalId {
   namespace: string;
   typeName: string;
