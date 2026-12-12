@@ -1,5 +1,12 @@
 # @zaytra/cli
 
+## 0.1.0-beta.6
+
+### Improved
+
+- Release notes now group changes by category and put upgrade instructions first. The root changelog
+  covers both packages and links to their individual releases.
+
 ## 0.1.0-beta.5
 
 ### Patch Changes

@@ -2,6 +2,15 @@
 
 [Documentation](https://zaytra.com/docs/) · [GitHub Releases](https://github.com/zaytra-labs/zaytra/releases)
 
+## 0.1.0-beta.6
+
+[zaytra@0.1.0-beta.6](https://github.com/zaytra-labs/zaytra/releases/tag/zaytra%400.1.0-beta.6) · [@zaytra/cli@0.1.0-beta.6](https://github.com/zaytra-labs/zaytra/releases/tag/%40zaytra%2Fcli%400.1.0-beta.6) · [Compare](https://github.com/zaytra-labs/zaytra/compare/zaytra@0.1.0-beta.5...zaytra@0.1.0-beta.6)
+
+### Improved
+
+- Release notes now group changes by category and put upgrade instructions first. The root changelog
+  covers both packages and links to their individual releases.
+
 ## 0.1.0-beta.5
 
 [zaytra@0.1.0-beta.5](https://github.com/zaytra-labs/zaytra/releases/tag/zaytra%400.1.0-beta.5) · [@zaytra/cli@0.1.0-beta.5](https://github.com/zaytra-labs/zaytra/releases/tag/%40zaytra%2Fcli%400.1.0-beta.5) · [Compare](https://github.com/zaytra-labs/zaytra/compare/zaytra@0.1.0-beta.4...zaytra@0.1.0-beta.5)
