@@ -140,8 +140,9 @@ checked against endpoints only for the canonical monorepo config.
 
 `zaytra` and `@zaytra/cli` are released with [Changesets](https://github.com/changesets/changesets)
 and versioned independently; every other workspace is private and not versioned. `zaytra` depends on
-the exact `@zaytra/cli` version, so a new CLI version also releases a new `zaytra` version (with an
-"Updated dependencies" entry), while a change to `zaytra` alone releases only `zaytra`.
+the exact `@zaytra/cli` version, so a new CLI version also releases a new `zaytra` version (with a
+link to the CLI release when only the dependency changes), while a change to `zaytra` alone releases
+only `zaytra`.
 
 ```bash
 yarn changeset                            # describe a change: .changeset/<name>.md
@@ -155,7 +156,9 @@ package with a `patch` or `minor` bump and user-facing text. `version:packages` 
 of the named packages (and of `zaytra` when the CLI is raised), updates the `@zaytra/cli` dependency
 of `zaytra`, moves the changeset texts into `packages/zaytra/CHANGELOG.md` and
 `packages/cli/CHANGELOG.md` and deletes the changesets (in pre mode they stay and are listed in
-`.changeset/pre.json`). The root `CHANGELOG.md` keeps the history up to `0.1.0-beta.1`.
+`.changeset/pre.json`). The version wrapper captures the new entries in `releases/<version>.json`
+and renders the root and package changelogs. The Changesets action uses each package section as its
+GitHub release body. See the [release guide](../../../../scripts/releases/README.md).
 
 While `.changeset/pre.json` is in `beta` mode (`changeset pre enter beta`), versions are
 `x.y.z-beta.N`. `changeset pre exit` before the first stable release.
@@ -177,7 +180,9 @@ of both packages names. Packages are published to npmjs.com with trusted publish
 11.5.1 or newer): both packages have a trusted publisher for `zaytra-labs/zaytra` and the
 `release.yml` workflow in their npm settings. `NPM_TOKEN` is only a fallback for a package that is
 not on npm yet. The `CHANGESETS_TOKEN` secret, when set, opens the "Version packages" pull request
-so that CI runs on it; pull requests opened with `GITHUB_TOKEN` do not trigger workflows.
+so that CI runs on it; pull requests opened with `GITHUB_TOKEN` do not trigger workflows. The
+workflow verifies npm tags and GitHub releases before exporting the website artifact. Moving an
+existing npm tag can require a separate npm credential.
 
 ## CI
 

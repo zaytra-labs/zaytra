@@ -21,6 +21,17 @@ jobs:
         with:
           node-version: 22
 
+      - name: Check product releases
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if [ -n "$BASE" ]; then
+            git fetch --depth=1 origin "$BASE"
+            node scripts/releases/check.mjs "$BASE"
+          else
+            node scripts/releases/check.mjs
+          fi
+
       - name: No Cyrillic or other non-English text
         run: node scripts/check-language.mjs
 
@@ -47,6 +58,9 @@ jobs:
 
       - name: Install
         run: yarn install --immutable
+
+      - name: Test release notes and website rendering
+        run: yarn changelog:test
 
       # The admin shell is a separate Yarn project; the `zaytra` package builds it standalone.
       - name: Install admin

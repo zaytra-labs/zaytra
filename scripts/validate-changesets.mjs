@@ -1,3 +1,4 @@
+import { parseChangeset, parseReleases, sections } from "./releases/notes.mjs";
 // Checks that changes to the published packages come with a Changeset: every change to the sources
 // of `zaytra` or `@zaytra/cli` needs a patch or minor entry in `.changeset/*.md` that names the
 // package and describes the change for its users.
@@ -296,6 +297,11 @@ function validateChangeset(path, contents, publicPackages) {
     }
   }
 
+  try {
+    sections(parsed.body);
+  } catch (error) {
+    fail(error.message, path);
+  }
   const summary = parsed.body
     .replace(/<!--[\s\S]*?-->/g, "")
     .replace(/\s+/g, " ")
@@ -310,33 +316,6 @@ function validateChangeset(path, contents, publicPackages) {
   return releases
     .filter((release) => release.type !== "major" && publicPackages.has(release.name))
     .map((release) => release.name);
-}
-
-function parseChangeset(contents) {
-  const match = contents.replaceAll("\r\n", "\n").match(/^---\n([\s\S]*?)\n---\n?([\s\S]*)$/);
-  return match ? { frontmatter: match[1], body: match[2] } : null;
-}
-
-function parseReleases(frontmatter) {
-  const lines = frontmatter
-    .split("\n")
-    .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !line.startsWith("#"));
-  if (lines.length === 0) {
-    return null;
-  }
-
-  const releases = [];
-  for (const line of lines) {
-    const match = line.match(
-      /^(?:'([^']+)'|"([^"]+)"|([^'"\s][^:]*?))\s*:\s*(patch|minor|major)\s*(?:#.*)?$/,
-    );
-    if (!match) {
-      return null;
-    }
-    releases.push({ name: (match[1] ?? match[2] ?? match[3]).trim(), type: match[4] });
-  }
-  return releases;
 }
 
 function findChangesetFiles() {

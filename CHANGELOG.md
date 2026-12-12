@@ -1,9 +1,143 @@
 # Changelog
 
-Changes to the `zaytra` and `@zaytra/cli` packages up to `0.1.0-beta.1`. Later releases are
-described in [`packages/zaytra/CHANGELOG.md`](packages/zaytra/CHANGELOG.md) and
-[`packages/cli/CHANGELOG.md`](packages/cli/CHANGELOG.md), which Changesets writes from the
-`.changeset/*.md` files of merged pull requests.
+[Documentation](https://zaytra.com/docs/) · [GitHub Releases](https://github.com/zaytra-labs/zaytra/releases)
+
+## 0.1.0-beta.5
+
+[zaytra@0.1.0-beta.5](https://github.com/zaytra-labs/zaytra/releases/tag/zaytra%400.1.0-beta.5) · [@zaytra/cli@0.1.0-beta.5](https://github.com/zaytra-labs/zaytra/releases/tag/%40zaytra%2Fcli%400.1.0-beta.5) · [Compare](https://github.com/zaytra-labs/zaytra/compare/zaytra@0.1.0-beta.4...zaytra@0.1.0-beta.5)
+
+### Improved
+
+- Both npm packages link to zaytra.com and explain how to start the backend, GraphQL gateway and admin
+  panel.
+
+## 0.1.0-beta.4
+
+[zaytra@0.1.0-beta.4](https://github.com/zaytra-labs/zaytra/releases/tag/zaytra%400.1.0-beta.4) · [@zaytra/cli@0.1.0-beta.4](https://github.com/zaytra-labs/zaytra/releases/tag/%40zaytra%2Fcli%400.1.0-beta.4) · [Compare](https://github.com/zaytra-labs/zaytra/compare/zaytra@0.1.0-beta.3...zaytra@0.1.0-beta.4)
+
+### Upgrade notes
+
+- Clients upgrading from beta.3 must refresh previously issued SMTP connection IDs.
+
+### Added
+
+- Audit accepts envelopes whose aggregate, operation targets and application subjects have Global ID
+  types of Apps and project services, and envelopes without operations. `aggregateMutationAudit()`
+  validates the envelope with the schema Audit applies and throws on an invalid one, so a mutation no
+  longer reports success while Audit rejects its event later. `isGlobalIdType()` from `zaytra/graphql`
+  tells whether a type is a platform type or was registered in the process.
+
+  A service declares its Global ID types in `contributions.globalIdTypes`; every runtime registers
+  them before modules load, so Audit in another runtime reads the history of their aggregates.
+
+  An identity type that is not a registered Global ID type is rejected by the builder and by Audit, so
+  a misspelled type cannot be stored and break reading the history.
+
+  Two services that declare the same Global ID type stop the runtime at startup, and an invalid or
+  taken code names the service. The audit history stays readable when a type is no longer registered:
+  it returns the stored ID as it is instead of failing the whole page.
+
+  The producer rejects a `VISIBLE` audit value of `undefined` before JSON serialization drops the
+  field. An explicit `null` survives delivery.
+- `ServiceWorkflow` and `ServiceAggregateUpdateWorkflow` expose `this.config`, like the other base
+  classes of a service. The generated `#service` types `this.config` from the `config` schema of the
+  service.
+
+### Fixed
+
+- `zaytra dev` stops bootstrap on `SIGTERM` and `SIGHUP` as well as `SIGINT`, kills it if it does
+  not stop within 10 seconds, and does not leave it running when the CLI exits.
+- Generated resolver types accept a `Date` for a `DateTime` result.
+- `zaytra add admin` installs every library the shell shares with modules, including
+  `react-hook-form`, `ag-grid-community` and `ag-grid-react`, so `DataGrid<T>` column callbacks get
+  the row type.
+- `zaytra specs validate` lets an accepted project spec include a draft platform spec.
+- The bundled platform packages reject a Global ID type that two services declare and name the service
+  whose Global ID code is invalid or taken.
+- Notification templates escape values as HTML only in the HTML body of an email. The subject, the
+  plain-text part and SMS text contain values as they are, so links with query parameters work in the
+  plain-text part, and the plain-text part generated from HTML decodes every entity.
+- The built-in SMTP App uses the platform Global ID type `SmtpConnection` (code 31) instead of code
+  1100, so every code from 1000 is free for project services and Apps.
+
+## 0.1.0-beta.3
+
+[zaytra@0.1.0-beta.3](https://github.com/zaytra-labs/zaytra/releases/tag/zaytra%400.1.0-beta.3) · [@zaytra/cli@0.1.0-beta.3](https://github.com/zaytra-labs/zaytra/releases/tag/%40zaytra%2Fcli%400.1.0-beta.3) · [Compare](https://github.com/zaytra-labs/zaytra/compare/zaytra@0.1.0-beta.2...zaytra@0.1.0-beta.3)
+
+### Improved
+
+- `zaytra create` and the project README show how to start the admin gateway and the admin panel
+  (`ZAYTRA_MODE=edge npx zaytra-runtime`) next to `zaytra dev`.
+
+### Fixed
+
+- The admin panel opens a project from the organization page on its general settings page instead of a
+  removed dashboard route that answered 404, and the country and language pickers of the new project
+  wizard search by name.
+- Resolvers of `defineService` services reach the service runtime again: the runtime and the resolver
+  registry bound to the GraphQL context survive the per-operation context copy of Apollo Server, so
+  the scaffolded `<service>Query { status }` answers instead of failing with "GraphQL context is not
+  bound to a service runtime".
+- Releases move the `latest` dist-tag to a new prerelease while the package has no stable version, so
+  `npx zaytra create` and `npm install zaytra` install the current beta instead of the first one.
+- Workflow history retention waits for DBOS to create its system schema: the first start on a fresh
+  database no longer logs `relation "dbos.history_gc_state" does not exist`.
+
+## 0.1.0-beta.2
+
+[zaytra@0.1.0-beta.2](https://github.com/zaytra-labs/zaytra/releases/tag/zaytra%400.1.0-beta.2) · [@zaytra/cli@0.1.0-beta.2](https://github.com/zaytra-labs/zaytra/releases/tag/%40zaytra%2Fcli%400.1.0-beta.2)
+
+### Added
+
+- Executable specifications work in customer projects exactly as in the framework. The `zaytra specs`
+  commands are available in every project: `specs sync` writes the rules, the schema and the platform
+  specs of the installed `zaytra` into `specs/` (platform specs and public documentation go to the
+  read-only `specs/system/`), `specs validate` checks the project and platform layers, `zaytra:`
+  references, `implementation` paths, a composition spec for every service and App, and fails when the
+  managed files differ from the installed `zaytra`, `specs compose` shows platform requirements as
+  `zaytra:BR-<id>`, and `specs check-changes` fails when an implementation file changed without its
+  spec. `zaytra validate` runs the spec checks and accepts `--base`, `--staged` and
+  `--allow-unchanged`. `zaytra create` writes `specs/`, `AGENTS.md`, `CLAUDE.md`, the pre-commit hook
+  in `.githooks/` and the CI workflow running `zaytra validate` after `specs sync --system-only` and
+  `codegen`, and initialises git unless the directory is inside another repository. The project's
+  `postinstall` runs the new `zaytra setup`, which writes `specs/system/` after every installation and
+  activates the hook only in the project's own repository. `zaytra add service` and `zaytra add app`
+  write a draft composition spec.
+- The package delivers the platform specs in `dist/specs/`: the spec rules and schema, every canonical
+  spec of the platform and the platform documents marked `distribution: public`. `zaytra specs sync`
+  writes them into a customer project. Links to platform documents that are not delivered are removed
+  from the delivered copies, so every link resolves inside `specs/system/`.
+
+### Improved
+
+- `@zaytra/cli` is versioned independently of `zaytra`. The CLI warns when the installed `zaytra`
+  requires another CLI version, and `zaytra create` writes the `zaytra` version that was run together
+  with the CLI version it requires.
+- `zaytra create` writes `engines.node` `>=22.18`, matching the packages. `zaytra dev` no longer
+  prints a metrics address that nothing listens on.
+- The package manifest declares `repository`, `homepage` and `bugs`; test fixtures are no longer
+  packed.
+- `zaytra db migrate` stops with a clear error on PostgreSQL older than 18, which lacks the built-in
+  `uuidv7()` used by platform migrations.
+- The project template runs RustFS for S3-compatible storage and creates the `media` bucket with the
+  AWS CLI: MinIO no longer publishes the `minio/minio` and `minio/mc` images. Data lives in the
+  `s3-data` volume.
+- `zaytra` is versioned independently of `@zaytra/cli` and depends on the exact CLI version it works
+  with. The `zaytra` bin tells the CLI which `zaytra` manifest it runs from, so `npx zaytra create`
+  writes that version.
+- The package manifest declares `repository`, `homepage` and `bugs`.
+
+### Fixed
+
+- The admin gateway starts with project services built on `defineService`: it reads RBAC contributions
+  from the generated declaration and from an explicit `defineService` export, not only from the Nest
+  `runtimeDeclaration`.
+- The admin panel renders again from the installed package: server chunks require `graphql`,
+  `import-in-the-middle` and `require-in-the-middle` by their package names instead of the hashed
+  Turbopack aliases whose `.next/node_modules` links `npm pack` dropped. The shell no longer contains
+  absolute paths of the build machine.
+- `zaytra-runtime` reads `.env` from the current directory, as bootstrap does; variables already set
+  in the environment take precedence.
 
 ## 0.1.0-beta.1 — 2026-12-09
 

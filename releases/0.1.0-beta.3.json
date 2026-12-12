@@ -1,0 +1,71 @@
+{
+  "schemaVersion": 1,
+  "id": "0.1.0-beta.3",
+  "packages": {
+    "zaytra": "0.1.0-beta.3",
+    "@zaytra/cli": "0.1.0-beta.3"
+  },
+  "entries": [
+    {
+      "id": "admin-project-home",
+      "packages": [
+        "zaytra"
+      ],
+      "sections": [
+        {
+          "category": "Fixed",
+          "text": "The admin panel opens a project from the organization page on its general settings page instead of a\nremoved dashboard route that answered 404, and the country and language pickers of the new project\nwizard search by name."
+        }
+      ]
+    },
+    {
+      "id": "cli-create-admin-hint",
+      "packages": [
+        "@zaytra/cli"
+      ],
+      "sections": [
+        {
+          "category": "Improved",
+          "text": "`zaytra create` and the project README show how to start the admin gateway and the admin panel\n(`ZAYTRA_MODE=edge npx zaytra-runtime`) next to `zaytra dev`."
+        }
+      ]
+    },
+    {
+      "id": "define-service-graphql-context",
+      "packages": [
+        "zaytra"
+      ],
+      "sections": [
+        {
+          "category": "Fixed",
+          "text": "Resolvers of `defineService` services reach the service runtime again: the runtime and the resolver\nregistry bound to the GraphQL context survive the per-operation context copy of Apollo Server, so\nthe scaffolded `<service>Query { status }` answers instead of failing with \"GraphQL context is not\nbound to a service runtime\"."
+        }
+      ]
+    },
+    {
+      "id": "prerelease-latest-tag",
+      "packages": [
+        "zaytra",
+        "@zaytra/cli"
+      ],
+      "sections": [
+        {
+          "category": "Fixed",
+          "text": "Releases move the `latest` dist-tag to a new prerelease while the package has no stable version, so\n`npx zaytra create` and `npm install zaytra` install the current beta instead of the first one."
+        }
+      ]
+    },
+    {
+      "id": "workflow-retention-fresh-database",
+      "packages": [
+        "zaytra"
+      ],
+      "sections": [
+        {
+          "category": "Fixed",
+          "text": "Workflow history retention waits for DBOS to create its system schema: the first start on a fresh\ndatabase no longer logs `relation \"dbos.history_gc_state\" does not exist`."
+        }
+      ]
+    }
+  ]
+}

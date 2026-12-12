@@ -34,7 +34,7 @@ concurrency:
 jobs:
   release:
     name: Version or publish packages
-    if: ${{ github.repository == 'zaytra-labs/zaytra' }}
+    if: github.repository == 'zaytra-labs/zaytra' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -76,7 +76,11 @@ jobs:
           AFTER: ${{ github.sha }}
         run: node scripts/validate-changesets.mjs --mode push --from "$BEFORE" --to "$AFTER"
 
+      - name: Check release history
+        run: yarn changelog:check
+
       - name: Create release PR or publish
+        id: changesets
         uses: changesets/action@v1
         with:
           version: yarn version:packages
@@ -86,3 +90,32 @@ jobs:
           createGithubReleases: true
         env:
           GITHUB_TOKEN: ${{ secrets.CHANGESETS_TOKEN || secrets.GITHUB_TOKEN }}
+
+      # Manual dispatch can repair a missed delivery without republishing packages.
+      - name: Verify published packages and build website feeds
+        id: feeds
+        if: >-
+          steps.changesets.outputs.published == 'true' || (github.event_name == 'workflow_dispatch'
+          && steps.changesets.outputs.hasChangesets == 'false')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: yarn changelog:site --production
+
+      - uses: actions/upload-artifact@v4
+        if: steps.feeds.outcome == 'success'
+        with:
+          name: release-feeds
+          path: .zaytra/releases/
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true
+
+      - name: Notify the website when configured
+        if: steps.feeds.outcome == 'success' && vars.NOTIFY_WEBSITE == 'true'
+        env:
+          GH_TOKEN: ${{ secrets.WEBSITE_DISPATCH_TOKEN }}
+        run: |
+          gh api --method POST repos/zaytra-labs/zaytra.com/dispatches \
+            -f event_type=zaytra-release \
+            -f "client_payload[sha]=$GITHUB_SHA" \
+            -f "client_payload[run_id]=$GITHUB_RUN_ID"

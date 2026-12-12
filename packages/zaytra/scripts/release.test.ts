@@ -4,11 +4,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import {
+  assertPublishContext,
   changelogSection,
   checkRelease,
   distTag,
   prereleaseIsLatest,
   unfinishedReleases,
+  waitForPublishedVersion,
 } from "./release.js";
 
 let rootDir: string;
@@ -123,5 +125,39 @@ describe("release", () => {
       unfinishedReleases(rootDir, { tag: none, release: none }).map(({ tag }) => tag),
       ["@zaytra/cli@0.1.0"],
     );
+  });
+  it("rechecks visibility without repeating publication", async () => {
+    let count = 0;
+    const delays: number[] = [];
+    const wait = async (ms: number) => {
+      delays.push(ms);
+    };
+    await waitForPublishedVersion("test", () => ++count === 3, wait);
+    assert.deepEqual(delays, [2000, 4000]);
+    await assert.rejects(
+      waitForPublishedVersion("test", () => false, wait),
+      /Missing npm version/,
+    );
+  });
+
+  it("allows only the public main release job to publish", () => {
+    const env = {
+      GITHUB_ACTIONS: "true",
+      GITHUB_REPOSITORY: "zaytra-labs/zaytra",
+      GITHUB_REF: "refs/heads/main",
+      GITHUB_WORKFLOW_REF: "zaytra-labs/zaytra/.github/workflows/release.yml@refs/heads/main",
+      GITHUB_EVENT_NAME: "push",
+    };
+    assertPublishContext(env);
+    assertPublishContext({ ...env, GITHUB_EVENT_NAME: "workflow_dispatch" });
+    for (const override of [
+      { GITHUB_REPOSITORY: "zaytra-labs/example" },
+      { GITHUB_REF: "refs/heads/topic" },
+      { GITHUB_EVENT_NAME: "pull_request_target" },
+      { GITHUB_WORKFLOW_REF: "other" },
+      { GITHUB_ACTIONS: "false" },
+    ]) {
+      assert.throws(() => assertPublishContext({ ...env, ...override }), /public release workflow/);
+    }
   });
 });
