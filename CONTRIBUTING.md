@@ -63,6 +63,30 @@ request that changes these sources without a changeset and a pull request that a
 changeset. The texts end up in `packages/zaytra/CHANGELOG.md` and `packages/cli/CHANGELOG.md` when
 the "Version packages" pull request is merged.
 
+### Writing release notes
+
+Describe the observable effect and the action a user should take. A shared change belongs in one
+file naming both packages. Use any of `### Added`, `### Improved`, `### Changed`, `### Fixed`,
+`### Deprecated`, `### Removed`, `### Security`, `### Breaking changes` and `### Upgrade notes`.
+Plain paragraphs default to Changed. Include upgrade steps even for a patch when users must act.
+
+```markdown
+---
+"zaytra": patch
+---
+
+### Fixed
+
+SMTP connections use a reserved platform identifier.
+
+### Upgrade notes
+
+Refresh SMTP connection IDs issued by beta.3.
+```
+
+Run `yarn changeset:check` and `yarn changelog:check`. The release PR generates the changelogs and
+the versioned documents in `releases/`. See the [release guide](scripts/releases/README.md).
+
 ## Database migrations
 
 Migrations are append-only. Do not edit a migration that has been released; add a new one. Changes

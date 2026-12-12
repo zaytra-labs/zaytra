@@ -23,3 +23,9 @@ packages/zaytra/api/**
 
 # Contract snapshots are compared byte for byte; the format is defined by the collectors.
 e2e/snapshots/**
+
+# Deterministic output from scripts/releases.
+/CHANGELOG.md
+/packages/cli/CHANGELOG.md
+/packages/zaytra/CHANGELOG.md
+/releases/*.json

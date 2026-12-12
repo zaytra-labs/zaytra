@@ -37,11 +37,14 @@
     "schema:check": "yarn zaytra schema build",
     "changeset": "npx -y @changesets/cli@2.31.1",
     "changeset:check": "node scripts/validate-changesets.mjs",
-    "version:packages": "yarn changeset version && yarn install --mode=update-lockfile",
+    "version:packages": "node scripts/releases/version.mjs && yarn install --mode=update-lockfile",
     "release:publish": "yarn workspace zaytra release publish",
     "e2e:migration": "node e2e/scripts/run.mjs",
     "e2e:migration:codegen": "node e2e/scripts/codegen.mjs",
-    "e2e:migration:s3": "node e2e/scripts/minio.mjs"
+    "e2e:migration:s3": "node e2e/scripts/minio.mjs",
+    "changelog:check": "node scripts/releases/check.mjs",
+    "changelog:test": "node --test scripts/releases/*.test.mjs",
+    "changelog:site": "node scripts/releases/site.mjs"
   },
   "devDependencies": {
     "@graphql-eslint/eslint-plugin": "^5.0.0",
@@ -54,6 +57,7 @@
     "glob": "^11.0.0",
     "graphql": "^16.10.0",
     "jose": "^6.1.3",
+    "markdown-it": "^14.3.3",
     "minio": "^8.0.6",
     "oxlint": "^1.79.0",
     "prettier": "^3.9.6",

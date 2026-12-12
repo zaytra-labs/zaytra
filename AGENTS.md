@@ -104,6 +104,13 @@ New `defineService` services are discovered by `services/<name>/src/`; the CLI g
 the declaration and `#service`. Built-in services keep their Nest entry; both bootstrap formats are
 supported permanently. Migrating built-in services and removing the Nest path are not planned.
 
+## Release notes
+
+For changes to published code, include a user-facing changeset as described in CONTRIBUTING.md. Put
+required upgrade steps under `### Upgrade notes` and incompatible behavior under
+`### Breaking changes`. Run `yarn changelog:check`. The version workflow owns release manifests and
+changelogs. Never run publication from a development checkout.
+
 ## Testing
 
 Package and service tests run through their `test` scripts.

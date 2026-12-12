@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "0.1.0-beta.5",
+  "packages": {
+    "zaytra": "0.1.0-beta.5",
+    "@zaytra/cli": "0.1.0-beta.5"
+  },
+  "entries": [
+    {
+      "id": "onboarding-package-docs",
+      "packages": [
+        "zaytra",
+        "@zaytra/cli"
+      ],
+      "sections": [
+        {
+          "category": "Improved",
+          "text": "Both npm packages link to zaytra.com and explain how to start the backend, GraphQL gateway and admin\npanel."
+        }
+      ]
+    }
+  ]
+}

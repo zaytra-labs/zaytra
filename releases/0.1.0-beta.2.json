@@ -1,0 +1,154 @@
+{
+  "schemaVersion": 1,
+  "id": "0.1.0-beta.2",
+  "packages": {
+    "zaytra": "0.1.0-beta.2",
+    "@zaytra/cli": "0.1.0-beta.2"
+  },
+  "entries": [
+    {
+      "id": "admin-gateway-define-service",
+      "packages": [
+        "zaytra"
+      ],
+      "sections": [
+        {
+          "category": "Fixed",
+          "text": "The admin gateway starts with project services built on `defineService`: it reads RBAC contributions\nfrom the generated declaration and from an explicit `defineService` export, not only from the Nest\n`runtimeDeclaration`."
+        }
+      ]
+    },
+    {
+      "id": "admin-shell-chunks",
+      "packages": [
+        "zaytra"
+      ],
+      "sections": [
+        {
+          "category": "Fixed",
+          "text": "The admin panel renders again from the installed package: server chunks require `graphql`,\n`import-in-the-middle` and `require-in-the-middle` by their package names instead of the hashed\nTurbopack aliases whose `.next/node_modules` links `npm pack` dropped. The shell no longer contains\nabsolute paths of the build machine."
+        }
+      ]
+    },
+    {
+      "id": "cli-executable-specs",
+      "packages": [
+        "@zaytra/cli"
+      ],
+      "sections": [
+        {
+          "category": "Added",
+          "text": "Executable specifications work in customer projects exactly as in the framework. The `zaytra specs`\ncommands are available in every project: `specs sync` writes the rules, the schema and the platform\nspecs of the installed `zaytra` into `specs/` (platform specs and public documentation go to the\nread-only `specs/system/`), `specs validate` checks the project and platform layers, `zaytra:`\nreferences, `implementation` paths, a composition spec for every service and App, and fails when the\nmanaged files differ from the installed `zaytra`, `specs compose` shows platform requirements as\n`zaytra:BR-<id>`, and `specs check-changes` fails when an implementation file changed without its\nspec. `zaytra validate` runs the spec checks and accepts `--base`, `--staged` and\n`--allow-unchanged`. `zaytra create` writes `specs/`, `AGENTS.md`, `CLAUDE.md`, the pre-commit hook\nin `.githooks/` and the CI workflow running `zaytra validate` after `specs sync --system-only` and\n`codegen`, and initialises git unless the directory is inside another repository. The project's\n`postinstall` runs the new `zaytra setup`, which writes `specs/system/` after every installation and\nactivates the hook only in the project's own repository. `zaytra add service` and `zaytra add app`\nwrite a draft composition spec."
+        }
+      ]
+    },
+    {
+      "id": "cli-independent-version",
+      "packages": [
+        "@zaytra/cli"
+      ],
+      "sections": [
+        {
+          "category": "Improved",
+          "text": "`@zaytra/cli` is versioned independently of `zaytra`. The CLI warns when the installed `zaytra`\nrequires another CLI version, and `zaytra create` writes the `zaytra` version that was run together\nwith the CLI version it requires."
+        }
+      ]
+    },
+    {
+      "id": "cli-node-engines",
+      "packages": [
+        "@zaytra/cli"
+      ],
+      "sections": [
+        {
+          "category": "Improved",
+          "text": "`zaytra create` writes `engines.node` `>=22.18`, matching the packages. `zaytra dev` no longer\nprints a metrics address that nothing listens on."
+        }
+      ]
+    },
+    {
+      "id": "cli-package-metadata",
+      "packages": [
+        "@zaytra/cli"
+      ],
+      "sections": [
+        {
+          "category": "Improved",
+          "text": "The package manifest declares `repository`, `homepage` and `bugs`; test fixtures are no longer\npacked."
+        }
+      ]
+    },
+    {
+      "id": "cli-postgres-version-check",
+      "packages": [
+        "@zaytra/cli"
+      ],
+      "sections": [
+        {
+          "category": "Improved",
+          "text": "`zaytra db migrate` stops with a clear error on PostgreSQL older than 18, which lacks the built-in\n`uuidv7()` used by platform migrations."
+        }
+      ]
+    },
+    {
+      "id": "cli-rustfs-storage",
+      "packages": [
+        "@zaytra/cli"
+      ],
+      "sections": [
+        {
+          "category": "Improved",
+          "text": "The project template runs RustFS for S3-compatible storage and creates the `media` bucket with the\nAWS CLI: MinIO no longer publishes the `minio/minio` and `minio/mc` images. Data lives in the\n`s3-data` volume."
+        }
+      ]
+    },
+    {
+      "id": "runtime-dotenv",
+      "packages": [
+        "zaytra"
+      ],
+      "sections": [
+        {
+          "category": "Fixed",
+          "text": "`zaytra-runtime` reads `.env` from the current directory, as bootstrap does; variables already set\nin the environment take precedence."
+        }
+      ]
+    },
+    {
+      "id": "zaytra-independent-version",
+      "packages": [
+        "zaytra"
+      ],
+      "sections": [
+        {
+          "category": "Improved",
+          "text": "`zaytra` is versioned independently of `@zaytra/cli` and depends on the exact CLI version it works\nwith. The `zaytra` bin tells the CLI which `zaytra` manifest it runs from, so `npx zaytra create`\nwrites that version."
+        }
+      ]
+    },
+    {
+      "id": "zaytra-package-metadata",
+      "packages": [
+        "zaytra"
+      ],
+      "sections": [
+        {
+          "category": "Improved",
+          "text": "The package manifest declares `repository`, `homepage` and `bugs`."
+        }
+      ]
+    },
+    {
+      "id": "zaytra-platform-specs",
+      "packages": [
+        "zaytra"
+      ],
+      "sections": [
+        {
+          "category": "Added",
+          "text": "The package delivers the platform specs in `dist/specs/`: the spec rules and schema, every canonical\nspec of the platform and the platform documents marked `distribution: public`. `zaytra specs sync`\nwrites them into a customer project. Links to platform documents that are not delivered are removed\nfrom the delivered copies, so every link resolves inside `specs/system/`."
+        }
+      ]
+    }
+  ]
+}

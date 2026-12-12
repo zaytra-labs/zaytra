@@ -1,0 +1,87 @@
+{
+  "schemaVersion": 1,
+  "id": "0.1.0-beta.4",
+  "packages": {
+    "zaytra": "0.1.0-beta.4",
+    "@zaytra/cli": "0.1.0-beta.4"
+  },
+  "entries": [
+    {
+      "id": "audit-app-types",
+      "packages": [
+        "zaytra"
+      ],
+      "sections": [
+        {
+          "category": "Added",
+          "text": "Audit accepts envelopes whose aggregate, operation targets and application subjects have Global ID\ntypes of Apps and project services, and envelopes without operations. `aggregateMutationAudit()`\nvalidates the envelope with the schema Audit applies and throws on an invalid one, so a mutation no\nlonger reports success while Audit rejects its event later. `isGlobalIdType()` from `zaytra/graphql`\ntells whether a type is a platform type or was registered in the process.\n\nA service declares its Global ID types in `contributions.globalIdTypes`; every runtime registers\nthem before modules load, so Audit in another runtime reads the history of their aggregates.\n\nAn identity type that is not a registered Global ID type is rejected by the builder and by Audit, so\na misspelled type cannot be stored and break reading the history.\n\nTwo services that declare the same Global ID type stop the runtime at startup, and an invalid or\ntaken code names the service. The audit history stays readable when a type is no longer registered:\nit returns the stored ID as it is instead of failing the whole page.\n\nThe producer rejects a `VISIBLE` audit value of `undefined` before JSON serialization drops the\nfield. An explicit `null` survives delivery."
+        }
+      ]
+    },
+    {
+      "id": "cli-beta3-fixes",
+      "packages": [
+        "@zaytra/cli"
+      ],
+      "sections": [
+        {
+          "category": "Fixed",
+          "text": "- `zaytra dev` stops bootstrap on `SIGTERM` and `SIGHUP` as well as `SIGINT`, kills it if it does\n  not stop within 10 seconds, and does not leave it running when the CLI exits.\n- Generated resolver types accept a `Date` for a `DateTime` result.\n- `zaytra add admin` installs every library the shell shares with modules, including\n  `react-hook-form`, `ag-grid-community` and `ag-grid-react`, so `DataGrid<T>` column callbacks get\n  the row type.\n- `zaytra specs validate` lets an accepted project spec include a draft platform spec."
+        }
+      ]
+    },
+    {
+      "id": "cli-global-id-owner",
+      "packages": [
+        "@zaytra/cli"
+      ],
+      "sections": [
+        {
+          "category": "Fixed",
+          "text": "The bundled platform packages reject a Global ID type that two services declare and name the service\nwhose Global ID code is invalid or taken."
+        }
+      ]
+    },
+    {
+      "id": "notification-text-escaping",
+      "packages": [
+        "zaytra"
+      ],
+      "sections": [
+        {
+          "category": "Fixed",
+          "text": "Notification templates escape values as HTML only in the HTML body of an email. The subject, the\nplain-text part and SMS text contain values as they are, so links with query parameters work in the\nplain-text part, and the plain-text part generated from HTML decodes every entity."
+        }
+      ]
+    },
+    {
+      "id": "service-workflow-config",
+      "packages": [
+        "zaytra",
+        "@zaytra/cli"
+      ],
+      "sections": [
+        {
+          "category": "Added",
+          "text": "`ServiceWorkflow` and `ServiceAggregateUpdateWorkflow` expose `this.config`, like the other base\nclasses of a service. The generated `#service` types `this.config` from the `config` schema of the\nservice."
+        }
+      ]
+    },
+    {
+      "id": "smtp-global-id-code",
+      "packages": [
+        "zaytra"
+      ],
+      "sections": [
+        {
+          "category": "Fixed",
+          "text": "The built-in SMTP App uses the platform Global ID type `SmtpConnection` (code 31) instead of code\n1100, so every code from 1000 is free for project services and Apps."
+        },
+        {
+          "category": "Upgrade notes",
+          "text": "Clients upgrading from beta.3 must refresh previously issued SMTP connection IDs."
+        }
+      ]
+    }
+  ]
+}

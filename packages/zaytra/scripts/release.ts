@@ -2,7 +2,9 @@ import { spawnSync } from "node:child_process";
 import { existsSync, mkdtempSync, readFileSync, renameSync, readdirSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { setTimeout as sleep } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
+import { gt } from "semver";
 
 /**
  * Releases `zaytra` and `@zaytra/cli`. The packages are versioned independently by Changesets
@@ -120,11 +122,21 @@ function run(rootDir: string, command: string, args: string[]): void {
 }
 
 function isPublished(rootDir: string, name: string, version: string): boolean {
-  const result = spawnSync("npm", ["view", `${name}@${version}`, "version", "--json"], {
-    cwd: rootDir,
-    encoding: "utf8",
-  });
-  return result.status === 0 && result.stdout.trim().length > 0;
+  const result = spawnSync(
+    "npm",
+    ["view", `${name}@${version}`, "version", "--json", "--prefer-online"],
+    {
+      cwd: rootDir,
+      encoding: "utf8",
+    },
+  );
+  if (result.status === 0) {
+    return JSON.parse(result.stdout.trim() || "null") === version;
+  }
+  if (/\bE404\b/.test(result.stdout + result.stderr)) {
+    return false;
+  }
+  throw new Error(`Cannot verify ${name}@${version}: ${result.stderr || result.error}`);
 }
 
 function publishedVersions(rootDir: string, name: string): string[] {
@@ -145,7 +157,18 @@ function publishedVersions(rootDir: string, name: string): string[] {
  * reports the command to run instead of failing after the packages are already published.
  */
 function tagPrereleaseLatest(rootDir: string, name: string, version: string): void {
-  if (!prereleaseIsLatest(version, publishedVersions(rootDir, name))) {
+  const versions = publishedVersions(rootDir, name);
+  if (!prereleaseIsLatest(version, versions) || versions.some((v) => gt(v, version))) {
+    return;
+  }
+  const latest = spawnSync("npm", ["view", name, "dist-tags.latest", "--json"], {
+    cwd: rootDir,
+    encoding: "utf8",
+  });
+  if (latest.status !== 0) {
+    throw new Error("Cannot verify latest for " + name);
+  }
+  if (JSON.parse(latest.stdout || "null") === version) {
     return;
   }
   const args = ["dist-tag", "add", `${name}@${version}`, "latest"];
@@ -241,13 +264,51 @@ function tagReleases(rootDir: string): void {
   }
 }
 
+export function assertPublishContext(env: NodeJS.ProcessEnv): void {
+  if (
+    env.GITHUB_ACTIONS !== "true" ||
+    env.GITHUB_REPOSITORY !== "zaytra-labs/zaytra" ||
+    env.GITHUB_REF !== "refs/heads/main" ||
+    env.GITHUB_WORKFLOW_REF !==
+      "zaytra-labs/zaytra/.github/workflows/release.yml@refs/heads/main" ||
+    !["push", "workflow_dispatch"].includes(env.GITHUB_EVENT_NAME ?? "")
+  ) {
+    throw new Error("Publishing requires the public release workflow on main");
+  }
+}
+
+export async function waitForPublishedVersion(
+  tag: string,
+  visible: () => boolean,
+  wait: (ms: number) => Promise<void> = sleep,
+): Promise<void> {
+  for (const delay of [2000, 4000, 8000, 16000, 30000]) {
+    if (visible()) {
+      return;
+    }
+    console.log(`Waiting for npm to serve ${tag} (${delay} ms)`);
+    await wait(delay);
+  }
+  if (!visible()) {
+    throw new Error("Missing npm version: " + tag);
+  }
+}
+
+async function finishRelease(rootDir: string): Promise<void> {
+  for (const { name, version } of releasedPackages(rootDir)) {
+    await waitForPublishedVersion(`${name}@${version}`, () => isPublished(rootDir, name, version));
+    tagPrereleaseLatest(rootDir, name, version);
+  }
+  tagReleases(rootDir);
+}
+
 /** Builds, packs and publishes the packages whose version is not on npm yet, then tags them. */
-export function publishRelease(rootDir: string): void {
+export async function publishRelease(rootDir: string): Promise<void> {
+  assertPublishContext(process.env);
   const unpublished = unpublishedPackages(rootDir);
   if (unpublished.length === 0) {
     console.log("zaytra and @zaytra/cli are already published");
-    tagReleases(rootDir);
-    return;
+    return finishRelease(rootDir);
   }
   checkRelease(
     rootDir,
@@ -288,14 +349,10 @@ export function publishRelease(rootDir: string): void {
       "public",
     ]);
   }
-  for (const { name, version } of unpublished) {
-    tagPrereleaseLatest(rootDir, name, version);
-  }
-
-  tagReleases(rootDir);
+  await finishRelease(rootDir);
 }
 
-function main(argv: string[]): void {
+async function main(argv: string[]): Promise<void> {
   const rootDir = join(dirname(fileURLToPath(import.meta.url)), "../../..");
   const [command] = argv;
   if (command === "check") {
@@ -306,7 +363,7 @@ function main(argv: string[]): void {
     return;
   }
   if (command === "publish") {
-    publishRelease(rootDir);
+    await publishRelease(rootDir);
     return;
   }
   throw new Error("Usage: release.ts check | publish");
@@ -314,7 +371,7 @@ function main(argv: string[]): void {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   try {
-    main(process.argv.slice(2));
+    await main(process.argv.slice(2));
   } catch (error) {
     console.error(error instanceof Error ? error.message : String(error));
     process.exitCode = 1;
