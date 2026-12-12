@@ -19,6 +19,7 @@ import { openApiCommand } from "./commands/openapi.js";
 import { prettierCommand } from "./commands/prettier.js";
 import { schemaBuildCommand } from "./commands/schema.js";
 import { setupCommand } from "./commands/setup.js";
+import { skillsSyncCommand } from "./commands/skills.js";
 import {
   specsCheckChangesCommand,
   specsComposeCommand,
@@ -273,10 +274,18 @@ specs
   .option("--allow-unchanged", "Accept a change that does not alter observable behaviour")
   .action(specsCheckChangesCommand);
 
+// Agent skills come with the installed zaytra and are written into .claude/skills/.
+program
+  .command("skills")
+  .description("Agent skills of the installed zaytra")
+  .command("sync")
+  .description("Write the agent skills of the installed zaytra into .claude/skills/zaytra-*")
+  .action(skillsSyncCommand);
+
 program
   .command("setup")
   .description(
-    "Set up a checkout after installing (postinstall): activate the spec git hook and sync specs",
+    "Set up a checkout after installing (postinstall): activate the spec git hook, sync specs and skills",
   )
   .action(setupCommand);
 

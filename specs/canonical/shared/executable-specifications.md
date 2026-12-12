@@ -69,10 +69,9 @@ not empty, and when a wiki link in `specs/system/` does not resolve. Every path 
 of a project spec must exist, every service in `services/<name>/` and every App in `apps/<code>/`
 must have a composition spec, and a public document must not link to a document that is not public.
 A document that declares `distribution` in its frontmatter, in any YAML spelling, must contain the
-line `distribution: public` exactly.
-An accepted spec must include only accepted specs of its own layer; a platform spec in
-`specs/system/` may be included by an accepted project spec whatever its status, because the
-project cannot change the lifecycle of the platform layer.
+line `distribution: public` exactly. An accepted spec must include only accepted specs of its own
+layer; a platform spec in `specs/system/` may be included by an accepted project spec whatever its
+status, because the project cannot change the lifecycle of the platform layer.
 
 #### SC-sx2c — A project spec includes a platform contract
 
@@ -127,7 +126,10 @@ without a change.
 The `postinstall` script of a customer project must run `zaytra setup`, which writes the specs of
 the installed `zaytra` into `specs/system/` when the project has `specs/`, without changing the
 committed rules and schema, and sets `core.hooksPath` to `.githooks` only when the project directory
-is the top level of its own git repository. It must not fail the installation. The CI workflow of
+is the top level of its own git repository. In the same run it must write the agent skills of the
+installed `zaytra` into `.claude/skills/` as `zaytra skills sync` does
+([[specs/canonical/shared/project-structure]], BR-pj9f) and print the conflicts it reports. It must
+not fail the installation, also when the installed `zaytra` delivers no skills. The CI workflow of
 the project must run `zaytra specs sync --system-only` before `zaytra validate`, so a committed edit
 to the rules or the schema still fails.
 

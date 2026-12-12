@@ -204,6 +204,16 @@ describe("zaytra create", () => {
         workflow.indexOf("zaytra specs sync") < workflow.indexOf("zaytra validate"),
     );
     assert.match(readFileSync(join(root, ".gitignore"), "utf8"), /^specs\/system\/$/m);
+    // SC-pj9f: the agent skills are written on every install and are not committed.
+    assert.match(
+      readFileSync(join(root, ".gitignore"), "utf8"),
+      /^\.claude\/skills\/zaytra-\*\/$/m,
+    );
+    assert.match(
+      readFileSync(join(root, ".gitignore"), "utf8"),
+      /^\.claude\/skills\/\.zaytra-skills\.json$/m,
+    );
+    assert.match(agents, /zaytra skills sync/);
     const manifest = JSON.parse(readFileSync(join(root, "package.json"), "utf8"));
     assert.equal(manifest.scripts.postinstall, "zaytra setup");
     assert.equal(

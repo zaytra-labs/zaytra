@@ -135,22 +135,23 @@ and `packages/cli` are part of `@zaytra/cli`.
 
 The `zaytra` binary. Not needed in the production image.
 
-| Command                                                                             | Purpose                                                                 |
-| ----------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| `npx zaytra create <dir> [--template minimal\|example]`                             | create a customer project                                               |
-| `zaytra add service <name>` / `zaytra add app <code>` / `zaytra add admin <module>` | create a directory from a template                                      |
-| `zaytra dev [--runtime <name>]`                                                     | build, bootstrap, watch                                                 |
-| `zaytra codegen`                                                                    | resolver types and Zod schemas, types of admin module GraphQL documents |
-| `zaytra schema build`                                                               | supergraph from platform and customer subgraphs                         |
-| `zaytra db migrate`                                                                 | platform migrations from `zaytra`, then customer services and Apps      |
-| `zaytra gateway`                                                                    | start the gateway from the `zaytra` package                             |
-| `zaytra admin dev\|build`                                                           | the ready shell + remote modules from `admin/` and `apps/*/admin/`      |
-| `zaytra validate` / `zaytra e2e codegen\|test`                                      | project validation, including specs, and e2e of customer services       |
-| `zaytra openapi -s <service>`                                                       | OpenAPI of a service that has a REST surface                            |
-| `zaytra build`                                                                      | build services, Apps, the admin and images                              |
-| `zaytra deploy generate\|infrastructure`                                            | as now                                                                  |
-| `zaytra specs sync\|validate\|check-changes\|compose <spec-id>`                     | the same specs commands as in the monorepo                              |
-| `zaytra upgrade [--to <version>]`                                                   | bump `zaytra` and `@zaytra/cli`, codemods, codegen, specs sync          |
+| Command                                                                             | Purpose                                                                   |
+| ----------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| `npx zaytra create <dir> [--template minimal\|example]`                             | create a customer project                                                 |
+| `zaytra add service <name>` / `zaytra add app <code>` / `zaytra add admin <module>` | create a directory from a template                                        |
+| `zaytra dev [--runtime <name>]`                                                     | build, bootstrap, watch                                                   |
+| `zaytra codegen`                                                                    | resolver types and Zod schemas, types of admin module GraphQL documents   |
+| `zaytra schema build`                                                               | supergraph from platform and customer subgraphs                           |
+| `zaytra db migrate`                                                                 | platform migrations from `zaytra`, then customer services and Apps        |
+| `zaytra gateway`                                                                    | start the gateway from the `zaytra` package                               |
+| `zaytra admin dev\|build`                                                           | the ready shell + remote modules from `admin/` and `apps/*/admin/`        |
+| `zaytra validate` / `zaytra e2e codegen\|test`                                      | project validation, including specs, and e2e of customer services         |
+| `zaytra openapi -s <service>`                                                       | OpenAPI of a service that has a REST surface                              |
+| `zaytra build`                                                                      | build services, Apps, the admin and images                                |
+| `zaytra deploy generate\|infrastructure`                                            | as now                                                                    |
+| `zaytra specs sync\|validate\|check-changes\|compose <spec-id>`                     | the same specs commands as in the monorepo                                |
+| `zaytra skills sync`                                                                | the agent skills of the installed `zaytra` into `.claude/skills/`         |
+| `zaytra upgrade [--to <version>]`                                                   | bump `zaytra` and `@zaytra/cli`, codemods, codegen, specs and skills sync |
 
 The `prettier` command remains only in the framework monorepo: on the customer side, formatting is
 configured with regular prettier.
@@ -496,6 +497,41 @@ visible in review, so skipping the spec is a decision, not an omission.
   skipped locally; CI cannot.
 - A change to a delivered spec or document changes the `zaytra` package and needs a changeset for
   it.
+
+## Agent skills
+
+### Decision
+
+Coding agents in a customer project get instructions for building on the platform as agent skills:
+`zaytra-saas-app` (a product from one prompt), `zaytra-service`, `zaytra-admin-module`,
+`zaytra-public-http`, `zaytra-notifications` and `zaytra-smoke-testing`. The skills describe the
+contracts of one framework version, so they ship with it, like the platform specs.
+
+- The source is `packages/zaytra/skills/<name>/` in the monorepo: a `SKILL.md` and optional
+  `references/`. It is outside any `.claude/` folder, so the skills are never active in the
+  monorepo, and every skill starts with a "Scope: customer projects only" section that stops an
+  agent in a framework checkout. A change to the API and to the skill that describes it goes in one
+  pull request and is checked by the same CI.
+- The `zaytra` build checks the skills (folder name `zaytra-<topic>`, frontmatter `name` equal to
+  the folder, a description that ends with the customer-project statement, the scope section, at
+  most 500 lines in `SKILL.md`, existing `references/` links) and copies them to `dist/skills/`.
+- `zaytra skills sync` writes `dist/skills/zaytra-*` into `.claude/skills/` of the project and
+  records the files it wrote in `.claude/skills/.zaytra-skills.json`. Only recorded files are ever
+  replaced or removed, so a project skill is safe even when its folder has the `zaytra-` prefix; a
+  delivered file whose path is taken by a project file that sync did not write is not written and is
+  reported as a conflict. `zaytra setup`, the `postinstall` script, runs the sync on every
+  installation, including the one in `zaytra create`, so an upgrade brings the skills of the new
+  version without a separate step. A `zaytra` version without skills does not fail the installation.
+- `.claude/skills/zaytra-*/` and the record are in `.gitignore`, like `specs/system/`: the files are
+  derived from the installed package. The project `AGENTS.md` names the folder, so agents that do
+  not load `.claude/skills/` read the skill files directly.
+- A change to a skill changes the `zaytra` package and needs a changeset for it.
+
+The rejected options are a separate public skills repository, which needs a second release channel
+and lets the skills drift from the installed version, and a Claude Code plugin installed from the
+npm package, which downloads the whole runtime for a few Markdown files. A plugin marketplace can be
+added later at the root of the public `zaytra-labs/zaytra` repository, pointing at
+`packages/zaytra/skills/`, so every release tag is also a plugin version.
 
 ## Framework repository
 

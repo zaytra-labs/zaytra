@@ -101,7 +101,9 @@ function writePackageManagerConfig(root: string, packageManager: PackageManager)
 
 /**
  * Post-install steps: the rules, the schema and the platform specs of the installed `zaytra`, GraphQL
- * types, the supergraph and admin module operation types.
+ * types, the supergraph and admin module operation types. The agent skills are written during the
+ * installation by the `postinstall` script (`zaytra setup`), which accepts a `zaytra` version that
+ * delivers none.
  */
 export const POST_INSTALL_STEPS: readonly (readonly string[])[] = [
   ["specs", "sync"],
