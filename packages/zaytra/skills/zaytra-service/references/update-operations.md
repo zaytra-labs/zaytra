@@ -1,6 +1,8 @@
 # Update with operations
 
-`<aggregate>Update` takes the id and an ordered list of operations; each operation sets exactly one field. Validate every operation before writing anything, return all user errors at once, then apply one patch in one `@TransactionalStep`:
+`<aggregate>Update` takes the id and an ordered list of operations; each operation sets exactly one
+field. Validate every operation before writing anything, return all user errors at once, then apply
+one patch in one `@TransactionalStep`:
 
 ```graphql
 input MonitorUpdateOperationInput {        # exactly one field per operation
@@ -25,4 +27,7 @@ function planPatch(operations: MonitorUpdateOperation[]) {
 }
 ```
 
-Re-read the row inside the transactional step (not found, unique name taken) and return those as user errors too. The audit payload gets one operation per input operation. `#service` also exports `ServiceAggregateUpdateWorkflow` for this shape; the plain `ServiceWorkflow` above is the verified path.
+Re-read the row inside the transactional step (not found, unique name taken) and return those as
+user errors too. The audit payload gets one operation per input operation. `#service` also exports
+`ServiceAggregateUpdateWorkflow` for this shape; the plain `ServiceWorkflow` above is the verified
+path.

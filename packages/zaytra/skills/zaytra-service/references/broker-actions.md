@@ -1,6 +1,7 @@
 # Calls between services: broker actions
 
-One service never reads another service's tables. The owner exposes a broker action, the caller calls it from a `@WorkflowStep` (in a workflow) or directly (in a use case or plugin):
+One service never reads another service's tables. The owner exposes a broker action, the caller
+calls it from a `@WorkflowStep` (in a workflow) or directly (in a use case or plugin):
 
 ```ts
 // services/monitoring/src/actions/MonitoringActions.ts
@@ -22,5 +23,6 @@ private async monitorsExist(projectId: string, monitorIds: string[]): Promise<bo
 }
 ```
 
-- Actions are internal (no admin user, no `@Policy`); always take `projectId` explicitly and filter by it. Return only the fields the caller needs (no secrets, no URLs the public must not see).
+- Actions are internal (no admin user, no `@Policy`); always take `projectId` explicitly and filter
+  by it. Return only the fields the caller needs (no secrets, no URLs the public must not see).
 - Plain params and results (JSON); run `npx zaytra codegen` after adding an actions file.

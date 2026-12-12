@@ -1,18 +1,29 @@
 ---
 name: zaytra-notifications
-description: "Send email (and SMS) from a Zaytra service: notification definitions and templates, enqueue from workflows, install and configure the zaytra-smtp App with a sender per key, and check deliveries in the database and Mailpit. Use when a Zaytra product must email users or subscribers. Only for customer projects, not for the Zaytra framework repository."
+description:
+  "Send email (and SMS) from a Zaytra service: notification definitions and templates, enqueue from
+  workflows, install and configure the zaytra-smtp App with a sender per key, and check deliveries
+  in the database and Mailpit. Use when a Zaytra product must email users or subscribers. Only for
+  customer projects, not for the Zaytra framework repository."
 ---
 
 # Notifications in a Zaytra service
 
-The `notifications` service owns delivery; a service contributes definitions and enqueues occurrences. Last verified on `zaytra@0.1.0-beta.4` with `zaytra-smtp` and Mailpit (subscription confirmation, incident opened, incident resolved). Read `zaytra-service` first. When a detail here disagrees with the installed version, follow `zaytra-saas-app/references/versioning.md`.
+The `notifications` service owns delivery; a service contributes definitions and enqueues
+occurrences. Last verified on `zaytra@0.1.0-beta.4` with `zaytra-smtp` and Mailpit (subscription
+confirmation, incident opened, incident resolved). Read `zaytra-service` first. When a detail here
+disagrees with the installed version, follow `zaytra-saas-app/references/versioning.md`.
 
 ## Scope: customer projects only
 
-These skills are for projects built on Zaytra, never for the Zaytra framework itself. Before any other step, check where you are:
+These skills are for projects built on Zaytra, never for the Zaytra framework itself. Before any
+other step, check where you are:
 
-- **Customer project** (go on): the root `package.json` lists `zaytra` in `dependencies` and the project has `zaytra.yml` and `specs/system/`.
-- **Framework repository** (stop): the root `package.json` is `@zaytra/services` or has `workspaces`, or `packages/zaytra/package.json` exists. Do not apply this skill there; tell the user it only applies to customer projects and follow that repository's own `AGENTS.md`.
+- **Customer project** (go on): the root `package.json` lists `zaytra` in `dependencies` and the
+  project has `zaytra.yml` and `specs/system/`.
+- **Framework repository** (stop): the root `package.json` is `@zaytra/services` or has
+  `workspaces`, or `packages/zaytra/package.json` exists. Do not apply this skill there; tell the
+  user it only applies to customer projects and follow that repository's own `AGENTS.md`.
 
 ## 1. Definition
 
@@ -36,13 +47,16 @@ These skills are for projects built on Zaytra, never for the Zaytra framework it
 }
 ```
 
-- The key prefix is the literal service name, hyphens included (`status-pages.`, not `status_pages.`); anything else stops bootstrap with `must be prefixed by its service`.
-- Templates are Handlebars with `strict: true`: every variable used must be passed. Pass only declared variables.
+- The key prefix is the literal service name, hyphens included (`status-pages.`, not
+  `status_pages.`); anything else stops bootstrap with `must be prefixed by its service`.
+- Templates are Handlebars with `strict: true`: every variable used must be passed. Pass only
+  declared variables.
 - Write the definition inline (the CLI reads `contributions` statically).
 
 ## 2. Enqueue
 
-Either set `triggerEventType` on the definition, or enqueue from a `@WorkflowStep` (needed when the recipients are your own rows, like subscribers):
+Either set `triggerEventType` on the definition, or enqueue from a `@WorkflowStep` (needed when the
+recipients are your own rows, like subscribers):
 
 ```ts
 @WorkflowStep()
@@ -60,38 +74,87 @@ private async notify(page: PageRow, subscriber: SubscriberRow): Promise<void> {
 
 - One `enqueue` per recipient when the data differs per recipient (unsubscribe links).
 - `idempotencyKey` per occurrence and recipient, so a retried step never sends twice.
-- Build absolute links from a configured base URL (`services.<name>.public_http.public_base_url` in `zaytra.yml`), never from the request.
+- Build absolute links from a configured base URL (`services.<name>.public_http.public_base_url` in
+  `zaytra.yml`), never from the request.
 
 ## 3. Provider and sender, per project
 
-Delivery needs two things in **each** project, both set through the Admin GraphQL gateway as a project admin (headers `authorization`, `x-organization-id`, `x-project-name`):
+Delivery needs two things in **each** project, both set through the Admin GraphQL gateway as a
+project admin (headers `authorization`, `x-organization-id`, `x-project-name`):
 
 ```graphql
 # 1. Install the SMTP App; poll until status is ACTIVE (it starts as INSTALLING,
 #    and step 2 answers "Internal server error" until then).
-mutation { appsMutation { appInstallationCreate(input: { appCode: "zaytra-smtp" }) {
-  appInstallation { id status } userErrors { code message } } } }
-query($id: ID!) { appsQuery { appInstallation(id: $id) { status } } }
+mutation {
+  appsMutation {
+    appInstallationCreate(input: { appCode: "zaytra-smtp" }) {
+      appInstallation {
+        id
+        status
+      }
+      userErrors {
+        code
+        message
+      }
+    }
+  }
+}
+query ($id: ID!) {
+  appsQuery {
+    appInstallation(id: $id) {
+      status
+    }
+  }
+}
 
 # 2. SMTP connection (Mailpit locally). It is ACTIVE at once.
-mutation { smtpAppMutation { smtpConfigurationCreate(input: {
-  displayName: "Mailpit", provider: CUSTOM, host: "127.0.0.1", port: 1025, security: NONE }) {
-  smtpConfiguration { id status } userErrors { code message } } } }
+mutation {
+  smtpAppMutation {
+    smtpConfigurationCreate(
+      input: {
+        displayName: "Mailpit"
+        provider: CUSTOM
+        host: "127.0.0.1"
+        port: 1025
+        security: NONE
+      }
+    ) {
+      smtpConfiguration {
+        id
+        status
+      }
+      userErrors {
+        code
+        message
+      }
+    }
+  }
+}
 
 # 3. A sender for every notification key that sends email.
-mutation($o: NotificationConfigurationUpdateInput!) { notificationsMutation {
-  notificationConfigurationUpdate(operations: $o) { userErrors { code message field } } } }
+mutation ($o: NotificationConfigurationUpdateInput!) {
+  notificationsMutation {
+    notificationConfigurationUpdate(operations: $o) {
+      userErrors {
+        code
+        message
+        field
+      }
+    }
+  }
+}
 # $o = { "channels": [ { "values": { "key": "status-pages.subscription_confirm", "channel": "EMAIL",
 #        "enabled": true, "senderName": "Status", "senderEmail": "status@example.test" } }, ... ] }
 ```
 
-| Delivery status | Meaning |
-| --- | --- |
-| BLOCKED_NO_PROVIDER | no active SMTP App in the project; the enqueue path works |
-| `FAILED_PERMANENT`, `last_error_code` `SMTP_SENDER_REQUIRED` | provider exists, no sender for this key (step 3) |
-| `ACCEPTED`, mail in Mailpit | done |
+| Delivery status                                              | Meaning                                                   |
+| ------------------------------------------------------------ | --------------------------------------------------------- |
+| BLOCKED_NO_PROVIDER                                          | no active SMTP App in the project; the enqueue path works |
+| `FAILED_PERMANENT`, `last_error_code` `SMTP_SENDER_REQUIRED` | provider exists, no sender for this key (step 3)          |
+| `ACCEPTED`, mail in Mailpit                                  | done                                                      |
 
-Production uses the same steps with a real SMTP provider (`SENDGRID`, `GOOGLE_WORKSPACE`, ..., `security: TLS`). Put the steps in the hand-over: customers must do them per project.
+Production uses the same steps with a real SMTP provider (`SENDGRID`, `GOOGLE_WORKSPACE`, ...,
+`security: TLS`). Put the steps in the hand-over: customers must do them per project.
 
 ## 4. Check deliveries
 
@@ -102,15 +165,20 @@ join notifications.notification_occurrences o on o.id = d.occurrence_id
 order by d.created_at desc limit 20;
 ```
 
-`definition_key` lives on `notification_occurrences`, not on deliveries. Mailpit: http://localhost:8025, API `GET /api/v1/search?query=to:<email>` and `GET /api/v1/message/<id>` (fields `Subject`, `HTML`, `Text`). To follow a link from a mail in a test, take it from the `HTML` part and HTML-unescape it.
+`definition_key` lives on `notification_occurrences`, not on deliveries. Mailpit:
+http://localhost:8025, API `GET /api/v1/search?query=to:<email>` and `GET /api/v1/message/<id>`
+(fields `Subject`, `HTML`, `Text`). To follow a link from a mail in a test, take it from the `HTML`
+part and HTML-unescape it.
 
 ## 5. Plain text
 
-`subject` and `plainText` are rendered without HTML escaping, `body` with it. Put links in `plainText` as `{{confirmUrl}}`; never put user HTML into `body` through `{{{triple}}}` braces.
+`subject` and `plainText` are rendered without HTML escaping, `body` with it. Put links in
+`plainText` as `{{confirmUrl}}`; never put user HTML into `body` through `{{{triple}}}` braces.
 
 ## Checklist
 
-- [ ] Keys prefixed with the exact service name; variables declared; English template with subject, HTML body and plain text.
+- [ ] Keys prefixed with the exact service name; variables declared; English template with subject,
+      HTML body and plain text.
 - [ ] Enqueue in a `@WorkflowStep` with an idempotency key; links from configured base URL.
 - [ ] Per project: SMTP App ACTIVE, SMTP connection, sender per key (documented for customers).
 - [ ] Verified: delivery rows by key, the mail in Mailpit, its links work (from the HTML part).
