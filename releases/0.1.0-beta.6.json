@@ -1,0 +1,24 @@
+{
+  "schemaVersion": 1,
+  "id": "0.1.0-beta.6",
+  "generated": true,
+  "packages": {
+    "zaytra": "0.1.0-beta.6",
+    "@zaytra/cli": "0.1.0-beta.6"
+  },
+  "entries": [
+    {
+      "id": "product-release-notes",
+      "packages": [
+        "zaytra",
+        "@zaytra/cli"
+      ],
+      "sections": [
+        {
+          "category": "Improved",
+          "text": "Release notes now group changes by category and put upgrade instructions first. The root changelog\ncovers both packages and links to their individual releases."
+        }
+      ]
+    }
+  ]
+}

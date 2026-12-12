@@ -66,6 +66,7 @@
     "notification-text-escaping",
     "onboarding-package-docs",
     "prerelease-latest-tag",
+    "product-release-notes",
     "runtime-dotenv",
     "service-workflow-config",
     "smtp-global-id-code",
