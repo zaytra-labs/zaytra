@@ -26,6 +26,14 @@ pre-commit hook and CI run the same checks.
 The architecture, decisions and patterns of this product live in `specs/docs/`. Read the documents
 relevant to the task before writing an implementation plan or changing code.
 
+## Agent skills
+
+`.claude/skills/zaytra-*` holds the agent skills of the installed `zaytra`: how to build a product,
+a service, an admin module, a public surface and notifications on the platform, and how to verify
+it. Start with `zaytra-saas-app`. Agents that do not load `.claude/skills/` read the `SKILL.md` of
+the skill they need. The folders are written by `zaytra skills sync` on every install, are ignored
+by git and must not be edited.
+
 ## Development
 
 Use the `zaytra` commands: `npx zaytra dev`, `npx zaytra codegen`, `npx zaytra db migrate`,
