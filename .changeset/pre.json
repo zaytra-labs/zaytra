@@ -71,6 +71,7 @@
     "service-workflow-config",
     "smtp-global-id-code",
     "workflow-retention-fresh-database",
+    "zaytra-agent-skills",
     "zaytra-independent-version",
     "zaytra-package-metadata",
     "zaytra-platform-specs"
