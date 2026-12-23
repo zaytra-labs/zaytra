@@ -185,12 +185,11 @@ its status.
 
 In CI, `specs validate` and `specs check-changes` must check structure and implementation changes
 without evaluating spec statuses, looking up test reports or requiring verification links. The same
-behaviour must be available locally with `--structure-only`. A merge into public `main` that changes
-only files under `.github/workflows/` must leave statuses unchanged without requesting test reports.
-For other merges a separate workflow must use the last CI and Specs runs for the pull request head
-completed before merge. Both tested trees must match the merged tree. Missing or stale reports must
-leave statuses unchanged and identify the problem without launching checks again. The workflow must
-open or update one pull request naming both runs and close it when no status differs.
+behaviour must be available locally with `--structure-only`. After a merge into public `main`, a
+separate workflow must use the last CI and Specs runs of the merged pull request head completed
+before merge. Both tested trees must match the merged tree. Missing or stale reports must leave
+statuses unchanged and identify the problem without launching checks again. The workflow must open
+or update one pull request naming both runs and close it when no status differs.
 
 #### SC-sx2t — A run changes the statuses
 

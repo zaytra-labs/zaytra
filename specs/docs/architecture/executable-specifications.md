@@ -131,9 +131,8 @@ Local hooks require matching reports for a new test result. The author may remov
 the structure and changes without reading results, checking statuses or requiring verification
 links. The CLI also selects this mode with `CI=true`. Coverage comes from executed tests.
 
-Merges that change only `.github/workflows/` skip `Spec statuses` because the pull request may have
-no test reports. For other merges to public `main`, it reads the last CI and Specs runs for the
-merged pull request head. It compares tested and merged Git trees, so a squash merge can reuse
+After a merge to public `main`, `Spec statuses` reads the last CI and Specs runs for the merged pull
+request head. It compares each tested Git tree with the merged tree, so a squash merge can reuse
 results even when commit IDs differ. Missing, expired or mismatched reports stop the update. It
 opens or updates one pull request and closes it when there are no status changes.
 

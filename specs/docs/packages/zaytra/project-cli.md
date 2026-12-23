@@ -163,12 +163,8 @@ GitHub release body. See the [release guide](../../../../scripts/releases/README
 While `.changeset/pre.json` is in `beta` mode (`changeset pre enter beta`), versions are
 `x.y.z-beta.N`. `changeset pre exit` before the first stable release.
 
-Pull requests that change only `.github/workflows/` run language, changeset and workflow checks. Add
-the `full-ci` label to run the usual build, E2E, coverage, Smoke and Specs checks on the same
-revision. A change outside that directory runs the usual checks automatically.
-
-The `.github/workflows/release.yml` workflow starts on qualifying pushes to `main`, including
-changes to that workflow, without waiting for another round of checks. It uses `changesets/action`.
+CI, Smoke and Specs run on pull requests. The `.github/workflows/release.yml` workflow starts
+on qualifying pushes to `main` without waiting for another round of checks. It uses `changesets/action`.
 With changesets on `main` it opens or updates the "Version packages" pull request. When that pull
 request is merged, `yarn release:publish` (`release publish`) checks the packages whose version is
 not on npm yet (`zaytra` depends on the current CLI version, the package changelog has entries for
@@ -182,9 +178,9 @@ rerun after an interrupted job finishes the release.
 
 Only `zaytra-labs/zaytra` can publish from `main`. npm trusts `release.yml` through OIDC. The
 `CHANGESETS_TOKEN` secret, when set, opens the "Version packages" pull request so its checks can
-start automatically. Checks for pull requests opened with `GITHUB_TOKEN` may require approval. The
-workflow verifies npm tags and GitHub releases before exporting the website artifact. Moving an
-existing npm tag can require a separate npm credential.
+start automatically. Checks for pull requests opened with `GITHUB_TOKEN` may require approval.
+The workflow verifies npm tags and GitHub releases before exporting the website artifact. Moving
+an existing npm tag can require a separate npm credential.
 
 ## CI
 
