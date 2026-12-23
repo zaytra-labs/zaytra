@@ -18,7 +18,7 @@ import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { parseArgs, parseEnv } from "node:util";
-import { chromium, request } from "@playwright/test";
+import { chromium, expect, request } from "@playwright/test";
 import { parse as parseYaml } from "yaml";
 
 const STARTUP_TIMEOUT_MS = 240_000;
@@ -318,16 +318,21 @@ async function checkAdmin(workspace) {
   };
   try {
     await page.goto(`${adminUrl}/sign-in`);
-    await page.locator('input[name="email"]').fill(workspace.credentials.email);
-    await page.locator('input[name="password"]').fill(workspace.credentials.password);
-    await page.locator('button[type="submit"]').click();
-    await page.waitForURL(/\/(workspace|onboarding\/complete-profile)/);
-    if (page.url().includes("/onboarding/complete-profile")) {
-      const names = page.locator("form input:visible");
-      await names.nth(0).fill("Smoke");
-      await names.nth(1).fill("Test");
-      await page.locator('button[type="submit"]').click();
-    }
+    const email = page.locator('[data-zaytra-field="emailAddress"]');
+    const primary = page.locator('[data-zaytra-element="primaryButton"]');
+    // As in the Admin browser suite, wait for hydration before filling the server-rendered field.
+    await expect
+      .poll(() =>
+        email.evaluate((node) => Object.keys(node).some((key) => key.startsWith("__reactProps"))),
+      )
+      .toBe(true);
+    await email.fill(workspace.credentials.email);
+    await primary.click();
+    await page.locator('[data-zaytra-field="password"]').fill(workspace.credentials.password);
+    await primary.click();
+    await page.getByTestId("complete-profile-first-name-input").fill("Smoke");
+    await page.getByTestId("complete-profile-last-name-input").fill("Test");
+    await page.getByTestId("complete-profile-submit-button").click();
     await page.waitForURL(/\/workspace$/);
     await expectPage("sign in and workspace");
 
