@@ -23,6 +23,7 @@ import { memberSession, membership } from "../../../../../fixtures/membership.js
 import { session } from "../../../../../fixtures/session.js";
 import { mediaStorage, storageReady } from "../../../../../fixtures/storage.js";
 import { expect, recordGraphqlExecution, zaytraTest } from "../../../../../fixtures/testing.js";
+import { finishedWorkflows } from "../../../../../fixtures/workflows.js";
 
 zaytraTest(
   {
@@ -298,6 +299,7 @@ zaytraTest(
     expect(await library.rows(id)).toEqual(rows);
     // Only a new file has a creation event.
     expect(await library.events(id, "fileCreated")).toEqual(events);
+    await finishedWorkflows(endpoints.databases.zaytra_dbos, owner, "media.fileCreateExternal");
   },
 );
 

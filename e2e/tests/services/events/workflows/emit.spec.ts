@@ -8,7 +8,7 @@ import {
   type Publication,
   type Receipt,
 } from "../../../../fixtures/events.js";
-import { expect, recordWorkflowExecution, zaytraTest } from "../../../../fixtures/testing.js";
+import { expect, zaytraTest } from "../../../../fixtures/testing.js";
 
 // One test waits for several deliveries, see DELIVERY.
 test.describe.configure({ timeout: 120_000 });
@@ -25,8 +25,7 @@ zaytraTest(
   async ({ request, endpoints }) => {
     const stream = await eventStream(request, endpoints);
     const publication = stream.publication({ eventType: UNHANDLED });
-    const first = await stream.broker.run<Receipt>(publication);
-    recordWorkflowExecution({ workflow, ok: true });
+    const first = await stream.publish(publication);
     const stored = async () =>
       stream.db(
         `SELECT event_id, event_sequence, timestamp FROM public.domain_events
@@ -42,11 +41,11 @@ zaytraTest(
       },
     ]);
     // A lost response: the caller joins the finished publication.
-    expect(await stream.broker.run<Receipt>(publication)).toEqual(first);
+    expect(await stream.publish(publication)).toEqual(first);
     // Without the history of the first run the publication is really executed again.
     await stream.quiet();
     await stream.forget(first.workflowId);
-    expect(await stream.broker.run<Receipt>(publication)).toEqual(first);
+    expect(await stream.publish(publication)).toEqual(first);
     expect(await stored()).toEqual(before);
   },
 );
@@ -195,7 +194,7 @@ zaytraTest(
       { mode: "RETURN", result },
       async (calls) => {
         const published = await stream.whilePending(async () => {
-          const accepted = await stream.broker.run<Receipt>(publication);
+          const accepted = await stream.publish(publication);
           expect(accepted.result.status).toBe("pending");
           expect(await calls()).toBe(0);
           expect(await stream.statuses([accepted.result.eventId])).toEqual(["pending"]);
@@ -204,7 +203,7 @@ zaytraTest(
         // Nobody but the publication asked for a delivery.
         await stream.untilStatuses([published.result.eventId], ["failed"]);
         expect(await calls()).toBe(1);
-        expect(await stream.broker.run<Receipt>(publication)).toEqual(published);
+        expect(await stream.publish(publication)).toEqual(published);
       },
     );
   },
@@ -229,7 +228,7 @@ zaytraTest(
         parent,
         emitKey: "deleted",
       });
-    const first = await stream.broker.run<Receipt>(publication());
+    const first = await stream.publish(publication());
     const snapshots = () =>
       stream.db(
         "SELECT event_id, event_type, status FROM public.domain_events WHERE subject_id=$1",
@@ -266,7 +265,7 @@ zaytraTest(
     expect(await receipt()).toEqual(inventory);
 
     await stream.forget(first.workflowId);
-    expect(await stream.broker.run<Receipt>(publication())).toEqual(first);
+    expect(await stream.publish(publication())).toEqual(first);
     expect(await snapshots()).toEqual([]);
     expect(await receipt()).toEqual(inventory);
 
@@ -300,7 +299,7 @@ zaytraTest(
       fileId,
       { mode: "PASS", action: HANDLER },
       async (calls) => {
-        const published = await stream.broker.run<Receipt>(publication);
+        const published = await stream.publish(publication);
         await stream.untilStatuses([published.result.eventId], ["dispatched"]);
         expect(await calls()).toBe(1);
         return published;

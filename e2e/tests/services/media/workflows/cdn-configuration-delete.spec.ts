@@ -126,6 +126,7 @@ zaytraTest(
       await gate.query("ROLLBACK");
       const { result } = await media.broker.finish<Deleted>(accepted.data!.workflowId, command);
       expect(result).toEqual({ deletedConfigurationId: target, userErrors: [] });
+      recordWorkflowExecution({ workflow: command.operation, ok: true });
       expect(await media.events("cdnConfigurationDeleted")).toHaveLength(1);
       // Nothing is promoted: the other enabled configuration waits for an explicit assignment.
       expect(await media.row("cdn_configurations", enabled)).toMatchObject({
@@ -188,12 +189,14 @@ zaytraTest(
       await gate.query("ROLLBACK");
       const removed = await media.broker.finish<Deleted>(removing.data!.workflowId, removal);
       expect(removed.result).toEqual({ deletedConfigurationId: id, userErrors: [] });
+      recordWorkflowExecution({ workflow: removal.operation, ok: true });
       const updated = await media.broker.finish(updating.data!.workflowId, change);
       expect(updated.result).toMatchObject({
         configuration: null,
         operationResults: [],
         userErrors: [{ code: "NOT_FOUND" }],
       });
+      recordWorkflowExecution({ workflow: change.operation, ok: false, errorCode: "NOT_FOUND" });
     } finally {
       await gate.end();
     }

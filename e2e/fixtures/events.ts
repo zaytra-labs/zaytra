@@ -5,6 +5,7 @@ import { expect } from "./api.js";
 import { brokerClient, holdLock, resolveAdminScope, type WorkflowStart } from "./broker.js";
 import { connectDatabase, query, workflowHistory } from "./database.js";
 import { session } from "./session.js";
+import { recordWorkflowExecution } from "./testing.js";
 
 interface Endpoints {
   gateway: string;
@@ -134,8 +135,12 @@ export async function eventStream(request: APIRequestContext, endpoints: Endpoin
       organizationId,
     },
   });
-  const emit = async (input?: Publication) =>
-    (await broker.run<Receipt>(publication(input))).result;
+  const publish = async (command: WorkflowStart) => {
+    const receipt = await broker.run<Receipt>(command);
+    recordWorkflowExecution({ workflow: command.operation, ok: true });
+    return receipt;
+  };
+  const emit = async (input?: Publication) => (await publish(publication(input))).result;
 
   /** Media publishes this type with a private audit fact. IAM handles it with another action. */
   const fileDeletion = (id: string, operations: object[] = []): Publication => {
@@ -314,6 +319,7 @@ export async function eventStream(request: APIRequestContext, endpoints: Endpoin
     db,
     dbos,
     publication,
+    publish,
     emit,
     fileDeletion,
     events,

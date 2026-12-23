@@ -31,7 +31,7 @@ import { graphql, graphqlResponse } from "../../../../../fixtures/graphql.js";
 import { memberSession, membership } from "../../../../../fixtures/membership.js";
 import { session } from "../../../../../fixtures/session.js";
 import { standPort } from "../../../../../fixtures/stand.js";
-import { expect, zaytraTest } from "../../../../../fixtures/testing.js";
+import { expect, recordGraphqlExecution, zaytraTest } from "../../../../../fixtures/testing.js";
 
 const surface = "Query.auditEntries";
 const auditSubgraph = `http://127.0.0.1:${standPort(11033)}/graphql`;
@@ -743,14 +743,15 @@ zaytraTest(
     await record(request, endpoints, mediaFact(owner));
     const claims = await adminContextClaims(request, endpoints, owner);
     const read = async (context?: string) => {
+      const document =
+        '{ auditEntries(first: 10, where: { sourceService: "media" }) { totalCount edges { node { eventId } } } }';
       const response = await request.post(auditSubgraph, {
         headers: context === undefined ? {} : { "x-zaytra-admin-context": context },
-        data: {
-          query:
-            '{ auditEntries(first: 10, where: { sourceService: "media" }) { totalCount edges { node { eventId } } } }',
-        },
+        data: { query: document },
       });
-      return { status: response.status(), body: await response.json() };
+      const body = await response.json();
+      recordGraphqlExecution({ document, httpStatus: response.status(), body });
+      return { status: response.status(), body };
     };
     const valid = signAdminContext(claims);
     expect((await read(valid)).body.data.auditEntries.totalCount).toBe(1);
@@ -799,6 +800,12 @@ zaytraTest(
     const owner = await session(request, endpoints);
     const sibling = await siblingProject(request, endpoints.gateway, owner);
     const [fact] = await record(request, endpoints, mediaFact(owner));
+    // Verify the same isolation through the public history and the federation entity lookup.
+    const filter = { first: 10, where: { sourceService: "media" } };
+    const history = (tenant: typeof sibling) =>
+      historyReader(request, endpoints.gateway, tenant.headers)(filter);
+    expect(eventIds(await history(owner))).toEqual([fact!.eventId]);
+    expect(eventIds(await history(sibling))).toEqual([]);
     const id = globalId({ type: GlobalIdEntity.AuditEntry, id: `PROJECT:${fact!.eventId}` });
     const read = async (tenant: typeof sibling) => {
       const context = signAdminContext(await adminContextClaims(request, endpoints, tenant));

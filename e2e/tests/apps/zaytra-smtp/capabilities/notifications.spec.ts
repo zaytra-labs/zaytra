@@ -258,6 +258,12 @@ zaytraTest(
       expect((await refused.json()).error.message).toBe(
         "Email sender must be configured before SMTP delivery",
       );
+      recordCapabilityExecution({
+        app: "zaytra-smtp",
+        capability: "notifications",
+        operation: "deliver",
+        ok: false,
+      });
       expect(smtp.mail).toEqual([]);
     } finally {
       await smtp.close();

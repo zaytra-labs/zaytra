@@ -486,6 +486,7 @@ zaytraTest(
         userErrors: [],
       });
       expect((await library.rows(gone.id)).file).toBeNull();
+      await finishedWorkflows(endpoints.databases.zaytra_dbos, library.owner, "media.fileHardDelete");
 
       await library.db("DELETE FROM media.s3_objects WHERE file_id=$1", [fileId(unaddressed.id)]);
       expect(await library.remove(unaddressed.id, true)).toMatchObject({
@@ -631,5 +632,11 @@ zaytraTest(
         [receipt.workflow_id],
       ),
     ).toEqual([{ status: "SUCCESS", operation: "media.fileHardDelete" }]);
+    await finishedWorkflows(
+      endpoints.databases.zaytra_dbos,
+      library.owner,
+      "media.fileHardDelete",
+      "media.fileDeleteCleanup",
+    );
   },
 );

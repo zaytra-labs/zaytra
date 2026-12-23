@@ -448,6 +448,11 @@ zaytraTest(
         expect(error).toBeUndefined();
         const result = await broker.finish(data!.workflowId, fact);
         expect(result.error, `${workflow} ${JSON.stringify(params)}`).toBeTruthy();
+        recordWorkflowExecution({
+          workflow: fact.operation,
+          ok: false,
+          errorCode: result.error!.code,
+        });
       }
     }
     expect(await events.read("applicationUserCreated")).toHaveLength(1);

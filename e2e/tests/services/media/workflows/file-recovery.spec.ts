@@ -4,6 +4,7 @@ import { connectDatabase } from "../../../../fixtures/database.js";
 import { fileId, inWindow, mediaLibrary } from "../../../../fixtures/media.js";
 import { mediaStorage } from "../../../../fixtures/storage.js";
 import { expect, zaytraTest } from "../../../../fixtures/testing.js";
+import { finishedWorkflows } from "../../../../fixtures/workflows.js";
 
 type Library = Awaited<ReturnType<typeof mediaLibrary>>;
 
@@ -95,6 +96,7 @@ zaytraTest(
       expect(deleted).toMatchObject({ deletedFileId: id, userErrors: [] });
       expect(await library.events(id, "fileHardDeleted")).toHaveLength(1);
       expect(await receipts()).toEqual([{ organization_id: organizationId, accepted: true }]);
+      await finishedWorkflows(endpoints.databases.zaytra_dbos, library.owner, "media.fileHardDelete");
       expect((await s3.statObject("media", key)).size).toBe(buffer.length);
       expect(await inWindow(0, () => library.remove(id, true))).toEqual(deleted);
       expect(await library.events(id, "fileHardDeleted")).toHaveLength(1);
@@ -137,5 +139,6 @@ zaytraTest(
     expect(await library.events(id, "fileUpdated")).toHaveLength(1);
     const audits = await library.audits(id, "fileUpdated");
     expect(audits).toMatchObject([{ operations: [{ position: 0, action: "UPDATE" }] }]);
+    await finishedWorkflows(endpoints.databases.zaytra_dbos, library.owner, "media.fileUpdate");
   },
 );
