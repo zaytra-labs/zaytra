@@ -1,6 +1,11 @@
+import { isUniqueViolation } from "@zaytra/service-runtime";
 import { BaseScript } from "../../../kernel/BaseScript.js";
 import type { UserError } from "../../../kernel/BaseScript.js";
-import { CdnDeliveryService } from "../../../infrastructure/cdn/index.js";
+import {
+  CdnDeliveryService,
+  normalizeConfiguration,
+  normalizeRoutingRule,
+} from "../../../infrastructure/cdn/index.js";
 import type { CdnConfigurationUpdateInput } from "../../../repositories/CdnConfigurationRepository.js";
 import type {
   CdnRoutingRuleInput,
@@ -50,8 +55,11 @@ export class CdnConfigurationFieldsScript extends BaseScript<
     if (!existing) {
       return notFoundConfiguration();
     }
-    const changes = normalizeConfiguration(params.changes);
-    const errors = new CdnDeliveryService(this.repository).validateConfiguration({
+    const { values: changes, userErrors } = normalizeConfiguration(params.changes);
+    if (userErrors.length) {
+      return { configuration: null, userErrors };
+    }
+    const errors = new CdnDeliveryService().validateConfiguration({
       ...existing,
       ...changes,
     });
@@ -67,7 +75,10 @@ export class CdnConfigurationFieldsScript extends BaseScript<
       userErrors: [],
     };
   }
-  protected handleError(error: unknown): never {
+  protected handleError(error: unknown) {
+    if (isUniqueViolation(error)) {
+      return { configuration: null, userErrors: [nameTaken()] };
+    }
     throw error;
   }
 }
@@ -100,14 +111,19 @@ export class CdnRoutingRuleCreateScript extends BaseScript<
     readonly cdnConfigurationId: string;
     readonly params: Omit<CdnRoutingRuleInput, "cdnConfigurationId">;
   }) {
+    const { values, userErrors } = normalizeRoutingRule({
+      ...input.params,
+      name: input.params.name ?? "",
+    });
+    if (userErrors.length) {
+      return { routingRule: null, userErrors };
+    }
     const assetGroup = await this.getOrCreateProjectAssetGroup();
-    return {
-      routingRule: await this.repository.cdnRoutingRule.create(assetGroup.id, {
-        cdnConfigurationId: input.cdnConfigurationId,
-        ...input.params,
-      }),
-      userErrors: [],
-    };
+    const routingRule = await this.repository.cdnRoutingRule.create(assetGroup.id, {
+      ...values,
+      cdnConfigurationId: input.cdnConfigurationId,
+    });
+    return { routingRule, userErrors: routingRule ? [] : [nameTaken()] };
   }
   protected handleError(error: unknown): never {
     throw error;
@@ -122,14 +138,11 @@ export class CdnRoutingRuleUpdateScript extends BaseScript<
     readonly id: string;
     readonly changes: CdnRoutingRuleUpdateInput;
   }) {
+    const { values: changes, userErrors } = normalizeRoutingRule(input.changes);
+    if (userErrors.length) {
+      return { routingRule: null, userErrors };
+    }
     const assetGroup = await this.getOrCreateProjectAssetGroup();
-    const changes = { ...input.changes };
-    if (changes.conditions === null) {
-      changes.conditions = {};
-    }
-    if (changes.transformOverrides === null) {
-      changes.transformOverrides = {};
-    }
     const routingRule = await this.repository.cdnRoutingRule.update(
       assetGroup.id,
       input.id,
@@ -142,7 +155,10 @@ export class CdnRoutingRuleUpdateScript extends BaseScript<
           userErrors: [{ message: "CDN routing rule not found", code: "NOT_FOUND" }],
         };
   }
-  protected handleError(error: unknown): never {
+  protected handleError(error: unknown) {
+    if (isUniqueViolation(error)) {
+      return { routingRule: null, userErrors: [nameTaken()] };
+    }
     throw error;
   }
 }
@@ -166,26 +182,8 @@ export class CdnRoutingRuleDeleteScript extends BaseScript<
   }
 }
 
-function normalizeConfiguration(input: CdnConfigurationUpdateInput): CdnConfigurationUpdateInput {
-  const normalized: CdnConfigurationUpdateInput = { ...input };
-  for (const field of ["name", "provider", "signingMode", "transformStrategy"] as const) {
-    if (typeof input[field] === "string") {
-      normalized[field] = input[field]!.trim();
-    }
-  }
-  if (typeof input.baseUrl === "string") {
-    normalized.baseUrl = input.baseUrl.trim().replace(/\/$/, "");
-  }
-  if (typeof input.pathPrefix === "string") {
-    normalized.pathPrefix = input.pathPrefix.trim().replace(/^\/+|\/+$/g, "");
-  }
-  if (normalized.providerConfig === null) {
-    normalized.providerConfig = {};
-  }
-  if (normalized.transformConfig === null) {
-    normalized.transformConfig = {};
-  }
-  return normalized;
+function nameTaken(): UserError {
+  return { field: ["name"], code: "ALREADY_EXISTS", message: "This name is already taken" };
 }
 
 function notFoundConfiguration() {

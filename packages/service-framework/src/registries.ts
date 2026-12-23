@@ -1,7 +1,9 @@
-import { registerAuditedEventTypes } from "@zaytra/event-contracts";
+import { registerAuditContract } from "@zaytra/event-contracts";
 import { registerGlobalIdTypes } from "@zaytra/graphql-global-id";
 import { registerRbacContribution } from "@zaytra/rbac";
 import {
+  limitSchema,
+  registerLimits,
   collectContributions,
   type ServiceContributions,
   type ServiceDeclaration,
@@ -27,12 +29,25 @@ const eventTypes = z.array(z.string().min(1));
  * are filled by the bootstrap of each runtime from the declarations of all services before modules are loaded.
  */
 export const platformContributionRegistries: readonly ContributionRegistry[] = [
+  { key: "instanceEvents", schema: eventTypes } satisfies ContributionRegistry<"instanceEvents">,
+  {
+    key: "limits",
+    schema: z.array(limitSchema),
+    register: (values) => registerLimits(values as never),
+  } satisfies ContributionRegistry<"limits">,
   {
     key: "rbac",
     schema: z
       .object({
         resources: z
           .record(z.string(), z.object({ displayName: z.string(), description: z.string() }))
+          .optional(),
+        operator: z
+          .object({
+            capabilities: z.array(z.string()),
+            roleGrants: z.record(z.string(), z.array(z.string())),
+          })
+          .strict()
           .optional(),
         roleGrants: z
           .record(
@@ -56,9 +71,40 @@ export const platformContributionRegistries: readonly ContributionRegistry[] = [
   {
     key: "auditedEvents",
     schema: eventTypes,
-    register: (contributions) =>
-      registerAuditedEventTypes(contributions.flatMap(({ value }) => [...value])),
+    register: (contributions) => {
+      for (const { service, value } of contributions) {
+        for (const eventType of value) {
+          registerAuditContract(eventType, { service, scope: "PROJECT" });
+        }
+      }
+    },
   } satisfies ContributionRegistry<"auditedEvents">,
+  {
+    key: "auditContracts",
+    schema: z.array(
+      z
+        .strictObject({
+          eventType: z.string().min(1),
+          scope: z.enum(["PROJECT", "ORGANIZATION", "INSTANCE"]),
+          privateOnly: z.boolean().optional(),
+          commands: eventTypes.optional(),
+          targets: eventTypes.optional(),
+          visiblePaths: eventTypes.optional(),
+        })
+        .refine(
+          (c) =>
+            c.scope !== "INSTANCE" || !!(c.commands?.length && c.targets?.length && c.visiblePaths),
+          "Instance facts require commands, targets and a visible path allowlist",
+        ),
+    ),
+    register: (contributions) => {
+      for (const { service, value } of contributions) {
+        for (const { eventType, ...policy } of value) {
+          registerAuditContract(eventType, { service, ...policy });
+        }
+      }
+    },
+  } satisfies ContributionRegistry<"auditContracts">,
   {
     key: "globalIdTypes",
     schema: z.record(z.string(), z.number().int()),

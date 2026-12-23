@@ -39,7 +39,9 @@ export abstract class BaseScript<TParams, TResult> {
     try {
       return await this.execute(params);
     } catch (error) {
-      if (inTransactionalStep()) throw error;
+      if (inTransactionalStep()) {
+        throw error;
+      }
       if (
         !(error instanceof ValidationError) &&
         !(error instanceof AuthorizationError) &&

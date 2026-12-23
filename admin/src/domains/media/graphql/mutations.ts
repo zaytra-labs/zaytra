@@ -25,15 +25,13 @@ export const USER_ERROR_FRAGMENT = gql`
  * Upload a file via multipart form data.
  */
 export const FILE_UPLOAD_MUTATION = gql`
-  mutation FileUpload($input: FileUploadInput!) {
-    mediaMutation {
-      fileUpload(input: $input) {
-        file {
-          ...FileFields
-        }
-        userErrors {
-          ...UserErrorFields
-        }
+  mutation FileUpload($input: FileCreateInput!) {
+    fileCreate(input: $input) {
+      file {
+        ...FileFields
+      }
+      userErrors {
+        ...UserErrorFields
       }
     }
   }
@@ -45,15 +43,13 @@ export const FILE_UPLOAD_MUTATION = gql`
  * Create an external media file (YouTube, Vimeo, etc).
  */
 export const FILE_CREATE_EXTERNAL_MUTATION = gql`
-  mutation FileCreateExternal($input: FileCreateExternalInput!) {
-    mediaMutation {
-      fileCreateExternal(input: $input) {
-        file {
-          ...FileFields
-        }
-        userErrors {
-          ...UserErrorFields
-        }
+  mutation FileCreateExternal($input: FileCreateInput!) {
+    fileCreate(input: $input) {
+      file {
+        ...FileFields
+      }
+      userErrors {
+        ...UserErrorFields
       }
     }
   }
@@ -74,12 +70,10 @@ export const FILE_CREATE_EXTERNAL_MUTATION = gql`
  */
 export const FILE_DELETE_MUTATION = gql`
   mutation FileDelete($fileId: ID!, $permanent: Boolean! = false) {
-    mediaMutation {
-      fileDelete(fileId: $fileId, permanent: $permanent) {
-        deletedFileId
-        userErrors {
-          ...UserErrorFields
-        }
+    fileDelete(fileId: $fileId, permanent: $permanent) {
+      deletedFileId
+      userErrors {
+        ...UserErrorFields
       }
     }
   }
@@ -89,14 +83,12 @@ export const FILE_DELETE_MUTATION = gql`
 /** Restore multiple soft-deleted files. */
 export const FILE_RESTORE_MUTATION = gql`
   mutation FileRestore($fileId: ID!) {
-    mediaMutation {
-      fileUpdate(fileId: $fileId, operations: { lifecycle: { action: RESTORE } }) {
-        file {
-          ...FileFields
-        }
-        userErrors {
-          ...UserErrorFields
-        }
+    fileUpdate(fileId: $fileId, operations: { lifecycle: { action: RESTORE } }) {
+      file {
+        ...FileFields
+      }
+      userErrors {
+        ...UserErrorFields
       }
     }
   }
@@ -107,14 +99,12 @@ export const FILE_RESTORE_MUTATION = gql`
 /** Clear a deletion error so the file can be retried or restored. */
 export const FILE_CLEAR_ERROR_MUTATION = gql`
   mutation FileClearError($fileId: ID!) {
-    mediaMutation {
-      fileUpdate(fileId: $fileId, operations: { lifecycle: { action: CLEAR_ERROR } }) {
-        file {
-          ...FileFields
-        }
-        userErrors {
-          ...UserErrorFields
-        }
+    fileUpdate(fileId: $fileId, operations: { lifecycle: { action: CLEAR_ERROR } }) {
+      file {
+        ...FileFields
+      }
+      userErrors {
+        ...UserErrorFields
       }
     }
   }
@@ -124,16 +114,14 @@ export const FILE_CLEAR_ERROR_MUTATION = gql`
 
 export const FILE_UPLOAD_FROM_URL_MUTATION = gql`
   mutation FileUploadFromUrl($input: FileUploadFromUrlInput!) {
-    mediaMutation {
-      fileUploadFromUrl(input: $input) {
-        job {
-          ...FileUploadFromUrlJobFields
-        }
-        userErrors {
-          code
-          field
-          message
-        }
+    fileUploadFromUrl(input: $input) {
+      job {
+        ...FileUploadFromUrlJobFields
+      }
+      userErrors {
+        code
+        field
+        message
       }
     }
   }

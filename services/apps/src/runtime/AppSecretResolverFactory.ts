@@ -21,8 +21,9 @@ export class AppSecretResolverFactory {
   ): AppSecretResolver {
     const actorContext = () => {
       const context = contextRunner.current();
-      if (context.appCode !== appCode || context.actor?.type !== "USER" || !context.actor.id)
+      if (context.appCode !== appCode || context.actor?.type !== "USER" || !context.actor.id) {
         throw new KernelError("APP_EXECUTION_CONTEXT_REQUIRED", "APP_EXECUTION_CONTEXT_REQUIRED");
+      }
       return context;
     };
     const authorizedContext = async () => {
@@ -34,7 +35,9 @@ export class AppSecretResolverFactory {
         resource: "project.apps",
         action: "write",
       });
-      if (!result.allowed) throw new KernelError("ACCESS_REVOKED", "ACCESS_REVOKED");
+      if (!result.allowed) {
+        throw new KernelError("ACCESS_REVOKED", "ACCESS_REVOKED");
+      }
       return context;
     };
     return Object.freeze({
@@ -51,14 +54,16 @@ export class AppSecretResolverFactory {
       // removal of key generations behind host.authorize in their own Admin surface.
       revoke: async (name: string): Promise<void> => {
         const context = contextRunner.current();
-        if (context.appCode !== appCode)
+        if (context.appCode !== appCode) {
           throw new KernelError("APP_EXECUTION_CONTEXT_REQUIRED", "APP_EXECUTION_CONTEXT_REQUIRED");
+        }
         return this.secrets.revoke(context, name);
       },
       revision: async (): Promise<string> => {
         const context = contextRunner.current();
-        if (context.appCode !== appCode)
+        if (context.appCode !== appCode) {
           throw new KernelError("APP_EXECUTION_CONTEXT_REQUIRED", "APP_EXECUTION_CONTEXT_REQUIRED");
+        }
         return this.secrets.revision(context.installationId, appCode);
       },
       resolve: async (name: string): Promise<string> => {

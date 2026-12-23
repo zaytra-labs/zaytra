@@ -2,9 +2,10 @@ import { PreloadNotFoundError } from "@zaytra/graphql-resolver";
 import { IAMType } from "./IAMType.js";
 import { encodeGlobalIdByType, GlobalIdEntity } from "@zaytra/graphql-global-id";
 import type { UserRole } from "../../repositories/models/authorization.js";
-import { ORG_DOMAIN } from "@src/casbin/CasbinService.js";
 
 export interface MemberInput {
+  /** Already loaded with the current role in the same query for a mutation result. */
+  assignment?: UserRole;
   userId: string;
   role: string;
   domain: string;
@@ -20,11 +21,13 @@ export class MemberResolver extends IAMType<MemberInput, UserRole> {
   async $preload(): Promise<UserRole> {
     const { organizationId, userId, domain } = this.$props;
 
-    const userRoleData = await this.$ctx.loaders.member.load({
-      organizationId,
-      userId,
-      domain,
-    });
+    const userRoleData =
+      this.$props.assignment ??
+      (await this.$ctx.loaders.member.load({
+        organizationId,
+        userId,
+        domain,
+      }));
 
     if (!userRoleData) {
       throw new PreloadNotFoundError(
@@ -66,10 +69,10 @@ export class MemberResolver extends IAMType<MemberInput, UserRole> {
     const { organizationId, userId, domain } = this.$props;
 
     // Only org-level members can be owners
-    if (domain !== ORG_DOMAIN) {
+    if (domain !== "org") {
       return false;
     }
 
-    return this.$ctx.kernel.repository.organization.isOwner(organizationId, userId);
+    return this.$ctx.kernel.repository.membership.isOwner(organizationId, userId);
   }
 }

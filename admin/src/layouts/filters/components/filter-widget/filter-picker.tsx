@@ -1,11 +1,11 @@
 "use client";
 
-import { Typography } from "antd";
-import { FormattedMessage, useIntl } from "react-intl";
+import { useIntl } from "react-intl";
 import type { IFilterOptionMatch } from "../../core/filter-options";
 import { FilterType } from "../../core/types";
 import { FilterTypeLabel } from "./filter-type-label";
-import { useStyles } from "./styles";
+import { filterStyles as styles } from "./styles";
+import { Text } from "zaytra/admin";
 
 export interface IFilterPickerProps {
   listId: string;
@@ -17,7 +17,7 @@ export interface IFilterPickerProps {
   onSelect: (option: IFilterOptionMatch) => void;
 }
 
-/** Flat list of filters with a description of the active item. */
+/** Flat list of filters; each option explains which records remain. */
 export function FilterPicker({
   listId,
   getOptionId,
@@ -27,71 +27,49 @@ export function FilterPicker({
   onSelect,
 }: IFilterPickerProps) {
   const intl = useIntl();
-  const { styles, cx } = useStyles();
-  const descriptionId = `${listId}-description`;
-  const preview = options[activeIndex] ?? options[0];
-  const previewDescription = preview
-    ? preview.schema.description
-      ? intl.formatMessage({ id: preview.schema.description })
+  const describe = ({ schema, label }: IFilterOptionMatch) =>
+    schema.description
+      ? intl.formatMessage({ id: schema.description })
       : intl.formatMessage(
           {
             id:
-              preview.schema.type === FilterType.Relation
+              schema.type === FilterType.Relation
                 ? "admin.core.filters.filterWidget.defaultRelationDescription"
                 : "admin.core.filters.filterWidget.defaultFieldDescription",
           },
-          { field: preview.label },
-        )
-    : null;
+          { field: label },
+        );
 
   return (
-    <div className={styles.filterColumns}>
-      <div
-        id={listId}
-        role="listbox"
-        aria-label={intl.formatMessage({ id: "admin.core.filters.filterWidget.filter" })}
-        className={cx(styles.list, styles.filterList)}
-      >
-        {options.map((option, index) => (
-          <div
-            key={option.keyPath.join("\u0000")}
-            id={getOptionId(index)}
-            role="option"
-            aria-selected={index === activeIndex}
-            aria-describedby={descriptionId}
-            data-active={index === activeIndex}
-            data-testid={`filter-option-${option.schema.payloadKey || option.schema.key}`}
-            className={styles.row}
-            onMouseEnter={() => onActivate(index)}
-            onClick={() => onSelect(option)}
-          >
-            <Typography.Text ellipsis className={styles.rowLabel}>
+    <div
+      id={listId}
+      role="listbox"
+      aria-label={intl.formatMessage({ id: "admin.core.filters.filterWidget.filter" })}
+      className={styles.list}
+    >
+      {options.map((option, index) => (
+        <div
+          key={option.keyPath.join("\u0000")}
+          id={getOptionId(index)}
+          role="option"
+          aria-selected={index === activeIndex}
+          data-active={index === activeIndex}
+          data-testid={`filter-option-${option.schema.payloadKey || option.schema.key}`}
+          className={styles.option}
+          onMouseEnter={() => onActivate(index)}
+          onClick={() => onSelect(option)}
+        >
+          <div className="flex items-center gap-2">
+            <Text strong truncate className={styles.rowLabel}>
               {option.label}
-            </Typography.Text>
+            </Text>
             <FilterTypeLabel type={option.schema.type} />
           </div>
-        ))}
-      </div>
-      <div
-        id={descriptionId}
-        className={styles.filterDescription}
-        data-testid="filter-option-description"
-      >
-        {preview && (
-          <>
-            <Typography.Text strong>{preview.label}</Typography.Text>
-            <FilterTypeLabel type={preview.schema.type} align="start" />
-            <div className={styles.descriptionBody}>
-              <Typography.Text strong>
-                <FormattedMessage id="admin.core.filters.filterWidget.description" />
-              </Typography.Text>
-              <Typography.Text className={styles.descriptionText}>
-                {previewDescription}
-              </Typography.Text>
-            </div>
-          </>
-        )}
-      </div>
+          <Text tone="secondary" className="text-xs">
+            {describe(option)}
+          </Text>
+        </div>
+      ))}
     </div>
   );
 }

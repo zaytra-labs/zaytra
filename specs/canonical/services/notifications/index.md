@@ -2,7 +2,6 @@
 id: "5ktf"
 type: service
 title: Notifications service specification
-status: draft
 service: notifications
 owners:
   - notifications
@@ -11,6 +10,8 @@ includes:
     ref: "[[specs/canonical/services/notifications/contract-definition-registry]]"
   - spec: "1a1l"
     ref: "[[specs/canonical/services/notifications/admin-queries]]"
+  - spec: "n4c8"
+    ref: "[[specs/canonical/services/notifications/mutation-notification-configuration]]"
   - spec: "4rql"
     ref: "[[specs/canonical/services/notifications/workflow-deliver-provider]]"
   - spec: "234o"

@@ -8,6 +8,7 @@ import {
 export class FileClearErrorScript extends BaseScript<FileClearErrorParams, FileClearErrorResult> {
   @ZodSchema(fileClearErrorSchema)
   protected async execute(params: FileClearErrorParams): Promise<FileClearErrorResult> {
+    await this.repository.file.lockById(params.id);
     const file = await this.findProjectFile(params.id, true);
     if (!file) {
       return { error: "FILE_NOT_FOUND" };

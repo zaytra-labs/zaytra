@@ -1,3 +1,4 @@
+import { CommandEffects } from "../CommandEffects.js";
 import { GlobalIdEntity } from "@zaytra/graphql-global-id";
 import { aggregateMutationAudit } from "@zaytra/event-contracts";
 import { Inject, Injectable } from "@nestjs/common";
@@ -6,12 +7,10 @@ import {
   type WorkflowExecutionContext,
   AggregateUpdateWorkflow,
   ChildWorkflowStep,
-  DBOS,
   InjectBroker,
   Policy,
   ServiceBroker,
   Workflow,
-  WorkflowStep,
   type AggregateOperationPlanItem,
   type AggregateOperationRef,
   type AggregatePrevalidation,
@@ -86,13 +85,18 @@ export class CdnConfigurationUpdateWorkflow extends AggregateUpdateWorkflow<
     return input.operations;
   }
 
+  @TransactionalStep()
   protected prevalidateAggregate(
     input: CdnConfigurationUpdateWorkflowInput,
+    registry?: WorkflowExecutionContext,
   ): Promise<CdnConfigurationPrevalidation> {
-    return this.prevalidate(input, { ...input.context });
+    return this.kernel.repository.commandResults.once(
+      registry,
+      "cdnConfigurationUpdate:validation",
+      () => this.prevalidate(input, { ...input.context }),
+    );
   }
 
-  @WorkflowStep()
   private async prevalidate(
     input: CdnConfigurationUpdateWorkflowInput,
     context: RunScriptContext,
@@ -103,7 +107,7 @@ export class CdnConfigurationUpdateWorkflow extends AggregateUpdateWorkflow<
         id: input.cdnConfigurationId,
         routingRuleIds: input.operations.flatMap((operation) =>
           operation.type === "routingRuleUpdate" || operation.type === "routingRuleDelete"
-            ? [operation.routingRuleId!]
+            ? (operation.routingRuleId ?? [])
             : [],
         ),
       },
@@ -123,22 +127,27 @@ export class CdnConfigurationUpdateWorkflow extends AggregateUpdateWorkflow<
         ],
       };
     }
+    if (!input.operations.length) {
+      return {
+        valid: false,
+        configurationFound: true,
+        errorsByOperationIndex: {},
+        userErrors: [
+          {
+            message: "At least one operation is required",
+            field: ["operations"],
+            code: "EMPTY_OPERATIONS",
+          },
+        ],
+      };
+    }
     const errorsByOperationIndex: Record<number, readonly unknown[]> = {};
     const foreignIds = new Set(result.foreignRoutingRuleIds);
     for (const [index, operation] of input.operations.entries()) {
-      if (operation.type !== "routingRuleUpdate" && operation.type !== "routingRuleDelete") {
-        continue;
+      const error = operationError(operation, foreignIds);
+      if (error) {
+        errorsByOperationIndex[index] = prefixErrors([error], operation.meta.fieldPrefix);
       }
-      if (!operation.routingRuleId || !foreignIds.has(operation.routingRuleId)) {
-        continue;
-      }
-      errorsByOperationIndex[index] = [
-        {
-          message: "CDN routing rule does not belong to this configuration",
-          field: [...operation.meta.fieldPrefix, "routingRuleId"],
-          code: "NOT_FOUND",
-        },
-      ];
     }
     const userErrors = Object.values(errorsByOperationIndex).flat();
     return {
@@ -158,14 +167,41 @@ export class CdnConfigurationUpdateWorkflow extends AggregateUpdateWorkflow<
   protected async applyPlanItem(
     input: CdnConfigurationUpdateWorkflowInput,
     item: AggregateOperationPlanItem,
+    registry?: WorkflowExecutionContext,
   ): Promise<ReadonlyMap<number, StepResult>> {
     if (item.positions.length !== 1) {
       throw new Error("CDN configuration operations are applied independently");
     }
     const position = item.positions[0]!;
-    const operation = input.operations[position]!;
-    const result = await this.applyOperation(input, operation, position, { ...input.context });
+    const result = await this.applyPosition(input, position, registry);
     return new Map([[position, result]]);
+  }
+
+  @TransactionalStep()
+  private applyPosition(
+    input: CdnConfigurationUpdateWorkflowInput,
+    position: number,
+    registry?: WorkflowExecutionContext,
+  ): Promise<StepResult> {
+    return this.kernel.repository.commandResults.once(
+      registry,
+      "cdnConfigurationUpdate:" + position,
+      async () => {
+        const step = await this.applyOperation(input, input.operations[position]!, position, {
+          ...input.context,
+        });
+        if (step.changes?.auditOperations.length) {
+          step.changes.applications = [
+            await this.kernel.repository.commandResults.application(
+              { type: GlobalIdEntity.CdnConfiguration, id: input.cdnConfigurationId },
+              [position],
+              "position:" + position,
+            ),
+          ];
+        }
+        return step;
+      },
+    );
   }
 
   private applyOperation(
@@ -188,7 +224,6 @@ export class CdnConfigurationUpdateWorkflow extends AggregateUpdateWorkflow<
     }
   }
 
-  @TransactionalStep()
   private async updateFields(
     id: string,
     operation: Extract<CdnConfigurationUpdateOperation, { type: "fields" }>,
@@ -211,7 +246,6 @@ export class CdnConfigurationUpdateWorkflow extends AggregateUpdateWorkflow<
     });
   }
 
-  @TransactionalStep()
   private async setDefault(
     id: string,
     operation: Extract<CdnConfigurationUpdateOperation, { type: "lifecycle" }>,
@@ -227,7 +261,6 @@ export class CdnConfigurationUpdateWorkflow extends AggregateUpdateWorkflow<
     });
   }
 
-  @TransactionalStep()
   private async updateRoutingRule(
     cdnConfigurationId: string,
     operation: Extract<
@@ -252,7 +285,7 @@ export class CdnConfigurationUpdateWorkflow extends AggregateUpdateWorkflow<
         type: operation.type,
         action: "CREATE",
         target: result.routingRule
-          ? { type: "cdnRoutingRule", id: result.routingRule.id }
+          ? { type: GlobalIdEntity.CdnRoutingRule, id: result.routingRule.id }
           : undefined,
         changes: [],
       });
@@ -272,7 +305,7 @@ export class CdnConfigurationUpdateWorkflow extends AggregateUpdateWorkflow<
         type: operation.type,
         action: "UPDATE",
         target: result.routingRule
-          ? { type: "cdnRoutingRule", id: result.routingRule.id }
+          ? { type: GlobalIdEntity.CdnRoutingRule, id: result.routingRule.id }
           : undefined,
         changes: Object.keys(operation.params).map((field) => ({
           path: `routingRules.${operation.routingRuleId}.${field}`,
@@ -291,7 +324,7 @@ export class CdnConfigurationUpdateWorkflow extends AggregateUpdateWorkflow<
       type: operation.type,
       action: "DELETE",
       target: result.deletedRoutingRuleId
-        ? { type: "cdnRoutingRule", id: result.deletedRoutingRuleId }
+        ? { type: GlobalIdEntity.CdnRoutingRule, id: result.deletedRoutingRuleId }
         : undefined,
       changes: [],
     });
@@ -309,6 +342,7 @@ export class CdnConfigurationUpdateWorkflow extends AggregateUpdateWorkflow<
       ...target.changedOperationTypes,
       ...source.changedOperationTypes,
     ];
+    (target.applications ??= []).push(...(source.applications ?? []));
     target.auditOperations = [...target.auditOperations, ...source.auditOperations];
   }
 
@@ -328,11 +362,9 @@ export class CdnConfigurationUpdateWorkflow extends AggregateUpdateWorkflow<
     const operationResults: readonly CdnConfigurationOperationResult[] = configurationFound
       ? input.operations.map((operation, index) => ({
           type:
-            operation.type === "fields"
-              ? "fields"
-              : operation.type === "lifecycle"
-                ? "lifecycle"
-                : "routingRule",
+            operation.type === "fields" || operation.type === "lifecycle"
+              ? operation.type
+              : "routingRule",
           applied: false,
           errors: (validation.errorsByOperationIndex[index] as
             CdnConfigurationOperationResult["errors"] | undefined) ?? [
@@ -347,7 +379,7 @@ export class CdnConfigurationUpdateWorkflow extends AggregateUpdateWorkflow<
     return {
       configuration: configurationFound ? { id: input.cdnConfigurationId } : null,
       operationResults,
-      userErrors: configurationFound
+      userErrors: operationResults.length
         ? operationResults.flatMap((result) => result.errors)
         : (validation.userErrors as CdnConfigurationUpdateWorkflowResult["userErrors"]),
     };
@@ -360,7 +392,9 @@ export class CdnConfigurationUpdateWorkflow extends AggregateUpdateWorkflow<
     workflowContext?: WorkflowExecutionContext,
   ): Promise<CdnConfigurationUpdateWorkflowResult> {
     if (changes.changed) {
-      await this.emitUpdated(input, changes, workflowContext);
+      await new CommandEffects(this.transactionKernel, workflowContext).run("emitUpdated", () =>
+        this.emitUpdated(input, changes, workflowContext),
+      );
     }
     return {
       configuration: { id: input.cdnConfigurationId },
@@ -379,17 +413,18 @@ export class CdnConfigurationUpdateWorkflow extends AggregateUpdateWorkflow<
       this.broker,
       {
         eventType: "cdnConfigurationUpdated",
+        audit: aggregateMutationAudit("cdnConfigurationUpdated", {
+          projectId: input.context.projectId,
+          action: "UPDATE",
+          command: "cdnConfigurationUpdate",
+          aggregate: { type: GlobalIdEntity.CdnConfiguration, id: input.cdnConfigurationId },
+          operations: changes.auditOperations,
+          applications: changes.applications,
+        }),
         payload: {
           cdnConfigurationId: input.cdnConfigurationId,
           projectId: input.context.projectId,
           changedOperationTypes: changes.changedOperationTypes,
-          audit: aggregateMutationAudit("cdnConfigurationUpdated", {
-            projectId: input.context.projectId,
-            action: "UPDATE",
-            command: "cdnConfigurationUpdate",
-            aggregate: { type: GlobalIdEntity.CdnConfiguration, id: input.cdnConfigurationId },
-            operations: changes.auditOperations,
-          }),
         },
         context: { organizationId: input.context.organizationId, userId: input.context.userId },
         subject: { type: GlobalIdEntity.CdnConfiguration, id: input.cdnConfigurationId },
@@ -398,7 +433,7 @@ export class CdnConfigurationUpdateWorkflow extends AggregateUpdateWorkflow<
       },
       {
         source: "workflow",
-        workflowId: DBOS.workflowID!,
+        workflowId: workflowContext!.commandId!,
         stepId: "emitCdnConfigurationUpdated",
         callId: input.cdnConfigurationId,
         organizationId: input.context.organizationId,
@@ -432,6 +467,45 @@ function routingRuleStep(
 ): StepResult {
   const step = operationStep("routingRule", errors, auditOperation!);
   return { ...step, result: { ...step.result, entityId, routingRule } };
+}
+
+/** The reason why an operation blocks the whole batch, if there is one. */
+function operationError(
+  operation: CdnConfigurationUpdateOperation,
+  foreignIds: ReadonlySet<string>,
+): CdnConfigurationOperationResult["errors"][number] | null {
+  const isEmpty = (params: object = {}) =>
+    Object.values(params).every((value) => value === undefined);
+  switch (operation.type) {
+    case "fields":
+      return isEmpty(operation.params)
+        ? { message: "At least one field is required", field: [], code: "INVALID_OPERATION" }
+        : null;
+    case "lifecycle":
+    case "routingRuleCreate":
+      return null;
+    case "routingRuleUpdate":
+    case "routingRuleDelete":
+      if (!operation.routingRuleId) {
+        return {
+          message: "routingRuleId is required",
+          field: ["routingRuleId"],
+          code: "INVALID_OPERATION",
+        };
+      }
+      if (foreignIds.has(operation.routingRuleId)) {
+        return {
+          message: "CDN routing rule does not belong to this configuration",
+          field: ["routingRuleId"],
+          code: "NOT_FOUND",
+        };
+      }
+      return operation.type === "routingRuleUpdate" && isEmpty(operation.params)
+        ? { message: "At least one field is required", field: [], code: "INVALID_OPERATION" }
+        : null;
+    default:
+      return assertNever(operation);
+  }
 }
 
 function prefixErrors(

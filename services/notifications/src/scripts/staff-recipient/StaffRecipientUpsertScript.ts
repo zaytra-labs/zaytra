@@ -5,6 +5,7 @@ import {
   type AdminUserError,
 } from "../shared/adminScriptSupport.js";
 import type { StaffRecipientUpsertParams, StaffRecipientWriteView } from "./dto/index.js";
+import { RequireNotificationsAccess } from "../shared/notificationsAccess.js";
 
 export interface StaffRecipientUpsertResult {
   recipient?: StaffRecipientWriteView;
@@ -15,6 +16,7 @@ export class StaffRecipientUpsertScript extends BaseScript<
   StaffRecipientUpsertParams,
   StaffRecipientUpsertResult
 > {
+  @RequireNotificationsAccess("write")
   @Transactional()
   protected async execute(params: StaffRecipientUpsertParams) {
     for (const key of params.eventKeys) {

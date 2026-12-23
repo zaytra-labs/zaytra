@@ -23,7 +23,11 @@ export class AppHttpHostError extends Error {
 
 /** Finds a host HTTP error the App may have wrapped in its own error. */
 export function findAppHttpHostError(error: unknown, depth = 0): AppHttpHostError | null {
-  if (error instanceof AppHttpHostError) return error;
-  if (depth > 8 || !error || typeof error !== "object") return null;
+  if (error instanceof AppHttpHostError) {
+    return error;
+  }
+  if (depth > 8 || !error || typeof error !== "object") {
+    return null;
+  }
   return findAppHttpHostError((error as { cause?: unknown }).cause, depth + 1);
 }

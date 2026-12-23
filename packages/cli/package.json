@@ -76,6 +76,7 @@
     "@zaytra/admin-contract": "workspace:*",
     "@zaytra/cache": "workspace:*",
     "@zaytra/drizzle-query": "workspace:*",
+    "@zaytra/graphql-admin-foundation": "workspace:*",
     "@zaytra/service-build-tools": "0.0.1",
     "@zaytra/service-config": "0.0.1"
   }

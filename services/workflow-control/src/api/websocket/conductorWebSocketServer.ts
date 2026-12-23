@@ -6,7 +6,6 @@ export interface ConductorWebSocketServerOptions {
   readonly port: number;
   readonly handlers: ConductorWebSocketHandlers;
   readonly logLevel?: string;
-  readonly configure?: (app: FastifyInstance) => void;
   readonly ready?: () => boolean;
 }
 
@@ -24,7 +23,6 @@ export async function startConductorWebSocketServer(
   app.get("/readyz", async (_request, reply) =>
     reply.code(options.ready?.() === false ? 503 : 200).send({ ready: options.ready?.() ?? true }),
   );
-  options.configure?.(app);
   app.addHook("onClose", async () => api.close());
   await app.listen({ port: options.port, host: "0.0.0.0" });
   return app;

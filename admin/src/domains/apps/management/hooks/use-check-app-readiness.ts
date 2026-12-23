@@ -9,7 +9,7 @@ export function useCheckAppReadiness() {
   const toast = useToast();
   const permission = useProjectAuthorization("project.apps", "write");
   const [mutate, { loading }] = useMutation<{
-    appsMutation: { appInstallationCheckReadiness: ApiAppInstallationCheckReadinessPayload };
+    appInstallationCheckReadiness: ApiAppInstallationCheckReadinessPayload;
   }>(APP_CHECK_READINESS_MUTATION);
   const check = async (appInstallationId: string, capability: string | null = null) => {
     if (!permission.allowed) {
@@ -17,7 +17,7 @@ export function useCheckAppReadiness() {
     }
     try {
       const response = await mutate({ variables: { appInstallationId, capability } });
-      const payload = response.data?.appsMutation.appInstallationCheckReadiness;
+      const payload = response.data?.appInstallationCheckReadiness;
       if (!payload) {
         toast.warning("admin.apps.management.readiness.checkFailed");
         return;

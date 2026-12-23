@@ -2,13 +2,14 @@
 const config = {
   preset: "ts-jest/presets/default-esm",
   testEnvironment: "node",
-  roots: ["<rootDir>/src"],
+  reporters: ["default", "<rootDir>/../../scripts/test-results/jest.mjs"],
+  roots: ["<rootDir>/src", "<rootDir>/tests"],
   extensionsToTreatAsEsm: [".ts"],
   transform: {
     "^.+\\.ts$": [
       "ts-jest",
       {
-        tsconfig: "tsconfig.json",
+        tsconfig: "tsconfig.test.json",
         useESM: true,
       },
     ],

@@ -8,7 +8,7 @@ import { Kernel } from "../../kernel/Kernel.js";
 
 declare module "fastify" {
   interface FastifyRequest {
-    project: ContextProject;
+    project?: ContextProject;
     user: ContextUser;
     adminContext?: AdminContextClaims;
   }
@@ -17,5 +17,6 @@ declare module "fastify" {
 export function buildAdminContextMiddleware() {
   return buildMiddleware(Kernel.getInstance().getServices().broker, {
     serviceName: "AUDIT",
+    requireProject: false,
   });
 }

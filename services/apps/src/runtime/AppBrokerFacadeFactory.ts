@@ -1,3 +1,4 @@
+import { deliverProtectedNotification, isProtectedNotification } from "./ProtectedNotification.js";
 import { KernelError } from "@zaytra/service-runtime";
 import { serviceHasRole } from "@zaytra/service-config";
 import { platformEventOwner } from "@zaytra/event-contracts/platform";
@@ -21,7 +22,7 @@ import type {
   BrokerWorkflowStartOptions,
   ServiceBroker,
 } from "@zaytra/service-runtime";
-import { AppContextRunner } from "./AppContextRunner.js";
+import { AppContextRunner, appWorkflowAuthority } from "./AppContextRunner.js";
 import type { PlatformAppInstallationContextProvider } from "./AppInstallationContextProvider.js";
 import { assertAppOutboundContractAllowed } from "./AppManifestContracts.js";
 import { appWorkflowInstanceName } from "./app-discovery.js";
@@ -160,18 +161,12 @@ export class AppBrokerFacadeFactory {
         }),
         input: params,
       });
-      const workflowContext: BrokerWorkflowStartOptions["workflowContext"] =
-        context.actor?.type === "USER" && context.actor.id
-          ? {
-              authorization: {
-                kind: "admin",
-                subject: context.actor.id,
-                organizationId: context.organizationId,
-                projectId: context.projectId,
-              },
-            }
-          : { service: { organizationId: context.organizationId, projectId: context.projectId } };
-      const { adminContext: _ignored, ...startOptions } = options ?? {};
+      const {
+        adminContext: _ignored,
+        workflowContext: _untrusted,
+        scheduledFor: _schedule,
+        ...startOptions
+      } = (options ?? {}) as BrokerWorkflowStartOptions;
       const scope = `apps:${context.installationId}:${qualifiedName}`;
       return {
         qualifiedName,
@@ -180,7 +175,7 @@ export class AppBrokerFacadeFactory {
         options: {
           ...startOptions,
           ...(startOptions.workflowId ? { workflowId: `${scope}:${startOptions.workflowId}` } : {}),
-          workflowContext,
+          ...appWorkflowAuthority(context),
         } satisfies BrokerWorkflowStartOptions,
       };
     };
@@ -209,7 +204,20 @@ export class AppBrokerFacadeFactory {
                 `App action "${qualifiedName}" received context for "${context.app.appCode}"`,
               );
             }
-            return input.contextRunner.run(context.app, () => handler(params, context));
+            const app = context.app;
+            if (isProtectedNotification(params)) {
+              if (
+                !input.manifest.capabilities.some(
+                  (c) => c.key === "notifications" && c.operations.deliver === action,
+                )
+              ) {
+                throw new Error("Protected notification must target the delivery action");
+              }
+              return deliverProtectedNotification(input.broker, app, params, (delivery) =>
+                input.contextRunner.run(app, () => handler(delivery as TParams, context)),
+              );
+            }
+            return input.contextRunner.run(app, () => handler(params, context));
           },
           metadata,
         );

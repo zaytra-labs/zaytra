@@ -95,7 +95,8 @@ export class BucketRepository {
     return result[0] ?? null;
   }
 
-  async create(projectId: string, data: CreateBucketInput): Promise<Bucket> {
+  /** Returns null when the globally unique name is taken. */
+  async create(projectId: string | null, data: CreateBucketInput): Promise<Bucket | null> {
     const id = data.id ?? crypto.randomUUID();
 
     const newBucket: NewBucket = {
@@ -108,9 +109,13 @@ export class BucketRepository {
       endpointUrl: data.endpointUrl ?? null,
     };
 
-    const result = await this.connection.insert(buckets).values(newBucket).returning();
+    const result = await this.connection
+      .insert(buckets)
+      .values(newBucket)
+      .onConflictDoNothing({ target: buckets.bucketName })
+      .returning();
 
-    return result[0];
+    return result[0] ?? null;
   }
 
   /**
@@ -146,12 +151,18 @@ export class BucketRepository {
     return bucket;
   }
 
-  async ensurePrivate(projectId: string, bucketName: string): Promise<Bucket> {
+  async ensureSystem(bucketName: string, region: string, endpointUrl: string): Promise<Bucket> {
     return this.txManager.run(async () => {
       await this.connection.execute(
         sql`SELECT pg_advisory_xact_lock(hashtextextended(${`media-bucket:${bucketName}`},0))`,
       );
-      return (await this.findByBucketName(bucketName)) ?? this.create(projectId, { bucketName });
+      const bucket =
+        (await this.findByBucketName(bucketName)) ??
+        (await this.create(null, { bucketName, region, endpointUrl }));
+      if (!bucket) {
+        throw new Error(`System bucket name belongs to an inactive bucket: ${bucketName}`);
+      }
+      return bucket;
     });
   }
 }

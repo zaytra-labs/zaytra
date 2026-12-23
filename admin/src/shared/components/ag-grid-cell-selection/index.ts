@@ -20,7 +20,7 @@ export { useCellSelection } from "./use-cell-selection";
 export { SelectableCell } from "./selectable-cell";
 
 // Styles
-export { useSelectionStyles, SELECTING_BODY_CLASS } from "./styles";
+export { selectionStyles, SELECTING_BODY_CLASS } from "./styles";
 
 // Store (for advanced usage)
 export { createCellSelectionStore } from "./use-cell-selection-store";

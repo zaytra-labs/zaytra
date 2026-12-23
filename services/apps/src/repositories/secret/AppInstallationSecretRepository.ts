@@ -54,13 +54,14 @@ export class AppInstallationSecretRepository extends BaseRepository {
    * Idempotent: revoking an absent or already revoked name changes nothing. The row stays as a
    * tombstone without ciphertext, recording that the name existed.
    */
-  async revoke(installationId: string, appCode: string, name: string): Promise<void> {
-    await this.connection.execute(sql`
+  async revoke(installationId: string, appCode: string, name: string): Promise<boolean> {
+    const result = await this.connection.execute(sql`
       UPDATE apps.app_installation_secrets s SET revoked_at = now(), ciphertext = '', version = s.version + 1, updated_at = now()
       FROM apps.app_installations i
       WHERE i.id = s.installation_id AND i.app_code = ${appCode} AND s.installation_id = ${installationId}::uuid
-        AND s.name = ${name} AND s.revoked_at IS NULL
+        AND s.name = ${name} AND s.revoked_at IS NULL RETURNING s.installation_id
     `);
+    return result.rows.length === 1;
   }
 
   async resolve(
@@ -95,8 +96,9 @@ export class AppInstallationSecretRepository extends BaseRepository {
       .from(appInstallations)
       .where(and(eq(appInstallations.id, installationId), eq(appInstallations.appCode, appCode)))
       .limit(1);
-    if (!installation || installation.status === "UNINSTALLED")
+    if (!installation || installation.status === "UNINSTALLED") {
       throw new Error("APP_EXECUTION_CONTEXT_REQUIRED");
+    }
     const versions = await this.connection
       .select({ name: appInstallationSecrets.name, version: appInstallationSecrets.version })
       .from(appInstallationSecrets)
@@ -122,6 +124,33 @@ export class AppInstallationSecretRepository extends BaseRepository {
       )
       .orderBy(asc(appInstallationSecrets.name));
     return Object.freeze(rows.map((row) => row.name));
+  }
+
+  /**
+   * Ends the credentials of every installation of a withdrawn App. Names stay as tombstones, so the
+   * result remains reviewable. A repeat finds nothing to revoke.
+   */
+  async revokeApp(appCode: string): Promise<number> {
+    await this.connection.execute(sql`
+      DELETE FROM apps.app_staged_secrets s USING apps.app_installations i
+      WHERE i.id = s.installation_id AND i.app_code = ${appCode}
+    `);
+    await this.connection.execute(
+      sql`DELETE FROM apps.app_secret_ingress WHERE app_code = ${appCode}`,
+    );
+    const tokens = await this.connection.execute(sql`
+      UPDATE apps.app_installation_receiver_tokens t SET status = 'REVOKED', retire_at = NULL
+      FROM apps.app_installations i
+      WHERE i.id = t.installation_id AND i.app_code = ${appCode}
+        AND t.status IN ('ACTIVE', 'RETIRING') RETURNING t.id
+    `);
+    const secrets = await this.connection.execute(sql`
+      UPDATE apps.app_installation_secrets s SET revoked_at = now(), ciphertext = '', version = s.version + 1, updated_at = now()
+      FROM apps.app_installations i
+      WHERE i.id = s.installation_id AND i.app_code = ${appCode} AND s.revoked_at IS NULL
+      RETURNING s.id
+    `);
+    return tokens.rows.length + secrets.rows.length;
   }
 
   async deleteAll(installationId: string): Promise<void> {

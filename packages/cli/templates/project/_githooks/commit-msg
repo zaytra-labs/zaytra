@@ -1,0 +1,10 @@
+#!/bin/sh
+# An implementation changes with its spec, or the commit message records why the spec stays as it is
+# (specs/AGENTS.md, "Workflow and checks"). Do not skip with --no-verify.
+set -e
+zaytra="./node_modules/.bin/zaytra"
+if [ ! -x "$zaytra" ]; then
+  echo "zaytra is not installed; install the dependencies before committing" >&2
+  exit 1
+fi
+"$zaytra" specs check-changes --staged --message "$1" ${ZAYTRA_TEST_RESULTS:+--results "$ZAYTRA_TEST_RESULTS"}

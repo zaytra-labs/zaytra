@@ -1,40 +1,33 @@
-import { ApolloMutation, ZodResolver } from "@zaytra/graphql-resolver";
+import { ZodResolver } from "@zaytra/graphql-resolver";
 import {
   NotificationChannelSetEnabledScript,
   NotificationDefinitionSetEnabledScript,
-  NotificationPreviewScript,
   NotificationSendTestScript,
   NotificationTemplateUpdateScript,
   StaffRecipientDeleteScript,
   StaffRecipientUpsertScript,
 } from "../../scripts/index.js";
-import {
-  NotificationPreviewInputSchema,
-  NotificationTestMessageInputSchema,
-} from "../../api/graphql-admin/generated/schemas.js";
+import { NotificationTestMessageInputSchema } from "../../api/graphql-admin/generated/schemas.js";
 import type {
   NotificationChannelSettingInput,
   NotificationDefinitionOperationInput,
   NotificationTemplateUpdateInput,
   StaffNotificationRecipientInput,
-  NotificationsMutationNotificationConfigurationUpdateArgs,
-  NotificationsMutationNotificationPreviewArgs,
-  NotificationsMutationNotificationSendTestArgs,
+  MutationNotificationConfigurationUpdateArgs,
+  MutationNotificationSendTestArgs,
 } from "../../api/graphql-admin/generated/types.js";
+import { notificationsAccessErrors } from "../../scripts/shared/notificationsAccess.js";
 import { optional, toDefinitionKey, toDomainChannel } from "./mappers.js";
 import { NotificationsType } from "./NotificationsType.js";
 
-@ApolloMutation
-export class MutationResolver extends NotificationsType<Record<string, never>> {
-  notificationsMutation() {
-    return this.resolvers.notificationsMutation({});
-  }
-}
-
 export class NotificationsMutationResolver extends NotificationsType<Record<string, never>> {
-  async notificationConfigurationUpdate(
-    args: NotificationsMutationNotificationConfigurationUpdateArgs,
-  ) {
+  async notificationConfigurationUpdate(args: MutationNotificationConfigurationUpdateArgs) {
+    // Every settings script checks access itself. Checking once here answers a denied request with
+    // a single FORBIDDEN error instead of one per operation.
+    const denied = await notificationsAccessErrors(this.authProvider, this.$ctx, "write");
+    if (denied) {
+      return { operationResults: [], userErrors: denied };
+    }
     const operationResults = [];
 
     for (const [index, input] of (args.operations.definitions ?? []).entries()) {
@@ -202,22 +195,6 @@ export class NotificationsMutationResolver extends NotificationsType<Record<stri
     };
   }
 
-  @ZodResolver(NotificationPreviewInputSchema())
-  async notificationPreview(args: NotificationsMutationNotificationPreviewArgs) {
-    const result = await this.$ctx.kernel.runScript(NotificationPreviewScript, {
-      key: toDefinitionKey(args.input.key),
-      channel: toDomainChannel(args.input.channel),
-      locale: optional(args.input.locale),
-      subjectTemplate: optional(args.input.subjectTemplate),
-      bodyTemplate: optional(args.input.bodyTemplate),
-      plainTextTemplate: optional(args.input.plainTextTemplate),
-    });
-    return {
-      preview: result.preview ?? null,
-      userErrors: result.userErrors,
-    };
-  }
-
   async upsertStaffRecipient(args: { input: StaffNotificationRecipientInput & { id?: string } }) {
     const result = await this.$ctx.kernel.runScript(StaffRecipientUpsertScript, {
       id: optional(args.input.id),
@@ -246,7 +223,7 @@ export class NotificationsMutationResolver extends NotificationsType<Record<stri
   }
 
   @ZodResolver(NotificationTestMessageInputSchema())
-  async notificationSendTest(args: NotificationsMutationNotificationSendTestArgs) {
+  async notificationSendTest(args: MutationNotificationSendTestArgs) {
     const result = await this.$ctx.kernel.runScript(NotificationSendTestScript, {
       channel: toDomainChannel(args.input.channel),
       key: toDefinitionKey(args.input.key),

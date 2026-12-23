@@ -1,219 +1,196 @@
-import { getCache, iamTags } from "@zaytra/cache";
-import { permissionsQuery } from "../../../cache/queries.js";
-import { Actions, listResources, type Action, type ResourceName } from "@zaytra/rbac";
+import { getCache, iamTags, uncached } from "@zaytra/cache";
 import { decodeGlobalIdByType, GlobalIdEntity } from "@zaytra/graphql-global-id";
-import { Util } from "casbin";
-import type {
-  AdminPermission,
-  ContextProject,
-  ResolvedAdminAccessContext,
+import { snapshotRbacCatalog } from "@zaytra/rbac";
+import {
+  parseResolvedAdminAccessContext,
+  type ResolvedAdminAccessContext,
 } from "@zaytra/request-context";
-import type { Domain } from "../../../casbin/CasbinService.js";
+import { z } from "zod";
+import { admission } from "../../../repositories/lifecycle/admission.js";
+import { AuthorizationPolicy } from "../../../authorization/AuthorizationPolicy.js";
 import type { Kernel } from "../../../kernel/Kernel.js";
 
 export interface AdminContextResolveInput {
   readonly accessToken: string;
   readonly organizationId?: string;
+  readonly projectId?: string;
   readonly projectName?: string;
 }
 
-interface ProjectLookupResult {
-  readonly project: ContextProject | null;
-  readonly userErrors: readonly {
-    readonly code: string;
-    readonly message: string;
-  }[];
+export class AdminIdentityError extends Error {
+  constructor(
+    readonly code:
+      "TOKEN_EXPIRED" | "SESSION_INVALID" | "GRANT_REVOKED" | "TOKEN_INVALID" | "AUTH_UNAVAILABLE",
+  ) {
+    super(code);
+  }
 }
 
-const IMPLIED_ACTIONS = {
-  read: ["read"],
-  write: ["read", "write"],
-  admin: ["read", "write", "admin"],
-} as const satisfies Readonly<Record<Action, readonly Action[]>>;
+export class TenantSuspended extends Error {
+  constructor() {
+    super("TENANT_SUSPENDED");
+  }
+}
 
 export class AdminContextResolver {
   constructor(private readonly kernel: Kernel) {}
 
-  async resolve(input: AdminContextResolveInput): Promise<ResolvedAdminAccessContext | null> {
-    const parsed = await this.kernel.repository.user.parseJwt(input.accessToken);
-    if (!parsed.success || !parsed.payload) return null;
-    const [validated, resolvedProject] = await Promise.all([
-      this.kernel.repository.user.validateVerifiedJwt(parsed.payload),
-      input.projectName
-        ? this.kernel
-            .getServices()
-            .broker.call<ProjectLookupResult, { readonly name: string }>(
-              "project.getCurrentProject",
-              {
-                name: input.projectName,
-              },
-            )
-        : Promise.resolve(null),
-    ]);
-    if (!validated) {
-      return null;
+  async resolve(
+    input: AdminContextResolveInput,
+    catalog = snapshotRbacCatalog(),
+  ): Promise<ResolvedAdminAccessContext | null> {
+    const repository = this.kernel.repository;
+    const token = await this.kernel.applicationTokenValidation.validateAdminAccessToken(
+      input.accessToken,
+    );
+    if (token.status === "unavailable") {
+      throw new AdminIdentityError("AUTH_UNAVAILABLE");
+    }
+    if (token.status === "invalid") {
+      switch (token.reasonCategory) {
+        case "expired":
+          throw new AdminIdentityError("TOKEN_EXPIRED");
+        case "user_inactive":
+        case "session_inactive":
+          throw new AdminIdentityError("SESSION_INVALID");
+        case "token_family_revoked":
+        case "client_inactive":
+        case "application_inactive":
+          throw new AdminIdentityError("GRANT_REVOKED");
+        default:
+          throw new AdminIdentityError("TOKEN_INVALID");
+      }
     }
 
-    const user = Object.freeze({
-      id: validated.user.id,
-      name: validated.user.name,
-      email: validated.user.email,
+    // Keep dependency information in the envelope, but never let a version lease prove access.
+    uncached("live-authorization");
+    const cache = getCache();
+    const grant = Object.freeze({
+      id: token.tokenFamilyId,
+      scopes: token.scopes,
+      expiresAt: token.expiresAt.getTime(),
+      expirySource: token.expirySource,
     });
-    const isSiteAdmin = validated.user.admin;
-
-    if (!input.projectName && !input.organizationId) {
-      return Object.freeze({
+    cache.expireAt(Math.min(grant.expiresAt, Date.now() + 30_000));
+    const [profile, candidate] = await Promise.all([
+      repository.user.findById(token.userId, { cache: "no-store" }),
+      input.projectName ? repository.project.findContextProject(input.projectName) : null,
+      cache.depend(iamTags.realm(token.realm.id)),
+      cache.depend(iamTags.client(token.clientId)),
+      cache.depend(iamTags.grant(token.tokenFamilyId)),
+      cache.depend(iamTags.session(token.sessionId)),
+      ...(token.consentId ? [cache.depend(iamTags.consent(token.consentId))] : []),
+    ]);
+    if (!profile || profile.id !== token.userId) {
+      throw new AdminIdentityError("SESSION_INVALID");
+    }
+    const user = { id: profile.id, name: profile.name, email: profile.email };
+    const sessionId = token.sessionId;
+    let projectId: string | undefined;
+    if (input.projectId !== undefined) {
+      try {
+        projectId = z
+          .uuid()
+          .parse(decodeGlobalIdByType(input.projectId, GlobalIdEntity.Project))
+          .toLowerCase();
+        if (!input.projectName || (candidate && candidate.id !== projectId)) {
+          return null;
+        }
+      } catch {
+        return null;
+      }
+    }
+    if (input.projectName === undefined && input.organizationId === undefined) {
+      return parseResolvedAdminAccessContext({
         user,
-        sessionId: validated.sessionId,
+        sessionId,
+        grant,
         organizationId: null,
         project: null,
-        permissions: Object.freeze([]),
-        isSiteAdmin,
+        permissions: [],
         isOrganizationOwner: false,
       });
     }
 
     let organizationId: string | undefined;
-    if (input.organizationId) {
+    if (input.organizationId !== undefined) {
       try {
-        organizationId = decodeGlobalIdByType(input.organizationId, GlobalIdEntity.Organization);
+        organizationId = z
+          .uuid()
+          .parse(decodeGlobalIdByType(input.organizationId, GlobalIdEntity.Organization))
+          .toLowerCase();
       } catch {
         return null;
       }
     }
-
-    let project: ContextProject | null = null;
-    if (input.projectName) {
-      project = resolvedProject?.project ?? null;
-      if (!project || (organizationId !== undefined && organizationId !== project.organizationId)) {
-        return null;
+    // Distinguish suspension only for an existing member of the exact target.
+    // Never use this diagnostic query as a grant or return a stale context.
+    const unavailable = async () => {
+      if (
+        (await admission(repository.txManager.getConnection(), {
+          subject: user.id,
+          organizationId,
+          projectName: input.projectName,
+          projectId,
+        })) === "suspended"
+      ) {
+        throw new TenantSuspended();
       }
-      organizationId = project.organizationId;
+      return null;
+    };
+    if (
+      input.projectName !== undefined &&
+      (!candidate || (organizationId && candidate.organizationId !== organizationId))
+    ) {
+      return unavailable();
     }
+    organizationId ??= candidate?.organizationId;
     if (!organizationId) {
       return null;
     }
 
-    await getCache().depend(iamTags.org(organizationId));
-    if (!(await this.kernel.repository.organization.findById(organizationId))) return null;
-
-    const [member, resolvedPermissions] = await Promise.all([
-      isSiteAdmin
-        ? Promise.resolve(null)
-        : this.kernel.repository.organization.findMember(organizationId, validated.user.id),
-      isSiteAdmin
-        ? Promise.resolve(Object.freeze<AdminPermission[]>([]))
-        : project
-          ? this.resolvePermissions(organizationId, project.id, validated.user.id)
-          : this.resolveRolePermissions(
-              organizationId,
-              validated.user.id,
-              "org",
-              resourcesFor("org"),
-            ),
-    ]);
-    if (!isSiteAdmin && !member) {
+    const result = await repository.authorization.readForContext({
+      organizationId,
+      userId: user.id,
+      ...(candidate ? { project: { id: candidate.id, name: input.projectName! } } : {}),
+    });
+    if (result.kind !== "ready" || result.snapshot.organizationId !== organizationId) {
+      return unavailable();
+    }
+    const policy = new AuthorizationPolicy(result.snapshot, catalog);
+    const subject = policy.subject(user.id);
+    if (!subject?.membership) {
       return null;
     }
-
-    const isOrganizationOwner = member?.isOwner ?? false;
-    const permissions =
-      isSiteAdmin || isOrganizationOwner
-        ? Object.freeze<AdminPermission[]>([])
-        : resolvedPermissions;
-
-    return Object.freeze({
+    const selected = result.snapshot.projects.find(
+      (row) =>
+        row.id === candidate?.id &&
+        row.name === input.projectName &&
+        row.organizationId === organizationId,
+    );
+    if (candidate && !selected) {
+      return null;
+    }
+    const project = selected
+      ? {
+          id: selected.id,
+          organizationId: selected.organizationId,
+          name: selected.name,
+          displayName: selected.displayName,
+        }
+      : null;
+    const isOrganizationOwner = subject.membership?.isOwner ?? false;
+    const permissions = isOrganizationOwner
+      ? []
+      : await policy.permissionsFor(user.id, project?.id);
+    return parseResolvedAdminAccessContext({
       user,
-      sessionId: validated.sessionId,
+      sessionId,
+      grant,
       organizationId,
-      project: project ? Object.freeze({ ...project }) : null,
+      project,
       permissions,
-      isSiteAdmin,
       isOrganizationOwner,
     });
   }
-
-  private async resolvePermissions(
-    organizationId: string,
-    projectId: string,
-    userId: string,
-  ): Promise<readonly AdminPermission[]> {
-    const projectDomain = `project:${projectId}` as const;
-    const [organizationPermissions, projectPermissions] = await Promise.all([
-      this.resolveRolePermissions(organizationId, userId, "org", resourcesFor("org")),
-      this.resolveRolePermissions(organizationId, userId, projectDomain, resourcesFor("project")),
-    ]);
-
-    return Object.freeze([...organizationPermissions, ...projectPermissions]);
-  }
-
-  private async resolveRolePermissions(
-    organizationId: string,
-    userId: string,
-    domain: AdminPermission["domain"],
-    resources: readonly ResourceName[],
-  ): Promise<readonly AdminPermission[]> {
-    return getCache().get(permissionsQuery, { organizationId, userId, domain }, async () => {
-      const role = await this.kernel.repository.organization.findAssignedRole(
-        organizationId,
-        userId,
-        domain,
-      );
-      if (!role || role.domain !== domain) {
-        return Object.freeze([]);
-      }
-
-      const policies = await this.kernel.repository.casbin.getPoliciesForRoleInDomain(
-        organizationId,
-        role.name,
-        domain as Domain,
-      );
-      const permissionKeys = new Set<string>();
-
-      for (const [, , resourcePattern, grantedAction] of policies) {
-        if (!isAction(grantedAction)) {
-          continue;
-        }
-
-        for (const resource of resources) {
-          if (!Util.keyMatchFunc(resource, resourcePattern)) {
-            continue;
-          }
-
-          for (const action of IMPLIED_ACTIONS[grantedAction]) {
-            permissionKeys.add(permissionKey(resource, action));
-          }
-        }
-      }
-
-      const permissions = resources.flatMap((resource) =>
-        Actions.flatMap((action) =>
-          permissionKeys.has(permissionKey(resource, action))
-            ? [
-                Object.freeze({
-                  domain,
-                  resource,
-                  action,
-                }),
-              ]
-            : [],
-        ),
-      );
-
-      return Object.freeze(permissions);
-    });
-  }
-}
-
-function isAction(value: string): value is Action {
-  return (Actions as readonly string[]).includes(value);
-}
-
-function permissionKey(resource: ResourceName, action: Action): string {
-  return `${resource}\u0000${action}`;
-}
-
-function resourcesFor(domain: "org" | "project"): readonly ResourceName[] {
-  const domains = domain === "org" ? (["org", "project"] as const) : (["project"] as const);
-  return domains.flatMap((kind) => listResources(kind).map(([name]) => name as ResourceName));
 }

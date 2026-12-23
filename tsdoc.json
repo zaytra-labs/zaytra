@@ -1,0 +1,9 @@
+{
+  "$schema": "https://developer.microsoft.com/json-schemas/tsdoc/v0/tsdoc.schema.json",
+  "tagDefinitions": [
+    { "tagName": "@e2e", "syntaxKind": "block", "allowMultiple": true },
+    { "tagName": "@e2eScope", "syntaxKind": "block" },
+    { "tagName": "@e2eIgnore", "syntaxKind": "block" }
+  ],
+  "supportForTags": { "@e2e": true, "@e2eScope": true, "@e2eIgnore": true }
+}

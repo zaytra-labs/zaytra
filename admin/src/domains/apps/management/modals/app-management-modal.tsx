@@ -1,30 +1,27 @@
+/**
+ * @e2eScope Apps
+ * @e2e UI-aplc — Install, suspend, resume and uninstall an app
+ */
 "use client";
 
 import { AppReadinessTag } from "../components/app-readiness";
 import { AppStatusTag } from "../components/app-status-tag";
 import { useCheckAppReadiness } from "../hooks/use-check-app-readiness";
 import { useMemo, useState } from "react";
-import {
-  Avatar,
-  Badge,
-  Button,
-  Collapse,
-  Flex,
-  Tag,
-  Timeline,
-  Tooltip,
-  Typography,
-  theme,
-} from "antd";
-import { createStyles } from "antd-style";
+import { LuChevronDown } from "react-icons/lu";
+import { Timeline } from "@/ui-kit/timeline";
 import {
   LuActivity,
   LuCircleCheck,
+  LuCircleMinus,
+  LuDownload,
   LuChevronLeft,
   LuChevronRight,
   LuCodeXml,
   LuExternalLink,
+  LuRefreshCw,
   LuShieldCheck,
+  LuTrash2,
 } from "react-icons/lu";
 import {
   AppInstallationStatus,
@@ -34,18 +31,32 @@ import {
 import { EntityDetailModalShell, useModalStackContext } from "@/layouts/modals";
 import { AuditTimeline, EntityAuditMetadata } from "@/domains/audit";
 import { usePathParams } from "@/registry";
-import { Section } from "zaytra/admin";
-import { useToast } from "zaytra/admin";
+import {
+  Collapsible,
+  CollapsibleContent,
+  CollapsibleTrigger,
+  Section,
+  Text,
+  Button,
+  Paragraph,
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
+  Badge,
+  useToast,
+  useConfirm,
+  DangerZone,
+  EmptyState,
+  Avatar,
+  AvatarImage,
+  cn,
+} from "zaytra/admin";
 import { createExtensionPath } from "../../runtime/extension-route";
 import type { ManagementAppListItem } from "../graphql/operation-types";
 import { useAppLifecycleActions, useAppsManagement, useInstallApp } from "../hooks";
 import type { AppManagementModalPayload } from "../modals";
 import { FormattedMessage, useIntl } from "react-intl";
 import type { IntlShape } from "react-intl";
-import { useConfirm } from "zaytra/admin";
-import { DangerZone } from "zaytra/admin";
-import { EmptyState } from "zaytra/admin";
-import { FormRow } from "zaytra/admin";
 
 const PENDING_STATUSES = new Set<AppInstallationStatus>([
   AppInstallationStatus.Installing,
@@ -58,180 +69,44 @@ const PENDING_STATUSES = new Set<AppInstallationStatus>([
 
 const PERMISSIONS_PAGE_SIZE = 5;
 
-const useStyles = createStyles(({ token }) => ({
-  content: {
-    display: "flex",
-    flexDirection: "column",
-    flexShrink: 0,
-    gap: token.margin,
-  },
-  summary: {
-    display: "flex",
-    alignItems: "center",
-    gap: token.margin,
-  },
-  avatar: {
-    flex: "0 0 auto",
-    borderRadius: token.borderRadiusLG,
-  },
-  summaryCopy: {
-    display: "flex",
-    flex: 1,
-    flexDirection: "column",
-    minWidth: 0,
-  },
-  appName: {
-    fontSize: token.fontSizeLG,
-    lineHeight: token.lineHeightLG,
-  },
-  meta: {
-    fontSize: token.fontSizeSM,
-  },
-  description: {
-    margin: `${token.marginXS}px 0 0 !important`,
-    color: token.colorTextSecondary,
-  },
-  rows: {
-    display: "flex",
-    flexDirection: "column",
-    gap: token.marginSM,
-  },
-  permissionHeader: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: token.marginXS,
-  },
-  permissionList: {
-    border: `1px solid ${token.colorBorderSecondary}`,
-    borderRadius: token.borderRadiusLG,
-    overflow: "hidden",
-  },
-  permissionListPaged: {
-    minHeight: PERMISSIONS_PAGE_SIZE * (token.controlHeightSM + token.paddingXS * 2),
-  },
-  permissionRow: {
-    display: "flex",
-    alignItems: "center",
-    gap: token.marginXS,
-    boxSizing: "border-box",
-    height: token.controlHeightSM + token.paddingXS * 2,
-    paddingInline: token.paddingSM,
-    "& + &": {
-      borderTop: `1px solid ${token.colorBorderSecondary}`,
-    },
-  },
-  permissionIcon: {
-    flex: "0 0 auto",
-    width: 16,
-    height: 16,
-    color: token.colorPrimary,
-  },
-  permissionScope: {
-    flex: 1,
-    minWidth: 0,
-    fontSize: token.fontSizeSM,
-  },
-  permissionTag: {
-    marginInlineEnd: 0,
-  },
-  accessRow: {
-    display: "flex",
-    alignItems: "flex-start",
-    gap: token.marginSM,
-    padding: `${token.paddingSM}px ${token.padding}px`,
-    borderRadius: token.borderRadiusLG,
-    background: token.colorFillQuaternary,
-  },
-  accessIcon: {
-    flex: "0 0 auto",
-    width: 18,
-    height: 18,
-    marginTop: 1,
-    color: token.colorPrimary,
-  },
-  accessCopy: {
-    display: "flex",
-    flex: 1,
-    flexDirection: "column",
-    minWidth: 0,
-  },
-  accessName: {
-    fontSize: token.fontSizeSM,
-  },
-  accessDescription: {
-    color: token.colorTextSecondary,
-    fontSize: token.fontSizeSM,
-  },
-  surface: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: token.marginSM,
-    padding: `${token.paddingSM}px ${token.padding}px`,
-    border: `1px solid ${token.colorBorderSecondary}`,
-    borderRadius: token.borderRadiusLG,
-  },
-  surfaceName: {
-    display: "flex",
-    alignItems: "center",
-    gap: token.marginXS,
-  },
-  timeline: {
-    marginTop: token.marginXS,
-    "& .ant-timeline-item-section": {
-      minWidth: 0,
-    },
-    "& .ant-timeline-item-content": {
-      width: "100%",
-      minWidth: 0,
-    },
-  },
-  timelineEntry: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr) auto",
-    alignItems: "start",
-    gap: token.margin,
-    width: "100%",
-    minWidth: 0,
-    "@media (max-width: 700px)": {
-      gridTemplateColumns: "minmax(0, 1fr)",
-    },
-  },
-  timelineCopy: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-start",
-    minWidth: 0,
-  },
-  timelineMeta: {
-    alignItems: "flex-end",
-    "@media (max-width: 700px)": {
-      alignItems: "flex-start",
-    },
-  },
-  timelineStatus: {
-    marginInlineEnd: 0,
-  },
-  timelineDate: {
-    fontSize: token.fontSizeSM,
-    whiteSpace: "nowrap",
-  },
-  controlRow: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: token.marginLG,
-  },
-  controlCopy: {
-    display: "flex",
-    flexDirection: "column",
-    minWidth: 0,
-  },
-}));
+const styles = {
+  content: "flex flex-col shrink-0 gap-6",
+  summary: "flex items-center gap-4",
+  avatar: "flex-none rounded-lg",
+  summaryCopy: "flex flex-1 flex-col min-w-0",
+  appName: "text-base leading-[1.5]",
+  meta: "text-xs",
+  description: "m-0 mt-2 text-muted-foreground",
+  rows: "flex flex-col gap-3",
+  permissionHeader: "flex items-center justify-between gap-2",
+  permissionList: "border border-border rounded-lg overflow-hidden",
+  permissionListPaged: "min-h-50",
+  permissionRow:
+    "flex items-center gap-2 box-border h-10 px-3 [&_+_&]:border-t [&_+_&]:border-t-border",
+  permissionIcon: "flex-none size-4 text-muted-foreground",
+  permissionScope: "flex-1 min-w-0 font-mono text-xs",
+  permissionTag: "me-0",
+  accessRow: "flex items-start gap-3 py-3 px-4 rounded-lg bg-muted",
+  accessIcon: "flex-none size-4.5 mt-px",
+  accessCopy: "flex flex-1 flex-col min-w-0",
+  accessName: "text-xs",
+  accessDescription: "text-muted-foreground text-xs",
+  surface: "flex items-center justify-between gap-3 py-3 px-4 border border-border rounded-lg",
+  surfaceName: "flex items-center gap-2",
+  timeline: "mt-2",
+  timelineEntry:
+    "grid grid-cols-[minmax(0,_1fr)_auto] items-start gap-4 w-full min-w-0 max-[701px]:grid-cols-[minmax(0,_1fr)]",
+  timelineCopy: "flex flex-col items-start min-w-0",
+  timelineMeta: "items-end max-[701px]:items-start",
+  timelineStatus: "me-0",
+  timelineDate: "text-xs whitespace-nowrap",
+  controlRow: "flex items-center justify-between gap-6",
+  controlCopy: "flex flex-col min-w-0",
+};
 
 const formatLabel = (value: string) =>
   value
+    .replace(/([a-z])([A-Z])/g, "$1 $2")
     .toLowerCase()
     .replaceAll("_", " ")
     .replaceAll(".", " · ")
@@ -239,20 +114,20 @@ const formatLabel = (value: string) =>
 
 const formatDate = (intl: IntlShape, value?: string | null) =>
   value
-    ? new Intl.DateTimeFormat(undefined, {
+    ? new Intl.DateTimeFormat(intl.locale, {
         dateStyle: "medium",
         timeStyle: "short",
       }).format(new Date(value))
     : intl.formatMessage({ id: "admin.apps.management.appManagementModal.inProgress" });
 
-const getOperationColor = (status: AppLifecycleOperationStatus) => {
+const getOperationVariant = (status: AppLifecycleOperationStatus) => {
   if (status === AppLifecycleOperationStatus.Succeeded) {
-    return "green";
+    return "success" as const;
   }
   if (status === AppLifecycleOperationStatus.Failed) {
-    return "red";
+    return "error" as const;
   }
-  return "blue";
+  return "info" as const;
 };
 
 function AppSummary({
@@ -265,36 +140,33 @@ function AppSummary({
   onChecked: () => Promise<void>;
 }) {
   const check = useCheckAppReadiness();
-  const { styles } = useStyles();
   const version = app.installation?.installedVersion ?? app.version;
 
   return (
     <Section>
       <div className={styles.summary}>
-        <Avatar
-          className={styles.avatar}
-          shape="square"
-          size={40}
-          src={app.icon.url}
-          alt={app.icon.alt}
-        />
+        <Avatar className={cn("size-10 rounded-md", styles.avatar)}>
+          <AvatarImage src={app.icon.url} alt={app.icon.alt} />
+        </Avatar>
         <div className={styles.summaryCopy}>
-          <Typography.Text className={styles.appName} strong>
+          <Text strong className={styles.appName}>
             {app.displayName}
-          </Typography.Text>
-          <Flex align="center" wrap gap={8}>
-            <Typography.Text className={styles.meta} type="secondary">
+          </Text>
+          <div className="flex gap-2 items-center flex-wrap">
+            <Text tone="secondary" className={styles.meta}>
               <FormattedMessage id="admin.apps.management.appManagementModal.version" /> {version}
-            </Typography.Text>
+            </Text>
             <AppStatusTag app={app} />
-          </Flex>
+          </div>
         </div>
-        <Flex wrap gap={8}>
+        <div className="flex gap-2 flex-wrap">
           {app.installation?.status === AppInstallationStatus.Active ? (
             <Button
+              variant="outline"
+              size="sm"
+              type="button"
               disabled={!check.allowed}
               loading={check.loading}
-              size="small"
               onClick={async () => {
                 if (!app.installation) {
                   return;
@@ -307,21 +179,22 @@ function AppSummary({
             </Button>
           ) : null}
           {openHref ? (
-            <Button href={openHref} icon={<LuExternalLink aria-hidden />} size="small">
-              <FormattedMessage id="admin.apps.management.appManagementModal.open" />
+            <Button variant="outline" size="sm" asChild>
+              <a href={openHref}>
+                <LuExternalLink aria-hidden />
+                <FormattedMessage id="admin.apps.management.appManagementModal.open" />
+              </a>
             </Button>
           ) : null}
-        </Flex>
+        </div>
       </div>
-      <Typography.Paragraph className={styles.description}>{app.description}</Typography.Paragraph>
+      <Paragraph className={styles.description}>{app.description}</Paragraph>
     </Section>
   );
 }
 
 function PermissionList({ app }: { app: ManagementAppListItem }) {
   const adminIntl = useIntl();
-  const { styles, cx } = useStyles();
-  const { token } = theme.useToken();
   const [page, setPage] = useState(0);
   const { permissions } = app;
   if (permissions.length === 0) {
@@ -338,57 +211,62 @@ function PermissionList({ app }: { app: ManagementAppListItem }) {
   return (
     <>
       <div className={styles.permissionHeader}>
-        <Flex align="center" gap="small">
-          <Typography.Text strong>
+        <div className="flex gap-2 items-center">
+          <Text strong>
             {app.installed ? (
               <FormattedMessage id="admin.apps.management.appManagementModal.grantedPermissions" />
             ) : (
               <FormattedMessage id="admin.apps.management.appManagementModal.requestedPermissions" />
             )}
-          </Typography.Text>
-          <Badge count={permissions.length} showZero color={token.colorPrimary} />
-        </Flex>
+          </Text>
+          <Badge variant="secondary">{permissions.length}</Badge>
+        </div>
         {pageCount > 1 ? (
-          <Flex gap={4}>
+          <div className="flex gap-1">
             <Button
-              size="small"
-              type="text"
-              icon={<LuChevronLeft aria-hidden />}
+              variant="ghost"
+              size="icon-sm"
+              type="button"
               aria-label={adminIntl.formatMessage({
                 id: "admin.apps.management.appManagementModal.previousPage",
               })}
               disabled={currentPage === 0}
               onClick={() => setPage(currentPage - 1)}
-            />
+            >
+              <LuChevronLeft aria-hidden />
+            </Button>
             <Button
-              size="small"
-              type="text"
-              icon={<LuChevronRight aria-hidden />}
+              variant="ghost"
+              size="icon-sm"
+              type="button"
               aria-label={adminIntl.formatMessage({
                 id: "admin.apps.management.appManagementModal.nextPage",
               })}
               disabled={currentPage === pageCount - 1}
               onClick={() => setPage(currentPage + 1)}
-            />
-          </Flex>
+            >
+              <LuChevronRight aria-hidden />
+            </Button>
+          </div>
         ) : null}
       </div>
-      <div className={cx(styles.permissionList, pageCount > 1 && styles.permissionListPaged)}>
+      <div className={cn(styles.permissionList, pageCount > 1 && styles.permissionListPaged)}>
         {visiblePermissions.map(({ granted, scope }) => (
           <div className={styles.permissionRow} key={scope}>
             <LuShieldCheck aria-hidden className={styles.permissionIcon} />
-            <Typography.Text className={styles.permissionScope} ellipsis={{ tooltip: scope }}>
+            <Text truncate className={styles.permissionScope}>
               {scope}
-            </Typography.Text>
+            </Text>
             {app.installed && !granted ? (
-              <Tooltip
-                title={
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Badge variant="secondary" className={styles.permissionTag}>
+                    <FormattedMessage id="admin.apps.management.appManagementModal.notGranted" />
+                  </Badge>
+                </TooltipTrigger>
+                <TooltipContent>
                   <FormattedMessage id="admin.apps.management.appManagementModal.permissionRequestedButNotGranted" />
-                }
-              >
-                <Tag variant="outlined" className={styles.permissionTag}>
-                  <FormattedMessage id="admin.apps.management.appManagementModal.notGranted" />
-                </Tag>
+                </TooltipContent>
               </Tooltip>
             ) : null}
           </div>
@@ -400,10 +278,10 @@ function PermissionList({ app }: { app: ManagementAppListItem }) {
 
 function AccessAndCapabilities({ app }: { app: ManagementAppListItem }) {
   const adminIntl = useIntl();
-  const { styles } = useStyles();
 
   return (
     <Section
+      variant="plain"
       title={adminIntl.formatMessage({
         id: "admin.apps.management.appManagementModal.accessAndCapabilities",
       })}
@@ -415,64 +293,57 @@ function AccessAndCapabilities({ app }: { app: ManagementAppListItem }) {
         <PermissionList app={app} />
 
         {app.installation?.status === AppInstallationStatus.Active ? (
-          <Flex wrap gap={8}>
+          <div className="flex gap-2 flex-wrap">
             {app.installation.readiness
               .filter((item) => item.capability !== null)
               .map((item) => (
                 <AppReadinessTag key={item.capability} readiness={item} />
               ))}
-          </Flex>
+          </div>
         ) : null}
 
         {app.permissions.length === 0 ? (
           <EmptyState
             title={
-              <FormattedMessage id="admin.apps.management.appManagementModal.thisAppDoesNotRequestAdditionalPermissions" />
+              <span className={styles.surfaceName}>
+                <LuShieldCheck aria-hidden />
+                <FormattedMessage id="admin.apps.management.appManagementModal.thisAppDoesNotRequestAdditionalPermissions" />
+              </span>
             }
-            icon={<LuShieldCheck />}
           />
         ) : null}
 
-        <FormRow>
-          {[
-            {
-              label: adminIntl.formatMessage({
-                id: "admin.apps.management.appManagementModal.adminApi",
-              }),
-              enabled: app.graphql.admin,
-            },
-          ].map(({ label, enabled }) => (
-            <div className={styles.surface} key={label}>
-              <span className={styles.surfaceName}>
-                <LuCodeXml aria-hidden />
-                <Typography.Text strong>{label}</Typography.Text>
-              </span>
-              <Tag variant="outlined" color={enabled ? "green" : "default"}>
-                {enabled ? (
-                  <FormattedMessage id="admin.apps.management.appManagementModal.enabled" />
-                ) : (
-                  <FormattedMessage id="admin.apps.management.appManagementModal.disabled" />
-                )}
-              </Tag>
-            </div>
-          ))}
-        </FormRow>
+        <div className={styles.surface}>
+          <span className={styles.surfaceName}>
+            <LuCodeXml aria-hidden />
+            <Text strong>
+              <FormattedMessage id="admin.apps.management.appManagementModal.adminApi" />
+            </Text>
+          </span>
+          <Badge variant={app.graphql.admin ? "success" : "muted"}>
+            {app.graphql.admin ? (
+              <FormattedMessage id="admin.apps.management.appManagementModal.enabled" />
+            ) : (
+              <FormattedMessage id="admin.apps.management.appManagementModal.disabled" />
+            )}
+          </Badge>
+        </div>
 
         {app.capabilities.map((capability) => (
           <div className={styles.accessRow} key={capability.key}>
             <LuActivity aria-hidden className={styles.accessIcon} />
             <div className={styles.accessCopy}>
-              <Typography.Text className={styles.accessName} strong>
+              <Text strong className={styles.accessName}>
                 {formatLabel(capability.key)}
-              </Typography.Text>
-              <Typography.Text className={styles.accessDescription}>
+              </Text>
+              <Text className={styles.accessDescription}>
                 {capability.operations.map(({ name }) => formatLabel(name)).join(", ") ||
                   adminIntl.formatMessage({
                     id: "admin.apps.management.appManagementModal.noOperationsDeclared",
                   })}
-              </Typography.Text>
+              </Text>
             </div>
-            <Tag variant="outlined">{formatLabel(capability.assignmentMode)}</Tag>
+            <Badge variant="muted">{formatLabel(capability.assignmentMode)}</Badge>
           </div>
         ))}
       </div>
@@ -482,7 +353,6 @@ function AccessAndCapabilities({ app }: { app: ManagementAppListItem }) {
 
 function AppHistory({ app }: { app: ManagementAppListItem }) {
   const adminIntl = useIntl();
-  const { styles, cx } = useStyles();
   const installation = app.installation;
   if (!installation) {
     return null;
@@ -492,6 +362,7 @@ function AppHistory({ app }: { app: ManagementAppListItem }) {
 
   return (
     <Section
+      variant="plain"
       title={adminIntl.formatMessage({
         id: "admin.apps.management.appManagementModal.appHistory",
       })}
@@ -503,7 +374,8 @@ function AppHistory({ app }: { app: ManagementAppListItem }) {
         <Timeline
           className={styles.timeline}
           items={operations.map((operation) => ({
-            color: getOperationColor(operation.status),
+            key: operation.id,
+            variant: getOperationVariant(operation.status),
             icon:
               operation.status === AppLifecycleOperationStatus.Succeeded ? (
                 <LuCircleCheck aria-hidden />
@@ -511,29 +383,26 @@ function AppHistory({ app }: { app: ManagementAppListItem }) {
             content: (
               <div className={styles.timelineEntry}>
                 <div className={styles.timelineCopy}>
-                  <Typography.Text strong>{formatLabel(operation.type)}</Typography.Text>
-                  <Typography.Text type="secondary">
+                  <Text strong>{formatLabel(operation.type)}</Text>
+                  <Text tone="secondary">
                     <FormattedMessage id="admin.apps.management.appManagementModal.version" />{" "}
                     {operation.targetVersion}
-                  </Typography.Text>
-                  {operation.error ? (
-                    <Typography.Text type="danger">{operation.error.message}</Typography.Text>
-                  ) : null}
+                  </Text>
+                  {operation.error ? <Text tone="danger">{operation.error.message}</Text> : null}
                 </div>
-                <div className={cx(styles.timelineCopy, styles.timelineMeta)}>
-                  <Tag
-                    variant="outlined"
+                <div className={cn(styles.timelineCopy, styles.timelineMeta)}>
+                  <Badge
+                    variant={getOperationVariant(operation.status)}
                     className={styles.timelineStatus}
-                    color={getOperationColor(operation.status)}
                   >
                     {formatLabel(operation.status)}
-                  </Tag>
-                  <Typography.Text className={styles.timelineDate} type="secondary">
+                  </Badge>
+                  <Text tone="secondary" className={styles.timelineDate}>
                     {formatDate(
                       adminIntl,
                       operation.completedAt ?? operation.startedAt ?? operation.createdAt,
                     )}
-                  </Typography.Text>
+                  </Text>
                 </div>
               </div>
             ),
@@ -548,44 +417,40 @@ function AppHistory({ app }: { app: ManagementAppListItem }) {
         />
       )}
 
-      <Collapse
-        ghost
-        items={[
-          {
-            key: "technical-details",
-            label: adminIntl.formatMessage({
-              id: "admin.apps.management.appManagementModal.technicalDetails",
-            }),
-            children: (
-              <Flex vertical gap={8}>
-                <Typography.Text>
-                  <FormattedMessage id="admin.apps.management.appManagementModal.installationId" />{" "}
-                  <Typography.Text code>{installation.id}</Typography.Text>
-                </Typography.Text>
-                <Typography.Text>
-                  <FormattedMessage id="admin.apps.management.appManagementModal.status" />{" "}
-                  <Typography.Text code>{installation.status}</Typography.Text>
-                </Typography.Text>
-                <Typography.Text>
-                  <FormattedMessage id="admin.apps.management.appManagementModal.health" />{" "}
-                  <Typography.Text code>{installation.healthStatus}</Typography.Text>
-                </Typography.Text>
-                <Typography.Text>
-                  <FormattedMessage id="admin.apps.management.appManagementModal.updated" />{" "}
-                  {formatDate(adminIntl, installation.updatedAt)}
-                </Typography.Text>
-              </Flex>
-            ),
-          },
-        ]}
-      />
+      <Collapsible>
+        <CollapsibleTrigger className="group flex w-full items-center gap-3 rounded-md px-4 py-3 text-left text-sm outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50">
+          <LuChevronDown className="size-3 transition-transform duration-200 group-data-[state=closed]:-rotate-90" />
+          {adminIntl.formatMessage({
+            id: "admin.apps.management.appManagementModal.technicalDetails",
+          })}
+        </CollapsibleTrigger>
+        <CollapsibleContent className="px-4 pb-4 pl-10">
+          <div className="flex flex-col gap-2">
+            <Text>
+              <FormattedMessage id="admin.apps.management.appManagementModal.installationId" />{" "}
+              <Text code>{installation.id}</Text>
+            </Text>
+            <Text>
+              <FormattedMessage id="admin.apps.management.appManagementModal.status" />{" "}
+              <Text code>{installation.status}</Text>
+            </Text>
+            <Text>
+              <FormattedMessage id="admin.apps.management.appManagementModal.health" />{" "}
+              <Text code>{installation.healthStatus}</Text>
+            </Text>
+            <Text>
+              <FormattedMessage id="admin.apps.management.appManagementModal.updated" />{" "}
+              {formatDate(adminIntl, installation.updatedAt)}
+            </Text>
+          </div>
+        </CollapsibleContent>
+      </Collapsible>
     </Section>
   );
 }
 
 export const AppManagementModal = () => {
   const adminIntl = useIntl();
-  const { styles } = useStyles();
   const toast = useToast();
   const confirm = useConfirm();
   const { payload } = useModalStackContext();
@@ -607,7 +472,7 @@ export const AppManagementModal = () => {
     if (toast.userErrors(result.userErrors)) {
       return;
     }
-    toast.success(
+    toast.info(
       adminIntl.formatMessage(
         { id: "admin.apps.management.appManagementModal.installStarted" },
         { name: app.displayName },
@@ -656,7 +521,7 @@ export const AppManagementModal = () => {
       suspend: "admin.apps.management.appManagementModal.suspendStarted",
       uninstall: "admin.apps.management.appManagementModal.uninstallStarted",
     }[action];
-    toast.success(adminIntl.formatMessage({ id: startedMessageId }, { name: app.displayName }));
+    toast.info(adminIntl.formatMessage({ id: startedMessageId }, { name: app.displayName }));
   };
 
   const installed = Boolean(app?.installed && app.installation);
@@ -708,25 +573,29 @@ export const AppManagementModal = () => {
             <>
               {suspended ? (
                 <Section
+                  variant="card"
                   title={adminIntl.formatMessage({
                     id: "admin.apps.management.appManagementModal.appControls",
                   })}
                 >
                   <div className={styles.controlRow}>
                     <div className={styles.controlCopy}>
-                      <Typography.Text strong>
+                      <Text strong>
                         <FormattedMessage id="admin.apps.management.appManagementModal.resumeApp" />
-                      </Typography.Text>
-                      <Typography.Text type="secondary">
+                      </Text>
+                      <Text tone="secondary">
                         <FormattedMessage id="admin.apps.management.appManagementModal.restoreThisAppAndItsProjectAccess" />
-                      </Typography.Text>
+                      </Text>
                     </div>
                     <Button
+                      variant="outline"
+                      size="sm"
+                      type="button"
                       disabled={pending}
                       loading={lifecycleLoading}
                       onClick={() => void runLifecycleAction("resume")}
-                      size="small"
                     >
+                      {lifecycleLoading ? null : <LuRefreshCw aria-hidden />}
                       <FormattedMessage id="admin.apps.management.appManagementModal.resume" />
                     </Button>
                   </div>
@@ -751,6 +620,7 @@ export const AppManagementModal = () => {
                           actionLabel: adminIntl.formatMessage({
                             id: "admin.apps.management.appManagementModal.suspend",
                           }),
+                          icon: <LuCircleMinus />,
                           disabled: pending,
                           loading: lifecycleLoading,
                           onAction: () => runLifecycleAction("suspend"),
@@ -779,6 +649,7 @@ export const AppManagementModal = () => {
                     actionLabel: adminIntl.formatMessage({
                       id: "admin.apps.management.appManagementModal.uninstall",
                     }),
+                    icon: <LuTrash2 />,
                     disabled: pending,
                     loading: lifecycleLoading,
                     onAction: () => runLifecycleAction("uninstall"),
@@ -799,16 +670,17 @@ export const AppManagementModal = () => {
               />
             </>
           ) : (
-            <Flex justify="end">
+            <div className="flex justify-end">
               <Button
+                type="button"
                 disabled={loaded.runtimeStatus !== AppRuntimeStatus.Ready}
                 loading={installing}
                 onClick={confirmInstall}
-                type="primary"
               >
+                {installing ? null : <LuDownload aria-hidden />}
                 <FormattedMessage id="admin.apps.management.appManagementModal.installApp" />
               </Button>
-            </Flex>
+            </div>
           )}
         </div>
       )}

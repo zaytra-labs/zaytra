@@ -49,8 +49,9 @@ build images. A digest is recommended for a reproducible production release. The
 contain Node 22, production dependencies, the migrations CLI and prebuilt supergraph files in
 `/app/infra/federation`.
 
-Production IAM requires a connected platform `ApplicationAuthRootKeyProvider`.
-`iamPlatformProviderReady` only confirms image compatibility and does not create a provider.
+A runtime that hosts IAM needs the secret `IAM_APPLICATION_AUTH_ROOT_KEYS` and the variable
+`IAM_APPLICATION_AUTH_ACTIVE_KEY_VERSION`. The generator rejects a profile without them. Key
+versions are replaced as described in [KEY_ROTATION.md](KEY_ROTATION.md).
 
 ## Bundle contents
 
@@ -104,6 +105,21 @@ not check references to configs and secrets.
 `env` contains only non-secret strings. `secrets` specifies `source`, `key` and `consumers`. The
 generator checks consumer names and the completeness of bindings, but never reads the values
 themselves.
+
+Each process receives only the secrets it uses. The generator derives the use from the services a
+runtime hosts and from the configuration the process reads, and rejects both a missing consumer and
+an unused one:
+
+| Process         | Secrets                                                                                     |
+| --------------- | ------------------------------------------------------------------------------------------- |
+| Runtime         | Its services' configuration, workflows, broker and cache. IAM and Apps keys only as a host  |
+| `gateway-admin` | `ADMIN_CONTEXT_PRIVATE_KEY`, `ADMIN_CONTEXT_RESOLVER_INTERNAL_TOKEN`                        |
+| `admin`         | OAuth client secrets and cookie keys of Admin and Ops, `OPS_GATEWAY_TOKEN`                  |
+| `migration`     | Database credentials                                                                        |
+
+The Sentry DSN goes to every application process. A project service can read its own secret: bind it
+to the runtime that hosts the service. All services in one runtime share its environment, so services
+with a different level of trust need separate runtimes.
 
 `bindings/secrets.required.json` is the contract for the external orchestrator. For each key it
 specifies the Docker secret name (`zaytra-<environment>-<key>-<secretsVersion>`), the value source,
@@ -188,4 +204,4 @@ collector and their config artifacts. Grafana dashboards and alerting rules are 
 bundle. The detailed contract is described in [OBSERVABILITY.md](OBSERVABILITY.md).
 
 The framework does not create or apply external PostgreSQL, the DBOS database, S3, the registry,
-secret storage, backups or the production IAM provider.
+secret storage or backups.

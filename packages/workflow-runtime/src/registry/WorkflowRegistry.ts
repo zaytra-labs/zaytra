@@ -1,3 +1,9 @@
+import {
+  assertWorkflowInputScope,
+  normalizeWorkflowExecutionContext,
+  workflowAccessAllowed,
+} from "../core/executionContext.js";
+import { acceptWindow, windowResponse, withWindowLock } from "./CommandWindow.js";
 import { isolateObserver } from "../lifecycle/ExecutionObservers.js";
 import { workflowStepNames } from "../lifecycle/WorkflowDefinitions.js";
 import { signWorkflowAdmission } from "../workflow/admission.js";
@@ -35,6 +41,7 @@ import {
 } from "../idempotency/index.js";
 import { WORKFLOW_CONFIG } from "./tokens.js";
 import { awaitAcceptedWorkflowResult } from "./WorkflowResultUnavailableError.js";
+import { IntegrationAdmission } from "./IntegrationAdmission.js";
 import { ScheduledTaskRuns } from "../schedule/ScheduledTaskRuns.js";
 import {
   AGGREGATE_MUTATIONS_QUEUE,
@@ -63,6 +70,10 @@ const isWorkflowDescriptor = (value: unknown): value is WorkflowDescriptor => {
 @Injectable()
 export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
   private readonly logger = new Logger(WorkflowRegistry.name);
+  get instanceId(): string {
+    return this.config.instanceId;
+  }
+
   private readonly workflows = new Map<string, WorkflowDescriptor>();
   private readonly client: Promise<DBOSClient>;
   private readonly queueClient: Promise<DBOSClient>;
@@ -89,12 +100,16 @@ export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
    * runtime can observe work owned by its worker runtimes without scanning unrelated apps.
    */
   async hasActiveQueueWork(names: readonly string[]): Promise<boolean> {
-    if (names.length === 0) return false;
+    if (names.length === 0) {
+      return false;
+    }
     const selected = new Set(names);
     const applications = new Set<string>();
     for (const routes of Object.values(this.config.workflowQueueApplications)) {
       for (const [queue, application] of Object.entries(routes)) {
-        if (selected.has(queue)) applications.add(application);
+        if (selected.has(queue)) {
+          applications.add(application);
+        }
       }
     }
     const client = await this.client;
@@ -105,6 +120,7 @@ export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
   }
 
   private readonly lockDatabase: Pool;
+  readonly integrationAdmission: IntegrationAdmission;
   private scheduledTaskRuns?: ScheduledTaskRuns;
 
   /** Scheduled task buckets; use a direct connection to the workflows system database. */
@@ -147,6 +163,11 @@ export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
       max: config.advisoryLockPoolSize,
       application_name: "zaytra-workflow-locks",
     });
+    this.integrationAdmission = new IntegrationAdmission(
+      this.lockDatabase,
+      config.schema,
+      config.integrationAdmission?.maxConcurrentMutations,
+    );
     this.lockDatabase.on("error", (error: Error) => {
       this.logger.error({ error }, "PostgreSQL workflow lock pool connection failed");
     });
@@ -301,39 +322,90 @@ export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
     idempotencyCtx: IdempotencyContext,
     options?: WorkflowStartOptions,
     context?: WorkflowExecutionContext,
+    authorizeNew?: () => Promise<void>,
   ): Promise<WorkflowHandle<TResult>> {
-    if (idempotencyCtx.source === "time-window" && options?.workflowId === undefined) {
-      return this.withTimeWindowLock(qualifiedName, idempotencyCtx, async () => {
-        const workflowId = await resolveIdempotentWorkflowId(
-          await this.client,
-          qualifiedName,
-          idempotencyCtx,
-        );
-        return this.start<TParams, TResult>(
-          qualifiedName,
-          params,
-          idempotencyCtx,
-          { ...options, workflowId },
-          context,
-        );
-      });
+    if (context?.commandId !== undefined || context?.requestHash !== undefined) {
+      throw new Error("Command identity belongs to the workflow registry");
     }
-
     const descriptor = this.getDescriptor(qualifiedName);
     const declaration = descriptor.declaration;
     const service = this.config.declarations.find((d) =>
       d.workflows.some((w) => w.name === qualifiedName),
     );
-    if (!declaration || !service || !this.config.apiServices.includes(service.service))
+    if (!declaration || !service || !this.config.apiServices.includes(service.service)) {
       throw new Error(`Only API owner may accept ${qualifiedName}`);
-    const inputTenant = extractWorkflowTenant(params);
-    const identity = context?.authorization ?? context?.service;
-    const tenant = identity
-      ? {
-          organizationId: identity.organizationId,
-          projectId: identity.projectId,
-        }
-      : inputTenant;
+    }
+    if (
+      (idempotencyCtx.source === "time-window" ||
+        (idempotencyCtx.source === "client" && declaration.commandRecovery === "window")) &&
+      options?.workflowId !== undefined
+    ) {
+      throw new IdempotencyConflictError();
+    }
+    if (!context) {
+      throw new Error("Missing verified workflow caller and scope");
+    }
+    const execution = normalizeWorkflowExecutionContext(context, this.instanceId);
+    if (!workflowAccessAllowed(declaration, execution, this.config.declarations)) {
+      throw new Error("Workflow caller is not allowed for this operation and scope");
+    }
+    assertWorkflowInputScope(params, execution, declaration);
+    const { scope, authorization, callerService } = execution;
+    const tenant =
+      scope.kind === "organization" ? scope : { organizationId: undefined, projectId: undefined };
+    if (
+      idempotencyCtx.organizationId !== undefined &&
+      idempotencyCtx.organizationId !== tenant.organizationId
+    ) {
+      throw new IdempotencyConflictError();
+    }
+    if (idempotencyCtx.source !== "workflow") {
+      const { actorId, instanceId, projectId } = idempotencyCtx;
+      if (
+        (idempotencyCtx.callerService !== undefined &&
+          idempotencyCtx.callerService !== callerService) ||
+        (instanceId !== undefined && instanceId !== scope.instanceId) ||
+        (actorId !== undefined && actorId !== authorization?.subject) ||
+        (projectId !== undefined && projectId !== tenant.projectId)
+      ) {
+        throw new IdempotencyConflictError();
+      }
+      const identity = {
+        callerService,
+        instanceId: scope.instanceId,
+        projectId: tenant.projectId,
+        actorId: authorization?.subject,
+      };
+      idempotencyCtx = { ...idempotencyCtx, ...identity, organizationId: tenant.organizationId };
+    }
+    if (declaration.commandRecovery === "window" && !authorization) {
+      if (
+        callerService !== service.service ||
+        idempotencyCtx.source !== "content" ||
+        !params ||
+        typeof params !== "object" ||
+        !("recovery" in params)
+      ) {
+        throw new IdempotencyConflictError();
+      }
+      const evidence = await this.acceptedCommand(
+        qualifiedName,
+        idempotencyCtx.resourceId,
+        service.service,
+      );
+      const { resourceId, instanceId, execution: original, ...binding } = evidence;
+      if (
+        instanceId !== scope.instanceId ||
+        resourceId !== tenant.organizationId ||
+        binding.organizationId !== tenant.organizationId ||
+        binding.projectId !== tenant.projectId ||
+        hashContent(params.recovery) !== hashContent(binding) ||
+        !("publicationContext" in params) ||
+        hashContent(params.publicationContext) !== hashContent(original)
+      ) {
+        throw new IdempotencyConflictError();
+      }
+    }
     const queueName = options?.queueName ?? declaration.queue;
     const direct = declaration.execution === "direct" && queueName === undefined;
     if (direct) {
@@ -341,78 +413,99 @@ export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
         options?.partition !== undefined ||
         options?.enqueueOptions !== undefined ||
         options?.duplicationPolicy !== undefined
-      )
+      ) {
         throw new Error(`Direct workflow ${qualifiedName} does not accept queue options`);
-      if (!descriptor.instance)
+      }
+      if (!descriptor.instance) {
         throw new Error(`Direct workflow executor was not registered: ${qualifiedName}`);
-      if (this.config.workflowApplications[qualifiedName] !== this.config.name)
+      }
+      if (this.config.workflowApplications[qualifiedName] !== this.config.name) {
         throw new Error(`Direct workflow ${qualifiedName} belongs to another runtime`);
+      }
     } else {
       if (
         declaration.execution === "queued" &&
         options?.queueName !== undefined &&
         options.queueName !== declaration.queue
-      )
+      ) {
         throw new Error(`Queue override forbidden for ${qualifiedName}: ${options.queueName}`);
+      }
       const queue: QueueDeclaration | undefined =
         sharedWorkflowQueues.find((q) => q.name === queueName) ??
         this.config.declarations.flatMap((s) => s.queues).find((q) => q.name === queueName);
-      if (!queue) throw new Error(`Unknown workflow queue: ${queueName}`);
-      if (declaration.execution === "queued" && options?.partition !== undefined)
+      if (!queue) {
+        throw new Error(`Unknown workflow queue: ${queueName}`);
+      }
+      if (declaration.execution === "queued" && options?.partition !== undefined) {
         throw new Error(`Partition override forbidden for ${qualifiedName}`);
-      if (queue.partitionKeyStrategy !== "workflow" && options?.partition !== undefined)
+      }
+      if (queue.partitionKeyStrategy !== "workflow" && options?.partition !== undefined) {
         throw new Error(
           `Workflow ${qualifiedName} does not accept a partition scope for ${queue.name}`,
         );
-      if (!this.config.workflowQueueApplications[qualifiedName]?.[queue.name])
+      }
+      if (!this.config.workflowQueueApplications[qualifiedName]?.[queue.name]) {
         throw new Error(
           `Workflow ${qualifiedName} has no execution runtime for queue ${queue.name}`,
         );
+      }
       // A runtime override must not introduce a wait cycle through a fixed child queue.
       const visited = new Set<string>();
       const checkWaits = (name: string): void => {
-        if (visited.has(name)) return;
+        if (visited.has(name)) {
+          return;
+        }
         visited.add(name);
         const child = this.getDescriptor(name).declaration!;
         if (
           child.queue === queue.name &&
           !["command", "workflow"].includes(queue.partitionKeyStrategy ?? "")
-        )
+        ) {
           throw new Error(`Workflow wait shares queue: ${qualifiedName} -> ${name}`);
-        for (const next of child.waitsFor ?? []) checkWaits(next);
+        }
+        for (const next of child.waitsFor ?? []) {
+          checkWaits(next);
+        }
       };
-      for (const child of declaration.waitsFor ?? []) checkWaits(child);
+      for (const child of declaration.waitsFor ?? []) {
+        checkWaits(child);
+      }
       const requestedPartitionKey = options?.enqueueOptions?.queuePartitionKey;
       if (
         ["command", "workflow"].includes(queue.partitionKeyStrategy ?? "") &&
         requestedPartitionKey !== undefined
-      )
+      ) {
         throw new Error(
           `Workflow ${qualifiedName} derives its queue partition key from its declaration`,
         );
-      let partitionKey =
-        queue.partitionKeyStrategy === "command"
-          ? qualifiedName
-          : queue.partitionKeyStrategy === "workflow"
-            ? workflowQueuePartitionKey(
-                qualifiedName,
-                declaration.execution === "direct" ? options?.partition : declaration.partition,
-                tenant,
-                declaration.execution === "queued" && declaration.partitionDiscriminatorPath
-                  ? workflowPartitionDiscriminator(params, declaration.partitionDiscriminatorPath)
-                  : undefined,
-              )
-            : requestedPartitionKey;
+      }
+      let partitionKey = requestedPartitionKey;
+      if (queue.partitionKeyStrategy === "command") {
+        partitionKey = qualifiedName;
+      } else if (queue.partitionKeyStrategy === "workflow") {
+        partitionKey = workflowQueuePartitionKey(
+          qualifiedName,
+          declaration.execution === "direct" ? options?.partition : declaration.partition,
+          tenant,
+          declaration.execution === "queued" && declaration.partitionDiscriminatorPath
+            ? workflowPartitionDiscriminator(params, declaration.partitionDiscriminatorPath)
+            : undefined,
+        );
+      }
       const partitioned =
         queue.partitionConcurrency !== undefined || queue.partitionWorkerConcurrency !== undefined;
-      if (partitioned && (typeof partitionKey !== "string" || !partitionKey.trim()))
+      if (partitioned && (typeof partitionKey !== "string" || !partitionKey.trim())) {
         throw new Error(`Workflow ${qualifiedName} requires a queue partition key`);
-      if (!partitioned && partitionKey !== undefined)
+      }
+      if (!partitioned && partitionKey !== undefined) {
         throw new Error(`Workflow ${qualifiedName} does not use a partitioned queue`);
-      if (queue.name === AGGREGATE_MUTATIONS_QUEUE)
+      }
+      if (queue.name === AGGREGATE_MUTATIONS_QUEUE) {
         partitionKey = aggregateQueuePartitionKey(service.service, partitionKey!);
-      if (queue.name === PROJECTION_UPDATES_QUEUE)
+      }
+      if (queue.name === PROJECTION_UPDATES_QUEUE) {
         partitionKey = projectionQueuePartitionKey(service.service, partitionKey!);
+      }
       options = {
         ...options,
         queueName: queue.name,
@@ -423,115 +516,182 @@ export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
     }
     const client = await this.client;
 
-    const commandWorkflowID =
-      options?.workflowId ??
-      (await resolveIdempotentWorkflowId(client, qualifiedName, idempotencyCtx));
     const semanticInput =
       (idempotencyCtx.source === "content" || idempotencyCtx.source === "time-window") &&
       idempotencyCtx.content !== undefined
         ? idempotencyCtx.content
         : params;
-    const requestHash = hashContent({
-      operation: qualifiedName,
-      source: options?.attributes?.zaytraSourceService,
-      authorization: context?.authorization,
-      service: context?.service,
-      payload:
-        idempotencyCtx.source === "client" && idempotencyCtx.requestHash
-          ? idempotencyCtx.requestHash
-          : semanticInput,
-    });
-    const requestTimestamp =
-      idempotencyCtx.source === "time-window" ? idempotencyCtx.requestTimestamp : undefined;
-    const restartFailed =
-      (idempotencyCtx.source === "content" || idempotencyCtx.source === "time-window") &&
-      idempotencyCtx.onFailed === "restart";
-    const maxGenerations = restartFailed
-      ? (this.config.maxRestartGenerations ?? DEFAULT_MAX_RESTART_GENERATIONS)
-      : 1;
-    // Each attempt generation of a failed command has its own ID; the first one that is free or
-    // has not failed is the current attempt. The request hash is checked for every generation.
-    let workflowID = commandWorkflowID;
-    for (let generation = 1; ; generation++) {
-      workflowID = restartGenerationWorkflowId(commandWorkflowID, generation);
-      const existing = await client.retrieveWorkflow(workflowID).getStatus();
-      if (!existing) {
-        break;
+    const recoverable = declaration.commandRecovery === "window";
+    const namespace = declaration.commandAdmission?.clientKeyNamespace;
+    if (recoverable && authorization) {
+      const valid =
+        idempotencyCtx.source === "client"
+          ? !!namespace &&
+            idempotencyCtx.apiKeyId === namespace &&
+            !!idempotencyCtx.clientKey.trim() &&
+            idempotencyCtx.clientKey === idempotencyCtx.clientKey.trim() &&
+            idempotencyCtx.clientKey.length <= 200
+          : idempotencyCtx.source === "time-window" &&
+            qualifiedName === service.service + "." + idempotencyCtx.operation;
+      if (!valid) {
+        throw new Error("Workflow command identity mismatch");
       }
-      assertMatchingRequestHash(existing.attributes, requestHash);
-      if (!restartFailed || !RESTARTABLE_WORKFLOW_STATUSES.has(existing.status)) {
-        return this.retrieve<TResult>(workflowID);
-      }
-      if (generation >= maxGenerations) {
-        throw new WorkflowRestartBudgetExhaustedError(commandWorkflowID, maxGenerations);
-      }
-      this.logger.warn(
-        { workflowId: workflowID, status: existing.status, nextGeneration: generation + 1 },
-        `Restarting failed workflow ${qualifiedName}`,
-      );
     }
-    const startParams = mapWorkflowStartOptions(workflowID, {
-      ...options,
-      ...(requestHash || requestTimestamp !== undefined
-        ? {
-            attributes: {
-              ...options?.attributes,
-              ...(requestHash ? { zaytraRequestHash: requestHash } : {}),
-              ...(requestTimestamp !== undefined
-                ? { zaytraRequestTimestamp: requestTimestamp }
-                : {}),
-            },
-          }
-        : {}),
+    // A grant, session or admission time may change on retry. Only the original binding executes.
+    let requestPayload: unknown = semanticInput;
+    if (idempotencyCtx.source === "client") {
+      requestPayload = recoverable ? undefined : (idempotencyCtx.requestHash ?? semanticInput);
+    }
+    const requestHash = hashContent({
+      ...(recoverable ? { arguments: commandArguments(params) } : {}),
+      operation: qualifiedName,
+      ...commandPrincipal(execution),
+      payload: requestPayload,
     });
+    const accept = async (
+      commandWorkflowID: string,
+      original: unknown = execution,
+      admitOccurrence?: () => Promise<void>,
+    ): Promise<WorkflowHandle<TResult>> => {
+      const accepted = normalizeWorkflowExecutionContext(
+        original as WorkflowExecutionContext,
+        this.instanceId,
+      );
+      if (
+        accepted.commandId ||
+        hashContent(commandPrincipal(accepted)) !== hashContent(commandPrincipal(execution))
+      ) {
+        throw new IdempotencyConflictError();
+      }
+      const context = declaration.commandRecovery
+        ? Object.freeze({ ...accepted, commandId: commandWorkflowID, requestHash })
+        : accepted;
+      const requestTimestamp =
+        idempotencyCtx.source === "time-window" ? idempotencyCtx.requestTimestamp : undefined;
+      const restartFailed =
+        (idempotencyCtx.source === "content" || idempotencyCtx.source === "time-window") &&
+        idempotencyCtx.onFailed === "restart";
+      const maxGenerations = restartFailed
+        ? (this.config.maxRestartGenerations ?? DEFAULT_MAX_RESTART_GENERATIONS)
+        : 1;
+      // Each attempt generation of a failed command has its own ID; the first one that is free or
+      // has not failed is the current attempt. The request hash is checked for every generation.
+      let workflowID = commandWorkflowID;
+      // DBOS records the start of a direct child in the parent. A recovering parent must take the
+      // same path although the child already exists, or its next step does not match the record.
+      const recordedChild = direct && DBOS.isInWorkflow();
+      let joinsExisting = false;
+      for (let generation = 1; ; generation++) {
+        workflowID = restartGenerationWorkflowId(commandWorkflowID, generation);
+        const existing = await client.retrieveWorkflow(workflowID).getStatus();
+        if (!existing) {
+          break;
+        }
+        assertMatchingRequestHash(existing.attributes, requestHash);
+        if (!restartFailed || !RESTARTABLE_WORKFLOW_STATUSES.has(existing.status)) {
+          if (!recordedChild) {
+            return this.retrieve<TResult>(workflowID);
+          }
+          joinsExisting = true;
+          break;
+        }
+        if (generation >= maxGenerations) {
+          throw new WorkflowRestartBudgetExhaustedError(commandWorkflowID, maxGenerations);
+        }
+        this.logger.warn(
+          { workflowId: workflowID, status: existing.status, nextGeneration: generation + 1 },
+          `Restarting failed workflow ${qualifiedName}`,
+        );
+      }
+      // Scope and request hash were already compared for an existing run.
+      // Only a new occurrence needs a live admission decision.
+      if (!joinsExisting) {
+        await admitOccurrence?.();
+      }
+      const startParams = mapWorkflowStartOptions(workflowID, {
+        ...options,
+        ...(requestHash || requestTimestamp !== undefined
+          ? {
+              attributes: {
+                ...options?.attributes,
+                ...(requestHash ? { zaytraRequestHash: requestHash } : {}),
+                ...(requestTimestamp !== undefined
+                  ? { zaytraRequestTimestamp: requestTimestamp }
+                  : {}),
+              },
+            }
+          : {}),
+      });
 
-    const applicationName = direct
-      ? this.config.workflowApplications[qualifiedName]
-      : this.config.workflowQueueApplications[qualifiedName]?.[queueName!];
-    if (!applicationName) throw new Error(`Workflow ${qualifiedName} has no execution application`);
-    const proof = signWorkflowAdmission(
-      this.config.admissionSecret,
-      workflowID,
-      qualifiedName,
-      this.config.executionVersion,
-      [params, context],
-      { applicationName, ...(queueName !== undefined ? { queueName } : {}) },
-    );
-    const attributes = {
-      ...startParams.workflowAttributes,
-      zaytraOperation: qualifiedName,
-      zaytraOrganizationId: tenant.organizationId,
-      zaytraProjectId: tenant.projectId,
-      zaytraSubject: context?.authorization?.subject,
-    };
-    // A direct start cannot run inside a DBOS step. Use the API owner's internal recovery queue
-    // there: the enclosing step checkpoints admission failures as well as successful acceptance,
-    // and a retry joins the same workflowID without consuming child function IDs in the parent.
-    // The signed route stays direct; the workflow decorator already accepts internal recovery.
-    const handle =
-      direct && !DBOS.isInStep()
-        ? await DBOS.startWorkflow(
-            descriptor.instance as ConfiguredInstance & {
-              run(
-                input: TParams,
-                context: WorkflowExecutionContext | undefined,
-                proof: string,
-              ): Promise<TResult>;
-            },
-            {
-              workflowID,
-              timeoutMS: startParams.timeoutMS,
-              workflowAttributes: attributes,
-            },
-          ).run(params, context, proof)
-        : await client.enqueue<
-            (
-              input: TParams,
-              context: WorkflowExecutionContext | undefined,
-              proof: string,
-            ) => Promise<TResult>
-          >(
-            {
+      const applicationName = direct
+        ? this.config.workflowApplications[qualifiedName]
+        : this.config.workflowQueueApplications[qualifiedName]?.[queueName!];
+      if (!applicationName) {
+        throw new Error(`Workflow ${qualifiedName} has no execution application`);
+      }
+      const proof = signWorkflowAdmission(
+        this.config.admissionSecret,
+        workflowID,
+        qualifiedName,
+        this.config.executionVersion,
+        [params, context],
+        { applicationName, ...(queueName !== undefined ? { queueName } : {}) },
+      );
+      const attributes = {
+        ...startParams.workflowAttributes,
+        zaytraOperation: qualifiedName,
+        zaytraSourceService: callerService,
+        zaytraInstanceId: scope.instanceId,
+        zaytraScope: scope.kind,
+        zaytraOrganizationId: tenant.organizationId,
+        zaytraProjectId: tenant.projectId,
+        zaytraAuthorization: authorization?.kind,
+        zaytraSubject: authorization?.subject,
+      };
+      // The permit and the DBOS child live in the same system database, even
+      // when the broker crosses runtimes. A cancelled dispatcher cannot race a late enqueue.
+      const dispatcher = options?.attributes?.zaytraIntegrationDispatcher;
+      type Child = (
+        input: TParams,
+        context: WorkflowExecutionContext | undefined,
+        proof: string,
+      ) => Promise<TResult>;
+      const enqueue = (settings: Parameters<typeof client.enqueue>[0]) => {
+        if (typeof dispatcher !== "string") {
+          return client.enqueue<Child>(settings, params, context, proof);
+        }
+        if (
+          queueName !== AGGREGATE_MUTATIONS_QUEUE ||
+          callerService !== service.service ||
+          authorization
+        ) {
+          throw new IdempotencyConflictError();
+        }
+        return this.integrationAdmission.enqueue(dispatcher, workflowID, (db) =>
+          client.enqueueInTransaction<Child>(db, settings, params, context, proof),
+        );
+      };
+      // A direct start cannot run inside a DBOS step. Use the API owner's internal recovery queue
+      // there: the enclosing step checkpoints admission failures as well as successful acceptance,
+      // and a retry joins the same workflowID without consuming child function IDs in the parent.
+      // The signed route stays direct; the workflow decorator already accepts internal recovery.
+      const handle =
+        direct && !DBOS.isInStep()
+          ? await DBOS.startWorkflow(
+              descriptor.instance as ConfiguredInstance & {
+                run(
+                  input: TParams,
+                  context: WorkflowExecutionContext | undefined,
+                  proof: string,
+                ): Promise<TResult>;
+              },
+              {
+                workflowID,
+                timeoutMS: startParams.timeoutMS,
+                workflowAttributes: attributes,
+              },
+            ).run(params, context, proof)
+          : await enqueue({
               workflowID,
               workflowName: "run",
               workflowClassName: declaration.className,
@@ -547,31 +707,192 @@ export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
               ...startParams.enqueueOptions,
               duplicationPolicy: startParams.duplicationPolicy,
               attributes,
-            },
-            params,
-            context,
-            proof,
-          );
+            });
 
-    // "return-existing" may hand back another caller's workflow, whose input differs by design.
-    const attached =
-      startParams.duplicationPolicy === "return-existing" && handle.workflowID !== workflowID;
-    if (requestHash && !attached) {
-      const status = await handle.getStatus();
-      // No row means the accepted workflow already finished and retention removed it; there is
-      // nothing left to compare. A conflicting row is still rejected while it exists.
-      if (status) {
-        assertMatchingRequestHash(status.attributes, requestHash);
+      // "return-existing" may hand back another caller's workflow, whose input differs by design.
+      const attached =
+        startParams.duplicationPolicy === "return-existing" && handle.workflowID !== workflowID;
+      if (attached) {
+        const status = await handle.getStatus();
+        if (!status || !sameWorkflowPrincipal(status.attributes, attributes)) {
+          throw new IdempotencyConflictError();
+        }
+      } else {
+        const status = await handle.getStatus();
+        // No row means the accepted workflow already finished and retention removed it; there is
+        // nothing left to compare. A conflicting row is still rejected while it exists.
+        if (status) {
+          assertMatchingRequestHash(status.attributes, requestHash);
+        }
       }
+
+      const acceptedId = handle.workflowID ?? workflowID;
+      return {
+        workflowId: acceptedId,
+        getResult: () =>
+          awaitAcceptedWorkflowResult(acceptedId, () => handle.getResult({ failIfMissing: true })),
+        getStatus: () => handle.getStatus(),
+      };
+    };
+    if (recoverable && idempotencyCtx.source === "client" && authorization) {
+      const operation = qualifiedName.slice(service.service.length + 1);
+      return acceptWindow(
+        this.lockDatabase,
+        this.config.name ?? "default",
+        qualifiedName,
+        {
+          ...idempotencyCtx,
+          resourceId: tenant.organizationId ?? authorization.subject,
+          operation,
+        },
+        requestHash,
+        callerService,
+        execution,
+        accept,
+        undefined,
+        authorizeNew,
+      );
+    }
+    if (idempotencyCtx.source === "time-window") {
+      return acceptWindow(
+        this.lockDatabase,
+        this.config.name ?? "default",
+        qualifiedName,
+        idempotencyCtx,
+        requestHash,
+        callerService,
+        execution,
+        accept,
+        undefined,
+        authorizeNew,
+      );
+    }
+    return accept(
+      options?.workflowId ?? buildIdempotencyKey(qualifiedName, idempotencyCtx),
+      execution,
+      authorizeNew,
+    );
+  }
+
+  /** Owner-side recovery only. No enqueue, no window selection, no client-provided arguments. */
+  async acceptedCommand(
+    workflow: string,
+    commandId: string,
+    source: string,
+    confirmReservation?: (binding: {
+      instanceId: string;
+      organizationId?: string;
+      projectId?: string;
+      actorId: string;
+      resourceId: string;
+      commandId: string;
+      inputHash: string;
+    }) => Promise<boolean>,
+  ) {
+    const declaration = this.getDescriptor(workflow).declaration;
+    if (
+      declaration?.commandRecovery !== "window" ||
+      !this.config.apiServices.includes(source) ||
+      !workflow.startsWith(source + ".")
+    ) {
+      throw new IdempotencyConflictError();
+    }
+    const { rows } = await this.lockDatabase.query<{
+      semantic_key: string;
+      request_hash: string;
+      scope: WorkflowExecutionContext;
+      state: string;
+    }>(
+      `SELECT semantic_key,request_hash,scope,state FROM workflow_runtime.command_window
+       WHERE application=$1 AND command_id=$2 AND source_service=$3`,
+      [this.config.name ?? "default", commandId, source],
+    );
+    const row = rows[0];
+    if (
+      !row ||
+      row.scope?.scope?.instanceId !== this.instanceId ||
+      row.scope.callerService !== source ||
+      !row.scope.authorization
+    ) {
+      throw new IdempotencyConflictError();
+    }
+    const original = normalizeWorkflowExecutionContext(row.scope, this.instanceId);
+    const [operation, caller, instanceId, organizationId, projectId, actorId, resourceId, action] =
+      JSON.parse(row.semantic_key);
+    const target = original.scope.kind === "organization" ? original.scope : undefined;
+    if (
+      operation !== workflow ||
+      operation !== source + "." + action ||
+      original.commandId !== undefined ||
+      caller !== source ||
+      instanceId !== this.instanceId ||
+      organizationId !== (target?.organizationId ?? null) ||
+      projectId !== (target?.projectId ?? null) ||
+      actorId !== original.authorization?.subject ||
+      typeof resourceId !== "string" ||
+      !resourceId ||
+      !workflowAccessAllowed(declaration, original, this.config.declarations)
+    ) {
+      throw new IdempotencyConflictError();
+    }
+    const binding = {
+      instanceId: this.instanceId,
+      ...(target ? { organizationId: target.organizationId } : {}),
+      ...(target?.projectId ? { projectId: target.projectId } : {}),
+      actorId: original.authorization!.subject,
+      resourceId,
+      commandId,
+      inputHash: row.request_hash,
+    };
+    // A DBOS enqueue can commit while the transaction recording its acknowledgement rolls back.
+    // Ask the owner for durable evidence without holding a registry connection.
+    if (row.state === "reserved" && !(await confirmReservation?.({ ...binding }))) {
+      throw new IdempotencyConflictError();
     }
 
-    const acceptedId = handle.workflowID ?? workflowID;
-    return {
-      workflowId: acceptedId,
-      getResult: () =>
-        awaitAcceptedWorkflowResult(acceptedId, () => handle.getResult({ failIfMissing: true })),
-      getStatus: () => handle.getStatus(),
-    };
+    const application = this.config.name ?? "default";
+    const key = JSON.stringify([application, row.semantic_key]);
+    const client = await this.client;
+    return withWindowLock(this.lockDatabase, key, async (tx) => {
+      // Read all retained generations in one query. Cleanup can remove an earlier attempt first.
+      const attempts = await windowResponse(
+        client.listWorkflows({
+          workflowIDs: Array.from(
+            { length: this.config.maxRestartGenerations ?? DEFAULT_MAX_RESTART_GENERATIONS },
+            (_, index) => restartGenerationWorkflowId(commandId, index + 1),
+          ),
+          loadInput: false,
+          loadOutput: false,
+        }),
+        "Workflow recovery status timed out",
+      );
+      for (const attempt of attempts) {
+        assertMatchingRequestHash(attempt.attributes, row.request_hash);
+        if (attempt.status !== "SUCCESS" && !RESTARTABLE_WORKFLOW_STATUSES.has(attempt.status)) {
+          throw new Error("Command is active or suspended");
+        }
+      }
+      if (row.state === "reserved") {
+        const updated = await tx.query(
+          `UPDATE workflow_runtime.command_window SET state='accepted'
+           WHERE application=$1 AND command_id=$2 AND source_service=$3
+             AND semantic_key=$4 AND request_hash=$5 AND scope=$6::jsonb
+             AND state IN ('reserved','accepted')`,
+          [
+            application,
+            commandId,
+            source,
+            row.semantic_key,
+            row.request_hash,
+            JSON.stringify(row.scope),
+          ],
+        );
+        if (updated.rowCount !== 1) {
+          throw new IdempotencyConflictError();
+        }
+      }
+      return { ...binding, execution: original };
+    });
   }
 
   /**
@@ -612,35 +933,6 @@ export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
       getStatus: async () => (await this.client).retrieveWorkflow(workflowId).getStatus(),
     };
   }
-
-  private async withTimeWindowLock<TResult>(
-    workflowName: string,
-    context: Extract<IdempotencyContext, { source: "time-window" }>,
-    work: () => Promise<TResult>,
-  ): Promise<TResult> {
-    const lockIdentity = buildIdempotencyKey(workflowName, {
-      ...context,
-      requestTimestamp: 0,
-    });
-
-    const transaction = await this.lockDatabase.connect();
-    try {
-      await transaction.query("BEGIN");
-      // Keep the lock until DBOS has durably accepted the selected workflow ID.
-      // Releasing it after status lookup would reintroduce a bucket-boundary TOCTOU race.
-      await transaction.query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))", [
-        lockIdentity,
-      ]);
-      const result = await work();
-      await transaction.query("COMMIT");
-      return result;
-    } catch (error) {
-      await transaction.query("ROLLBACK");
-      throw error;
-    } finally {
-      transaction.release();
-    }
-  }
 }
 
 /** Failed terminal states that `onFailed: "restart"` retries; CANCELLED is an operator decision. */
@@ -660,18 +952,35 @@ function workflowQueuePartitionKey(
   tenant: WorkflowTenantIdentity,
   discriminator?: string,
 ): string {
-  if (!scope || !["global", "organization", "project"].includes(scope))
+  if (!scope || !["global", "organization", "project", "event"].includes(scope)) {
     throw new Error(`Workflow ${workflowName} requires a partition scope`);
-  const suffix = discriminator === undefined ? [] : [discriminator];
-  if (scope === "global") return JSON.stringify([workflowName, "global", ...suffix]);
-  if (scope === "organization") {
-    if (!tenant.organizationId)
-      throw new Error(`Workflow ${workflowName} requires organizationId for partitioning`);
-    return JSON.stringify([workflowName, "organization", tenant.organizationId, ...suffix]);
   }
-  if (!tenant.projectId)
+  const suffix = discriminator === undefined ? [] : [discriminator];
+  if (scope === "event") {
+    if (!discriminator || !["events.deliver", "events.deliverAttempt"].includes(workflowName)) {
+      throw new Error("Invalid event partition");
+    }
+    // Delivery verifies the ordering key against the signed scope and immutable references.
+    return JSON.stringify([workflowName, "event", discriminator]);
+  }
+  if (scope === "global") {
+    return JSON.stringify([workflowName, "global", ...suffix]);
+  }
+  if (scope === "organization") {
+    if (!tenant.organizationId) {
+      throw new Error(`Workflow ${workflowName} requires organizationId for partitioning`);
+    }
+    return JSON.stringify([
+      workflowName,
+      "organization",
+      tenant.organizationId.toLowerCase(),
+      ...suffix,
+    ]);
+  }
+  if (!tenant.projectId) {
     throw new Error(`Workflow ${workflowName} requires projectId for partitioning`);
-  return JSON.stringify([workflowName, "project", tenant.projectId, ...suffix]);
+  }
+  return JSON.stringify([workflowName, "project", tenant.projectId.toLowerCase(), ...suffix]);
 }
 
 function workflowPartitionDiscriminator(input: unknown, path: string): string {
@@ -688,78 +997,27 @@ function workflowPartitionDiscriminator(input: unknown, path: string): string {
   return value;
 }
 
-/**
- * Extract tenant identity from the persisted workflow input contract.
- *
- * Inputs commonly carry the scope as `context.{organizationId,projectId}`, while
- * orchestration inputs such as event deliveries contain the same contract in
- * nested records. A value is safe to mirror only when the complete input has a
- * single value for that key. Ambiguous cross-tenant inputs remain unscoped.
- */
-function extractWorkflowTenant(input: unknown): WorkflowTenantIdentity {
-  const organizationIds = new Set<string>();
-  const projectIds = new Set<string>();
-  const visited = new Set<object>();
-
-  const visit = (value: unknown): void => {
-    if (value === null || typeof value !== "object" || visited.has(value)) return;
-    visited.add(value);
-
-    if (Array.isArray(value)) {
-      for (const item of value) visit(item);
-      return;
-    }
-
-    const record = value as Record<string, unknown>;
-    collectTenantValue(record.organizationId, organizationIds);
-    collectTenantValue(record.projectId, projectIds);
-    for (const nested of Object.values(record)) visit(nested);
-  };
-
-  visit(input);
-  if (organizationIds.size > 1 || projectIds.size > 1) return {};
-  return {
-    ...(organizationIds.size === 1 ? { organizationId: [...organizationIds][0] } : {}),
-    ...(projectIds.size === 1 ? { projectId: [...projectIds][0] } : {}),
-  };
+function commandPrincipal({ callerService, scope, authorization }: WorkflowExecutionContext) {
+  return { callerService, scope, kind: authorization?.kind, subject: authorization?.subject };
 }
 
-function collectTenantValue(value: unknown, values: Set<string>): void {
-  if (typeof value !== "string") return;
-  const normalized = value.trim().toLowerCase();
-  if (normalized) values.add(normalized);
-}
-
-async function resolveIdempotentWorkflowId(
-  client: DBOSClient,
-  workflowName: string,
-  context: IdempotencyContext,
-): Promise<string> {
-  const workflowId = buildIdempotencyKey(workflowName, context);
-  if (context.source !== "time-window" || context.requestTimestamp < context.windowMs) {
-    return workflowId;
-  }
-
-  const current = await client.retrieveWorkflow(workflowId).getStatus();
-  if (current) {
-    return workflowId;
-  }
-
-  const previousWorkflowId = buildIdempotencyKey(workflowName, {
-    ...context,
-    requestTimestamp: context.requestTimestamp - context.windowMs,
-  });
-  const previous = await client.retrieveWorkflow(previousWorkflowId).getStatus();
-  const previousTimestamp = previous?.attributes?.zaytraRequestTimestamp;
-  if (
-    typeof previousTimestamp === "number" &&
-    context.requestTimestamp >= previousTimestamp &&
-    context.requestTimestamp - previousTimestamp < context.windowMs
-  ) {
-    return previousWorkflowId;
-  }
-
-  return workflowId;
+function sameWorkflowPrincipal(
+  actual: Record<string, unknown> | undefined,
+  expected: Record<string, unknown>,
+): boolean {
+  return (
+    !!actual &&
+    [
+      "zaytraOperation",
+      "zaytraSourceService",
+      "zaytraInstanceId",
+      "zaytraScope",
+      "zaytraOrganizationId",
+      "zaytraProjectId",
+      "zaytraAuthorization",
+      "zaytraSubject",
+    ].every((key) => actual[key] === expected[key])
+  );
 }
 
 function assertMatchingRequestHash(
@@ -839,4 +1097,22 @@ function mapEnqueueOptions(
   };
 
   return Object.keys(mapped).length > 0 ? mapped : undefined;
+}
+
+// Bind the normalized arguments as well as the declared content. Transport fields vary on retries.
+function commandArguments(value: unknown, context = false): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => commandArguments(item));
+  }
+  if (!value || typeof value !== "object") {
+    return value;
+  }
+  return Object.fromEntries(
+    Object.entries(value)
+      .filter(
+        ([key]) =>
+          !["requestId", "requestTimestamp"].includes(key) && !(context && key === "locale"),
+      )
+      .map(([key, v]) => [key, commandArguments(v, key === "context")]),
+  );
 }

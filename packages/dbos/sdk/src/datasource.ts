@@ -295,6 +295,27 @@ export class DBOSStepAlreadyRecordedError extends Error {
   }
 }
 
+// Scope the extra fields to transaction failures. The default SuperJSON Error
+// codec drops SQLSTATE, which can turn a replayed lock timeout into a network retry.
+const transactionErrors = new SuperJSON();
+transactionErrors.allowErrorProps('code', 'retryable', 'details');
+
+/**
+ * The error that a transaction reports to its workflow, live and on replay.
+ * Driver failures can be nested in DrizzleQueryError, whose message includes SQL and
+ * parameters. Everything the workflow sees can reach its history, so keep only the
+ * classification that the workflow needs.
+ */
+export function toTransactionError(error: unknown): unknown {
+  const driver = getDriverFailure(error) ?? (hasQuery(error) ? {} : undefined);
+  return driver ? Object.assign(new Error('Database transaction failed'), driver) : error;
+}
+
+export function serializeTransactionError(error: unknown): string {
+  const failure = toTransactionError(error);
+  return failure instanceof Error ? transactionErrors.stringify(failure) : SuperJSON.stringify(failure);
+}
+
 /**
  * Deliver a transaction outcome recorded by an earlier or concurrent execution.
  * Data sources share this between their pre-execution check and their conflict handler
@@ -304,7 +325,7 @@ export function replayRecordedStep<Return>(recorded: { output?: string | null; e
   DBOS.span?.setAttribute('cached', true);
   // Discriminate on the value: a raw row carries both keys, with the unused one null.
   if (typeof recorded.error === 'string') {
-    throw SuperJSON.parse(recorded.error);
+    throw transactionErrors.parse(recorded.error);
   }
   return (recorded.output ? SuperJSON.parse(recorded.output) : null) as Return;
 }
@@ -350,23 +371,46 @@ export function createTransactionCompletionTablePG(schemaName: string = 'dbos'):
 
 const SQLSTATE_PATTERN = /^[0-9A-Z]{5}$/;
 
-function getPGErrorCode(error: unknown): string | undefined {
-  // Some clients wrap the driver's error, so follow the cause chain to find the code.
+const CONNECTION_CODE =
+  /^(ECONNRESET|ECONNREFUSED|EHOSTUNREACH|ENETUNREACH|ETIMEDOUT|EPIPE|CONNECTION_CLOSED|CONNECTION_ENDED|CONNECT_TIMEOUT)$/;
+
+/** The driver reports a lost connection without a code. */
+function getConnectionCode(message: unknown): string | undefined {
+  if (typeof message !== 'string') return undefined;
+  if (/^(Connection terminated|Client has encountered a connection error)/.test(message)) return 'CONNECTION_CLOSED';
+  return message === 'Query read timeout' ? 'ETIMEDOUT' : undefined;
+}
+
+function hasQuery(error: unknown): boolean {
   for (let depth = 0, e = error; e && typeof e === 'object' && depth < 10; depth++) {
-    // Only a SQLSTATE ends the search, so a wrapper's own code cannot shadow the driver's.
-    const code = (e as { code?: unknown }).code;
-    if (typeof code === 'string' && SQLSTATE_PATTERN.test(code)) {
-      return code;
-    }
+    if ('query' in e && 'params' in e) return true;
     e = (e as { cause?: unknown }).cause;
+  }
+  return false;
+}
+
+function getDriverFailure(error: unknown): { code: string; retryable?: boolean } | undefined {
+  let retryable: boolean | undefined;
+  for (let depth = 0, e = error; e && typeof e === 'object' && depth < 10; depth++) {
+    const current = e as { code?: unknown; cause?: unknown; message?: unknown; retryable?: unknown };
+    if (typeof current.retryable === 'boolean') retryable ??= current.retryable;
+    const code = current.code ?? getConnectionCode(current.message);
+    if (typeof code === 'string') {
+      // A five-letter application code such as STALE is not evidence of a driver failure.
+      const pg = SQLSTATE_PATTERN.test(code) && (/\d/.test(code) || 'severity' in e);
+      if (pg || CONNECTION_CODE.test(code)) {
+        return retryable === undefined ? { code } : { code, retryable };
+      }
+    }
+    e = current.cause;
   }
   return undefined;
 }
 
 export function isPGRetriableTransactionError(error: unknown): boolean {
-  return getPGErrorCode(error) === '40001';
+  return getDriverFailure(error)?.code === '40001';
 }
 
 export function isPGKeyConflictError(error: unknown): boolean {
-  return getPGErrorCode(error) === '23505';
+  return getDriverFailure(error)?.code === '23505';
 }

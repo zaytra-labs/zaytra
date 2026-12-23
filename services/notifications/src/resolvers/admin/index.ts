@@ -1,4 +1,4 @@
-export { MutationResolver, NotificationsMutationResolver } from "./MutationResolver.js";
+export { NotificationsMutationResolver } from "./MutationResolver.js";
 export { NotificationChannelSettingResolver } from "./NotificationChannelSettingResolver.js";
 export { NotificationDefinitionResolver } from "./NotificationDefinitionResolver.js";
 export { NotificationDefinitionSettingResolver } from "./NotificationDefinitionSettingResolver.js";
@@ -6,5 +6,5 @@ export { NotificationEffectiveTemplateResolver } from "./NotificationEffectiveTe
 export { NotificationsType } from "./NotificationsType.js";
 export { getResolverRegistry } from "./ResolverRegistry.js";
 export type { ResolverRegistry } from "./ResolverRegistry.js";
-export { NotificationsQueryResolver, QueryResolver } from "./QueryResolver.js";
+export { NotificationsQueryResolver } from "./QueryResolver.js";
 export { StaffRecipientResolver } from "./StaffRecipientResolver.js";

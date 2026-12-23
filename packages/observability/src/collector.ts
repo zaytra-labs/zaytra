@@ -40,7 +40,9 @@ export function startBackgroundCollector<T>(
   collectorLastSuccess.set({ service: options.service, operation: options.operation }, 0);
 
   const refresh = async () => {
-    if (active || stopped || Date.now() < nextRefresh) return;
+    if (active || stopped || Date.now() < nextRefresh) {
+      return;
+    }
     active = true;
     nextRefresh = Date.now() + options.intervalMs;
     const controller = new AbortController();
@@ -76,7 +78,9 @@ export function startBackgroundCollector<T>(
         lastSuccess,
       );
     } catch {
-      if (stopped) return;
+      if (stopped) {
+        return;
+      }
       collectorErrors.inc({
         service: options.service,
         operation: options.operation,
@@ -84,7 +88,9 @@ export function startBackgroundCollector<T>(
       });
     } finally {
       clearTimeout(timeout);
-      if (currentController === controller) currentController = undefined;
+      if (currentController === controller) {
+        currentController = undefined;
+      }
     }
   };
 
@@ -94,7 +100,9 @@ export function startBackgroundCollector<T>(
   return {
     refresh,
     stop: () => {
-      if (stopping) return stopping;
+      if (stopping) {
+        return stopping;
+      }
       stopped = true;
       clearInterval(timer);
       currentController?.abort();
@@ -108,7 +116,9 @@ export function startBackgroundCollector<T>(
             }),
           ]);
         } finally {
-          if (timer) clearTimeout(timer);
+          if (timer) {
+            clearTimeout(timer);
+          }
         }
       })();
       return stopping;
@@ -162,29 +172,38 @@ export class CollectorBudget {
   private active = 0;
   private readonly waiting = new Set<() => void>();
   constructor(private readonly concurrency: number) {
-    if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8)
+    if (!Number.isInteger(concurrency) || concurrency < 1 || concurrency > 8) {
       throw new Error("Invalid collector concurrency");
+    }
   }
   acquire(signal: AbortSignal): Promise<() => void> {
     signal.throwIfAborted();
-    if (this.waiting.size >= 32) return Promise.reject(new Error("Collector budget full"));
+    if (this.waiting.size >= 32) {
+      return Promise.reject(new Error("Collector budget full"));
+    }
     return new Promise((resolve, reject) => {
       const abort = () => {
         this.waiting.delete(enter);
         reject(signal.reason);
       };
       const enter = () => {
-        if (this.active >= this.concurrency) return;
+        if (this.active >= this.concurrency) {
+          return;
+        }
         this.waiting.delete(enter);
         signal.removeEventListener("abort", abort);
         this.active++;
         let released = false;
         resolve(() => {
-          if (released) return;
+          if (released) {
+            return;
+          }
           released = true;
           this.active--;
           for (const next of this.waiting) {
-            if (this.active >= this.concurrency) break;
+            if (this.active >= this.concurrency) {
+              break;
+            }
             next();
           }
         });

@@ -46,7 +46,6 @@ interface UseCreateProjectReturn {
  *     organizationId: "org-123",
  *     name: "my-project",
  *     displayName: "My Project",
- *     locales: ["en"],
  *   });
  *
  *   if (userErrors.length > 0) {
@@ -60,11 +59,9 @@ interface UseCreateProjectReturn {
 export function useCreateProject(): UseCreateProjectReturn {
   const [mutate, { loading, error }] = useMutation<
     {
-      projectMutation: {
-        projectCreate: {
-          project: CreatedProject | null;
-          userErrors: ApiGenericUserError[];
-        };
+      projectCreate: {
+        project: CreatedProject | null;
+        userErrors: ApiGenericUserError[];
       };
     },
     { input: ApiProjectCreateInput }
@@ -77,7 +74,7 @@ export function useCreateProject(): UseCreateProjectReturn {
 
         awaitRefetchQueries: true,
       });
-      const payload = result.data?.projectMutation.projectCreate;
+      const payload = result.data?.projectCreate;
 
       return {
         project: payload?.project ?? null,

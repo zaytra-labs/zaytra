@@ -1,4 +1,4 @@
-import { Injectable } from "@nestjs/common";
+import { Inject, Injectable } from "@nestjs/common";
 import type { Media, UserError } from "@zaytra/broker-contracts";
 import {
   BrokerActions,
@@ -10,10 +10,12 @@ import {
 } from "@zaytra/service-runtime";
 import { z } from "zod";
 import { Kernel } from "../kernel/Kernel.js";
-import { CdnDeliveryService } from "../infrastructure/cdn/CdnDeliveryService.js";
-import { getS3Client } from "../infrastructure/s3/client.js";
+import { CdnDeliveryService } from "../infrastructure/cdn/index.js";
+import { installMediaPolicy } from "../repositories/StorageCapacity.js";
+import { OwnerClosure } from "../lifecycle/OwnerClosure.js";
+import type { File } from "../repositories/models/index.js";
 import { AssetGroupCreateScript } from "../scripts/assetGroup/AssetGroupCreateScript.js";
-import { AssetGroupDeleteScript } from "../scripts/assetGroup/AssetGroupDeleteScript.js";
+
 import { AssetGroupGetScript } from "../scripts/assetGroup/AssetGroupGetScript.js";
 import {
   assetGroupCreateSchema,
@@ -23,7 +25,6 @@ import {
 import {
   assetGroupDeleteSchema,
   type AssetGroupDeleteParams,
-  type AssetGroupDeleteResult,
 } from "../scripts/assetGroup/dto/AssetGroupDeleteDto.js";
 import {
   assetGroupGetSchema,
@@ -74,7 +75,9 @@ import {
   type UploadGeneratedFileResult,
 } from "../scripts/file/dto/GeneratedFileDto.js";
 
+const provisionId = z.string().min(1).optional();
 const projectAssetGroupCommandSchema = z.object({
+  provisionId,
   projectId: z.string().uuid(),
   organizationId: z.string().uuid(),
   userId: z.string().trim().min(1).max(128),
@@ -99,22 +102,73 @@ const LARGE_GENERATED_FILE_BYTES = 20 * 1024 * 1024;
  * Each method decorated with @Action is automatically registered
  * as a broker action when the module initializes.
  */
+const logoFields = { organizationId: z.uuid(), fileId: z.uuid(), attachmentId: z.string().min(1) };
+
 @Injectable()
 export class MediaBrokerActions extends BrokerActions {
-  constructor(@InjectBroker("media") broker: ServiceBroker) {
+  constructor(
+    @InjectBroker("media") broker: ServiceBroker,
+    @Inject(Kernel) private readonly kernel: Kernel,
+  ) {
     super(broker);
   }
 
-  private get kernel(): Kernel {
-    return Kernel.getInstance();
+  @Action("installPolicy", {
+    allowCaller: (ctx) =>
+      !ctx.app &&
+      !ctx.eventHandler &&
+      !ctx.adminContext &&
+      ctx.caller.kind === "action" &&
+      ctx.caller.service === "operations",
+  })
+  async installPolicy(input: import("@zaytra/service-config").Snapshot, ctx: BrokerCallContext) {
+    if (
+      ctx.caller.service !== "operations" ||
+      ctx.caller.kind !== "action" ||
+      ctx.app ||
+      ctx.adminContext ||
+      ctx.eventHandler
+    ) {
+      throw Error("FORBIDDEN");
+    }
+    const tx = this.kernel.repository.txManager;
+    return tx.run(() => installMediaPolicy(tx.getConnection(), input));
+  }
+
+  @Action("storageHealth", {
+    readOnly: true,
+    allowCaller: (ctx) =>
+      !ctx.app &&
+      !ctx.eventHandler &&
+      !ctx.adminContext &&
+      ctx.caller.kind === "action" &&
+      ctx.caller.service === "workflow-control",
+  })
+  async storageHealth() {
+    try {
+      return await this.kernel.storage.storageHealth();
+    } catch {
+      return false;
+    }
   }
 
   /**
    * Action: createAssetGroup - creates a media asset group for an owner entity
    */
   @Action("createAssetGroup")
-  @ZodSchema(assetGroupCreateSchema)
-  async createAssetGroup(params: AssetGroupCreateParams): Promise<Media.CreateAssetGroupResult> {
+  @ZodSchema(assetGroupCreateSchema.extend({ provisionId }))
+  async createAssetGroup(
+    params: AssetGroupCreateParams & { provisionId?: string },
+    context: BrokerCallContext,
+  ): Promise<Media.CreateAssetGroupResult> {
+    this.assertProjectCaller(context);
+    if (params.ownerType === "project") {
+      throw new Error("USE_PROJECT_PROVISIONING");
+    }
+    if (params.provisionId) {
+      this.assertProjectCaller(context, "MEDIA_PROVISION_CALLER_FORBIDDEN");
+      return this.provision(params.ownerType, params.ownerId, params.provisionId);
+    }
     const result: AssetGroupCreateResult = await this.kernel.runScript(
       AssetGroupCreateScript,
       params,
@@ -126,13 +180,13 @@ export class MediaBrokerActions extends BrokerActions {
    * Action: deleteAssetGroup - deletes a media asset group and all its files
    */
   @Action("deleteAssetGroup")
-  @ZodSchema(assetGroupDeleteSchema)
-  async deleteAssetGroup(params: AssetGroupDeleteParams): Promise<Media.DeleteAssetGroupResult> {
-    const result: AssetGroupDeleteResult = await this.kernel.runScript(
-      AssetGroupDeleteScript,
-      params,
-    );
-    return { ...result, userErrors: requiredErrorFields(result.userErrors) };
+  @ZodSchema(assetGroupDeleteSchema.extend({ provisionId }))
+  async deleteAssetGroup(
+    params: AssetGroupDeleteParams & { provisionId?: string },
+    context: BrokerCallContext,
+  ): Promise<Media.DeleteAssetGroupResult> {
+    this.assertProjectCaller(context);
+    return this.closeProvision(params.ownerType, params.ownerId, params.provisionId);
   }
 
   /** Project-owned provisioning boundary with explicit tenant and actor context. */
@@ -143,6 +197,9 @@ export class MediaBrokerActions extends BrokerActions {
     context: BrokerCallContext,
   ): Promise<Media.ProvisionProjectAssetGroupResult> {
     this.assertProjectCaller(context);
+    if (params.provisionId) {
+      return this.provision("project", params.projectId, params.provisionId, params.organizationId);
+    }
     const result = await this.kernel.runScript(
       AssetGroupCreateScript,
       { ownerType: "project", ownerId: params.projectId },
@@ -164,17 +221,7 @@ export class MediaBrokerActions extends BrokerActions {
     context: BrokerCallContext,
   ): Promise<Media.RemoveProjectAssetGroupResult> {
     this.assertProjectCaller(context);
-    const result = await this.kernel.runScript(
-      AssetGroupDeleteScript,
-      { ownerType: "project", ownerId: params.projectId },
-      {
-        projectId: params.projectId,
-        organizationId: params.organizationId,
-        userId: params.userId,
-        requestId: `project-provision-compensation:${params.projectId}`,
-      },
-    );
-    return { ...result, userErrors: requiredErrorFields(result.userErrors) };
+    return this.closeProvision("project", params.projectId, params.provisionId);
   }
 
   /**
@@ -189,6 +236,39 @@ export class MediaBrokerActions extends BrokerActions {
   /**
    * Action: fileLink - link file to entity
    */
+  @Action("closeLogoOwner")
+  @ZodSchema(z.object({ organizationId: z.uuid() }))
+  async closeLogoOwner(params: { organizationId: string }, context: BrokerCallContext) {
+    this.assertProjectCaller(context, "MEDIA_LOGO_CALLER_FORBIDDEN");
+    await this.kernel.repository.txManager.run(() =>
+      this.kernel.repository.fileBackRef.closeLogoOwner(params.organizationId),
+    );
+    return { closed: true };
+  }
+
+  @Action("logoAttachment")
+  @ZodSchema(
+    z.discriminatedUnion("operation", [
+      z.strictObject({ ...logoFields, operation: z.literal("prepare") }),
+      z.strictObject({ ...logoFields, operation: z.literal("inspect") }),
+      z.strictObject({
+        ...logoFields,
+        operation: z.literal("release"),
+        fenceIfAbsent: z.boolean(),
+        effectId: z.string().min(1),
+      }),
+    ]),
+  )
+  async logoAttachment(
+    params: Media.LogoAttachmentParams,
+    context: BrokerCallContext,
+  ): Promise<Media.LogoAttachmentResult> {
+    this.assertProjectCaller(context, "MEDIA_LOGO_CALLER_FORBIDDEN");
+    return this.kernel.repository.txManager.run(() =>
+      this.kernel.repository.fileBackRef.logoAttachment(params),
+    );
+  }
+
   @Action("fileLink")
   @ZodSchema(fileLinkSchema)
   async fileLink(params: FileLinkParams): Promise<FileLinkResult> {
@@ -208,8 +288,15 @@ export class MediaBrokerActions extends BrokerActions {
       params.owner.type,
       params.owner.id,
     );
-    if (!file) return { valid: false };
-    const meta = file.meta as Record<string, unknown> | null;
+    if (!file) {
+      return { valid: false };
+    }
+    if (file.access === "PRIVATE" && !ownsPrivate(file, caller)) {
+      return { valid: false };
+    }
+    if (caller.app && params.role && !params.role.startsWith(caller.app.appCode + ".")) {
+      return { valid: false };
+    }
     const roleValid =
       !params.role ||
       (params.entityRef !== undefined &&
@@ -219,10 +306,7 @@ export class MediaBrokerActions extends BrokerActions {
           ...params.entityRef,
         })));
     return {
-      valid:
-        roleValid &&
-        (!params.requiredAccess || meta?.access === params.requiredAccess) &&
-        (typeof meta?.expiresAt !== "string" || Date.parse(meta.expiresAt) > Date.now()),
+      valid: roleValid && (!params.requiredAccess || file.access === params.requiredAccess),
     };
   }
 
@@ -233,7 +317,7 @@ export class MediaBrokerActions extends BrokerActions {
       fileId: z.string().uuid(),
       owner: fileOwnerRefSchema,
       requiredAccess: z.literal("PRIVATE").optional(),
-      role: z.string().min(1).max(32),
+      role: z.string().min(1).max(128),
       entityRef: entityRefSchema,
     }),
   )
@@ -248,19 +332,30 @@ export class MediaBrokerActions extends BrokerActions {
       params.owner.type,
       params.owner.id,
     );
-    if (!file || (file.meta as Record<string, unknown> | null)?.access !== "PRIVATE")
+    if (!file || !ownsPrivate(file, caller)) {
       return { url: null };
+    }
     if (
       !(await this.kernel.repository.fileBackRef.hasLink({
         fileId: params.fileId,
         role: params.role,
         ...params.entityRef,
       }))
-    )
+    ) {
       return { url: null };
+    }
     try {
-      const delivery = await new CdnDeliveryService(this.kernel.repository).resolve(file);
-      return { url: delivery.url };
+      const object = await this.kernel.repository.s3Object.findByFileId(file.id);
+      const bucket = object && (await this.kernel.repository.bucket.findAnyById(object.bucketId));
+      if (!object || !bucket) {
+        return { url: null };
+      }
+      const { url } = await new CdnDeliveryService().resolve(file, {
+        rules: [],
+        configurations: [],
+        sign: (ttl) => this.kernel.storage.sign(bucket.bucketName, object.objectKey, ttl),
+      });
+      return { url };
     } catch {
       return { url: null };
     }
@@ -273,7 +368,7 @@ export class MediaBrokerActions extends BrokerActions {
       fileId: z.string().uuid(),
       owner: fileOwnerRefSchema,
       requiredAccess: z.literal("PRIVATE").optional(),
-      role: z.string().min(1).max(32),
+      role: z.string().min(1).max(128),
       entityRef: entityRefSchema,
     }),
   )
@@ -288,26 +383,24 @@ export class MediaBrokerActions extends BrokerActions {
       params.owner.type,
       params.owner.id,
     );
-    const meta = file?.meta as Record<string, unknown> | null | undefined;
-    if (
-      !file ||
-      meta?.access !== "PRIVATE" ||
-      (typeof meta.expiresAt === "string" && Date.parse(meta.expiresAt) <= Date.now()) ||
-      file.provider !== "S3"
-    )
+    if (!file || !ownsPrivate(file, caller) || file.sizeBytes > PRIVATE_READ_LIMIT_BYTES) {
       return { contentBase64: null };
+    }
     if (
       !(await this.kernel.repository.fileBackRef.hasLink({
         fileId: params.fileId,
         role: params.role,
         ...params.entityRef,
       }))
-    )
+    ) {
       return { contentBase64: null };
+    }
     const s3Object = await this.kernel.repository.s3Object.findByFileId(file.id);
     const bucket = s3Object && (await this.kernel.repository.bucket.findAnyById(s3Object.bucketId));
-    if (!s3Object || !bucket) return { contentBase64: null };
-    const stream = await getS3Client().getObject(bucket.bucketName, s3Object.objectKey);
+    if (!s3Object || !bucket) {
+      return { contentBase64: null };
+    }
+    const stream = await this.kernel.storage.getObject(bucket.bucketName, s3Object.objectKey);
     const chunks: Buffer[] = [];
     let size = 0;
     for await (const chunk of stream) {
@@ -327,7 +420,9 @@ export class MediaBrokerActions extends BrokerActions {
     params: Media.ClaimPrivateEvidenceParams,
     caller: BrokerCallContext,
   ): Promise<Media.ClaimPrivateEvidenceResult> {
-    if (!caller.app) throw new Error("MEDIA_EVIDENCE_CALLER_FORBIDDEN");
+    if (!caller.app) {
+      throw new Error("MEDIA_EVIDENCE_CALLER_FORBIDDEN");
+    }
     assertAppFileOwner(caller, params.owner, "media.claimPrivateEvidence");
     const app = caller.app;
     // Evidence is linked under the calling App's own namespace and installation.
@@ -339,8 +434,9 @@ export class MediaBrokerActions extends BrokerActions {
         params.owner.type,
         params.owner.id,
       );
-      if (!file || (file.meta as Record<string, unknown> | null)?.access !== "PRIVATE")
+      if (!file || !file.evidence || !ownsPrivate(file, caller)) {
         return { claimed: false };
+      }
       const entityRef = { service: "apps", entityType: role, entityId: app.installationId };
       if (
         await this.kernel.repository.fileBackRef.hasLink({
@@ -348,11 +444,16 @@ export class MediaBrokerActions extends BrokerActions {
           role,
           ...entityRef,
         })
-      )
+      ) {
         return { claimed: true };
-      if (await this.kernel.repository.fileBackRef.countByFileId(params.fileId))
+      }
+      if (
+        Date.parse(file.createdAt) <= Date.now() - 24 * 3600_000 ||
+        (await this.kernel.repository.fileBackRef.countByFileId(params.fileId))
+      ) {
         return { claimed: false };
-      const linked = await this.kernel.repository.fileBackRef.link({
+      }
+      const linked = await this.kernel.repository.fileBackRef.linkPrivate({
         fileId: params.fileId,
         ownerType: params.owner.type,
         ownerId: params.owner.id,
@@ -416,13 +517,32 @@ export class MediaBrokerActions extends BrokerActions {
     caller: BrokerCallContext,
   ): Promise<UploadGeneratedFileResult> {
     assertAppFileOwner(caller, params.owner, "media.uploadGeneratedFile");
-    if (!caller.app) return this.kernel.runScript(UploadGeneratedFileScript, params);
+    if (!caller.app) {
+      return this.kernel.runScript(UploadGeneratedFileScript, {
+        ...params,
+        privateOwner: privateOwner(caller),
+        organizationId: undefined,
+        maxBytes: undefined,
+      });
+    }
     assertAppPrivateRole(caller, params.role, "MEDIA_APP_ROLE_FORBIDDEN");
+    const evidence = params.role === caller.app.appCode + ".evidence";
+    if (
+      evidence &&
+      (params.entityRef.service !== "apps" ||
+        params.entityRef.entityType !== params.role ||
+        params.entityRef.entityId !== caller.app.installationId ||
+        !caller.app.grantedScopes.includes("media.claimPrivateEvidence"))
+    ) {
+      throw new Error("MEDIA_EVIDENCE_CALLER_FORBIDDEN");
+    }
     // App artifacts are hidden from the generic Admin file API; a larger limit is a
     // manifest-declared and installation-granted permission.
     return this.kernel.runScript(UploadGeneratedFileScript, {
       ...params,
-      appPrivate: true,
+      privateOwner: privateOwner(caller),
+      organizationId: caller.app.organizationId,
+      evidence,
       maxBytes: caller.app.grantedScopes.includes(LARGE_GENERATED_FILES_SCOPE)
         ? LARGE_GENERATED_FILE_BYTES
         : undefined,
@@ -436,19 +556,67 @@ export class MediaBrokerActions extends BrokerActions {
     caller: BrokerCallContext,
   ): Promise<DeleteOwnedFilesResult> {
     assertAppFileOwner(caller, params.owner, "media.deleteOwnedFiles");
-    return this.kernel.runScript(DeleteOwnedFilesScript, params);
+    return this.kernel.runScript(DeleteOwnedFilesScript, {
+      ...params,
+      privateOwner: privateOwner(caller),
+      organizationId: caller.app?.organizationId,
+    });
   }
 
-  private assertProjectCaller(context: BrokerCallContext): void {
-    if (context.caller.kind !== "action" || context.caller.service !== "project") {
-      throw new Error("MEDIA_PROJECT_ASSET_GROUP_CALLER_FORBIDDEN");
+  private async provision(
+    type: AssetGroupCreateParams["ownerType"],
+    id: string,
+    key: string,
+    organizationId?: string,
+  ) {
+    const group = await this.kernel.repository.txManager.run(() =>
+      this.kernel.repository.assetGroup.provision(type, id, key, organizationId),
+    );
+    if (!group) {
+      throw new Error("MEDIA_PROVISION_MISSING");
+    }
+    return {
+      assetGroup: { id: group.id, ownerId: group.ownerId, ownerType: group.ownerType },
+      userErrors: [],
+    };
+  }
+  private async closeProvision(
+    type: AssetGroupDeleteParams["ownerType"],
+    id: string,
+    key?: string,
+  ) {
+    const deletedAssetGroupId = await this.kernel.repository.txManager.run(() =>
+      this.kernel.repository.assetGroup.closeProvision(type, id, key),
+    );
+    if (
+      deletedAssetGroupId &&
+      !(await new OwnerClosure(this.kernel, this.broker).drain(deletedAssetGroupId))
+    ) {
+      return {
+        deletedAssetGroupId: null,
+        userErrors: [
+          { field: ["ownerId"], code: "MEDIA_CLOSING", message: "Media cleanup in progress" },
+        ],
+      };
+    }
+    return { deletedAssetGroupId, userErrors: [] };
+  }
+
+  private assertProjectCaller(
+    context: BrokerCallContext,
+    code = "MEDIA_PROJECT_ASSET_GROUP_CALLER_FORBIDDEN",
+  ): void {
+    if (context.caller.kind !== "action" || context.caller.service !== "iam") {
+      throw new Error(code);
     }
   }
 }
 
 /** An App may use only private roles in its own `<appCode>.` namespace. */
 function assertAppPrivateRole(caller: BrokerCallContext, role: string, code: string): void {
-  if (!caller.app || !role.startsWith(`${caller.app.appCode}.`)) throw new Error(code);
+  if (!caller.app || !role.startsWith(`${caller.app.appCode}.`)) {
+    throw new Error(code);
+  }
 }
 
 function assertAppFileOwner(
@@ -461,6 +629,31 @@ function assertAppFileOwner(
     (owner.type !== "project" ||
       owner.id !== caller.app.projectId ||
       !caller.app.grantedScopes.includes(contract))
-  )
+  ) {
     throw new Error("MEDIA_APP_OWNER_FORBIDDEN");
+  }
+}
+
+function privateOwner(context: BrokerCallContext) {
+  if (context.app) {
+    return JSON.stringify([
+      "app",
+      context.app.organizationId,
+      context.app.projectId,
+      context.app.appCode,
+      context.app.installationId,
+    ]);
+  }
+  if (!context.caller.service) {
+    throw new Error("MEDIA_PRIVATE_FILE_CALLER_FORBIDDEN");
+  }
+  return JSON.stringify(["service", context.caller.service]);
+}
+function ownsPrivate(file: File, context: BrokerCallContext) {
+  return (
+    file.access === "PRIVATE" &&
+    file.provider === "S3" &&
+    file.privateOwner === privateOwner(context) &&
+    (!file.expiresAt || Date.parse(file.expiresAt) > Date.now())
+  );
 }

@@ -12,6 +12,7 @@ import {
   unique,
   varchar,
 } from "drizzle-orm/pg-core";
+import type { AggregateMutationAuditChange } from "@zaytra/event-contracts";
 import {
   auditActionEnum,
   auditActorTypeEnum,
@@ -23,8 +24,13 @@ export const auditEntries = auditSchema.table(
   "audit_entries",
   {
     eventId: text("event_id").primaryKey(),
+    instanceId: text("instance_id").notNull(),
     organizationId: text("organization_id").notNull(),
-    projectId: text("project_id").notNull(),
+    scope: text("scope_type").$type<"PROJECT" | "ORGANIZATION">().notNull(),
+    projectId: text("project_id"),
+    commandId: text("command_id").notNull(),
+    groupId: text("group_id").notNull(),
+    origin: text("origin").notNull().default("organization"),
     eventSequence: integer("event_sequence").notNull(),
     eventType: varchar("event_type", { length: 128 }).notNull(),
     subjectType: text("subject_type").notNull(),
@@ -39,7 +45,10 @@ export const auditEntries = auditSchema.table(
     parentWorkflowId: text("parent_workflow_id"),
     correlationId: text("correlation_id").notNull(),
     schemaVersion: smallint("schema_version").notNull(),
-    payload: jsonb("payload").$type<Readonly<Record<string, unknown>>>().notNull(),
+    applications: jsonb("applications")
+      .$type<readonly import("@zaytra/event-contracts").CommandApplicationFact[]>()
+      .notNull(),
+    historyAt: timestamp("history_at", { withTimezone: true, mode: "string" }).notNull(),
     occurredAt: timestamp("occurred_at", { withTimezone: true, mode: "string" }).notNull(),
     recordedAt: timestamp("recorded_at", { withTimezone: true, mode: "string" })
       .notNull()
@@ -58,30 +67,53 @@ export const auditEntries = auditSchema.table(
       "audit_entries_subject_aggregate_type_match",
       sql`${table.subjectType} = ${table.aggregateType}`,
     ),
+    check(
+      "audit_entries_scope",
+      sql`(${table.scope}='PROJECT' AND ${table.projectId} IS NOT NULL AND ${table.projectId}<>'') OR (${table.scope}='ORGANIZATION' AND ${table.projectId} IS NULL)`,
+    ),
+    unique("audit_entries_fact_unique").on(
+      table.organizationId,
+      table.sourceService,
+      table.command,
+      table.commandId,
+      table.groupId,
+    ),
     unique("audit_entries_subject_sequence_unique").on(
       table.organizationId,
+      table.origin,
       table.subjectType,
       table.subjectId,
       table.eventSequence,
     ),
     unique("audit_entries_event_organization_unique").on(table.eventId, table.organizationId),
+    index("audit_entries_organization_history")
+      .on(table.organizationId, table.historyAt.desc(), table.eventId)
+      .where(sql`${table.projectId} IS NULL`),
+    index("audit_entries_trace").on(
+      table.organizationId,
+      table.projectId,
+      table.correlationId,
+      table.historyAt.desc(),
+      table.eventId,
+    ),
     index("audit_entries_project_timeline_idx").on(
       table.organizationId,
       table.projectId,
-      table.occurredAt.desc(),
+      table.historyAt.desc(),
       table.eventId,
     ),
     index("audit_entries_aggregate_timeline_idx").on(
       table.organizationId,
       table.aggregateType,
       table.aggregateId,
-      table.eventSequence.desc(),
+      table.historyAt.desc(),
+      table.eventId,
     ),
     index("audit_entries_actor_timeline_idx").on(
       table.organizationId,
       table.actorType,
       table.actorId,
-      table.occurredAt.desc(),
+      table.historyAt.desc(),
     ),
   ],
 );
@@ -91,13 +123,16 @@ export const auditOperations = auditSchema.table(
   {
     eventId: text("event_id")
       .notNull()
-      .references(() => auditEntries.eventId, { onDelete: "cascade" }),
+      .references(() => auditEntries.eventId, { onDelete: "restrict" }),
     position: integer("position").notNull(),
     operationType: varchar("operation_type", { length: 128 }).notNull(),
     action: auditOperationActionEnum("action").notNull(),
     targetType: varchar("target_type", { length: 64 }),
     targetId: text("target_id"),
-    changes: jsonb("changes").$type<readonly Record<string, unknown>[]>().notNull().default([]),
+    changes: jsonb("changes")
+      .$type<readonly AggregateMutationAuditChange[]>()
+      .notNull()
+      .default([]),
   },
   (table) => [
     primaryKey({ columns: [table.eventId, table.position] }),
@@ -123,7 +158,7 @@ export const auditTargets = auditSchema.table(
       name: "audit_targets_entry_organization_fk",
       columns: [table.eventId, table.organizationId],
       foreignColumns: [auditEntries.eventId, auditEntries.organizationId],
-    }).onDelete("cascade"),
+    }).onDelete("restrict"),
     primaryKey({ columns: [table.eventId, table.targetType, table.targetId] }),
     index("audit_targets_timeline_idx").on(
       table.organizationId,

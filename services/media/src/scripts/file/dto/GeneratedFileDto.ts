@@ -3,11 +3,16 @@ import { z } from "zod";
 
 export type UploadGeneratedFileParams = Media.UploadGeneratedFileParams & {
   /** Set by the action for App callers; never accepted from the broker payload. */
-  readonly appPrivate?: boolean;
+  readonly privateOwner?: string;
+  readonly organizationId?: string;
   readonly maxBytes?: number;
+  readonly evidence?: boolean;
 };
 export type UploadGeneratedFileResult = Media.UploadGeneratedFileResult;
-export type DeleteOwnedFilesParams = Media.DeleteOwnedFilesParams;
+export type DeleteOwnedFilesParams = Media.DeleteOwnedFilesParams & {
+  privateOwner?: string;
+  organizationId?: string;
+};
 export type DeleteOwnedFilesResult = Media.DeleteOwnedFilesResult;
 
 const ownerSchema = z.object({
@@ -45,11 +50,12 @@ export const uploadGeneratedFileSchema = z
     idempotencyKey: z.string().min(1).max(255),
   })
   .superRefine((input, context) => {
-    if ([input.contentBase64, input.contentChunksBase64].filter(Boolean).length !== 1)
+    if ([input.contentBase64, input.contentChunksBase64].filter(Boolean).length !== 1) {
       context.addIssue({
         code: "custom",
         message: "Provide exactly one generated file content representation",
       });
+    }
   });
 
 export const deleteOwnedFilesSchema = z.object({

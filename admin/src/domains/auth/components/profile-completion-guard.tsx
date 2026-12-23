@@ -1,18 +1,14 @@
 "use client";
 
 import { useEffect } from "react";
+import { onboardingPath } from "./auth-guard";
 import { useRouter, usePathname } from "next/navigation";
-import { Spin, Flex } from "antd";
-import { createStyles } from "antd-style";
 import { useSession } from "../hooks";
+import { Spinner, cn } from "zaytra/admin";
 
-const useStyles = createStyles(({ token }) => ({
-  loading: {
-    height: "100vh",
-    width: "100vw",
-    background: token.colorBgLayout,
-  },
-}));
+const styles = {
+  loading: "h-screen w-screen bg-muted",
+};
 
 interface ProfileCompletionGuardProps {
   children: React.ReactNode;
@@ -33,7 +29,6 @@ const ALLOWED_PATHS = ["/onboarding", "/sign-out"];
  * - Blocks access to all other protected routes until profile is complete
  */
 export function ProfileCompletionGuard({ children }: ProfileCompletionGuardProps) {
-  const { styles } = useStyles();
   const router = useRouter();
   const pathname = usePathname();
   const { user, isLoading } = useSession();
@@ -55,16 +50,16 @@ export function ProfileCompletionGuard({ children }: ProfileCompletionGuardProps
 
     // Redirect to onboarding if profile is incomplete and not on allowed path
     if (needsOnboarding && !isAllowedPath) {
-      router.replace("/onboarding/complete-profile");
+      router.replace(onboardingPath(pathname + window.location.search));
     }
   }, [user, isInitialLoading, needsOnboarding, isAllowedPath, pathname, router]);
 
   // Show loading state only during initial load
   if (isInitialLoading) {
     return (
-      <Flex justify="center" align="center" className={styles.loading}>
-        <Spin size="large" />
-      </Flex>
+      <div className={cn("flex items-center justify-center", styles.loading)}>
+        <Spinner className="size-8 text-muted-foreground" />
+      </div>
     );
   }
 

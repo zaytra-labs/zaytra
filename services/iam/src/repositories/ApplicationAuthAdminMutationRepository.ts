@@ -1,6 +1,8 @@
-import type { TransactionManager } from "@zaytra/service-runtime";
-import { ReadOnly, Transactional } from "@zaytra/service-runtime";
-import { and, eq, isNull, ne, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, getViewSelectedFields, isNull, ne, sql } from "drizzle-orm";
+import { applicationRealmId, owningApplication } from "./models/auth.js";
+import { provisionApplicationRealm, updateApplicationPolicy } from "./realmPolicy.js";
+import { readyOrganization } from "./organization/organizationReadiness.js";
+import { ReadOnly, Transactional, type TransactionManager } from "@zaytra/service-runtime";
 import type { Database } from "../infrastructure/db/database.js";
 import {
   DEFAULT_APPLICATION_AUTH_CONFIGURATION,
@@ -22,6 +24,7 @@ import { BaseRepository } from "./BaseRepository.js";
 import {
   application,
   applicationAuthConfiguration,
+  applicationOauthClientResource,
   applicationAuthDeliveryProfile,
   applicationAuthOrigin,
   applicationAuthProvider,
@@ -36,7 +39,8 @@ import {
   APPLICATION_OAUTH_GRANT_TYPES,
   APPLICATION_OAUTH_PROTOCOL_POLICY_VERSION,
   APPLICATION_OAUTH_RESPONSE_TYPES,
-  APPLICATION_OAUTH_SCOPES,
+  LOGIN_SCOPES,
+  type AccountScope,
   createApplicationOAuthClientPolicyMetadata,
 } from "../auth/applicationOAuthPolicy.js";
 
@@ -60,7 +64,7 @@ export interface CreateAdminApplicationInput {
   applicationAuth?: {
     origin: string;
     redirectUri: string;
-    postLogoutRedirectUri: string;
+    accountScopes?: readonly AccountScope[];
     defaultLocale: "en";
     emailVerificationRequired: boolean;
     clientId: string;
@@ -151,7 +155,7 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
     const conditions = [
       eq(application.organizationId, organizationId),
       eq(application.id, applicationId),
-      isNull(organization.deletedAt),
+      readyOrganization,
     ];
     if (!options.includeArchived) {
       conditions.push(isNull(application.deletedAt));
@@ -161,7 +165,7 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
         organizationId: application.organizationId,
         applicationId: application.id,
         archivedAt: application.deletedAt,
-        configuration: applicationAuthConfiguration,
+        configuration: getViewSelectedFields(applicationAuthConfiguration),
       })
       .from(application)
       .innerJoin(organization, eq(organization.id, application.organizationId))
@@ -175,16 +179,16 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
       return null;
     }
     const [delivery] = await this.connection
-      .select({ applicationId: applicationAuthDeliveryProfile.applicationId })
+      .select({ applicationId: owningApplication(applicationAuthDeliveryProfile.realmId) })
       .from(applicationAuthDeliveryProfile)
-      .where(eq(applicationAuthDeliveryProfile.applicationId, record.applicationId))
+      .where(eq(applicationAuthDeliveryProfile.realmId, applicationRealmId(record.applicationId)))
       .limit(1);
     const [providers] = await this.connection
       .select({ count: sql<number>`count(*)::int` })
       .from(applicationAuthProvider)
       .where(
         and(
-          eq(applicationAuthProvider.applicationId, record.applicationId),
+          eq(applicationAuthProvider.realmId, applicationRealmId(record.applicationId)),
           eq(applicationAuthProvider.enabled, true),
         ),
       );
@@ -205,8 +209,10 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
     const [activeOrganization] = await this.connection
       .select({ id: organization.id })
       .from(organization)
-      .where(and(eq(organization.id, input.organizationId), isNull(organization.deletedAt)))
-      .limit(1);
+      .where(and(eq(organization.id, input.organizationId), readyOrganization))
+      .limit(1)
+      // Keep the organization ready until its new application and realm commit.
+      .for("share");
     if (!activeOrganization) {
       throw new Error("Active organization does not exist");
     }
@@ -244,50 +250,45 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
         ? {
             registrationMode: "open",
             emailVerificationRequired: input.applicationAuth.emailVerificationRequired,
-            brandingJson: {
-              displayName: truncateUtf16(input.displayName, 80),
-            },
             defaultLocale: input.applicationAuth.defaultLocale,
           }
         : {}),
     });
-    const [createdConfiguration] = await this.connection
-      .insert(applicationAuthConfiguration)
-      .values({
-        applicationId: input.applicationId,
+    const [createdConfiguration] = await provisionApplicationRealm(
+      this.connection,
+      input.applicationId,
+      input.applicationAuth !== undefined,
+      {
         resource: createApplicationResource(input.applicationId),
         secretKeyVersion: this.keyring.activeVersion,
-        realmEnabled: input.applicationAuth !== undefined,
         ...configuration,
-      })
-      .returning();
+      },
+    );
     if (!createdConfiguration) {
       throw new Error("Application auth configuration could not be created");
     }
     if (input.applicationAuth) {
       const applicationAuth = input.applicationAuth;
       await this.connection.insert(applicationAuthOrigin).values({
-        applicationId: input.applicationId,
+        realmId: applicationRealmId(input.applicationId),
         origin: applicationAuth.origin,
       });
       const [createdClient] = await this.connection
         .insert(applicationOauthClient)
         .values({
           id: await this.generateUuidV7(),
-          applicationId: input.applicationId,
+          realmId: applicationRealmId(input.applicationId),
           clientId: applicationAuth.clientId,
           clientSecret: applicationAuth.clientSecretHash,
           disabled: false,
           skipConsent: true,
-          // Only the service-managed web client of a service-linked realm may use
-          // the headless sign-in API; it is never set through the admin API.
-          headlessEnabled: input.managementMode === "service",
-          enableEndSession: true,
-          scopes: [...APPLICATION_OAUTH_SCOPES],
+          scopes: [
+            ...LOGIN_SCOPES,
+            ...(input.managementMode === "service" ? (applicationAuth.accountScopes ?? []) : []),
+          ],
           userId: null,
           name: `${input.displayName} Web client`,
           redirectUris: [applicationAuth.redirectUri],
-          postLogoutRedirectUris: [applicationAuth.postLogoutRedirectUri],
           // Confidential web client: the client application server authenticates at the
           // token endpoint so refresh tokens never reach browser JavaScript.
           tokenEndpointAuthMethod: "client_secret_basic",
@@ -312,6 +313,12 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
       if (!createdClient) {
         throw new Error("Application OAuth client could not be created");
       }
+      await this.connection.insert(applicationOauthClientResource).values({
+        id: await this.generateUuidV7(),
+        realmId: createdConfiguration.realmId,
+        clientId: applicationAuth.clientId,
+        resourceId: createdConfiguration.resource,
+      });
     }
     return {
       application: createdApplication,
@@ -432,24 +439,16 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
       emailOtpSignUpEnabled: current.emailOtpSignUpEnabled,
       phoneOtpSignInEnabled: current.phoneOtpSignInEnabled,
       phoneOtpSignUpEnabled: current.phoneOtpSignUpEnabled,
-      consentMode: current.consentMode,
       accessTokenTtlSeconds: current.accessTokenTtlSeconds,
       idTokenTtlSeconds: current.idTokenTtlSeconds,
       refreshTokenTtlSeconds: current.refreshTokenTtlSeconds,
       sessionTtlSeconds: current.sessionTtlSeconds,
-      brandingJson: current.brandingJson,
       defaultLocale: current.defaultLocale,
       ...input.patch,
     });
-    const [updated] = await this.connection
-      .update(applicationAuthConfiguration)
-      .set({
-        ...mutable,
-        revision: sql`${applicationAuthConfiguration.revision} + 1`,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(applicationAuthConfiguration.applicationId, input.applicationId)))
-      .returning();
+    const [updated] = await updateApplicationPolicy(this.connection, input.applicationId, {
+      ...mutable,
+    });
     if (!updated) {
       return null;
     }
@@ -457,11 +456,11 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
     if (input.trustedOrigins !== undefined) {
       await this.connection
         .delete(applicationAuthOrigin)
-        .where(eq(applicationAuthOrigin.applicationId, input.applicationId));
+        .where(eq(applicationAuthOrigin.realmId, applicationRealmId(input.applicationId)));
       if (input.trustedOrigins.length > 0) {
         await this.connection.insert(applicationAuthOrigin).values(
           input.trustedOrigins.map((origin) => ({
-            applicationId: input.applicationId,
+            realmId: applicationRealmId(input.applicationId),
             origin,
           })),
         );
@@ -471,9 +470,9 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
       const delivery = applicationAuthDeliveryProfileSchema.parse(input.emailDelivery);
       await this.connection
         .insert(applicationAuthDeliveryProfile)
-        .values({ applicationId: input.applicationId, ...delivery })
+        .values({ realmId: applicationRealmId(input.applicationId), ...delivery })
         .onConflictDoUpdate({
-          target: applicationAuthDeliveryProfile.applicationId,
+          target: applicationAuthDeliveryProfile.realmId,
           set: { ...delivery, updatedAt: new Date() },
         });
     }
@@ -485,15 +484,9 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
     applicationId: string;
     enabled: boolean;
   }): Promise<ApplicationAuthConfigurationRecord | null> {
-    const [updated] = await this.connection
-      .update(applicationAuthConfiguration)
-      .set({
-        realmEnabled: input.enabled,
-        revision: sql`${applicationAuthConfiguration.revision} + 1`,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(applicationAuthConfiguration.applicationId, input.applicationId)))
-      .returning();
+    const [updated] = await updateApplicationPolicy(this.connection, input.applicationId, {
+      realmEnabled: input.enabled,
+    });
     return updated ?? null;
   }
 
@@ -504,31 +497,20 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
     enabledCapabilities: readonly ("sign_in" | "sign_up" | "password_reset")[];
   }): Promise<ApplicationAuthConfigurationRecord | null> {
     const enabled = new Set(input.enabledCapabilities);
-    const patch =
-      input.methodId === "password"
-        ? {
-            passwordSignInEnabled: enabled.has("sign_in"),
-            passwordSignUpEnabled: enabled.has("sign_up"),
-            passwordResetEnabled: enabled.has("password_reset"),
-          }
-        : input.methodId === "email_otp"
-          ? {
-              emailOtpSignInEnabled: enabled.has("sign_in"),
-              emailOtpSignUpEnabled: enabled.has("sign_up"),
-            }
-          : {
-              phoneOtpSignInEnabled: enabled.has("sign_in"),
-              phoneOtpSignUpEnabled: enabled.has("sign_up"),
-            };
-    const [updated] = await this.connection
-      .update(applicationAuthConfiguration)
-      .set({
-        ...patch,
-        revision: sql`${applicationAuthConfiguration.revision} + 1`,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(applicationAuthConfiguration.applicationId, input.applicationId)))
-      .returning();
+    const signIn = enabled.has("sign_in");
+    const signUp = enabled.has("sign_up");
+    const patch = {
+      password: {
+        passwordSignInEnabled: signIn,
+        passwordSignUpEnabled: signUp,
+        passwordResetEnabled: enabled.has("password_reset"),
+      },
+      email_otp: { emailOtpSignInEnabled: signIn, emailOtpSignUpEnabled: signUp },
+      phone_otp: { phoneOtpSignInEnabled: signIn, phoneOtpSignUpEnabled: signUp },
+    }[input.methodId];
+    const [updated] = await updateApplicationPolicy(this.connection, input.applicationId, {
+      ...patch,
+    });
     return updated ?? null;
   }
 
@@ -538,20 +520,14 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
     enabledMethods: readonly ("password" | "email_otp" | "phone_otp")[];
   }): Promise<ApplicationAuthConfigurationRecord | null> {
     const enabled = new Set(input.enabledMethods);
-    const [updated] = await this.connection
-      .update(applicationAuthConfiguration)
-      .set({
-        passwordSignInEnabled: enabled.has("password"),
-        passwordSignUpEnabled: enabled.has("password"),
-        emailOtpSignInEnabled: enabled.has("email_otp"),
-        emailOtpSignUpEnabled: enabled.has("email_otp"),
-        phoneOtpSignInEnabled: enabled.has("phone_otp"),
-        phoneOtpSignUpEnabled: enabled.has("phone_otp"),
-        revision: sql`${applicationAuthConfiguration.revision} + 1`,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(applicationAuthConfiguration.applicationId, input.applicationId)))
-      .returning();
+    const [updated] = await updateApplicationPolicy(this.connection, input.applicationId, {
+      passwordSignInEnabled: enabled.has("password"),
+      passwordSignUpEnabled: enabled.has("password"),
+      emailOtpSignInEnabled: enabled.has("email_otp"),
+      emailOtpSignUpEnabled: enabled.has("email_otp"),
+      phoneOtpSignInEnabled: enabled.has("phone_otp"),
+      phoneOtpSignUpEnabled: enabled.has("phone_otp"),
+    });
     return updated ?? null;
   }
 
@@ -565,7 +541,7 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
       .from(applicationAuthProvider)
       .where(
         and(
-          eq(applicationAuthProvider.applicationId, input.applicationId),
+          eq(applicationAuthProvider.realmId, applicationRealmId(input.applicationId)),
           eq(applicationAuthProvider.provider, provider),
         ),
       )
@@ -581,12 +557,12 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
       scopes: [...input.scopes],
       updatedBy: input.actorId,
     });
-    const revision = await this.claimRevision(input.applicationId);
-    if (revision === null) {
+    const [claimed] = await updateApplicationPolicy(this.connection, input.applicationId, {});
+    if (!claimed) {
       return null;
     }
     const encrypted = this.encryptProviderCredentials(
-      input.applicationId,
+      claimed.realmId,
       provider,
       credentials.clientId,
       credentials.clientSecret,
@@ -594,7 +570,7 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
     const [created] = await this.connection
       .insert(applicationAuthProvider)
       .values({
-        applicationId: input.applicationId,
+        realmId: claimed.realmId,
         provider,
         enabled: false,
         encryptedClientId: encrypted.clientId,
@@ -603,11 +579,14 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
         scopesJson: [...credentials.scopes],
         updatedBy: input.actorId,
       })
-      .returning();
+      .returning({
+        ...getTableColumns(applicationAuthProvider),
+        applicationId: owningApplication(applicationAuthProvider.realmId),
+      });
     if (!created) {
       throw new Error("Application auth provider could not be configured");
     }
-    return mapProviderRecord(created, revision);
+    return mapProviderRecord(created, claimed.revision);
   }
 
   @Transactional()
@@ -644,11 +623,14 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
       .where(
         and(
           eq(applicationAuthProvider.id, current.id),
-          eq(applicationAuthProvider.applicationId, input.applicationId),
+          eq(applicationAuthProvider.realmId, applicationRealmId(input.applicationId)),
           eq(applicationAuthProvider.provider, provider),
         ),
       )
-      .returning();
+      .returning({
+        ...getTableColumns(applicationAuthProvider),
+        applicationId: owningApplication(applicationAuthProvider.realmId),
+      });
     if (!updated) {
       throw new Error("Application auth provider could not be updated");
     }
@@ -678,7 +660,7 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
       return null;
     }
     const encrypted = this.encryptProviderCredentials(
-      input.applicationId,
+      current.realmId,
       provider,
       credentials.clientId,
       credentials.clientSecret,
@@ -695,11 +677,14 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
       .where(
         and(
           eq(applicationAuthProvider.id, current.id),
-          eq(applicationAuthProvider.applicationId, input.applicationId),
+          eq(applicationAuthProvider.realmId, applicationRealmId(input.applicationId)),
           eq(applicationAuthProvider.provider, provider),
         ),
       )
-      .returning();
+      .returning({
+        ...getTableColumns(applicationAuthProvider),
+        applicationId: owningApplication(applicationAuthProvider.realmId),
+      });
     if (!updated) {
       throw new Error("Application auth provider credentials could not be rotated");
     }
@@ -728,7 +713,7 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
       .where(
         and(
           eq(applicationAuthProvider.id, current.id),
-          eq(applicationAuthProvider.applicationId, input.applicationId),
+          eq(applicationAuthProvider.realmId, applicationRealmId(input.applicationId)),
           eq(applicationAuthProvider.provider, provider),
           eq(applicationAuthProvider.enabled, false),
         ),
@@ -794,7 +779,7 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
       .from(applicationAuthProvider)
       .where(
         and(
-          eq(applicationAuthProvider.applicationId, applicationId),
+          eq(applicationAuthProvider.realmId, applicationRealmId(applicationId)),
           eq(applicationAuthProvider.enabled, true),
           excludeProvider ? ne(applicationAuthProvider.provider, excludeProvider) : undefined,
         ),
@@ -817,13 +802,16 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
   private async findProvider(
     applicationId: string,
     provider: ApplicationAuthProviderName,
-  ): Promise<typeof applicationAuthProvider.$inferSelect | null> {
+  ): Promise<(typeof applicationAuthProvider.$inferSelect & { applicationId: string }) | null> {
     const [record] = await this.connection
-      .select()
+      .select({
+        ...getTableColumns(applicationAuthProvider),
+        applicationId: owningApplication(applicationAuthProvider.realmId),
+      })
       .from(applicationAuthProvider)
       .where(
         and(
-          eq(applicationAuthProvider.applicationId, applicationId),
+          eq(applicationAuthProvider.realmId, applicationRealmId(applicationId)),
           eq(applicationAuthProvider.provider, provider),
         ),
       )
@@ -836,20 +824,14 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
 
     patch: Partial<Pick<ApplicationAuthConfigurationRecord, "realmEnabled">> = {},
   ): Promise<number | null> {
-    const [updated] = await this.connection
-      .update(applicationAuthConfiguration)
-      .set({
-        ...patch,
-        revision: sql`${applicationAuthConfiguration.revision} + 1`,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(applicationAuthConfiguration.applicationId, applicationId)))
-      .returning({ revision: applicationAuthConfiguration.revision });
+    const [updated] = await updateApplicationPolicy(this.connection, applicationId, {
+      ...patch,
+    });
     return updated?.revision ?? null;
   }
 
   private encryptProviderCredentials(
-    applicationId: string,
+    realmId: string,
     provider: ApplicationAuthProviderName,
     clientId: string,
     clientSecret: string,
@@ -858,13 +840,13 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
     return {
       keyVersion,
       clientId: this.keyring.encrypt(clientId, {
-        applicationId,
+        realmId,
         model: "provider",
         provider,
         field: "clientId",
       }),
       clientSecret: this.keyring.encrypt(clientSecret, {
-        applicationId,
+        realmId,
         model: "provider",
         provider,
         field: "clientSecret",
@@ -873,14 +855,14 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
   }
 
   private assertStoredProviderCredentials(
-    record: typeof applicationAuthProvider.$inferSelect,
+    record: typeof applicationAuthProvider.$inferSelect & { applicationId: string },
     provider: ApplicationAuthProviderName,
   ): void {
     this.readStoredProviderCredentials(record, provider);
   }
 
   private readStoredProviderCredentials(
-    record: typeof applicationAuthProvider.$inferSelect,
+    record: typeof applicationAuthProvider.$inferSelect & { applicationId: string },
     provider: ApplicationAuthProviderName,
   ): { clientId: string; clientSecret: string } {
     this.keyring.assertVersionsAvailable([record.secretKeyVersion]);
@@ -891,13 +873,13 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
       throw new Error("Application auth provider key version mismatch");
     }
     const clientId = this.keyring.decrypt(record.encryptedClientId, {
-      applicationId: record.applicationId,
+      realmId: record.realmId,
       model: "provider",
       provider,
       field: "clientId",
     });
     const clientSecret = this.keyring.decrypt(record.encryptedClientSecret, {
-      applicationId: record.applicationId,
+      realmId: record.realmId,
       model: "provider",
       provider,
       field: "clientSecret",
@@ -914,24 +896,8 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
   }
 }
 
-/**
- * Keep a derived presentation value inside its own contract without narrowing
- * the source application's display-name contract or splitting a surrogate pair.
- */
-function truncateUtf16(value: string, maximumLength: number): string {
-  if (value.length <= maximumLength) {
-    return value;
-  }
-  let end = maximumLength;
-  const lastCodeUnit = value.charCodeAt(end - 1);
-  if (lastCodeUnit >= 0xd800 && lastCodeUnit <= 0xdbff) {
-    end -= 1;
-  }
-  return value.slice(0, end).trimEnd();
-}
-
 function mapProviderRecord(
-  record: typeof applicationAuthProvider.$inferSelect,
+  record: typeof applicationAuthProvider.$inferSelect & { applicationId: string },
   revision: number,
 ): AdminApplicationProviderRecord {
   const provider = parseApplicationAuthProviderName(record.provider);

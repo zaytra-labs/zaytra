@@ -18,7 +18,9 @@ const delay = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 async function until(predicate: () => boolean | Promise<boolean>) {
   const deadline = Date.now() + 2000;
   while (!(await predicate())) {
-    if (Date.now() > deadline) throw new Error("Fixture did not settle");
+    if (Date.now() > deadline) {
+      throw new Error("Fixture did not settle");
+    }
     await delay(5);
   }
 }
@@ -61,13 +63,14 @@ test("workflow retries count physical attempts; durable/replay events do not dou
     }
     end("success");
     end("error");
-    for (let n = 0; n < 100; n++)
+    for (let n = 0; n < 100; n++) {
       hooks.begin({
         boundary: "step",
         operation: `secret-${n}`,
         workflow: "documents.import",
         phase: "attempt",
       })("error");
+    }
     const body = (await rt.exposition())!.body;
     assert.match(
       body,
@@ -147,11 +150,14 @@ test("collector failure, timeout, stale snapshot, recovery and stop", async () =
     budget: new CollectorBudget(1),
     collect: async (signal) => {
       calls++;
-      if (mode === "failure") throw new Error("db credentials");
-      if (mode === "timeout")
+      if (mode === "failure") {
+        throw new Error("db credentials");
+      }
+      if (mode === "timeout") {
         await new Promise<void>((_, reject) =>
           signal.addEventListener("abort", () => reject(signal.reason), { once: true }),
         );
+      }
       return [
         {
           queue: "imports",
@@ -277,7 +283,9 @@ test("actual runStep retry/replay routes physical callbacks to the metrics adapt
   const detach = attachWorkflowObservers({ observers: [observer] });
   let replay = false;
   t.mock.method(DBOS, "runStep", async (callback: () => Promise<unknown>) => {
-    if (replay) return { kind: "ok", data: 42 };
+    if (replay) {
+      return { kind: "ok", data: 42 };
+    }
     try {
       return await callback();
     } catch {
@@ -286,7 +294,9 @@ test("actual runStep retry/replay routes physical callbacks to the metrics adapt
   });
   let calls = 0;
   const callback = async () => {
-    if (++calls === 1) throw Object.assign(new Error("transient"), { retryable: true });
+    if (++calls === 1) {
+      throw Object.assign(new Error("transient"), { retryable: true });
+    }
     return 42;
   };
   try {

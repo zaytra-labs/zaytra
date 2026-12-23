@@ -1,7 +1,10 @@
 import { parseGraphqlInfo } from "@zaytra/graphql-resolver";
 import { GraphQLScalarType, Kind, type GraphQLResolveInfo, type ValueNode } from "graphql";
 import type { ServiceContext } from "../../../context/types.js";
-import { AuditEntryResolver } from "../../../resolvers/admin/AuditEntryResolver.js";
+import {
+  AuditEntryResolver,
+  OrganizationEntryResolver,
+} from "../../../resolvers/admin/AuditEntryResolver.js";
 import { AuditCommentResolver } from "../../../resolvers/admin/AuditCommentResolver.js";
 import type { Resolvers } from "../generated/types.js";
 import {
@@ -13,15 +16,23 @@ function resolveAuditNodeType(value: unknown): "AuditEntry" | "AuditComment" | n
   if (!value || (typeof value !== "object" && typeof value !== "function")) {
     return null;
   }
-  if (value instanceof AuditEntryResolver) return "AuditEntry";
-  if (value instanceof AuditCommentResolver) return "AuditComment";
+  if (value instanceof AuditEntryResolver || value instanceof OrganizationEntryResolver) {
+    return "AuditEntry";
+  }
+  if (value instanceof AuditCommentResolver) {
+    return "AuditComment";
+  }
 
   const record = value as Record<string, unknown>;
   if (record.__typename === "AuditEntry" || record.__typename === "AuditComment") {
     return record.__typename;
   }
-  if ("command" in record) return "AuditEntry";
-  if ("message" in record) return "AuditComment";
+  if ("command" in record) {
+    return "AuditEntry";
+  }
+  if ("message" in record) {
+    return "AuditComment";
+  }
   return null;
 }
 
@@ -51,7 +62,14 @@ export const typeResolvers: Partial<Resolvers> = {
       reference: { __typename: "AuditEntry"; id: string },
       context: ServiceContext,
       info: GraphQLResolveInfo,
-    ) => AuditEntryResolver.load(decodeAuditEntryId(reference.id), parseGraphqlInfo(info), context),
+    ) => {
+      const { scope, eventId } = decodeAuditEntryId(reference.id);
+      if (scope === "PROJECT" && !context.hasProject) {
+        return null;
+      }
+      const resolver = scope === "PROJECT" ? AuditEntryResolver : OrganizationEntryResolver;
+      return resolver.load(eventId, parseGraphqlInfo(info), context);
+    },
   },
   AuditComment: {
     __resolveReference: (

@@ -8,13 +8,13 @@ import { recordDispatchHealth } from "./observability/EventDispatchMetrics.js";
 import { startDispatchCoordinator } from "./workflows/EventDispatchCoordinator.js";
 
 /**
- * A safety net only: `emit` and `settlePage` start the coordinator themselves, so discovery
- * covers lost wake-ups and owner recovery, not delivery latency.
+ * A safety net only: `emit`, `settlePage` and `dispatchFollowUp` start the coordinator themselves,
+ * so discovery covers failed coordinators and owner recovery, not delivery latency.
  */
 const DISCOVERY_INTERVAL_MS = 30_000;
 
 /**
- * Discovers work every 30 seconds: organizations with `claimed` rows (owner recovery even
+ * Discovers work every 30 seconds: scopes with `claimed` rows (owner recovery even
  * without new events) or with `pending` rows while their delivery window has room.
  */
 @Injectable()
@@ -37,6 +37,8 @@ export class DispatchScheduler implements OnModuleInit {
         { instanceId: this.instanceId, pid: process.pid, intervalMs: DISCOVERY_INTERVAL_MS },
         "Event dispatch discovery scheduler started",
       );
+      // The first interval ends in five minutes; until then alerts would report a missing snapshot.
+      void this.collectHealth();
     }
   }
 
@@ -52,25 +54,22 @@ export class DispatchScheduler implements OnModuleInit {
         { instanceId: this.instanceId, pid: process.pid, tick },
         "Event dispatch discovery tick",
       );
-      const organizations = await Kernel.getInstance().repository.listOrganizationsForDispatch();
-      for (const organizationId of organizations) {
+      const scopes = await Kernel.getInstance().repository.listScopesForDispatch();
+      for (const scope of scopes) {
         try {
           await startDispatchCoordinator(this.broker, {
-            organizationId,
-            workflowId: `events:dispatch:${organizationId}:tick:${tick}`,
+            scope,
+            workflowId: `events:dispatch:${scope.scopeType}:${scope.scopeId}:tick:${tick}`,
             idempotency: {
               source: "content",
-              organizationId,
-              resourceId: organizationId,
+              organizationId: scope.scopeType === "organization" ? scope.scopeId : undefined,
+              resourceId: scope.scopeId,
               operation: "dispatch",
-              content: { organizationId },
+              content: { scope },
             },
           });
         } catch (error) {
-          this.logger.warn(
-            { organizationId, error },
-            "Failed to enqueue event dispatch coordinator",
-          );
+          this.logger.warn({ scope, error }, "Failed to enqueue event dispatch coordinator");
         }
       }
     } catch (error) {
@@ -89,11 +88,14 @@ export class DispatchScheduler implements OnModuleInit {
     try {
       const health = await Kernel.getInstance().repository.readDispatchHealth();
       recordDispatchHealth(health);
+      if (health.auditFailed || health.auditOldestPendingSeconds > 300) {
+        this.logger.warn(health, "Unconfirmed Audit deliveries require attention");
+      }
       if (health.staleClaimed > 0) {
-        // A page repeats a step, was cancelled or broke in the engine; the organization stands.
+        // A page repeats a step, was cancelled or broke in the engine; the affected scope stalls.
         this.logger.error(health, "Event dispatch pages hold claimed events for over 5 minutes");
       }
-      if (health.staleDispatching > 0 || health.organizationsWithFullWindow > 0) {
+      if (health.staleDispatching > 0 || health.scopesWithFullWindow > 0) {
         this.logger.warn(health, "Event deliveries are slow or delivery windows are full");
       }
       // Deliveries whose handler outcome is unknown reach the DLQ without any other signal; the

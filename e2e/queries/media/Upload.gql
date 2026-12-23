@@ -1,18 +1,16 @@
-mutation MigrationUpload($input: FileUploadInput!) {
-  mediaMutation {
-    fileUpload(input: $input) {
-      file {
-        id
-        mimeType
-        sizeBytes
-        originalName
-        originUrl
-      }
-      userErrors {
-        code
-        field
-        message
-      }
+mutation MigrationUpload($input: FileCreateInput!) {
+  fileCreate(input: $input) {
+    file {
+      id
+      mimeType
+      sizeBytes
+      originalName
+      originUrl
+    }
+    userErrors {
+      code
+      field
+      message
     }
   }
 }

@@ -10,6 +10,8 @@ export default [
     files: ["services/**/*.ts", "packages/**/*.ts"],
     ignores: ["**/generated/**", "**/dist/**"],
     languageOptions: { parser: tsParser },
+    // Inline directives in TS sources target oxlint rules that ESLint does not load.
+    linterOptions: { noInlineConfig: true },
     plugins: { zaytra: { rules: { "cached-no-context": cachedNoContext } } },
     rules: { "zaytra/cached-no-context": "error" },
   },
@@ -30,6 +32,11 @@ export default [
         },
       ],
     },
+  },
+  {
+    // Checks what the broker facade does with the raw call that an App can make.
+    files: ["services/apps/src/runtime/AppBrokerFacadeFactory.spec.ts"],
+    rules: { "no-restricted-syntax": "off" },
   },
   {
     files: ["services/**/*.graphql", "apps/**/*.graphql"],

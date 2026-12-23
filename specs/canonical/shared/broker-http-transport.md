@@ -2,7 +2,6 @@
 id: "d7q2"
 type: shared
 title: Shared HTTP transport contract of the service broker
-status: draft
 owners:
   - service-runtime
 depends_on:
@@ -15,6 +14,13 @@ tags:
   - http
   - transport
   - runtime
+implementation:
+  - packages/service-runtime/src/broker/BrokerCallContext.ts
+  - packages/service-runtime/src/broker/ServiceBroker.ts
+  - packages/service-runtime/src/broker/BrokerHttpServer.ts
+  - packages/service-runtime/src/broker/BrokerHttpClient.ts
+  - packages/service-runtime/src/broker/BrokerRuntimeTypes.ts
+  - packages/service-runtime/src/broker/__tests__/BrokerHttpRuntime.spec.ts
 ---
 
 ## Requirements
@@ -118,9 +124,19 @@ trace.
 
 ### BR-h2y6 — A timeout does not determine the operation outcome
 
+An action caller may supply an absolute deadline in Unix milliseconds. The broker must reject an
+expired call before dispatch, bound the local wait and use the earlier of the supplied deadline and
+the transport deadline for remote calls. The receiving handler must see that effective deadline.
+
 A deadline or a connection break after the request has been sent must report an unknown outcome to
 the caller, unless the infrastructure has proven that the handler did not start executing. Such a
 result must not be automatically classified as safe to retry for a mutating operation.
+
+#### SC-b7dl — The caller limits the action wait
+
+A local action takes longer than its caller's budget. The caller receives a deadline error. An
+already expired invocation never enters the handler. A remote handler receives the shortened
+deadline from the validated transport envelope.
 
 #### SC-q5t9 — The response is lost after execution
 

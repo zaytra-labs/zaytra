@@ -1,3 +1,5 @@
+import { readManagedBytes } from "./readManagedBytes.js";
+import type { StreamReservation } from "../../repositories/ManagedUpload.js";
 import { KernelError, toOperationError } from "@zaytra/service-runtime";
 import { request as httpRequest } from "node:http";
 import { request as httpsRequest } from "node:https";
@@ -14,10 +16,17 @@ export interface RemoteImageBytes {
   readonly originalName?: string;
 }
 
-export async function fetchRemoteImage(rawUrl: string): Promise<RemoteImageBytes> {
+export async function fetchRemoteImage(
+  rawUrl: string,
+  stream?: StreamReservation,
+): Promise<RemoteImageBytes> {
+  const deadline = AbortSignal.timeout(60_000);
   try {
-    return await fetchRemoteImageAttempt(rawUrl);
+    return await fetchRemoteImageAttempt(rawUrl, deadline, stream);
   } catch (error) {
+    if (deadline.aborted) {
+      throw new KernelError("Remote image download timed out", "REMOTE_IMAGE_TIMEOUT");
+    }
     const failure = toOperationError(error);
     if (failure.code?.startsWith("REMOTE_IMAGE_")) {
       throw new KernelError("Failed to fetch the image from the source", failure.code!);
@@ -33,7 +42,12 @@ export async function fetchRemoteImage(rawUrl: string): Promise<RemoteImageBytes
   }
 }
 
-async function fetchRemoteImageAttempt(rawUrl: string, redirects = 0): Promise<RemoteImageBytes> {
+async function fetchRemoteImageAttempt(
+  rawUrl: string,
+  deadline: AbortSignal,
+  stream?: StreamReservation,
+  redirects = 0,
+): Promise<RemoteImageBytes> {
   if (redirects > MAX_REDIRECTS) {
     throw new Error("REMOTE_IMAGE_REDIRECT_LIMIT");
   }
@@ -46,6 +60,7 @@ async function fetchRemoteImageAttempt(rawUrl: string, redirects = 0): Promise<R
           accept: "image/*",
           "user-agent": "Zaytra-Media-Ingestion/1.0",
         },
+        signal: deadline,
         lookup: pinnedLookup(target),
       },
       resolve,
@@ -68,29 +83,29 @@ async function fetchRemoteImageAttempt(rawUrl: string, redirects = 0): Promise<R
     } catch {
       throw new KernelError("Invalid redirect", "REMOTE_IMAGE_REDIRECT_INVALID");
     }
-    return fetchRemoteImageAttempt(redirectedUrl, redirects + 1);
+    return fetchRemoteImageAttempt(redirectedUrl, deadline, stream, redirects + 1);
   }
   if (status !== 200) {
     response.resume();
     throw new Error("REMOTE_IMAGE_HTTP_STATUS");
   }
   const declaredLength = Number(response.headers["content-length"] ?? 0);
-  if (declaredLength > REMOTE_IMAGE_MAX_BYTES) {
+  let content: Buffer;
+  try {
+    content = await readManagedBytes(
+      response,
+      declaredLength,
+      REMOTE_IMAGE_MAX_BYTES,
+      () => {
+        throw new KernelError("Remote image exceeds the file limit", "REMOTE_IMAGE_TOO_LARGE");
+      },
+      stream,
+    );
+  } catch (error) {
     response.destroy();
-    throw new Error("REMOTE_IMAGE_TOO_LARGE");
+    throw error;
   }
-  const chunks: Buffer[] = [];
-  let sizeBytes = 0;
-  for await (const chunk of response) {
-    const bytes = Buffer.from(chunk);
-    sizeBytes += bytes.length;
-    if (sizeBytes > REMOTE_IMAGE_MAX_BYTES) {
-      response.destroy();
-      throw new Error("REMOTE_IMAGE_TOO_LARGE");
-    }
-    chunks.push(bytes);
-  }
-  if (!sizeBytes) {
+  if (!content.length) {
     throw new Error("REMOTE_IMAGE_EMPTY");
   }
   const contentType = response.headers["content-type"]?.split(";", 1)[0]?.trim().toLowerCase();
@@ -100,7 +115,7 @@ async function fetchRemoteImageAttempt(rawUrl: string, redirects = 0): Promise<R
     finalUrl,
   );
   return {
-    content: Buffer.concat(chunks),
+    content,
     finalUrl,
     ...(contentType ? { declaredMimeType: contentType } : {}),
     ...(originalName ? { originalName } : {}),

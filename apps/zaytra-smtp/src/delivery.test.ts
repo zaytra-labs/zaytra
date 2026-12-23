@@ -362,6 +362,28 @@ test("refuses insecure delivery when deployment policy is not enabled", async ()
   );
 });
 
+test("SC-d7pf reports a missing sender as a configuration failure without connecting", async () => {
+  await assert.rejects(
+    deliverEmail(
+      configuration,
+      { password: "secret" },
+      { ...delivery, from: undefined },
+      undefined,
+      {
+        resolveEndpoints: () =>
+          assert.fail("A delivery without a sender must not reach the network"),
+        createTransport: () =>
+          assert.fail("A delivery without a sender must not open a connection"),
+        now: () => new Date(),
+      },
+    ),
+    {
+      code: "SMTP_SENDER_REQUIRED",
+      details: { kind: "CONFIGURATION", safeToRetry: false, acceptedByProvider: false },
+    },
+  );
+});
+
 test("rejects a blank SMTP password", () => {
   assert.throws(
     () => validateSmtpPassword("   "),

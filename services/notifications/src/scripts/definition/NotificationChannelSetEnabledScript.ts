@@ -9,6 +9,7 @@ import type {
   NotificationChannelSetEnabledParams,
   NotificationChannelSettingWriteView,
 } from "./dto/index.js";
+import { RequireNotificationsAccess } from "../shared/notificationsAccess.js";
 
 export interface NotificationChannelSetEnabledResult {
   setting?: NotificationChannelSettingWriteView;
@@ -19,6 +20,7 @@ export class NotificationChannelSetEnabledScript extends BaseScript<
   NotificationChannelSetEnabledParams,
   NotificationChannelSetEnabledResult
 > {
+  @RequireNotificationsAccess("write")
   @Transactional()
   protected async execute(params: NotificationChannelSetEnabledParams) {
     const definition = this.definitions.get(params.key);

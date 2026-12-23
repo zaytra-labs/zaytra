@@ -32,11 +32,18 @@ test("SC-gid1: UUID IDs are 24 URL-safe characters for every entity", () => {
 test("wire codes remain unique and existing codes cannot be reassigned", () => {
   const entries = Object.entries(GLOBAL_ID_TYPE_CODES).sort((a, b) => a[1] - b[1]);
   assert.equal(new Set(entries.map(([, code]) => code)).size, entries.length);
+  assert.equal(GLOBAL_ID_TYPE_CODES.Project, 29);
+  assert.equal(GLOBAL_ID_TYPE_CODES.SmtpConnection, 31);
+  const retired = Buffer.from(encodeGlobalIdByType(uuid, GlobalIdEntity.Project), "base64url");
+  for (const code of [22, 23, 24, 30]) {
+    retired.writeUInt16BE(code);
+    assert.throws(() => parseGlobalId(retired.toString("base64url")));
+  }
   assert.equal(
     createHash("sha256")
       .update(JSON.stringify(entries.filter(([, code]) => code < 1000)))
       .digest("hex"),
-    "a0dd6986d9e15cbf64dfd85341ada12927d9c030e2cf0df0996c17c168c5cd88",
+    "594faed64de6da6b8fc93eb876f70d7745a1f070a381e8f637764680c71ba332",
   );
 });
 
@@ -50,8 +57,8 @@ test("SC-gid2: string and composite keys round-trip without truncation", () => {
       "base64url",
     ),
   ]) {
-    const encoded = encodeGlobalIdByType(id, GlobalIdEntity.DbosWorkflow);
-    assert.equal(decodeGlobalIdByType(encoded, GlobalIdEntity.DbosWorkflow), id);
+    const encoded = encodeGlobalIdByType(id, GlobalIdEntity.File);
+    assert.equal(decodeGlobalIdByType(encoded, GlobalIdEntity.File), id);
   }
   assert.throws(() => encodeGlobalIdByType("", GlobalIdEntity.File));
   assert.throws(() => encodeGlobalIdByType("\uD800", GlobalIdEntity.File));
@@ -90,7 +97,9 @@ test("SC-gid4: malformed and legacy representations are rejected", () => {
     "gEY", // string header without payload
     "gEZhYh", // non-zero unused trailing bits
   ];
-  for (const id of malformed) assert.throws(() => parseGlobalId(id), id);
+  for (const id of malformed) {
+    assert.throws(() => parseGlobalId(id), id);
+  }
 });
 
 test("registered types round-trip and cannot take platform or duplicate codes", () => {
@@ -112,5 +121,7 @@ test("platform and registered types are known, other names are not", () => {
 });
 
 test("built-in Apps take platform codes, so the registered range stays free", () => {
-  for (const code of Object.values(GLOBAL_ID_TYPE_CODES)) assert.ok(code < 1000);
+  for (const code of Object.values(GLOBAL_ID_TYPE_CODES)) {
+    assert.ok(code < 1000);
+  }
 });

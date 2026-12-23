@@ -14,7 +14,8 @@ export const deadLetterQueue = pgTable(
     error: text("error").notNull(),
     errorCode: text("error_code"),
     attempts: integer("attempts").notNull(),
-    organizationId: text("organization_id").notNull(),
+    scopeType: text("scope_type").$type<"organization" | "instance">().notNull(),
+    scopeId: text("scope_id").notNull(),
     correlationId: text("correlation_id"),
     dbosWorkflowId: text("dbos_workflow_id"),
     dbosStepName: text("dbos_step_name"),
@@ -24,13 +25,15 @@ export const deadLetterQueue = pgTable(
   },
   (table) => [
     uniqueIndex("dlq_event_handler_unique").on(
+      table.scopeType,
+      table.scopeId,
       table.eventId,
       table.handlerService,
       table.handlerAction,
     ),
     index("idx_dlq_status").on(table.status),
     index("idx_dlq_event_type").on(table.eventType, table.status),
-    index("idx_dlq_organization").on(table.organizationId, table.status),
+    index("idx_dlq_organization").on(table.scopeType, table.scopeId, table.status),
     index("idx_dlq_expires")
       .on(table.expiresAt)
       .where(sql`${table.expiresAt} IS NOT NULL`),

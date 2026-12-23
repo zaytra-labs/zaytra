@@ -1,24 +1,25 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Button, Dropdown, Flex } from "antd";
-import type { MenuProps } from "antd";
-import { createStyles } from "antd-style";
+
 import { LuEllipsis, LuPlus } from "react-icons/lu";
 import { useIntl } from "react-intl";
-import { useConfirm, type ConfirmOptions } from "zaytra/admin";
-import { EmptyState } from "zaytra/admin";
+import {
+  useConfirm,
+  type ConfirmOptions,
+  Button,
+  cn,
+  EmptyState,
+  ActionMenu,
+  type ActionMenuItem,
+} from "zaytra/admin";
 
-const useStyles = createStyles(({ token }) => ({
-  row: {
-    paddingBlock: token.paddingSM,
-    borderBottom: `1px solid ${token.colorBorderSecondary}`,
-    "&:last-child": { borderBottom: 0 },
-  },
-  rowBody: { flex: 1, minWidth: 0 },
-  add: { marginTop: token.marginSM },
-  footer: { marginTop: token.marginSM },
-}));
+const styles = {
+  row: "py-3 border-b border-b-border last:border-b-0",
+  rowBody: "flex-1 min-w-0",
+  add: "mt-3",
+  footer: "mt-3",
+};
 
 /** Additional row action (for example, "Make primary") */
 export interface ICollectionManagerAction {
@@ -95,7 +96,6 @@ export function CollectionManager<TItem>({
   testId,
 }: ICollectionManagerProps<TItem>) {
   const intl = useIntl();
-  const { styles } = useStyles();
   const confirm = useConfirm();
 
   const resolveKey = (item: TItem, index: number) =>
@@ -119,7 +119,7 @@ export function CollectionManager<TItem>({
     onRemove(item, index);
   };
 
-  const menuItems = (item: TItem, index: number): MenuProps["items"] => {
+  const menuItems = (item: TItem, index: number): ActionMenuItem[] => {
     const extras = extraActions?.(item, index) ?? [];
     return [
       ...(onEdit
@@ -151,34 +151,33 @@ export function CollectionManager<TItem>({
 
   const addLabelNode = addLabel ?? intl.formatMessage({ id: "admin.core.collectionManager.add" });
   const addButton = disabled ? null : addItems ? (
-    <Dropdown
-      menu={{
-        items: addItems.map((entry) => ({
-          key: entry.key,
-          label: entry.label,
-          "data-testid": testId ? `${testId}-add-${entry.key}` : undefined,
-          onClick: entry.onClick,
-        })),
-      }}
-      trigger={["click"]}
+    <ActionMenu
+      items={addItems.map((entry) => ({
+        key: entry.key,
+        label: entry.label,
+        "data-testid": testId ? `${testId}-add-${entry.key}` : undefined,
+        onClick: entry.onClick,
+      }))}
     >
       <Button
-        type="dashed"
-        icon={<LuPlus />}
-        className={styles.add}
+        variant="outline"
+        type="button"
+        className={cn("border-dashed", styles.add)}
         data-testid={testId ? `${testId}-add` : undefined}
       >
+        <LuPlus />
         {addLabelNode}
       </Button>
-    </Dropdown>
+    </ActionMenu>
   ) : onAdd ? (
     <Button
-      type="dashed"
-      icon={<LuPlus />}
-      className={styles.add}
+      variant="outline"
+      type="button"
+      className={cn("border-dashed", styles.add)}
       onClick={onAdd}
       data-testid={testId ? `${testId}-add` : undefined}
     >
+      <LuPlus />
       {addLabelNode}
     </Button>
   ) : null;
@@ -193,27 +192,27 @@ export function CollectionManager<TItem>({
         />
       ) : null}
       {items.map((item, index) => (
-        <Flex
+        <div
+          className={cn("flex gap-4 items-center justify-between", styles.row)}
           key={resolveKey(item, index)}
-          align="center"
-          justify="space-between"
-          gap="middle"
-          className={styles.row}
         >
           <div className={styles.rowBody}>{renderRow(item, index)}</div>
           {disabled ? null : (
-            <Dropdown menu={{ items: menuItems(item, index) }}>
+            <ActionMenu items={menuItems(item, index)}>
               <Button
-                size="small"
-                icon={<LuEllipsis />}
+                variant="outline"
+                size="icon-sm"
+                type="button"
                 aria-label={intl.formatMessage(
                   { id: "admin.core.collectionManager.actionsFor" },
                   { name: getItemLabel(item, index) },
                 )}
-              />
-            </Dropdown>
+              >
+                <LuEllipsis />
+              </Button>
+            </ActionMenu>
           )}
-        </Flex>
+        </div>
       ))}
       {items.length === 0 && emptyTitle && addItems ? null : addButton}
       {footer ? <div className={styles.footer}>{footer}</div> : null}

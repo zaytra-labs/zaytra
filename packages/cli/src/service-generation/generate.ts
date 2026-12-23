@@ -1,3 +1,4 @@
+import { adminRootFields, loadSubgraphFiles } from "@zaytra/graphql-admin-foundation";
 import {
   copyFileSync,
   existsSync,
@@ -71,19 +72,23 @@ function render(unit: ProjectUnit, analysis: Analysis, project: Project): Record
   const list = (kind: string) => `[${maps[kind]!.map((c) => c.alias).join(",")}]`;
   const resolvers = join(unit.path, "src/api/graphql-admin/resolvers.ts");
   const roots = maps.resolvers!.filter((c) =>
-    ["QueryResolver", "MutationResolver", "SubscriptionResolver"].includes(c.name),
+    ["QueryResolver", "MutationResolver"].includes(c.name),
   );
-  const rootMap = `{${roots.map((c) => `${c.name.replace(/Resolver$/, "")}: ${c.alias}`).join(",")}}`;
-  const registryMap = `{${maps
-    .resolvers!.filter((c) => !roots.includes(c))
-    .map((c) => `${json(c.key)}: ${c.alias}`)
-    .join(",")}}`;
   const schemaDirectory = join(unit.path, ADMIN_SCHEMA_DIR);
+  const files = existsSync(schemaDirectory)
+    ? readdirSync(schemaDirectory, { recursive: true, encoding: "utf8" })
+        .filter((file) => file.endsWith(".graphql"))
+        .sort()
+        .map((file) => join(schemaDirectory, file))
+    : [];
+  const declared = adminRootFields(
+    loadSubgraphFiles([...new Set([...analysis.externalSdl, ...files])]),
+  );
+  if (existsSync(resolvers) && roots.length) {
+    throw new Error(unit.name + ": use either a resolver map or class roots, never both");
+  }
   if (
-    existsSync(schemaDirectory) &&
-    readdirSync(schemaDirectory, { recursive: true }).some((file) =>
-      String(file).endsWith(".graphql"),
-    ) &&
+    (files.length || declared.Query.size || declared.Mutation.size) &&
     !existsSync(resolvers) &&
     roots.length === 0
   ) {
@@ -91,8 +96,54 @@ function render(unit: ProjectUnit, analysis: Analysis, project: Project): Record
       `${unit.name}: ${ADMIN_SCHEMA_DIR} has a schema but no resolvers; add src/api/graphql-admin/resolvers.ts`,
     );
   }
+  const bindings: string[] = [];
+  if (!existsSync(resolvers)) {
+    const graphql = project.framework ? "@zaytra/graphql-resolver" : "zaytra/graphql";
+    for (const root of ["Query", "Mutation"] as const) {
+      const owners = roots.filter((candidate) => candidate.name === root + "Resolver");
+      if (!owners.length && !declared[root].size) {
+        continue;
+      }
+      if (owners.length !== 1 || !declared[root].size) {
+        throw new Error(
+          `${unit.name}: expected one ${root}Resolver for the declared ${root} fields`,
+        );
+      }
+      imports.push(`import { Apollo${root} } from ${json(graphql)};`);
+      bindings.push(
+        `${root}: Apollo${root}(${owners[0]!.alias}, ${[...declared[root]].map(json).join(", ")})`,
+      );
+    }
+  }
+  const rootMap = `{${bindings.join(",")}}`;
+  const registryMap = `{${maps
+    .resolvers!.filter((c) => !roots.includes(c))
+    .map((c) => `${json(c.key)}: ${c.alias}`)
+    .join(",")}}`;
   if (existsSync(resolvers)) {
     imports.push(`import resolvers from ${source(resolvers)};`);
+  }
+  const surfaces: string[] = [];
+  if (existsSync(resolvers) || roots.length) {
+    surfaces.push(
+      "admin:{resolvers:" +
+        (existsSync(resolvers) ? "resolvers" : rootMap) +
+        ",registry:" +
+        registryMap +
+        "}",
+    );
+  }
+  const ops = join(unit.path, "src/api/graphql-ops");
+  if (existsSync(join(ops, "schema"))) {
+    const handler = join(ops, "resolvers.ts");
+    if (!existsSync(handler)) {
+      throw new Error(unit.name + ": Ops SDL requires graphql-ops/resolvers.ts");
+    }
+    imports.push("import opsResolvers from " + source(handler) + ";");
+    imports.push(
+      "import type {Resolvers as OpsResolvers} from '../api/graphql-ops/generated/types.js';",
+    );
+    surfaces.push("ops:{resolvers:opsResolvers satisfies OpsResolvers}");
   }
   const definition = `${header}${imports.join("\n")}
 export default defineService({
@@ -102,7 +153,7 @@ export default defineService({
   actions: ${list("actions")}, handlers: ${list("handlers")}, schedules: ${list("schedules")},
   models: {${models.join(",")}},
   workflows: [${analysis.workflows.map((w) => `{name: ${json(w.workflow)}, load: () => import(${source(w.file)}).then(m => m.${w.exportedName})}`).join(",")}],
-  ${existsSync(resolvers) || roots.length ? `graphql: {admin: {resolvers: ${existsSync(resolvers) ? "resolvers" : rootMap}, registry: ${registryMap}}},` : ""}
+  ${surfaces.length ? "graphql:{" + surfaces.join(",") + "}," : ""}
 });
 `;
   const runtime = `${header}import { dirname, join } from "node:path";

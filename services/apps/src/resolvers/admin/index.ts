@@ -7,6 +7,5 @@ export * from "./AppLifecycleOperationConnectionResolver.js";
 export * from "./AppLifecycleOperationResolver.js";
 export * from "./AppManifestSnapshotConnectionResolver.js";
 export * from "./AppManifestSnapshotResolver.js";
-export * from "./MutationResolver.js";
 export * from "./QueryResolver.js";
 export * from "./ResolverRegistry.js";

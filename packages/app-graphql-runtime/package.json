@@ -17,7 +17,6 @@
     "@nestjs/common": "^12.6.3",
     "@zaytra/app-sdk": "workspace:*",
     "@zaytra/graphql-admin-foundation": "workspace:*",
-    "@zaytra/graphql-subscription-transport": "workspace:*",
     "@zaytra/request-context": "workspace:*",
     "fastify": "^5.12.8",
     "graphql": "^16.9.0",

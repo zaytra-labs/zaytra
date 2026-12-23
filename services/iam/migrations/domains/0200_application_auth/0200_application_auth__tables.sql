@@ -14,28 +14,24 @@ CREATE TABLE "iam"."application_auth_configuration" (
 	"email_otp_sign_up_enabled" boolean DEFAULT false NOT NULL,
 	"phone_otp_sign_in_enabled" boolean DEFAULT false NOT NULL,
 	"phone_otp_sign_up_enabled" boolean DEFAULT false NOT NULL,
-	"consent_mode" varchar(16) DEFAULT 'explicit' NOT NULL,
 	"access_token_ttl_seconds" integer DEFAULT 900 NOT NULL,
 	"id_token_ttl_seconds" integer DEFAULT 3600 NOT NULL,
 	"refresh_token_ttl_seconds" integer DEFAULT 2592000 NOT NULL,
 	"session_ttl_seconds" integer DEFAULT 2592000 NOT NULL,
 	"secret_key_version" integer NOT NULL,
-	"branding_json" jsonb DEFAULT '{}'::jsonb NOT NULL,
 	"default_locale" varchar(35) DEFAULT 'en' NOT NULL,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "application_auth_configuration_resource_check" CHECK ("iam"."application_auth_configuration"."resource" = 'urn:zaytra:application:' || "iam"."application_auth_configuration"."application_id"::text),
 	CONSTRAINT "application_auth_configuration_revision_check" CHECK ("iam"."application_auth_configuration"."revision" > 0),
 	CONSTRAINT "application_auth_configuration_registration_mode_check" CHECK ("iam"."application_auth_configuration"."registration_mode" IN ('open', 'disabled')),
-	CONSTRAINT "application_auth_configuration_consent_mode_check" CHECK ("iam"."application_auth_configuration"."consent_mode" = 'explicit'),
 	CONSTRAINT "application_auth_configuration_otp_flags_check" CHECK (NOT "iam"."application_auth_configuration"."email_otp_sign_up_enabled" OR "iam"."application_auth_configuration"."email_otp_sign_in_enabled"),
 	CONSTRAINT "application_auth_configuration_phone_otp_flags_check" CHECK (NOT "iam"."application_auth_configuration"."phone_otp_sign_up_enabled" OR "iam"."application_auth_configuration"."phone_otp_sign_in_enabled"),
 	CONSTRAINT "application_auth_configuration_access_ttl_check" CHECK ("iam"."application_auth_configuration"."access_token_ttl_seconds" BETWEEN 300 AND 1800),
 	CONSTRAINT "application_auth_configuration_id_ttl_check" CHECK ("iam"."application_auth_configuration"."id_token_ttl_seconds" BETWEEN 300 AND 3600),
 	CONSTRAINT "application_auth_configuration_refresh_ttl_check" CHECK ("iam"."application_auth_configuration"."refresh_token_ttl_seconds" BETWEEN 86400 AND 2592000),
 	CONSTRAINT "application_auth_configuration_session_ttl_check" CHECK ("iam"."application_auth_configuration"."session_ttl_seconds" BETWEEN 86400 AND 2592000),
-	CONSTRAINT "application_auth_configuration_secret_version_check" CHECK ("iam"."application_auth_configuration"."secret_key_version" > 0),
-	CONSTRAINT "application_auth_configuration_branding_check" CHECK (jsonb_typeof("iam"."application_auth_configuration"."branding_json") = 'object')
+	CONSTRAINT "application_auth_configuration_secret_version_check" CHECK ("iam"."application_auth_configuration"."secret_key_version" > 0)
 );
 CREATE TABLE "iam"."application_auth_delivery_profile" (
 	"application_id" uuid PRIMARY KEY NOT NULL,
@@ -85,14 +81,11 @@ CREATE TABLE "iam"."application_authorization_context" (
 	"code_challenge_method" varchar(8) DEFAULT 'S256' NOT NULL,
 	"scopes" text[] NOT NULL,
 	"resource" text NOT NULL,
-	"current_step" varchar(16) DEFAULT 'login' NOT NULL,
-	"session_id" text,
 	"expires_at" timestamp with time zone DEFAULT now() + interval '10 minutes' NOT NULL,
 	"consumed_at" timestamp with time zone,
 	"created_at" timestamp with time zone DEFAULT now() NOT NULL,
 	"updated_at" timestamp with time zone DEFAULT now() NOT NULL,
 	CONSTRAINT "application_authorization_context_pkce_check" CHECK ("iam"."application_authorization_context"."code_challenge_method" = 'S256'),
-	CONSTRAINT "application_authorization_context_step_check" CHECK ("iam"."application_authorization_context"."current_step" IN ('login', 'consent')),
 	CONSTRAINT "application_authorization_context_ttl_check" CHECK ("iam"."application_authorization_context"."expires_at" = "iam"."application_authorization_context"."created_at" + interval '10 minutes'),
 	CONSTRAINT "application_authorization_context_scopes_check" CHECK (cardinality("iam"."application_authorization_context"."scopes") > 0)
 );
@@ -115,8 +108,7 @@ CREATE TABLE "iam"."application_oauth_client" (
 	"client_id" text NOT NULL,
 	"client_secret" text,
 	"disabled" boolean DEFAULT false NOT NULL,
-	"skip_consent" boolean DEFAULT false NOT NULL,
-	"enable_end_session" boolean DEFAULT true NOT NULL,
+	"skip_consent" boolean DEFAULT true NOT NULL,
 	"subject_type" text,
 	"scopes" text[],
 	"user_id" text,
@@ -132,7 +124,6 @@ CREATE TABLE "iam"."application_oauth_client" (
 	"software_version" text,
 	"software_statement" text,
 	"redirect_uris" text[] NOT NULL,
-	"post_logout_redirect_uris" text[],
 	"token_endpoint_auth_method" text NOT NULL,
 	"grant_types" text[] DEFAULT ARRAY['authorization_code', 'refresh_token']::text[] NOT NULL,
 	"response_types" text[] DEFAULT ARRAY['code']::text[] NOT NULL,
@@ -150,8 +141,7 @@ CREATE TABLE "iam"."application_oauth_client" (
 	"deleted_at" timestamp with time zone,
 	CONSTRAINT "application_oauth_client_environment_check" CHECK ("iam"."application_oauth_client"."environment" IN ('development', 'production')),
 	CONSTRAINT "application_oauth_client_protocol_policy_check" CHECK ("iam"."application_oauth_client"."protocol_policy_version" = 1 AND "iam"."application_oauth_client"."grant_types" = ARRAY['authorization_code', 'refresh_token']::text[] AND "iam"."application_oauth_client"."response_types" = ARRAY['code']::text[] AND "iam"."application_oauth_client"."require_pkce"),
-	CONSTRAINT "application_oauth_client_auth_method_check" CHECK ("iam"."application_oauth_client"."token_endpoint_auth_method" IN ('none', 'client_secret_basic', 'client_secret_post')),
-	CONSTRAINT "application_oauth_client_secret_policy_check" CHECK (("iam"."application_oauth_client"."public" AND "iam"."application_oauth_client"."client_secret" IS NULL AND "iam"."application_oauth_client"."token_endpoint_auth_method" = 'none') OR (NOT "iam"."application_oauth_client"."public" AND "iam"."application_oauth_client"."client_secret" IS NOT NULL AND "iam"."application_oauth_client"."token_endpoint_auth_method" IN ('client_secret_basic', 'client_secret_post'))),
+	CONSTRAINT "oauth_client_web_check" CHECK (NOT "public" AND "client_secret" IS NOT NULL AND "token_endpoint_auth_method" = 'client_secret_basic' AND "skip_consent" AND "type" IS NOT DISTINCT FROM 'web'),
 	CONSTRAINT "application_oauth_client_revision_check" CHECK ("iam"."application_oauth_client"."revision" > 0)
 );
 CREATE TABLE "iam"."application_oauth_consent" (
@@ -186,9 +176,7 @@ ALTER TABLE "iam"."application_auth_delivery_profile" ADD CONSTRAINT "applicatio
 ALTER TABLE "iam"."application_auth_origin" ADD CONSTRAINT "application_auth_origin_application_id_application_id_fk" FOREIGN KEY ("application_id") REFERENCES "iam"."application"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "iam"."application_auth_provider" ADD CONSTRAINT "application_auth_provider_application_id_application_id_fk" FOREIGN KEY ("application_id") REFERENCES "iam"."application"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "iam"."application_authorization_context" ADD CONSTRAINT "application_authorization_context_application_id_application_id_fk" FOREIGN KEY ("application_id") REFERENCES "iam"."application"("id") ON DELETE cascade ON UPDATE no action;
-ALTER TABLE "iam"."application_authorization_context" ADD CONSTRAINT "application_authorization_context_session_id_application_session_id_fk" FOREIGN KEY ("session_id") REFERENCES "iam"."application_session"("id") ON DELETE set null ON UPDATE no action;
 ALTER TABLE "iam"."application_authorization_context" ADD CONSTRAINT "application_authorization_context_client_fk" FOREIGN KEY ("application_id","client_id") REFERENCES "iam"."application_oauth_client"("application_id","client_id") ON DELETE cascade ON UPDATE no action;
-ALTER TABLE "iam"."application_authorization_context" ADD CONSTRAINT "application_authorization_context_session_scope_fk" FOREIGN KEY ("application_id","session_id") REFERENCES "iam"."application_session"("application_id","id") ON DELETE no action ON UPDATE no action;
 ALTER TABLE "iam"."application_authorization_context" ADD CONSTRAINT "application_authorization_context_resource_fk" FOREIGN KEY ("application_id","resource") REFERENCES "iam"."application_auth_configuration"("application_id","resource") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "iam"."application_oauth_access_token" ADD CONSTRAINT "application_oauth_access_token_application_id_application_id_fk" FOREIGN KEY ("application_id") REFERENCES "iam"."application"("id") ON DELETE cascade ON UPDATE no action;
 ALTER TABLE "iam"."application_oauth_access_token" ADD CONSTRAINT "application_oauth_access_token_session_id_application_session_id_fk" FOREIGN KEY ("session_id") REFERENCES "iam"."application_session"("id") ON DELETE set null ON UPDATE no action;

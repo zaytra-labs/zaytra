@@ -1,8 +1,8 @@
+import { moveToTrash } from "../../lifecycle/FileLifecycle.js";
 import crypto from "node:crypto";
-import { Readable } from "node:stream";
 import { BaseScript } from "../../kernel/BaseScript.js";
-import { buildPublicUrl, getS3Client } from "../../infrastructure/s3/index.js";
-import { PrivateArtifactStorage } from "../../artifacts/PrivateArtifactStorage.js";
+import { ManagedUpload, UploadConflict } from "../../repositories/ManagedUpload.js";
+import { requestRemoval } from "../../lifecycle/requestRemoval.js";
 import type {
   DeleteOwnedFilesParams,
   DeleteOwnedFilesResult,
@@ -10,7 +10,7 @@ import type {
   UploadGeneratedFileResult,
 } from "./dto/index.js";
 
-const MAX_GENERATED_FILE_BYTES = 16 * 1024 * 1024;
+import { generatedGrant, uploadFailure } from "../../repositories/StorageCapacity.js";
 
 export class UploadGeneratedFileScript extends BaseScript<
   UploadGeneratedFileParams,
@@ -33,7 +33,8 @@ export class UploadGeneratedFileScript extends BaseScript<
       (total, chunk) => total + decodedBase64Length(chunk),
       0,
     );
-    const maxBytes = params.maxBytes ?? MAX_GENERATED_FILE_BYTES;
+    // Bound decoding by the caller grant. ManagedUpload checks current policy after replay.
+    const maxBytes = generatedGrant(params.maxBytes);
     if (contentLength === 0 || contentLength > maxBytes) {
       return failure(
         `Generated file must contain between 1 and ${maxBytes} bytes`,
@@ -41,99 +42,85 @@ export class UploadGeneratedFileScript extends BaseScript<
       );
     }
 
-    const assetGroup =
-      (await this.repository.assetGroup.findByOwner("project", params.owner.id)) ??
-      (await this.repository.assetGroup.create({
-        ownerType: "project",
-        ownerId: params.owner.id,
-      }));
-    const existing = await this.repository.file.findByIdempotencyKey(
-      assetGroup.id,
-      params.idempotencyKey,
-    );
-    if (existing) {
-      await this.link(existing.id, params);
-      return { fileId: existing.id, userErrors: [] };
+    const group = await this.repository.assetGroup.findByOwner("project", params.owner.id);
+    const organizationId = params.organizationId ?? group?.organizationId;
+    if (
+      !params.privateOwner ||
+      !organizationId ||
+      (group && group.organizationId !== organizationId)
+    ) {
+      return failure("Missing verified owner", "INVALID_OWNER");
     }
-
-    const extension = extensionFor(params.filename, params.mimeType);
-    const artifactKey = crypto
-      .createHash("sha256")
-      .update(`${assetGroup.id}:${params.idempotencyKey}`, "utf8")
-      .digest("hex");
-    const objectKey = `${params.owner.id}/generated/${artifactKey}.${extension}`;
-    const privateStorage = new PrivateArtifactStorage();
-    await privateStorage.ensurePrivateBucket();
-    const bucketName = privateStorage.bucket;
-    const bucket = await this.repository.bucket.ensurePrivate(params.owner.id, bucketName);
-    const upload = await getS3Client().putObject(
-      bucketName,
-      objectKey,
-      encodedChunks.length === 1
-        ? Buffer.from(encodedChunks[0]!, "base64")
-        : Readable.from(
-            (function* () {
-              for (const chunk of encodedChunks) yield Buffer.from(chunk, "base64");
-            })(),
-            { objectMode: false },
-          ),
-      contentLength,
-      {
-        "Content-Type": params.mimeType,
-        "Content-Disposition": `attachment; filename="${safeFilename(params.filename)}"`,
-      },
-    );
-    const file = await this.repository.file.create(assetGroup.id, {
-      provider: "S3",
-      url: buildPublicUrl(objectKey),
-      mimeType: params.mimeType,
-      ext: extension,
-      sizeBytes: contentLength,
-      originalName: safeFilename(params.filename),
-      width: null,
-      height: null,
-      durationMs: null,
-      altText: null,
-      sourceUrl: null,
-      idempotencyKey: params.idempotencyKey,
-      isProcessed: true,
-      mediaType: "GENERIC_FILE",
-      meta: {
-        generated: true,
-        access: "PRIVATE",
-        ...(params.appPrivate ? { appPrivate: true } : {}),
-        ...(params.expiresAt ? { expiresAt: params.expiresAt } : {}),
-      },
-    });
-    await this.repository.s3Object.create(assetGroup.id, {
-      fileId: file.id,
-      bucketId: bucket.id,
-      objectKey,
-      etag: upload.etag,
-      storageClass: "STANDARD",
-    });
-    await this.repository.fileDeletionState.create(file.id);
-    await this.link(file.id, params);
-    return { fileId: file.id, userErrors: [] };
-  }
-
-  protected handleError(_error: unknown): UploadGeneratedFileResult {
-    return failure("Failed to upload generated file", "INTERNAL_ERROR");
-  }
-
-  private async link(fileId: string, params: UploadGeneratedFileParams): Promise<void> {
-    const linked = await this.repository.fileBackRef.link({
-      fileId,
-      service: params.entityRef.service,
-      entityType: params.entityRef.entityType,
-      entityId: params.entityRef.entityId,
+    const managed = new ManagedUpload(this.repository, this.services.storage);
+    const owner = { ownerType: "project" as const, ownerId: params.owner.id, organizationId };
+    const content = Buffer.concat(encodedChunks.map((chunk) => Buffer.from(chunk, "base64")));
+    const link = {
       ownerType: params.owner.type,
       ownerId: params.owner.id,
       role: params.role,
-    });
-    if (linked.code !== "LINKED") {
-      throw new Error(`Generated file back-reference failed: ${linked.code}`);
+      ...params.entityRef,
+    };
+    const key = crypto
+      .createHash("sha256")
+      .update(
+        JSON.stringify([
+          organizationId,
+          params.owner.id,
+          params.privateOwner,
+          params.idempotencyKey,
+        ]),
+      )
+      .digest("hex");
+    const fingerprint = crypto
+      .createHash("sha256")
+      .update(
+        JSON.stringify([
+          params.mimeType,
+          params.filename,
+          params.role,
+          params.entityRef.service,
+          params.entityRef.entityType,
+          params.entityRef.entityId,
+          params.expiresAt ?? null,
+          !!params.evidence,
+        ]),
+      )
+      .update(content)
+      .digest("hex");
+    if (content.byteLength !== contentLength || content.byteLength > maxBytes) {
+      return failure("Invalid generated file length", "INVALID_FILE_SIZE");
     }
+    const file = await managed.upload(
+      owner,
+      content,
+      {
+        origin: "GENERATED",
+        evidence: params.evidence,
+        access: "PRIVATE",
+        privateOwner: params.privateOwner,
+        expiresAt: params.expiresAt,
+        mimeType: params.mimeType,
+        originalName: safeFilename(params.filename),
+        ext: extensionFor(params.filename, params.mimeType),
+        mediaType: "GENERIC_FILE",
+      },
+      { key, fingerprint, link },
+    );
+    return { fileId: file.id, userErrors: [] };
+  }
+
+  protected handleError(error: unknown): UploadGeneratedFileResult {
+    const cause = uploadFailure(error);
+    if (cause) {
+      return failure(cause.message, cause.code);
+    }
+    if (error instanceof UploadConflict) {
+      return failure(
+        "Generated file request conflicts with an earlier command",
+        "IDEMPOTENCY_CONFLICT",
+      );
+    }
+    return failure("Failed to upload generated file", "INTERNAL_ERROR");
   }
 }
 
@@ -145,36 +132,55 @@ export class DeleteOwnedFilesScript extends BaseScript<
     const acceptedIds: string[] = [];
     const errors: DeleteOwnedFilesResult["errors"] = [];
     for (const fileId of new Set(params.fileIds)) {
-      const file = await this.repository.file.findByOwner(
-        fileId,
-        params.owner.type,
-        params.owner.id,
-        true,
-      );
-      if (!file) {
+      const target = await this.repository.txManager.run(async () => {
+        await this.repository.file.lockById(fileId);
+        const file = await this.repository.file.findByOwner(
+          fileId,
+          params.owner.type,
+          params.owner.id,
+          true,
+        );
+        if (
+          !file ||
+          file.access !== "PRIVATE" ||
+          !params.privateOwner ||
+          file.privateOwner !== params.privateOwner
+        ) {
+          return null;
+        }
+        const group = await this.repository.assetGroup.findById(file.assetGroupId);
+        if (
+          !group?.organizationId ||
+          (params.organizationId && params.organizationId !== group.organizationId)
+        ) {
+          return null;
+        }
+        const state = await moveToTrash(this.repository, fileId, !!params.permanent);
+        if (!state.ok) {
+          return { code: state.code };
+        }
+        return { fileId, organizationId: group.organizationId, generation: state.generation };
+      });
+      if (!target) {
         errors.push({ fileId, code: "FILE_NOT_FOUND" });
         continue;
       }
-      await this.repository.file.softDelete(fileId);
-      await this.repository.fileDeletionState.softDeleteIfEligible(fileId);
-      acceptedIds.push(fileId);
+      if ("code" in target) {
+        errors.push({ fileId, code: target.code! });
+        continue;
+      }
       if (params.permanent) {
-        const result = await this.services.broker.runWorkflow<{
-          deleted: boolean;
-          skipped?: string;
-        }>(
-          "media.fileHardDelete",
-          { fileId, context: { organizationId: this.context.project.organizationId } },
-          {
-            source: "workflow",
-            workflowId: `privacyFileDelete:${fileId}`,
-            stepId: "startHardDelete",
-          },
-        );
-        if (!result.deleted && result.skipped !== "file_not_found") {
+        try {
+          const result = await requestRemoval(this.services.broker, target, crypto.randomUUID());
+          if (!result.deleted) {
+            throw new Error("Incomplete deletion");
+          }
+        } catch {
           errors.push({ fileId, code: "FILE_DELETE_INCOMPLETE" });
+          continue;
         }
       }
+      acceptedIds.push(fileId);
     }
     return { acceptedIds, errors };
   }
@@ -196,7 +202,7 @@ function normalizeBase64(value: string): string {
 }
 
 function decodedBase64Length(value: string): number {
-  return (value.length / 4) * 3 - (value.endsWith("==") ? 2 : value.endsWith("=") ? 1 : 0);
+  return (value.length / 4) * 3 - Number(value.endsWith("=")) - Number(value.endsWith("=="));
 }
 
 function extensionFor(filename: string, mimeType: string): string {

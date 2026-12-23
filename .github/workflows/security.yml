@@ -1,0 +1,97 @@
+name: Security
+
+# Dependencies of both lockfiles and the runtime image. New advisories appear without a commit, so
+# the scans also run on a schedule. Deadlines and exceptions are described in SECURITY.md.
+on:
+  pull_request:
+    paths:
+      - "**/package.json"
+      - "yarn.lock"
+      - "admin/yarn.lock"
+      - "deploy/images/**"
+      - "scripts/security/**"
+      - ".github/workflows/security.yml"
+  push:
+    branches: [main]
+    paths:
+      - "**/package.json"
+      - "yarn.lock"
+      - "admin/yarn.lock"
+      - "deploy/images/**"
+      - "scripts/security/**"
+      - ".github/workflows/security.yml"
+  schedule:
+    - cron: "17 5 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-${{ github.event_name }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  dependencies:
+    name: Production dependencies
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Enable Corepack
+        run: corepack enable
+
+      - name: Test the audit rules
+        run: node --test scripts/security/*.test.mjs
+
+      # The audit reads the lockfiles, so it needs no install and runs no package scripts.
+      - name: Check advisories
+        run: node scripts/security/audit.mjs --report dependency-audit.json
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: dependency-audit
+          path: dependency-audit.json
+          retention-days: 90
+
+  image:
+    name: Runtime image
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Build
+        run: docker build --file deploy/images/runtime.Dockerfile --tag zaytra-runtime:scan .
+
+      # The next step applies the deadlines and exceptions, so the scan itself never fails on findings.
+      - name: Scan
+        uses: anchore/scan-action@11983a512817154c80a9db660c1a184be7513ed6 # v7.4.3
+        with:
+          image: zaytra-runtime:scan
+          only-fixed: true
+          fail-build: false
+          output-format: json
+          output-file: image-scan.json
+
+      - name: Check findings
+        run: node scripts/security/audit.mjs --image image-scan.json --report image-audit.json
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: always()
+        with:
+          name: image-audit
+          path: |
+            image-scan.json
+            image-audit.json
+          retention-days: 90

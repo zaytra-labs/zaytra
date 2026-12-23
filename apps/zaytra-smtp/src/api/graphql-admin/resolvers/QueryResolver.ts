@@ -6,12 +6,6 @@ import {
 import { SmtpType } from "./SmtpType.js";
 
 export class QueryResolver extends SmtpType<Record<string, never>> {
-  smtpAppQuery() {
-    return this.resolvers.smtpAppQuery({});
-  }
-}
-
-export class SmtpAppQueryResolver extends SmtpType<Record<string, never>> {
   smtpProviderPresets() {
     return SMTP_PROVIDER_PRESETS;
   }

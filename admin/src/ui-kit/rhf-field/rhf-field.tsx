@@ -22,7 +22,7 @@ export interface IRhfFieldProps<
   children: (props: {
     field: ControllerRenderProps<TFieldValues, TName>;
     fieldState: ControllerFieldState;
-    /** Status for antd controls: `error` when the field has an error */
+    /** Field status for the control: `error` when the field has an error (`aria-invalid`) */
     status: "error" | undefined;
   }) => ReactNode;
 }

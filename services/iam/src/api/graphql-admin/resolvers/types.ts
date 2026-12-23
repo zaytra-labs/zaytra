@@ -1,13 +1,36 @@
+import {
+  canReadApplications,
+  requireAdminContext,
+} from "../../../resolvers/admin/adminReadContext.js";
+import { decodeProjectArgument } from "../../../resolvers/admin/projectArguments.js";
+import { LocaleCode } from "@zaytra/reference-data";
+import { authorizeAdminContext } from "@zaytra/request-context";
+import {
+  ProjectResolver,
+  ProjectOrganizationResolver,
+} from "../../../resolvers/admin/ProjectResolver.js";
 import { parseGraphqlInfo } from "@zaytra/graphql-resolver";
 import { decodeGlobalIdByType, GlobalIdEntity } from "@zaytra/graphql-global-id";
 import type { GraphQLResolveInfo } from "graphql";
 import type { ServiceContext } from "../../../context/index.js";
 import { UserResolver } from "../../../resolvers/admin/UserResolver.js";
+import { z } from "zod";
+import { organizationGlobalId } from "../../../resolvers/admin/organizationGlobalId.js";
+import { ApplicationResolver } from "../../../resolvers/admin/ApplicationResolver.js";
+import { visibleOrganizationId } from "../../../resolvers/admin/OrganizationQueryResolver.js";
 import { OrganizationResolver } from "../../../resolvers/admin/OrganizationResolver.js";
 import { MembershipResolver } from "../../../resolvers/admin/MembershipResolver.js";
 import { MemberResolver, type MemberInput } from "../../../resolvers/admin/MemberResolver.js";
-import type { Domain } from "../../../casbin/CasbinService.js";
-import type { Resolvers, User, Organization, Membership, Member } from "../generated/types.js";
+import type { Domain } from "@zaytra/rbac";
+import type {
+  Resolvers,
+  User,
+  Organization,
+  Application,
+  Membership,
+  Member,
+  Project,
+} from "../generated/types.js";
 
 /**
  * Resolves user using UserResolver
@@ -72,6 +95,9 @@ export async function resolveMember(
 }
 
 export const typeResolvers: Partial<Resolvers> = {
+  // GraphQL uses enum names such as pt_BR. The profile and Intl use pt-BR.
+  LocaleCode,
+
   // UserError interface resolver
   UserError: {
     __resolveType: () => "GenericUserError",
@@ -83,6 +109,65 @@ export const typeResolvers: Partial<Resolvers> = {
       ctx: ServiceContext,
       info: GraphQLResolveInfo,
     ) => resolveUser(decodeGlobalIdByType(reference.id, GlobalIdEntity.User), ctx, info),
+  },
+
+  Organization: {
+    __resolveReference: async (reference, ctx, info) => {
+      const organizationId = decodeProjectArgument(reference.id, GlobalIdEntity.Organization);
+      if (!organizationId) {
+        return null;
+      }
+      const visible = await visibleOrganizationId(ctx, { kind: "organizationId", organizationId });
+      return visible ? resolveOrganization(visible, ctx, info) : null;
+    },
+  },
+
+  Application: {
+    __resolveReference: (reference, ctx, info) => {
+      const claims = requireAdminContext(ctx, true);
+      const organizationId = claims.organizationId!;
+      if (!canReadApplications(claims, organizationId)) {
+        return null;
+      }
+      let id: string;
+      try {
+        id = z.uuid().parse(organizationGlobalId(reference.id, GlobalIdEntity.Application));
+      } catch {
+        return null;
+      }
+      // Never take an organization or an authorization decision from the representation.
+      return ApplicationResolver.load(
+        { id, organizationId, applicationsReadAuthorized: true },
+        parseGraphqlInfo(info),
+        ctx,
+      ) as Promise<Application | null>;
+    },
+  },
+
+  Project: {
+    __resolveReference: async (ref, ctx, info) => {
+      const organizationId = ctx.adminContext?.organizationId;
+      if (!organizationId) {
+        return null;
+      }
+      const id = decodeProjectArgument(ref.id, GlobalIdEntity.Project);
+      if (!id) {
+        return null;
+      }
+      const resolver = authorizeAdminContext(ctx.adminContext, {
+        organizationId,
+        domain: "org",
+        resource: "org.projects",
+        action: "read",
+      })
+        ? ProjectOrganizationResolver
+        : ProjectResolver;
+      return resolver.load(
+        { id, organizationId },
+        parseGraphqlInfo(info),
+        ctx,
+      ) as Promise<Project | null>;
+    },
   },
 
   // Membership federation reference resolver

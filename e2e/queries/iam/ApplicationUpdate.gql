@@ -3,31 +3,30 @@ mutation ApplicationUpdate(
   $applicationId: ID!
   $operations: ApplicationUpdateInput!
 ) {
-  applicationMutation {
-    applicationUpdate(
-      organizationId: $organizationId
-      applicationId: $applicationId
-      operations: $operations
-    ) {
-      application {
-        id
-      }
-      operationResults {
-        applied
-        errors {
-          code
-          message
-          field
-        }
-        oauthClient {
-          clientId
-        }
-      }
-      userErrors {
+  applicationUpdate(
+    organizationId: $organizationId
+    applicationId: $applicationId
+    operations: $operations
+  ) {
+    application {
+      id
+    }
+    operationResults {
+      applied
+      errors {
         code
-        field
         message
+        field
       }
+      clientSecret
+      oauthClient {
+        clientId
+      }
+    }
+    userErrors {
+      code
+      field
+      message
     }
   }
 }

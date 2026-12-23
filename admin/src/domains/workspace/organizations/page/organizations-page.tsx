@@ -1,23 +1,46 @@
+/**
+ * @e2eScope Organizations
+ * @e2e UI-orgl — Show an empty organization list and load it again after a failure
+ * @e2e UI-orgr — Let the installation decide who may create an organization
+ * @e2e UI-orgq — Refuse a new organization above the limit of the user
+ */
 "use client";
 
 import { useCallback } from "react";
 import { useRouter } from "next/navigation";
-import { Typography } from "antd";
-import { useToast } from "zaytra/admin";
-import { SettingsLayout } from "../../layout";
-import { OrganizationsSection } from "./components";
-import { useOrganizations, useCreateOrganization } from "../../hooks";
-import { useCreateOrganizationModal } from "../../modals";
+import { FormattedMessage, useIntl } from "react-intl";
+import {
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+  DataTable,
+  ErrorState,
+  Text,
+  useToast,
+} from "zaytra/admin";
+import { DataLayout } from "@/layouts/data";
+import { useTenantInstance } from "@/localization/tenant-instance";
+import { getInitials } from "@/shared/utils/get-initials";
 import type { ApiOrganization } from "@/graphql/types";
-import { useStyles } from "./organizations-page.styles";
-import { FormattedMessage } from "react-intl";
+import { useCreateOrganization, useOrganizations } from "../../hooks";
+import { useCreateOrganizationModal } from "../../modals";
+import { OwnershipOffers } from "../../offers";
+import { OwnerRecovery } from "../../owner-recovery";
+
+const styles = {
+  content: "flex flex-col gap-4",
+  name: "flex min-w-0 items-center gap-3",
+  avatar: "size-8 flex-none border",
+};
 
 export default function OrganizationsPage() {
+  const intl = useIntl();
   const router = useRouter();
-  const { styles } = useStyles();
   const toast = useToast();
+  const instance = useTenantInstance();
+  const registration = instance?.maintenance ? "CLOSED" : instance?.registration;
 
-  const { organizations, loading, refetch } = useOrganizations();
+  const { organizations, loading, error, refetch } = useOrganizations();
   const { createOrganization, loading: creating } = useCreateOrganization();
   const { push: openCreateModal } = useCreateOrganizationModal();
 
@@ -51,23 +74,84 @@ export default function OrganizationsPage() {
     });
   }, [openCreateModal, createOrganization, refetch, router, toast]);
 
-  return (
-    <SettingsLayout name="organizations">
-      <div className={styles.pageHeader}>
-        <Typography.Title level={2} className={styles.pageTitle}>
-          <FormattedMessage id="admin.workspace.organizations.page.organizationsPage.workspace" />
-        </Typography.Title>
-        <Typography.Text className={styles.pageDescription}>
-          <FormattedMessage id="admin.workspace.organizations.page.organizationsPage.manageYourOrganizationsAndTeams" />
-        </Typography.Text>
-      </div>
+  const registrationNotice =
+    registration === "CLOSED"
+      ? "admin.workspace.registration.closed"
+      : registration === "INVITE_ONLY"
+        ? "admin.workspace.registration.invitationRequired"
+        : null;
 
-      <OrganizationsSection
-        organizations={organizations}
-        loading={loading || creating}
-        onOrganizationClick={handleOrganizationClick}
-        onCreateOrganization={handleCreateOrganization}
-      />
-    </SettingsLayout>
+  return (
+    <DataLayout
+      name="organizations"
+      fullWidth
+      overline={instance?.name}
+      title={
+        <FormattedMessage id="admin.workspace.organizations.page.organizationsPage.workspace" />
+      }
+      description={
+        <FormattedMessage id="admin.workspace.organizations.page.organizationsPage.manageYourOrganizationsAndTeams" />
+      }
+      onCreate={registration === "OPEN" && !creating ? handleCreateOrganization : null}
+    >
+      <div className={styles.content}>
+        {registrationNotice ? (
+          <p className="m-0 text-sm">{intl.formatMessage({ id: registrationNotice })}</p>
+        ) : null}
+        {registration && registration !== "CLOSED" ? <OwnershipOffers /> : null}
+        <OwnerRecovery />
+        {error && !organizations.length ? (
+          <ErrorState description={error.message} onRetry={refetch} testId="organizations-error" />
+        ) : (
+          <DataTable
+            label={intl.formatMessage({
+              id: "admin.workspace.organizations.page.organizationsSection.organizations",
+            })}
+            rows={organizations}
+            rowKey={(organization) => organization.id}
+            loading={loading && !organizations.length}
+            onRowClick={handleOrganizationClick}
+            empty={
+              <FormattedMessage id="admin.workspace.organizations.page.organizationsSection.noOrganizationsFound" />
+            }
+            columns={[
+              {
+                key: "organization",
+                label: (
+                  <FormattedMessage id="admin.workspace.organizations.page.organizationsSection.organization" />
+                ),
+                className: "w-3/4",
+                render: (organization) => (
+                  <span className={styles.name}>
+                    <Avatar className={styles.avatar}>
+                      <AvatarImage src={organization.logo?.url ?? undefined} alt="" />
+                      <AvatarFallback className="text-xs text-muted-foreground">
+                        {getInitials(organization.displayName)}
+                      </AvatarFallback>
+                    </Avatar>
+                    <span className="flex min-w-0 flex-col">
+                      <Text strong truncate>
+                        {organization.displayName}
+                      </Text>
+                      <Text tone="secondary" truncate className="text-xs">
+                        {organization.name}
+                      </Text>
+                    </span>
+                  </span>
+                ),
+              },
+              {
+                key: "created",
+                label: (
+                  <FormattedMessage id="admin.workspace.organizations.page.organizationsSection.created" />
+                ),
+                render: (organization) =>
+                  intl.formatDate(organization.createdAt, { dateStyle: "medium" }),
+              },
+            ]}
+          />
+        )}
+      </div>
+    </DataLayout>
   );
 }

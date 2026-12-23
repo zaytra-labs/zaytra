@@ -1,15 +1,30 @@
+/**
+ * @e2eScope Mailer
+ * @e2e UI-smst — Edit the settings of a connection and make a connection active
+ * @e2e UI-smdt — Activate a connection, keep its credential and report a lost one
+ */
 "use client";
 
 import { useMemo } from "react";
-import { Button, Dropdown, Flex, List, Skeleton, Tag, Typography } from "antd";
-import { createStyles } from "antd-style";
-import { LuEllipsis } from "react-icons/lu";
+import { LuCircleCheck, LuEllipsis, LuTrash2 } from "react-icons/lu";
 import type { AdminPageProps } from "zaytra/admin";
 import { SmtpConfigurationStatus as SmtpConnectionStatus } from "@/graphql/types";
-import { Section } from "zaytra/admin";
-import { SmtpSettingsForm, type SmtpSettings } from "./components/smtp-settings-form";
+import {
+  Badge,
+  Text,
+  Button,
+  DangerZone,
+  DataTable,
+  EmptyState,
+  Separator,
+  ErrorState,
+  Skeleton,
+  ActionMenu,
+} from "zaytra/admin";
+import { SmtpSettingsForm } from "./components/smtp-settings-form";
 import { useSmtpConnection, useSmtpConnectionActions, useSmtpConnections } from "./hooks";
 import type { SmtpConnection } from "./graphql/operation-types";
+import type { SmtpSettings } from "./smtp-settings";
 import {
   CREATE_SMTP_CONNECTION_MODAL_ID,
   SMTP_DISCONNECT_MODAL_ID,
@@ -19,63 +34,30 @@ import {
   type SmtpDisconnectModalResult,
 } from "./modals";
 import { useIntl, FormattedMessage } from "react-intl";
-import { DangerZone } from "zaytra/admin";
-import { EmptyState, ErrorState } from "zaytra/admin";
 
-const useStyles = createStyles(({ token }) => ({
-  stack: {
-    display: "flex",
-    flexDirection: "column",
-    gap: token.padding,
-  },
-  connectionRow: {
-    alignItems: "center",
-    cursor: "pointer",
-    display: "flex",
-    gap: token.paddingSM,
-    minWidth: 0,
-    width: "100%",
-  },
-  connectionRowDisabled: {
-    cursor: "not-allowed",
-    opacity: 0.5,
-  },
-  connectionCopy: {
-    display: "flex",
-    flex: 1,
-    flexDirection: "column",
-    minWidth: 0,
-  },
-  connectionStatus: {
-    alignItems: "center",
-    display: "flex",
-    justifyContent: "space-between",
-  },
-}));
-
-const dateFormatter = new Intl.DateTimeFormat("en-GB", {
-  day: "numeric",
-  month: "short",
-  year: "numeric",
-});
+const styles = {
+  stack: "flex max-w-160 flex-col gap-6",
+  form: "flex max-w-lg flex-col gap-4",
+  connectionStatus: "flex items-center justify-between gap-4",
+};
 
 const statusPresentation = {
   [SmtpConnectionStatus.Active]: {
-    color: "success",
+    variant: "success",
     description: (
       <FormattedMessage id="admin.app.zaytra-smtp.page.thisConnectionDeliversTheProjectSOutgoingEm" />
     ),
     label: <FormattedMessage id="admin.app.zaytra-smtp.page.active" />,
   },
   [SmtpConnectionStatus.Inactive]: {
-    color: "warning",
+    variant: "warning",
     description: (
       <FormattedMessage id="admin.app.zaytra-smtp.page.thisConnectionIsConfiguredButIsNotCurrent" />
     ),
     label: <FormattedMessage id="admin.app.zaytra-smtp.page.inactive" />,
   },
   [SmtpConnectionStatus.Disconnected]: {
-    color: "default",
+    variant: "error",
     description: (
       <FormattedMessage id="admin.app.zaytra-smtp.page.thisConnectionIsPermanentlyDisabledAndIts" />
     ),
@@ -89,11 +71,7 @@ function ErrorAlert({ error }: { error: Error | null }) {
 
 function ConnectionStatus({ status }: { status: SmtpConnectionStatus }) {
   const presentation = statusPresentation[status];
-  return (
-    <Tag variant="outlined" color={presentation.color}>
-      {presentation.label}
-    </Tag>
-  );
+  return <Badge variant={presentation.variant}>{presentation.label}</Badge>;
 }
 
 function createSettings(connection: SmtpConnection): SmtpSettings {
@@ -108,11 +86,56 @@ function createSettings(connection: SmtpConnection): SmtpSettings {
   };
 }
 
+/** Status changes offered both in the list and on the connection page. */
+function useConnectionStatusActions(
+  sdk: AdminPageProps["sdk"],
+  onChanged: () => Promise<unknown> | void,
+) {
+  const intl = useIntl();
+  const { activateConnection, loading } = useSmtpConnectionActions(sdk);
+  const fail = (messageId: string, error: unknown) =>
+    sdk.notifications.error(
+      intl.formatMessage({ id: messageId }),
+      error instanceof Error ? error.message : undefined,
+    );
+
+  const activate = async (connection: SmtpConnection) => {
+    try {
+      await activateConnection(connection.id);
+      sdk.notifications.success(
+        intl.formatMessage({ id: "admin.app.zaytra-smtp.page.smtpConnectionActivated" }),
+      );
+      await onChanged();
+    } catch (error) {
+      fail("admin.app.zaytra-smtp.page.unableToActivateSmtpConnection", error);
+    }
+  };
+
+  const disconnect = async (connection: SmtpConnection) => {
+    try {
+      const result = await sdk.modals.open<SmtpDisconnectModalPayload, SmtpDisconnectModalResult>(
+        SMTP_DISCONNECT_MODAL_ID,
+        { connectionId: connection.id, displayName: connection.displayName },
+      );
+      if (result.status !== "submitted") {
+        return;
+      }
+      sdk.notifications.success(
+        intl.formatMessage({ id: "admin.app.zaytra-smtp.page.smtpConnectionDisconnected" }),
+      );
+      await onChanged();
+    } catch (error) {
+      fail("admin.app.zaytra-smtp.page.unableToOpenDisconnectSmtpConnection", error);
+    }
+  };
+
+  return { activate, disconnect, loading };
+}
+
 function ConnectionsPage({ sdk }: { sdk: AdminPageProps["sdk"] }) {
   const adminIntl = useIntl();
-  const { styles, cx } = useStyles();
   const query = useSmtpConnections(sdk);
-  const actions = useSmtpConnectionActions(sdk);
+  const actions = useConnectionStatusActions(sdk, query.refetch);
   const connections = useMemo(
     () =>
       [...query.connections].sort(
@@ -153,119 +176,107 @@ function ConnectionsPage({ sdk }: { sdk: AdminPageProps["sdk"] }) {
     }
   };
 
-  const activateConnection = async (connection: SmtpConnection) => {
-    try {
-      await actions.activateConnection(connection.id);
-      sdk.notifications.success(
-        adminIntl.formatMessage({
-          id: "admin.app.zaytra-smtp.page.smtpConnectionActivated",
-        }),
-      );
-      await query.refetch();
-    } catch (error) {
-      sdk.notifications.error(
-        adminIntl.formatMessage({
-          id: "admin.app.zaytra-smtp.page.unableToActivateSmtpConnection",
-        }),
-        error instanceof Error ? error.message : undefined,
-      );
-    }
-  };
-
   return (
     <sdk.ui.Page
+      fullWidth
       onCreate={query.presets.length > 0 && !actions.loading ? () => void addConnection() : null}
     >
-      <div className={styles.stack}>
-        <ErrorAlert error={query.error} />
-        <Section
-          loading={query.loading}
-          title={adminIntl.formatMessage({
-            id: "admin.app.zaytra-smtp.page.smtpConnections",
-          })}
-        >
-          {connections.length > 0 ? (
-            <List
-              dataSource={connections}
-              renderItem={(connection) => {
-                const isDisconnected = connection.status === SmtpConnectionStatus.Disconnected;
-                const isInactive = connection.status === SmtpConnectionStatus.Inactive;
-
-                return (
-                  <List.Item>
-                    <div
-                      aria-disabled={isDisconnected}
-                      className={cx(
-                        styles.connectionRow,
-                        isDisconnected && styles.connectionRowDisabled,
-                      )}
-                      role="link"
-                      tabIndex={isDisconnected ? -1 : 0}
-                      onClick={isDisconnected ? undefined : () => openConnection(connection.id)}
-                      onKeyDown={
-                        isDisconnected
-                          ? undefined
-                          : (event) => {
-                              if (event.key === "Enter" || event.key === " ") {
-                                openConnection(connection.id);
-                              }
-                            }
-                      }
-                    >
-                      <div className={styles.connectionCopy}>
-                        <Typography.Text strong ellipsis>
-                          {connection.displayName}
-                        </Typography.Text>
-                        <Typography.Text type="secondary" ellipsis>
-                          <FormattedMessage id="admin.app.zaytra-smtp.page.created" />{" "}
-                          {dateFormatter.format(new Date(connection.createdAt))}
-                        </Typography.Text>
-                      </div>
-                      <ConnectionStatus status={connection.status} />
-                      {isInactive ? (
-                        <Dropdown
-                          menu={{
-                            items: [
-                              {
-                                key: "activate",
-                                label: adminIntl.formatMessage({
-                                  id: "admin.app.zaytra-smtp.page.makeActive",
-                                }),
-                                onClick: () => {
-                                  void activateConnection(connection);
-                                },
-                              },
-                            ],
-                          }}
-                          trigger={["click"]}
-                        >
-                          <Button
-                            aria-label={adminIntl.formatMessage(
-                              {
-                                id: "admin.app.zaytra-smtp.page.actionsForValue0",
-                              },
-                              { value0: connection.displayName },
-                            )}
-                            icon={<LuEllipsis size={16} />}
-                            type="text"
-                            onClick={(event) => event.stopPropagation()}
-                          />
-                        </Dropdown>
-                      ) : null}
-                    </div>
-                  </List.Item>
-                );
-              }}
-            />
-          ) : (
-            <EmptyState
-              title={
-                <FormattedMessage id="admin.app.zaytra-smtp.page.noSmtpConnectionsConfigured" />
-              }
-            />
-          )}
-        </Section>
-      </div>
+      <ErrorAlert error={query.error} />
+      <DataTable
+        rows={connections}
+        rowKey={(connection) => connection.id}
+        loading={query.loading}
+        onRowClick={(connection) => {
+          // A disconnected connection has nothing to open: its credentials are erased.
+          if (connection.status !== SmtpConnectionStatus.Disconnected) {
+            openConnection(connection.id);
+          }
+        }}
+        empty={<FormattedMessage id="admin.app.zaytra-smtp.page.noSmtpConnectionsConfigured" />}
+        columns={[
+          {
+            key: "connection",
+            label: <FormattedMessage id="admin.app.zaytra-smtp.page.smtpConnection" />,
+            className: "w-[44%]",
+            render: (connection) => (
+              <Text
+                strong
+                truncate
+                tone={
+                  connection.status === SmtpConnectionStatus.Disconnected ? "secondary" : undefined
+                }
+              >
+                {connection.displayName}
+              </Text>
+            ),
+          },
+          {
+            key: "created",
+            label: <FormattedMessage id="admin.app.zaytra-smtp.page.created" />,
+            render: (connection) =>
+              adminIntl.formatDate(connection.createdAt, {
+                day: "numeric",
+                month: "short",
+                year: "numeric",
+              }),
+          },
+          {
+            key: "status",
+            label: <FormattedMessage id="admin.app.zaytra-smtp.page.connectionStatus" />,
+            render: (connection) => <ConnectionStatus status={connection.status} />,
+          },
+          {
+            key: "actions",
+            label: <FormattedMessage id="admin.app.zaytra-smtp.page.actions" />,
+            hideLabel: true,
+            align: "end",
+            className: "w-12",
+            render: (connection) =>
+              connection.status === SmtpConnectionStatus.Disconnected ? null : (
+                <ActionMenu
+                  align="end"
+                  items={[
+                    ...(connection.status === SmtpConnectionStatus.Inactive
+                      ? [
+                          {
+                            key: "activate",
+                            icon: <LuCircleCheck />,
+                            label: adminIntl.formatMessage({
+                              id: "admin.app.zaytra-smtp.page.makeActive",
+                            }),
+                            onClick: () => void actions.activate(connection),
+                          },
+                        ]
+                      : []),
+                    {
+                      key: "disconnect",
+                      icon: <LuTrash2 />,
+                      danger: true,
+                      label: adminIntl.formatMessage({
+                        id: "admin.app.zaytra-smtp.page.disconnect",
+                      }),
+                      onClick: () => void actions.disconnect(connection),
+                    },
+                  ]}
+                >
+                  <Button
+                    variant="ghost"
+                    size="icon-sm"
+                    type="button"
+                    aria-label={adminIntl.formatMessage(
+                      {
+                        id: "admin.app.zaytra-smtp.page.actionsForValue0",
+                      },
+                      { value0: connection.displayName },
+                    )}
+                  >
+                    <LuEllipsis />
+                  </Button>
+                </ActionMenu>
+              ),
+          },
+        ]}
+      />
     </sdk.ui.Page>
   );
 }
@@ -278,82 +289,28 @@ function ConnectionDetailPage({
   connectionId: string;
 }) {
   const adminIntl = useIntl();
-  const { styles } = useStyles();
   const query = useSmtpConnection(sdk, connectionId);
-  const actions = useSmtpConnectionActions(sdk);
+  const settingsActions = useSmtpConnectionActions(sdk);
+  const openList = () => sdk.navigation.openPath("connections");
+  const statusActions = useConnectionStatusActions(sdk, query.refetch);
   const connection = query.connection;
 
   const updateConnection = async (settings: SmtpSettings) => {
     if (!connection) {
-      return false;
+      return;
     }
     try {
-      await actions.updateConnection(connection.id, { fields: settings });
+      await settingsActions.updateConnection(connection.id, { fields: settings });
       sdk.notifications.success(
         adminIntl.formatMessage({
           id: "admin.app.zaytra-smtp.page.smtpConnectionUpdated",
         }),
       );
       await query.refetch();
-      return true;
     } catch (error) {
       sdk.notifications.error(
         adminIntl.formatMessage({
           id: "admin.app.zaytra-smtp.page.unableToUpdateSmtpConnection",
-        }),
-        error instanceof Error ? error.message : undefined,
-      );
-      return false;
-    }
-  };
-
-  const activateConnection = async () => {
-    if (!connection) {
-      return;
-    }
-    try {
-      await actions.activateConnection(connection.id);
-      sdk.notifications.success(
-        adminIntl.formatMessage({
-          id: "admin.app.zaytra-smtp.page.smtpConnectionActivated",
-        }),
-      );
-      await query.refetch();
-    } catch (error) {
-      sdk.notifications.error(
-        adminIntl.formatMessage({
-          id: "admin.app.zaytra-smtp.page.unableToActivateSmtpConnection",
-        }),
-        error instanceof Error ? error.message : undefined,
-      );
-    }
-  };
-
-  const disconnectConnection = async () => {
-    if (!connection) {
-      return;
-    }
-
-    try {
-      const result = await sdk.modals.open<SmtpDisconnectModalPayload, SmtpDisconnectModalResult>(
-        SMTP_DISCONNECT_MODAL_ID,
-        {
-          connectionId: connection.id,
-          displayName: connection.displayName,
-        },
-      );
-      if (result.status === "submitted") {
-        sdk.notifications.success(
-          adminIntl.formatMessage({
-            id: "admin.app.zaytra-smtp.page.smtpConnectionDisconnected",
-          }),
-        );
-        sdk.navigation.openPath("connections");
-      }
-    } catch (error) {
-      sdk.notifications.error(
-        adminIntl.formatMessage({
-          id: "admin.app.zaytra-smtp.page.unableToOpenDisconnectSmtpConnection",
         }),
         error instanceof Error ? error.message : undefined,
       );
@@ -362,10 +319,8 @@ function ConnectionDetailPage({
 
   return (
     <sdk.ui.Page
-      onBack={() => sdk.navigation.openPath("connections")}
-      title={
-        connection?.displayName ?? <Skeleton.Input active size="small" style={{ width: 180 }} />
-      }
+      onBack={openList}
+      title={connection?.displayName ?? <Skeleton className="h-6 w-40" style={{ width: 180 }} />}
     >
       {query.loading && !connection ? (
         <sdk.ui.LoadingContent />
@@ -375,69 +330,41 @@ function ConnectionDetailPage({
             <ErrorAlert error={query.error} />
             {connection ? (
               <>
-                <Section
-                  actions={
-                    connection.status === SmtpConnectionStatus.Inactive ? (
-                      <Dropdown
-                        menu={{
-                          items: [
-                            {
-                              key: "activate",
-                              label: adminIntl.formatMessage({
-                                id: "admin.app.zaytra-smtp.page.makeActive",
-                              }),
-                              onClick: () => {
-                                void activateConnection();
-                              },
-                            },
-                          ],
-                        }}
-                        trigger={["click"]}
-                      >
-                        <Button
-                          aria-label={adminIntl.formatMessage(
-                            {
-                              id: "admin.app.zaytra-smtp.page.actionsForValue0",
-                            },
-                            { value0: connection.displayName },
-                          )}
-                          icon={<LuEllipsis size={16} />}
-                          loading={actions.loading}
-                          size="small"
-                          type="text"
-                        />
-                      </Dropdown>
-                    ) : null
-                  }
-                  title={adminIntl.formatMessage({
-                    id: "admin.app.zaytra-smtp.page.smtpConnection",
-                  })}
-                >
+                <div className={styles.form}>
                   <div className={styles.connectionStatus}>
-                    <Flex vertical>
-                      <Typography.Text strong>
+                    <div className="flex flex-col">
+                      <Text tone="secondary" className="text-xs">
                         <FormattedMessage id="admin.app.zaytra-smtp.page.connectionStatus" />
-                      </Typography.Text>
-                      <Typography.Text type="secondary">
-                        {statusPresentation[connection.status].description}
-                      </Typography.Text>
-                    </Flex>
-                    <ConnectionStatus status={connection.status} />
+                      </Text>
+                      <Text>{statusPresentation[connection.status].description}</Text>
+                    </div>
+                    <div className="flex items-center gap-2">
+                      <ConnectionStatus status={connection.status} />
+                      {connection.status === SmtpConnectionStatus.Inactive ? (
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          type="button"
+                          loading={statusActions.loading}
+                          onClick={() => void statusActions.activate(connection)}
+                        >
+                          <FormattedMessage id="admin.app.zaytra-smtp.page.makeActive" />
+                        </Button>
+                      ) : null}
+                    </div>
                   </div>
-                </Section>
-
-                <SmtpSettingsForm
-                  key={connection.updatedAt}
-                  disabled={connection.status === SmtpConnectionStatus.Disconnected}
-                  hasStoredPassword={connection.hasPassword}
-                  initialValue={createSettings(connection)}
-                  loading={actions.loading}
-                  presets={query.presets}
-                  submitLabel={adminIntl.formatMessage({
-                    id: "admin.app.zaytra-smtp.page.saveChanges",
-                  })}
-                  onSubmit={updateConnection}
-                />
+                  <Separator />
+                  <SmtpSettingsForm
+                    key={connection.updatedAt}
+                    disabled={connection.status === SmtpConnectionStatus.Disconnected}
+                    hasStoredPassword={connection.hasPassword}
+                    initialValue={createSettings(connection)}
+                    loading={settingsActions.loading}
+                    presets={query.presets}
+                    onCancel={openList}
+                    onSubmit={updateConnection}
+                  />
+                </div>
 
                 <DangerZone
                   title={adminIntl.formatMessage({
@@ -455,15 +382,17 @@ function ConnectionDetailPage({
                       actionLabel: adminIntl.formatMessage({
                         id: "admin.app.zaytra-smtp.page.disconnect",
                       }),
+                      icon: <LuTrash2 />,
                       disabled: connection.status === SmtpConnectionStatus.Disconnected,
                       confirmDisabled: true,
-                      onAction: disconnectConnection,
+                      onAction: () => statusActions.disconnect(connection),
                     },
                   ]}
                 />
               </>
             ) : query.loading ? null : (
               <EmptyState
+                heading
                 title={<FormattedMessage id="admin.app.zaytra-smtp.page.smtpConnectionNotFound" />}
               />
             )}

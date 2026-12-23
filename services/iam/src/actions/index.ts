@@ -1,4 +1,36 @@
+import {
+  auditCaller,
+  securityTransactionStatus,
+} from "../infrastructure/audit/securityTransaction.js";
+import {
+  authorize as authorizeOperator,
+  operatorProfile,
+} from "../repositories/user/operatorAccess.js";
+import { installedPolicy, instanceNotice } from "@zaytra/service-config/platform";
+import { installSettings, acceptNotice } from "../repositories/organization/instance.js";
+import { admission } from "../repositories/lifecycle/admission.js";
+import {
+  allowedHoldCaller,
+  contactReader,
+  billingCaller,
+  holdAuthority,
+} from "../services/lifecycle/holdAuthority.js";
+import {
+  clearHold,
+  setHold,
+  operatorSetHold,
+  operatorClearHold,
+  stateQuery,
+} from "../services/lifecycle/contracts.js";
+import { submitLifecycle } from "../services/lifecycle/commands.js";
+import { authorizeRecovery, recoveryRequest } from "../services/lifecycle/paymentRecovery.js";
+import { ownerContact } from "../repositories/lifecycle/billing.js";
+import { organizationStates } from "../repositories/lifecycle/states.js";
+import { report } from "../repositories/organization/capacity.js";
+import { resolveOperatorContext } from "../services/OperatorContext.js";
+import { ACCOUNT_SCOPES } from "../auth/applicationOAuthPolicy.js";
 import { Injectable } from "@nestjs/common";
+import { KernelError } from "@zaytra/service-runtime";
 import { v7 as uuidv7 } from "uuid";
 import { z } from "zod";
 import {
@@ -18,6 +50,11 @@ import { GetCurrentUserScript } from "../scripts/user/GetCurrentUserScript.js";
 import { AuthorizeScript } from "../scripts/organization/AuthorizeScript.js";
 import { BatchAuthorizeScript } from "../scripts/organization/BatchAuthorizeScript.js";
 import { IAM_SERVICE_LINKED_RESOURCE_KIND } from "../service-linked/resources.js";
+import type {
+  ApplicationUserDeleteInput,
+  ApplicationUserDeleteResult,
+} from "../workflows/application-user-delete/ApplicationUserDeleteWorkflow.js";
+import { IAM_AGGREGATE_MUTATIONS_QUEUE } from "../workflows/iamAggregateMutationQueue.js";
 import {
   createApplicationResource,
   normalizeApplicationAuthOrigin,
@@ -36,19 +73,101 @@ import {
   type ProtectedResourceAuthorizeParams,
   type ProtectedResourceAuthorizeResult,
 } from "../scripts/organization/dto/ProtectedResourceAuthorizeDto.js";
-import { ServiceLinkedResourceAuthorizationError } from "@zaytra/rbac";
+import { parseAdminGrant, ServiceLinkedResourceAuthorizationError } from "@zaytra/rbac";
 import {
   batchAuthorizeInputSchema,
   type BatchAuthorizeParams,
   type BatchAuthorizeResult,
 } from "../scripts/organization/dto/BatchAuthorizeDto.js";
-import { ORG_DOMAIN } from "../casbin/CasbinService.js";
 import type { IAM } from "@zaytra/broker-contracts";
-import {
-  ProjectAccessProvisionScript,
-  ProjectAccessRemoveScript,
-  type ProjectAccessProvisionResult,
-} from "../scripts/organization/index.js";
+const workflowSession = z.object({
+  subject: z.string().min(1).max(512),
+  sessionId: z.string().min(1),
+  mode: z.literal("TENANT"),
+  admittedAt: z.number().int().positive(),
+  grant: z.unknown().transform((value, ctx) => {
+    try {
+      return parseAdminGrant(value);
+    } catch {
+      ctx.addIssue({ code: "custom", message: "Invalid workflow grant" });
+      return z.NEVER;
+    }
+  }),
+});
+const workflowScope = z
+  .object({
+    kind: z.literal("organization"),
+    instanceId: z.string().min(1),
+    organizationId: z.string().uuid(),
+    projectId: z.string().uuid().optional(),
+    effect: z.literal(true).optional(),
+    scheduledFor: z.iso.datetime().optional(),
+  })
+  .strict();
+const workflowCheck = z
+  .object({
+    instanceId: z.string().min(1),
+    authorization: z.discriminatedUnion("kind", [
+      workflowSession.extend({ kind: z.literal("account") }).strict(),
+      workflowSession
+        .extend({
+          kind: z.literal("operator"),
+          mode: z.literal("OPERATOR"),
+          roleEpoch: z.number().int().positive(),
+        })
+        .strict(),
+      workflowSession
+        .extend({
+          kind: z.literal("tenant"),
+          organizationId: z.string().uuid(),
+          projectId: z.string().uuid().optional(),
+        })
+        .strict(),
+    ]),
+    checkMembership: z.boolean(),
+  })
+  .strict();
+
+const deliveryBinding = z
+  .object({
+    reference: z.string().uuid(),
+    realmId: z.string().uuid(),
+    applicationId: z.string().uuid(),
+    projectId: z.string().uuid(),
+    organizationId: z.string().uuid(),
+    deliveryId: z.string().uuid(),
+    notificationKey: z.string().max(80),
+    recipient: z.string().min(1).max(320),
+    channel: z.enum(["SMS", "EMAIL"]),
+    purpose: z.enum(["verify", "change", "recovery", "email_otp", "phone_otp"]),
+    expiresAt: z.iso.datetime(),
+  })
+  .strict();
+const sealRequest = deliveryBinding.extend({
+  installationId: z.string().uuid(),
+  publicKey: z
+    .object({
+      kty: z.literal("EC"),
+      crv: z.literal("P-256"),
+      x: z.string().base64url().length(43),
+      y: z.string().base64url().length(43),
+    })
+    .strict(),
+});
+const finishRequest = z
+  .object({
+    reference: z.string().uuid(),
+    projectId: z.string().uuid(),
+    deliveryId: z.string().uuid().optional(),
+    delivered: z.boolean(),
+  })
+  .strict();
+
+function requireDeliveryService(context: BrokerCallContext, service: "apps" | "notifications") {
+  if (context.caller.kind !== "action" || context.caller.service !== service || context.app) {
+    throw new Error("Authentication delivery access denied");
+  }
+}
 
 const applicationNameSchema = z
   .string()
@@ -68,7 +187,11 @@ const applicationAuthBootstrapInputSchema = z
   .object({
     origin: z.string().url().max(2048),
     redirectUri: z.string().url().max(2048),
-    postLogoutRedirectUri: z.string().url().max(2048),
+    accountScopes: z
+      .array(z.enum(ACCOUNT_SCOPES))
+      .max(ACCOUNT_SCOPES.length)
+      .refine((values) => values.length === new Set(values).size)
+      .optional(),
     defaultLocale: z.literal("en"),
     emailVerificationRequired: z.boolean(),
   })
@@ -95,18 +218,13 @@ const applicationAuthBootstrapInputSchema = z
       });
     }
     const origin = new URL(normalizedOrigin);
-    for (const [field, rawUri] of [
-      ["redirectUri", value.redirectUri],
-      ["postLogoutRedirectUri", value.postLogoutRedirectUri],
-    ] as const) {
-      const uri = new URL(rawUri);
-      if (uri.origin !== origin.origin || uri.username || uri.password || uri.hash) {
-        ctx.addIssue({
-          code: z.ZodIssueCode.custom,
-          path: [field],
-          message: "Application OAuth URI must be an exact URL on the application trusted origin",
-        });
-      }
+    const uri = new URL(value.redirectUri);
+    if (uri.origin !== origin.origin || uri.username || uri.password || uri.hash) {
+      ctx.addIssue({
+        code: z.ZodIssueCode.custom,
+        path: ["redirectUri"],
+        message: "Application OAuth URI must be an exact URL on the application trusted origin",
+      });
     }
   });
 
@@ -308,15 +426,8 @@ type RotateServiceLinkedApplicationClientSecretResult =
 type ValidateServiceLinkedApplicationTokenParams = z.infer<
   typeof validateServiceLinkedApplicationTokenInputSchema
 >;
-type ValidateServiceLinkedApplicationTokenResult =
-  | {
-      active: true;
-      userId: string;
-      cacheUntil: string;
-    }
-  | {
-      active: false;
-    };
+type ValidateServiceLinkedApplicationTokenResult = IAM.ValidateServiceLinkedApplicationTokenResult;
+class InactiveLinkedApplication extends Error {}
 type GetServiceLinkedApplicationUserParams = z.infer<
   typeof getServiceLinkedApplicationUserInputSchema
 >;
@@ -352,6 +463,13 @@ type DeleteServiceLinkedApplicationUserResult = {
  * Each method decorated with @Action is automatically registered
  * as a broker action when the module initializes.
  */
+const recoveryReference = z.strictObject({
+  organizationId: z.string().uuid(),
+  actorId: z.string().min(1),
+  commandId: z.string().min(1),
+  inputHash: z.string().min(1),
+});
+
 @Injectable()
 export class IamBrokerActions extends BrokerActions {
   constructor(@InjectBroker("iam") broker: ServiceBroker) {
@@ -360,6 +478,255 @@ export class IamBrokerActions extends BrokerActions {
 
   private get kernel(): Kernel {
     return Kernel.getInstance();
+  }
+
+  @Action("securityTransactionStatus", { readOnly: true, allowCaller: auditCaller })
+  async securityTransactionStatus(input: unknown, ctx: BrokerCallContext) {
+    return securityTransactionStatus(this.kernel.db, this.kernel.workflow.instanceId, input, ctx);
+  }
+
+  @Action("setHold", { allowCaller: allowedHoldCaller })
+  async setHold(input: unknown, ctx: BrokerCallContext) {
+    const actor = holdAuthority(ctx, "setHold", input);
+    const { commandKey, ...fields } = (actor.kind === "operator" ? operatorSetHold : setHold).parse(
+      input,
+    );
+    return submitLifecycle(this.kernel, actor, { kind: "setHold", ...fields }, commandKey);
+  }
+
+  @Action("clearHold", { allowCaller: allowedHoldCaller })
+  async clearHold(input: unknown, ctx: BrokerCallContext) {
+    const actor = holdAuthority(ctx, "clearHold", input);
+    const { commandKey, ...fields } = (
+      actor.kind === "operator" ? operatorClearHold : clearHold
+    ).parse(input);
+    return submitLifecycle(this.kernel, actor, { kind: "clearHold", ...fields }, commandKey);
+  }
+
+  @Action("authorizeBillingRecovery", { readOnly: true, allowCaller: billingCaller })
+  async authorizeBillingRecovery(input: unknown, ctx: BrokerCallContext) {
+    if (!billingCaller(ctx)) {
+      throw Error("FORBIDDEN");
+    }
+    return authorizeRecovery(
+      this.kernel,
+      process.env.ADMIN_CONTEXT_RESOLVER_INTERNAL_TOKEN ?? "",
+      ctx.caller.service,
+      recoveryRequest.parse(input),
+    );
+  }
+
+  @Action("getOrganizationOwnerContact", { readOnly: true, allowCaller: contactReader })
+  async getOrganizationOwnerContact(input: unknown, ctx: BrokerCallContext) {
+    if (!contactReader(ctx)) {
+      throw Error("FORBIDDEN");
+    }
+    const { organizationId, ownerUserId } = z
+      .strictObject({
+        organizationId: z.uuid(),
+        ownerUserId: z.string().min(1).max(512),
+      })
+      .parse(input);
+    return ownerContact(
+      this.kernel.repository.txManager.getConnection(),
+      organizationId,
+      ownerUserId,
+    );
+  }
+
+  @Action("listOrganizationStates", { readOnly: true, allowCaller: billingCaller })
+  async listOrganizationStates(input: unknown, ctx: BrokerCallContext) {
+    if (!billingCaller(ctx)) {
+      throw Error("FORBIDDEN");
+    }
+    return organizationStates(
+      this.kernel.repository.txManager.getConnection(),
+      stateQuery.parse(input === undefined ? {} : input),
+    );
+  }
+
+  @Action("entitlementTarget", { readOnly: true })
+  async entitlementTarget(input: unknown, ctx: BrokerCallContext) {
+    if (ctx.app || ctx.caller.kind !== "action" || ctx.caller.service !== "operations") {
+      throw Error("FORBIDDEN");
+    }
+    const { target, projectIds } = z
+      .strictObject({ target: z.uuid(), projectIds: z.array(z.uuid()).default([]) })
+      .parse(input);
+    return this.kernel.repository.project.entitlementTarget(target, projectIds);
+  }
+  @Action("installPolicy")
+  async installPolicy(input: import("@zaytra/service-config").Snapshot, ctx: BrokerCallContext) {
+    if (
+      ctx.app ||
+      ctx.caller.kind !== "action" ||
+      ctx.caller.service !== "operations" ||
+      !["instance", "organization"].includes(input.scope)
+    ) {
+      throw Error("FORBIDDEN");
+    }
+    const tx = this.kernel.repository.txManager;
+    return tx.run(() => report(tx.getConnection(), input, this.kernel.workflow.instanceId));
+  }
+  private operationsCaller(ctx: BrokerCallContext, instance: string) {
+    if (
+      ctx.app ||
+      ctx.adminContext ||
+      ctx.caller.kind !== "action" ||
+      ctx.caller.service !== "operations" ||
+      instance !== this.kernel.workflow.instanceId
+    ) {
+      throw Error("FORBIDDEN");
+    }
+  }
+
+  @Action("installInstanceSettings")
+  @ZodSchema(installedPolicy)
+  installInstanceSettings(input: z.infer<typeof installedPolicy>, ctx: BrokerCallContext) {
+    this.operationsCaller(ctx, input.instance);
+    const tx = this.kernel.repository.txManager;
+    return tx.run(() =>
+      installSettings(tx.getConnection(), input, this.kernel.platformEmailVerification.available),
+    );
+  }
+
+  @Action("deliverInstanceNotice")
+  @ZodSchema(instanceNotice)
+  deliverInstanceNotice(input: z.infer<typeof instanceNotice>, ctx: BrokerCallContext) {
+    this.operationsCaller(ctx, input.instance);
+    const tx = this.kernel.repository.txManager;
+    return tx.run(() => acceptNotice(tx.getConnection(), input));
+  }
+
+  @Action("checkOperationsOperator", { readOnly: true })
+  async checkOperator(
+    input: { operator: import("@zaytra/request-context").OperatorContext; capability: string },
+    ctx: BrokerCallContext,
+  ) {
+    if (
+      ctx.app ||
+      ctx.caller.kind !== "action" ||
+      ctx.adminContext ||
+      ctx.eventHandler ||
+      (ctx.caller.service !== "operations" &&
+        !(
+          ctx.caller.service === "workflow-control" &&
+          ["health:read", "workflows:disclose"].includes(input.capability)
+        )) ||
+      input.operator.kind !== "operator" ||
+      input.operator.service !== "operations" ||
+      input.operator.instanceId !== this.kernel.workflow.instanceId
+    ) {
+      return false;
+    }
+    const tx = this.kernel.repository.txManager;
+    return tx.run(async () => {
+      const db = tx.getConnection();
+      try {
+        await authorizeOperator(db, input.operator, input.capability);
+      } catch (error) {
+        if (error instanceof Error && error.message === "OPERATOR_ACCESS_DENIED") {
+          return false;
+        }
+        throw error;
+      }
+      const live = await operatorProfile(db, input.operator.subject);
+      return live?.role === input.operator.role && live.epoch === input.operator.roleEpoch;
+    });
+  }
+  @Action("bindAuthDelivery")
+  @ZodSchema(deliveryBinding)
+  async bindAuthDelivery(input: z.infer<typeof deliveryBinding>, context: BrokerCallContext) {
+    requireDeliveryService(context, "notifications");
+    return { accepted: await this.kernel.authDelivery.bind(input) };
+  }
+
+  @Action("sealAuthDelivery")
+  @ZodSchema(sealRequest)
+  async sealAuthDelivery(input: z.infer<typeof sealRequest>, context: BrokerCallContext) {
+    requireDeliveryService(context, "apps");
+    return { sealed: await this.kernel.authDelivery.seal(input) };
+  }
+
+  @Action("finishAuthDelivery")
+  @ZodSchema(finishRequest)
+  async finishAuthDelivery(input: z.infer<typeof finishRequest>, context: BrokerCallContext) {
+    requireDeliveryService(context, "notifications");
+    await this.kernel.authDelivery.finish(input);
+    return { completed: true };
+  }
+
+  /** Original command references only. This action never accepts mutation arguments. */
+  @Action("recoverOrganizationUpdate")
+  @ZodSchema(recoveryReference)
+  async recoverOrganizationUpdate(
+    key: z.infer<typeof recoveryReference>,
+    context: BrokerCallContext,
+  ) {
+    if (
+      context.caller.kind !== "action" ||
+      context.caller.service !== "iam" ||
+      context.adminContext
+    ) {
+      throw new Error("IAM_RECOVERY_CALLER_FORBIDDEN");
+    }
+    const repo = this.kernel.repository.organizationUpdateResult;
+    const { organizationId, commandId } = key;
+    const matches = (
+      binding: Omit<typeof key, "organizationId"> & {
+        instanceId: string;
+        organizationId?: string;
+        projectId?: string;
+        resourceId: string;
+      },
+    ) =>
+      binding.instanceId === this.kernel.workflow.instanceId &&
+      binding.projectId === undefined &&
+      binding.resourceId === organizationId &&
+      binding.organizationId === organizationId &&
+      binding.actorId === key.actorId &&
+      binding.commandId === commandId &&
+      binding.inputHash === key.inputHash;
+    const binding = await this.broker
+      .getWorkflowRegistry()
+      .acceptedCommand(
+        "iam.organizationUpdate",
+        commandId,
+        context.caller.service,
+        async (candidate) => matches(candidate) && repo.hasRecoveryEvidence(key),
+      );
+    if (!matches(binding)) {
+      throw new Error("IAM_RECOVERY_BINDING_MISMATCH");
+    }
+    const row = await repo.find(key);
+    if (row?.status === "conflict" || (!row && !(await repo.hasPreparation(key)))) {
+      throw new Error("IAM_RECOVERY_EVIDENCE_MISSING");
+    }
+    if (row?.status === "completed") {
+      return row.outcome;
+    }
+    await this.broker.runWorkflow(
+      "iam.organizationUpdate",
+      { organizationId, recovery: key, publicationContext: binding.execution },
+      {
+        source: "content",
+        organizationId,
+        operation: "recoverOrganizationUpdate",
+        resourceId: commandId,
+        content: key,
+        onFailed: "restart",
+      },
+      {
+        workflowContext: { scope: { kind: "organization", organizationId } },
+        queueName: "aggregate_mutations",
+        enqueueOptions: { queuePartitionKey: organizationId + ":organization:" + organizationId },
+      },
+    );
+    const completed = await repo.find(key);
+    if (completed?.status !== "completed") {
+      throw new Error("IAM_RECOVERY_INCOMPLETE");
+    }
+    return completed.outcome;
   }
 
   private async createUserContext(
@@ -406,9 +773,187 @@ export class IamBrokerActions extends BrokerActions {
     };
   }
 
-  /**
-   * Action: authorize - checks if user has permission for action on resource
-   */
+  @Action("auditProjectIds", { readOnly: true })
+  @ZodSchema(z.strictObject({ organizationId: z.uuid(), ids: z.array(z.uuid()).max(500) }))
+  async auditProjectIds(
+    input: { organizationId: string; ids: string[] },
+    context: BrokerCallContext,
+  ) {
+    if (context.caller.kind !== "action" || context.caller.service !== "audit" || context.app) {
+      throw new Error("Audit service required");
+    }
+    return {
+      ids: await this.kernel.repository.project.auditProjectIds(input.organizationId, input.ids),
+    };
+  }
+
+  @Action("mediaProjectOrganization", { readOnly: true })
+  @ZodSchema(z.strictObject({ projectId: z.uuid() }))
+  async mediaProjectOrganization({ projectId }: { projectId: string }, context: BrokerCallContext) {
+    if (context.caller.kind !== "action" || context.caller.service !== "media" || context.app) {
+      throw new Error("Media service required");
+    }
+    return {
+      organizationId: await this.kernel.repository.project.mediaProjectOrganization(projectId),
+    };
+  }
+
+  @Action("getProjectByName", { readOnly: true })
+  @ZodSchema(z.object({ name: z.string().min(3).max(63) }))
+  async getProjectByName({ name }: IAM.GetProjectByNameParams): Promise<IAM.ProjectLookupResult> {
+    return {
+      project: await this.kernel.repository.project.findByName(name, { cache: "no-store" }),
+    };
+  }
+
+  @Action("getProjectById", { readOnly: true })
+  @ZodSchema(
+    z.object({
+      id: z.string().uuid(),
+      organizationId: z.string().uuid(),
+      activeOnly: z.boolean().optional(),
+      notificationPurpose: z.enum(["realmSender", "continuation"]).optional(),
+    }),
+  )
+  async getProjectById(
+    input: IAM.GetProjectByIdParams & { notificationPurpose?: "realmSender" | "continuation" },
+    context: BrokerCallContext,
+  ): Promise<IAM.ProjectLookupResult> {
+    if (input.notificationPurpose) {
+      requireDeliveryService(context, "notifications");
+      return {
+        project: await this.kernel.repository.project.findIdentityById(
+          { ...input, activeOnly: true },
+          input.notificationPurpose,
+        ),
+      };
+    }
+    return { project: await this.kernel.repository.project.findIdentityById(input) };
+  }
+
+  @Action("resolveOperatorContext")
+  @ZodSchema(z.strictObject({ token: z.string().max(12000), requestHash: z.string().length(64) }))
+  async resolveOperatorContext(
+    input: { token: string; requestHash: string },
+    context: BrokerCallContext,
+  ) {
+    if (
+      context.caller.kind !== "action" ||
+      context.app ||
+      context.eventHandler ||
+      context.adminContext
+    ) {
+      return null;
+    }
+    const key = process.env.OPS_GATEWAY_TOKEN;
+    if (!key || key.length < 32) {
+      return null;
+    }
+    return resolveOperatorContext(this.kernel, key, context.caller.service, input);
+  }
+
+  @Action("isProjectPurged", {
+    readOnly: true,
+    allowCaller: (ctx) =>
+      ctx.caller.kind === "action" &&
+      ctx.caller.service === "apps" &&
+      !ctx.app &&
+      !ctx.adminContext &&
+      !ctx.eventHandler,
+  })
+  @ZodSchema(z.strictObject({ organizationId: z.uuid(), projectId: z.uuid() }))
+  async isProjectPurged(input: { organizationId: string; projectId: string }) {
+    return this.kernel.repository.project.isPurged(input.organizationId, input.projectId);
+  }
+
+  @Action("verifyWorkflowScope", { readOnly: true })
+  @ZodSchema(workflowScope)
+  async verifyWorkflowScope(
+    { instanceId, organizationId, projectId, effect, scheduledFor }: z.infer<typeof workflowScope>,
+    context: BrokerCallContext,
+  ) {
+    if (
+      context.caller.kind !== "action" ||
+      context.app ||
+      instanceId !== this.kernel.workflow.instanceId
+    ) {
+      return { status: "denied" };
+    }
+    try {
+      if (!effect) {
+        return {
+          status: await admission(this.kernel.repository.txManager.getConnection(), {
+            organizationId,
+            projectId,
+            scheduledFor,
+          }),
+        };
+      }
+      return {
+        status: (await this.kernel.repository.project.ownsWorkflowScope(organizationId, projectId))
+          ? "allowed"
+          : "denied",
+      };
+    } catch {
+      return { status: "unavailable" };
+    }
+  }
+
+  /** Session liveness and tenant selection only. Operation permissions remain with Casbin. */
+  @Action("verifyWorkflowAuthorization", { readOnly: true })
+  @ZodSchema(workflowCheck)
+  async verifyWorkflowAuthorization(
+    { instanceId, authorization: auth, checkMembership }: z.infer<typeof workflowCheck>,
+    context: BrokerCallContext,
+  ) {
+    if (
+      context.caller.kind !== "action" ||
+      context.app ||
+      instanceId !== this.kernel.workflow.instanceId
+    ) {
+      return { status: "denied" };
+    }
+    try {
+      if (auth.kind === "operator" && (context.caller.service !== "iam" || context.eventHandler)) {
+        return { status: "denied" };
+      }
+      if (!(await this.kernel.applicationTokenValidation.verifyWorkflowGrant(auth))) {
+        return { status: "denied" };
+      }
+      if (auth.kind === "tenant" && checkMembership) {
+        const { organizationId, projectId, subject } = auth;
+        const status = await admission(this.kernel.repository.txManager.getConnection(), {
+          organizationId,
+          projectId,
+          subject,
+        });
+        if (status !== "allowed") {
+          return { status };
+        }
+        const state = await this.kernel.repository.authorization.readCurrent({
+          tenant: { kind: "organizationId", organizationId },
+          pairs: [{ userId: subject, domain: projectId ? "project:" + projectId : "org" }],
+        });
+        if (state.kind !== "ready" || state.snapshot.organizationId !== organizationId) {
+          return { status: "denied" };
+        }
+        const actor = state.snapshot.subjects.find((row) => row.userId === subject);
+        if (
+          !actor?.membership ||
+          (projectId &&
+            !state.snapshot.projects.some(
+              (row) => row.id === projectId && row.organizationId === organizationId,
+            ))
+        ) {
+          return { status: "denied" };
+        }
+      }
+      return { status: "allowed" };
+    } catch {
+      return { status: "unavailable" };
+    }
+  }
+
   @Action("authorize")
   @ZodSchema(authorizeInputSchema)
   async authorize(params: AuthorizeParams): Promise<AuthorizeResult> {
@@ -416,7 +961,7 @@ export class IamBrokerActions extends BrokerActions {
       subject: params.subject,
       organizationId: params.organizationId,
       organizationName: params.organizationName,
-      domain: params.domain ?? ORG_DOMAIN,
+      domain: params.domain ?? "org",
       resource: params.resource,
       action: params.action,
     });
@@ -487,7 +1032,9 @@ export class IamBrokerActions extends BrokerActions {
    * Service-linked business authorization belongs to the trusted caller; IAM
    * derives ownership exclusively from the broker call context.
    */
-  @Action("createApplication")
+  @Action("createApplication", {
+    allowCaller: (ctx) => ctx.caller.kind === "action" && !ctx.eventHandler,
+  })
   @ZodSchema(createApplicationInputSchema)
   async createApplication(
     params: CreateApplicationParams,
@@ -565,7 +1112,7 @@ export class IamBrokerActions extends BrokerActions {
       };
     } catch (error) {
       let effectiveError = error;
-      if (params.managementMode === "service") {
+      if (params.managementMode === "service" && errorCode(error) !== "ADMIN_AUDIT_UNAVAILABLE") {
         try {
           await this.appendServiceLinkedApplicationCreateAudit(
             params,
@@ -599,7 +1146,7 @@ export class IamBrokerActions extends BrokerActions {
     if (!params.linkedOwner) {
       return;
     }
-    await this.kernel.repository.applicationAuthAdminAudit.append({
+    await this.kernel.applicationAuthAdminAudit.append({
       recordId: uuidv7(),
       schemaVersion: 1,
       occurredAt: new Date().toISOString(),
@@ -832,9 +1379,7 @@ export class IamBrokerActions extends BrokerActions {
         client: {
           clientId: client.clientId,
           redirectUris: [...client.redirectUris],
-          postLogoutRedirectUris: [...client.postLogoutRedirectUris],
           tokenEndpointAuthMethod: client.tokenEndpointAuthMethod,
-          headlessEnabled: client.headlessEnabled,
         },
       };
     } catch (error) {
@@ -899,21 +1444,26 @@ export class IamBrokerActions extends BrokerActions {
   ): Promise<ValidateServiceLinkedApplicationTokenResult> {
     try {
       await this.assertServiceLinkedApplicationOwner(params, actionContext);
+      const current = await this.kernel.repository.applicationAuthConfiguration.findActiveRealm({
+        kind: "application",
+        applicationId: params.applicationId,
+      });
+      if (current?.realm.kind !== "application") {
+        return { status: "invalid", reasonCategory: "application_inactive" };
+      }
       const result = await this.kernel.applicationTokenValidation.validateAccessToken({
         token: params.token,
-        expectedApplicationId: params.applicationId,
+        realm: current.realm,
         expectedAudience: createApplicationResource(params.applicationId),
       });
-      if (!result.active) {
-        return { active: false };
+      if (result.status !== "active") {
+        return result;
       }
-      return {
-        active: true,
-        userId: result.userId,
-        cacheUntil: result.cacheUntil.toISOString(),
-      };
-    } catch {
-      return { active: false };
+      return { status: "active", userId: result.userId, sessionId: result.sessionId };
+    } catch (error) {
+      return error instanceof InactiveLinkedApplication
+        ? { status: "invalid", reasonCategory: "application_inactive" }
+        : { status: "unavailable" };
     }
   }
 
@@ -928,6 +1478,9 @@ export class IamBrokerActions extends BrokerActions {
     actionContext: BrokerCallContext,
   ): Promise<GetServiceLinkedApplicationUserResult> {
     await this.assertServiceLinkedApplicationOwner(params, actionContext);
+    if (!(await this.kernel.repository.organization.findById(params.organizationId))) {
+      return { found: false };
+    }
     const user = await this.kernel.repository.applicationUser
       .forApplication(params.applicationId)
       .find(params.userId);
@@ -950,44 +1503,46 @@ export class IamBrokerActions extends BrokerActions {
     };
   }
 
-  @Action("deleteServiceLinkedApplicationUser")
+  @Action("deleteServiceLinkedApplicationUser", {
+    allowCaller: (ctx) => ctx.caller.kind === "action" && !ctx.eventHandler,
+  })
   @ZodSchema(deleteServiceLinkedApplicationUserInputSchema)
   async deleteServiceLinkedApplicationUser(
     params: DeleteServiceLinkedApplicationUserParams,
     actionContext: BrokerCallContext,
   ): Promise<DeleteServiceLinkedApplicationUserResult> {
-    const requestId = params.requestId;
     try {
       await this.assertServiceLinkedApplicationOwner(params, actionContext);
-      const applicationUsers = this.kernel.repository.applicationUser.forApplication(
-        params.applicationId,
-      );
-      const deleted = await this.kernel.repository.txManager.run(async () => {
-        const removed = await applicationUsers.removeWithinTransaction(params.userId);
-        await this.kernel.repository.applicationAuthAdminAudit.append({
-          recordId: params.requestId,
-          schemaVersion: 1,
-          occurredAt: new Date().toISOString(),
-          category: "application_auth_admin",
-          action: "application_user_privacy_delete",
-          outcome: "success",
-          reasonCategory: "success",
-          actorType: "external_service",
-          actorId: actionContext.caller.service,
-          organizationId: params.organizationId,
-          applicationId: params.applicationId,
-          targetType: "application_user",
-          targetId: params.userId,
-          requestId,
-          safeDiff: {
-            changedFields: ["status", "sessions", "linkedAccount"],
+      const { applicationId, organizationId, userId, requestId } = params;
+      const command: ApplicationUserDeleteInput = {
+        applicationId,
+        organizationId,
+        userId,
+        requestId,
+        requestedBy: actionContext.caller.service,
+      };
+      const { deleted } = await this.broker.runWorkflow<
+        ApplicationUserDeleteResult,
+        ApplicationUserDeleteInput
+      >(
+        "iam.applicationUserDelete",
+        command,
+        {
+          source: "content",
+          organizationId,
+          operation: "applicationUserDelete",
+          resourceId: requestId,
+          content: command,
+          onFailed: "restart",
+        },
+        {
+          workflowContext: { scope: { kind: "organization", organizationId } },
+          queueName: IAM_AGGREGATE_MUTATIONS_QUEUE,
+          enqueueOptions: {
+            queuePartitionKey: `${organizationId}:application:${applicationId}`,
           },
-        });
-        return removed;
-      });
-      if (deleted) {
-        await applicationUsers.publishInvalidation(params.userId);
-      }
+        },
+      );
       return { success: true, deleted };
     } catch (error) {
       return {
@@ -1015,7 +1570,7 @@ export class IamBrokerActions extends BrokerActions {
       linkedOwnerId: params.linkedOwner.linkedOwnerId,
     });
     if (!binding) {
-      throw new Error("Application is not linked to the requested owner");
+      throw new InactiveLinkedApplication("Application is not linked to the requested owner");
     }
   }
 
@@ -1051,9 +1606,12 @@ export class IamBrokerActions extends BrokerActions {
           if (!applicationExists) {
             return;
           }
-          throw new Error("Application is not linked to the requested owner");
+          throw new InactiveLinkedApplication("Application is not linked to the requested owner");
         }
 
+        if (!(await this.kernel.repository.project.lockOrganization(params.organizationId))) {
+          throw new KernelError("Organization unavailable", "TENANT_SUSPENDED");
+        }
         const bindingDeleted =
           await this.kernel.repository.serviceLinkedResource.softDeleteActiveLinkedOwner(
             linkedOwner,

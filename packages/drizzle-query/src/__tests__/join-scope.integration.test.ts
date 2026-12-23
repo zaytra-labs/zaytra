@@ -120,13 +120,13 @@ const count = (where: object) => taskQuery.count(getDb(), { where: project(where
 
 describe("single relation operators over a scoped LEFT JOIN", () => {
   // Task 3 has no reference, task 4 has a deleted section, task 5 has a section of another project.
-  it("«one of» requires an existing related row in the same project", async () => {
+  it("SC-307e: «one of» requires an existing related row in the same project", async () => {
     const where = { primarySection: { id: { _in: [1, 3, 4] } } };
     expect(await find(where)).toEqual([1]);
     expect(await count(where)).toBe(1);
   });
 
-  it("«not one of» passes missing, deleted and foreign relations", async () => {
+  it("SC-307e: «not one of» passes missing, deleted and foreign relations", async () => {
     expect(await find({ _not: { primarySection: { id: { _in: [1] } } } })).toEqual([2, 3, 4, 5]);
     expect(await find({ _not: { primarySection: { id: { _in: [3, 4] } } } })).toEqual([
       1, 2, 3, 4, 5,
@@ -134,7 +134,7 @@ describe("single relation operators over a scoped LEFT JOIN", () => {
     expect(await count({ _not: { primarySection: { id: { _in: [1] } } } })).toBe(4);
   });
 
-  it("«has» and «has not» classify deleted and foreign rows as missing", async () => {
+  it("SC-307e: «has» and «has not» classify deleted and foreign rows as missing", async () => {
     expect(await find({ primarySection: { id: { _isNot: null } } })).toEqual([1, 2]);
     expect(await find({ primarySection: { id: { _is: null } } })).toEqual([3, 4, 5]);
   });
@@ -147,6 +147,18 @@ describe("single relation operators over a scoped LEFT JOIN", () => {
     const has = await find({ primarySection: { id: { _isNot: null } } });
     const hasNot = await find({ primarySection: { id: { _is: null } } });
     expect([...has, ...hasNot].sort()).toEqual(all);
+  });
+
+  it("SC-livl: a condition on the relation does not keep another _or branch from matching", async () => {
+    const where = {
+      _or: [
+        { primarySection: { title: { _containsi: "search" } } },
+        { title: { _containsi: "no section" } },
+      ],
+    };
+    // Task 3 has no section and matches by its own title.
+    expect(await find(where)).toEqual([1, 3]);
+    expect(await count(where)).toBe(2);
   });
 
   it("without the scope deleted and foreign rows leak into the predicates", async () => {
@@ -205,7 +217,7 @@ describe("single relation operators over a scoped LEFT JOIN", () => {
 });
 
 describe("_not as IS NOT TRUE", () => {
-  it("scalar negation includes NULL values", async () => {
+  it("SC-r388: scalar negation includes NULL values", async () => {
     // The subtitle of task 2 is NULL.
     expect(await find({ _not: { subtitle: { _containsi: "red" } } })).toEqual([2, 3, 4]);
     // The SQL operator keeps the previous semantics without NULL.
@@ -222,7 +234,7 @@ describe("_not as IS NOT TRUE", () => {
     expect(await find({ _not: { _not: { subtitle: { _containsi: "red" } } } })).toEqual([1, 5]);
   });
 
-  it("scalar negation inside a list applies to the element, not to the relation", async () => {
+  it("SC-fmav: scalar negation inside a list applies to the element, not to the relation", async () => {
     // Subtask 11 without a title passes "title does not contain red".
     expect(await find({ subtasks: { _some: { _not: { title: { _containsi: "red" } } } } })).toEqual(
       [1, 3],
@@ -232,7 +244,7 @@ describe("_not as IS NOT TRUE", () => {
 });
 
 describe("hasMany existence regression", () => {
-  it("_some: {} and _none: {} check existence of visible rows", async () => {
+  it("SC-t4zk: _some: {} and _none: {} check existence of visible rows", async () => {
     // The subtask of task 2 is deleted, subtask 40 of task 4 belongs to another project.
     expect(await find({ subtasks: { _some: {} } })).toEqual([1, 3]);
     expect(await find({ subtasks: { _none: {} } })).toEqual([2, 4, 5]);
@@ -271,7 +283,7 @@ describe("scoped join inside hasMany", () => {
     ).toEqual([11, 20]);
   });
 
-  it("conditions of one element are evaluated on the same subtask", async () => {
+  it("SC-cbw1: conditions of one element are evaluated on the same subtask", async () => {
     // Estimate > 100 for subtask 10 (Red); the untitled subtask 11 has no estimate in the project.
     expect(
       await find({

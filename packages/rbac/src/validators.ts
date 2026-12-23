@@ -2,8 +2,14 @@
  * Zod validators for RBAC permissions
  */
 import { z } from "zod";
-import { Resources } from "./definitions.js";
-import { findResource, listResources, type RegisteredResourceName } from "./registry.js";
+import { Resources, type Action } from "./definitions.js";
+import {
+  findResource,
+  listResources,
+  snapshotRbacCatalog,
+  type RbacCatalog,
+  type RegisteredResourceName,
+} from "./registry.js";
 
 // Action enum for validation
 const ActionSchema = z.enum(["read", "write", "admin"]);
@@ -22,7 +28,7 @@ const PermissionSchema = (domain: "org" | "project") =>
 // Project domain format: project:<uuid>
 const ProjectDomainSchema = z
   .string()
-  .regex(/^project:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i, {
+  .regex(/^project:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/, {
     message: "Project domain must be in format 'project:<uuid>'",
   });
 
@@ -98,68 +104,42 @@ export interface AuthorizeInput {
 export interface ValidatedAuthorizeInput {
   domain: "org" | `project:${string}`;
   resource: ResourceName;
-  action: string;
+  action: Action;
 }
 
-/**
- * Validates authorization request parameters.
- * Checks that:
- * - domain is valid ("org" or "project:uuid")
- * - resource is valid for the domain (org.* for org, project.* for project)
- * - action is valid for the resource
- */
+/** Reads normalize only hexadecimal digits. Write schemas require canonical input. */
+export function normalizeReadDomain(domain: string): ValidatedAuthorizeInput["domain"] | null {
+  if (domain === "org") {
+    return domain;
+  }
+  if (
+    !/^project:[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$/.test(
+      domain,
+    )
+  ) {
+    return null;
+  }
+  return `project:${domain.slice(8).toLowerCase()}`;
+}
+
 export function validateAuthorizeInput(
   input: AuthorizeInput,
+  catalog: RbacCatalog = snapshotRbacCatalog(),
 ): ValidationResult<ValidatedAuthorizeInput> {
-  const errors: string[] = [];
-  const { domain, resource, action } = input;
-
-  // Validate domain
-  const isOrgDomain = domain === "org";
-  const isProjectDomain =
-    /^project:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(domain);
-
-  if (!isOrgDomain && !isProjectDomain) {
-    errors.push(`Invalid domain "${domain}". Must be "org" or "project:<uuid>"`);
+  const { resource, action } = input;
+  const domain = normalizeReadDomain(input.domain);
+  if (!domain) {
+    return { success: false, errors: ['Expected "org" or "project:<uuid>"'] };
   }
-
-  // Validate resource exists
-  const known = findResource(resource) !== undefined;
-  const isOrgResource = known && resource.startsWith("org.");
-  const isProjectResource = known && resource.startsWith("project.");
-
-  if (!known) {
-    const valid = [...listResources("org"), ...listResources("project")].map(([name]) => name);
-    errors.push(`Invalid resource "${resource}". Valid resources: ${valid.join(", ")}`);
+  const definition = catalog.findResource(resource);
+  if (!definition || (domain !== "org" && !resource.startsWith("project."))) {
+    return { success: false, errors: ["Invalid resource for this domain"] };
   }
-
-  // Validate resource matches domain
-  if (isOrgDomain && !isOrgResource && isProjectResource) {
-    // Org domain can access project resources (org admin)
-  } else if (isProjectDomain && isOrgResource) {
-    errors.push(`Resource "${resource}" is not valid for project domain. Use project.* resources`);
+  if (!definition.actions.includes(action as Action)) {
+    return { success: false, errors: ["Invalid action for this resource"] };
   }
-
-  // Validate action for resource
-  if (isOrgResource || isProjectResource) {
-    const validActions = getActionsForResource(resource as ResourceName);
-    if (!validActions.includes(action)) {
-      errors.push(
-        `Invalid action "${action}" for resource "${resource}". Valid actions: ${validActions.join(", ")}`,
-      );
-    }
-  }
-
-  if (errors.length > 0) {
-    return { success: false, errors };
-  }
-
   return {
     success: true,
-    data: {
-      domain: domain as "org" | `project:${string}`,
-      resource: resource as ResourceName,
-      action,
-    },
+    data: { domain, resource: resource as ResourceName, action: action as Action },
   };
 }

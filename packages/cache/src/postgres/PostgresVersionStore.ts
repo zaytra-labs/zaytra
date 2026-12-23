@@ -54,12 +54,12 @@ export class PostgresVersionStore implements VersionStore {
       }
     });
     this.running.set(tag, promise);
-    const done = () => {
+    const release = () => {
       if (this.running.get(tag) === promise) {
         this.running.delete(tag);
       }
     };
-    promise.then(done, done);
+    promise.then(release, release);
     this.schedule();
     return promise;
   }

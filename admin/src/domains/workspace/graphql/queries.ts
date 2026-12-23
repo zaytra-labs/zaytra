@@ -1,6 +1,7 @@
 import { gql } from "@apollo/client";
 import {
-  USER_FRAGMENT,
+  ORGANIZATION_MEMBER_FRAGMENT,
+  MEMBER_FRAGMENT,
   ORGANIZATION_FRAGMENT,
   ORGANIZATION_BASIC_FRAGMENT,
   MEMBERSHIP_FRAGMENT,
@@ -19,31 +20,14 @@ import {
 // ============================================
 
 /**
- * Get the current authenticated user.
- * Returns null if not authenticated.
- */
-export const CURRENT_USER_QUERY = gql`
-  query WorkspaceCurrentUser {
-    userQuery {
-      current {
-        ...UserFields
-      }
-    }
-  }
-  ${USER_FRAGMENT}
-`;
-
-/**
  * Check if user is authorized for a specific action.
  * Used for permission checks before performing operations.
  */
 export const AUTHORIZE_QUERY = gql`
   query Authorize($input: AuthorizeInput!) {
-    userQuery {
-      authorize(input: $input) {
-        allowed
-        deniedReason
-      }
+    authorizationCheck(input: $input) {
+      allowed
+      deniedReason
     }
   }
 `;
@@ -54,18 +38,12 @@ export const AUTHORIZE_QUERY = gql`
 
 /**
  * Get organization by name with full membership details.
- * Includes all members, roles, and available resources.
+ * Includes roles and resources. The roster is queried separately.
  */
 export const ORGANIZATION_QUERY = gql`
   query Organization($name: String!) {
-    organizationQuery {
-      organizations(first: 1, where: { name: { _eq: $name } }) {
-        edges {
-          node {
-            ...OrganizationFields
-          }
-        }
-      }
+    organization(by: { name: $name }) {
+      ...OrganizationFields
     }
   }
   ${ORGANIZATION_FRAGMENT}
@@ -76,17 +54,11 @@ export const ORGANIZATION_QUERY = gql`
  */
 export const ORGANIZATION_BASIC_QUERY = gql`
   query OrganizationBasic($name: String!) {
-    organizationQuery {
-      organizations(first: 1, where: { name: { _eq: $name } }) {
-        edges {
-          node {
-            id
-            name
-            displayName
-            createdAt
-          }
-        }
-      }
+    organization(by: { name: $name }) {
+      id
+      name
+      displayName
+      createdAt
     }
   }
 `;
@@ -96,12 +68,10 @@ export const ORGANIZATION_BASIC_QUERY = gql`
  */
 export const ORGANIZATIONS_QUERY = gql`
   query Organizations {
-    organizationQuery {
-      organizations(first: 100) {
-        edges {
-          node {
-            ...OrganizationBasicFields
-          }
+    organizations(first: 100) {
+      edges {
+        node {
+          ...OrganizationBasicFields
         }
       }
     }
@@ -118,12 +88,10 @@ export const ORGANIZATIONS_QUERY = gql`
  */
 export const PROJECTS_QUERY = gql`
   query Projects($organizationId: ID!) {
-    projectQuery {
-      projects(organizationId: $organizationId, first: 100) {
-        edges {
-          node {
-            ...ProjectBasicFields
-          }
+    projects(organizationId: $organizationId, first: 100) {
+      edges {
+        node {
+          ...ProjectBasicFields
         }
       }
     }
@@ -137,12 +105,10 @@ export const PROJECTS_QUERY = gql`
  */
 export const CURRENT_PROJECT_QUERY = gql`
   query CurrentProject {
-    projectQuery {
-      currentProject {
-        ...CurrentProjectFields
-        membership {
-          ...MembershipFields
-        }
+    currentProject {
+      ...CurrentProjectFields
+      membership {
+        ...MembershipFields
       }
     }
   }
@@ -155,15 +121,42 @@ export const CURRENT_PROJECT_QUERY = gql`
  */
 export const PROJECT_QUERY = gql`
   query Project($organizationId: ID!) {
-    projectQuery {
-      projects(organizationId: $organizationId, first: 100) {
-        edges {
-          node {
-            ...ProjectFields
-          }
+    projects(organizationId: $organizationId, first: 100) {
+      edges {
+        node {
+          ...ProjectFields
         }
       }
     }
   }
   ${PROJECT_FRAGMENT}
+`;
+
+export const ORGANIZATION_MEMBERS_QUERY = gql`
+  query OrganizationMembers($id: ID!, $after: String) {
+    organization(by: { id: $id }) {
+      id
+      name
+      members(first: 50, after: $after) {
+        edges {
+          node {
+            ...OrganizationMemberFields
+          }
+        }
+        pageInfo {
+          endCursor
+          hasNextPage
+        }
+        totalCount
+      }
+      membership {
+        domain
+        members {
+          ...MemberFields
+        }
+      }
+    }
+  }
+  ${ORGANIZATION_MEMBER_FRAGMENT}
+  ${MEMBER_FRAGMENT}
 `;

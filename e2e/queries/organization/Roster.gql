@@ -1,0 +1,38 @@
+query Roster($id: ID!, $first: Int, $last: Int, $after: String, $before: String) {
+  organization(by: { id: $id }) {
+    id
+    displayName
+    members(first: $first, after: $after, last: $last, before: $before) {
+      totalCount
+      edges {
+        node {
+          id
+          isOwner
+          user {
+            id
+          }
+        }
+        cursor
+      }
+      pageInfo {
+        startCursor
+        endCursor
+        hasNextPage
+        hasPreviousPage
+      }
+    }
+    membership {
+      domain
+      members {
+        id
+        user {
+          id
+        }
+        role
+      }
+      roles {
+        name
+      }
+    }
+  }
+}

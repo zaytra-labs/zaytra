@@ -28,6 +28,16 @@ export class ServiceContext {
     this.userValue = options.user;
   }
 
+  get hasProject() {
+    return !!this.projectValue;
+  }
+  get organizationId() {
+    const id = this.adminContext?.organizationId;
+    if (!id) {
+      throw new Error("Organization is required for audit");
+    }
+    return id;
+  }
   get project(): ContextProject {
     if (!this.projectValue) {
       throw new Error("Project is not available in audit context");

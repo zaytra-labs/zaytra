@@ -67,10 +67,15 @@ export class AppInstallationDeleteWorkflow extends BrokerWorkflows<
       return { deletedAppInstallationId: null, operation: null, userErrors: begun.userErrors };
     }
     const lifecycle = await this.runLifecycle(input, begun.operationId, workflowContext);
-    if (!lifecycle.deleteAuditOperation) {
+    if (!lifecycle.deleteAuditOperation || !lifecycle.application) {
       throw new Error("App installation delete lifecycle returned no checkpointed audit operation");
     }
-    await this.emitDeleted(input, lifecycle.deleteAuditOperation, workflowContext);
+    await this.emitDeleted(
+      input,
+      lifecycle.deleteAuditOperation,
+      lifecycle.application,
+      workflowContext,
+    );
     return {
       deletedAppInstallationId: input.appInstallationId,
       operation: { id: begun.operationId },
@@ -123,22 +128,24 @@ export class AppInstallationDeleteWorkflow extends BrokerWorkflows<
   private emitDeleted(
     input: AppInstallationDeleteWorkflowInput,
     auditOperation: AppInstallationDeleteAuditOperation,
+    application: import("@zaytra/event-contracts").CommandApplicationFact,
     workflowContext?: WorkflowExecutionContext,
   ) {
     return emitEvent(
       this.broker,
       {
         eventType: "appInstallationDeleted",
+        audit: aggregateMutationAudit("appInstallationDeleted", {
+          projectId: input.context.projectId,
+          action: "DELETE",
+          command: "appInstallationDelete",
+          aggregate: { type: GlobalIdEntity.AppInstallation, id: input.appInstallationId },
+          applications: [application],
+          operations: [auditOperation],
+        }),
         payload: {
           projectId: input.context.projectId,
           appInstallationId: input.appInstallationId,
-          audit: aggregateMutationAudit("appInstallationDeleted", {
-            projectId: input.context.projectId,
-            action: "DELETE",
-            command: "appInstallationDelete",
-            aggregate: { type: GlobalIdEntity.AppInstallation, id: input.appInstallationId },
-            operations: [auditOperation],
-          }),
         },
         context: { organizationId: input.context.organizationId, userId: input.context.userId },
         subject: { type: GlobalIdEntity.AppInstallation, id: input.appInstallationId },

@@ -1,4 +1,4 @@
-export { AppGraphQLServerFactory } from "./AppGraphQLServerFactory.js";
+export { AppGraphQLServerFactory, appAdminContext } from "./AppGraphQLServerFactory.js";
 export { AppsGraphQLIngress } from "./AppsGraphQLIngress.js";
 export { AppSubgraphHost } from "./AppSubgraphHost.js";
 export { AppSubgraphRegistry } from "./AppSubgraphRegistry.js";

@@ -41,6 +41,15 @@ export class NotificationIngressService {
             source: event.source,
           },
         },
+        {
+          workflowContext: {
+            scope: {
+              kind: "organization",
+              organizationId: event.context.organizationId,
+              projectId: event.payload.notification.projectId,
+            },
+          },
+        },
       );
       return { success: true, data: { workflowId: started.workflowId } };
     } catch (error) {
@@ -70,6 +79,7 @@ export class NotificationIngressService {
     const notification = event.payload.notification;
     if (
       !event.context?.organizationId ||
+      event.context.instanceId !== undefined ||
       !isRecord(notification) ||
       typeof notification.projectId !== "string" ||
       notification.projectId.length === 0 ||

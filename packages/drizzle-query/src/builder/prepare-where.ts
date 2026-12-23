@@ -87,7 +87,7 @@ export function prepareWhere(
       resolveScalarPath(descriptor.source.schema, select, `${path}.select`);
     }
     const correlate = Object.entries(descriptor.correlate)
-      .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+      .sort(([a], [b]) => Number(a > b) - Number(a < b))
       .map(([local, value]) => {
         const ref = getOuterRef(value);
         if (!ref || ref.identity !== parent.identity) {

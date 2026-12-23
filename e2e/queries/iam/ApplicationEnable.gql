@@ -1,0 +1,21 @@
+mutation ApplicationEnable($organizationId: ID!, $applicationId: ID!) {
+  applicationUpdate(
+    organizationId: $organizationId
+    applicationId: $applicationId
+    operations: { authenticationRealmEnabled: true }
+  ) {
+    operationResults {
+      applied
+      errors {
+        code
+        field
+        message
+      }
+    }
+    userErrors {
+      code
+      field
+      message
+    }
+  }
+}

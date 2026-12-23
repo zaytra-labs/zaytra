@@ -2,7 +2,9 @@
 const config = {
   preset: "ts-jest/presets/default-esm",
   testEnvironment: "node",
+  reporters: ["default", "<rootDir>/../../scripts/test-results/jest.mjs"],
   roots: ["<rootDir>/src"],
+  testPathIgnorePatterns: ["/node_modules/", "/__tests__/support/"],
   extensionsToTreatAsEsm: [".ts"],
   transform: {
     "^.+\\.ts$": [

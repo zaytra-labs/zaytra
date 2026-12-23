@@ -1,0 +1,23 @@
+mutation ChangeOrganizationRoles($id: ID!, $operations: OrganizationUpdateInput!) {
+  organizationUpdate(organizationId: $id, operations: $operations) {
+    operationResults {
+      position
+      type
+      applied
+      entityId
+      role {
+        id
+        name
+        displayName
+      }
+      errors {
+        code
+        field
+      }
+    }
+    userErrors {
+      code
+      field
+    }
+  }
+}

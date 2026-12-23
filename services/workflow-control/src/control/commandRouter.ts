@@ -8,10 +8,8 @@ import type {
   ExecutorResponse,
   ExecutorResponseMap,
 } from "../api/websocket/conductorWebSocketProtocol.js";
-import { readCommands, validateCommand } from "../api/websocket/protocolValidation.js";
 import { uuidV7 } from "../api/websocket/uuidV7.js";
 import { ControlError } from "./errors.js";
-import { applicationScopedReads, scopeApplicationCommand } from "./scopeApplicationCommand.js";
 import { responseChannel } from "../repositories/ControlRepository.js";
 
 export class CommandRouter {
@@ -38,47 +36,20 @@ export class CommandRouter {
   async close(): Promise<void> {
     await this.unlisten?.();
     this.unlisten = undefined;
-    for (const wake of this.responseWaiters.values()) wake();
+    for (const wake of this.responseWaiters.values()) {
+      wake();
+    }
     this.responseWaiters.clear();
   }
 
-  async request<T extends ConductorMessageType>(
-    applicationId: string,
-    command: ConductorCommandInput<T> & { type: T },
-    options: {
-      actor: string;
-      version?: string;
-      comment?: string;
-      projectId?: string;
-      technicalAudit?: boolean;
-    },
-  ): Promise<ExecutorResponseMap[T]> {
-    validateCommand(command);
-    if (command.type === "recovery") {
-      let result: ExecutorResponseMap["recovery"] | undefined;
-      const recovery = command as ConductorCommandInput<"recovery">;
-      for (const executorId of [...new Set(recovery.executor_ids)].sort()) {
-        const target = await this.repository.executors.findCurrent(applicationId, executorId);
-        if (!target || (options.version && options.version !== target.applicationVersion))
-          throw new ControlError("INVALID_RECOVERY_TARGET", 409);
-        result = await this.recover(applicationId, target.id, options);
-      }
-      if (!result) throw new ControlError("INVALID_RECOVERY_TARGET");
-      return result as ExecutorResponseMap[T];
-    }
-    return this.executeRequest<T>(applicationId, command, options);
-  }
-
-  async recover(
-    applicationId: string,
-    incarnationId: string,
-    options: { actor: string; comment?: string; projectId?: string },
-  ): Promise<ExecutorResponseMap["recovery"]> {
+  async recover(applicationId: string, incarnationId: string): Promise<void> {
     const target = await this.repository.executors.findLifecycleTarget(
       applicationId,
       incarnationId,
     );
-    if (!target) throw new ControlError("INVALID_RECOVERY_TARGET", 409);
+    if (!target) {
+      throw new ControlError("INVALID_RECOVERY_TARGET");
+    }
     const client = await this.repository.client.connect();
     const key = `${applicationId}:${target.executorId}`;
     let locked = false;
@@ -89,10 +60,13 @@ export class CommandRouter {
       );
       const [lock] = rows;
       locked = Boolean(lock.acquired);
-      if (!locked) throw new ControlError("RECOVERY_IN_PROGRESS", 409);
-      if (!(await this.repository.control.isDead(applicationId, incarnationId)))
-        throw new ControlError("EXECUTOR_NOT_DEAD", 409);
-      const pending = await this.read(
+      if (!locked) {
+        throw new ControlError("RECOVERY_IN_PROGRESS");
+      }
+      if (!(await this.repository.control.isDead(applicationId, incarnationId))) {
+        throw new ControlError("EXECUTOR_NOT_DEAD");
+      }
+      const pending = await this.executeRequest(
         applicationId,
         {
           type: "exist_pending_workflows",
@@ -103,13 +77,13 @@ export class CommandRouter {
       );
       if (!pending.exist) {
         await this.repository.executors.setState(applicationId, incarnationId, "RETIRED");
-        return { type: "recovery", request_id: uuidV7(), success: true };
+        return;
       }
       // Each background attempt starts with a fresh check under the same lock.
-      return await this.executeRequest(
+      await this.executeRequest(
         applicationId,
         { type: "recovery", executor_ids: [target.executorId] },
-        { ...options, version: target.applicationVersion },
+        target.applicationVersion,
       );
     } finally {
       try {
@@ -122,88 +96,48 @@ export class CommandRouter {
     }
   }
 
-  private async executeRequest<T extends ConductorMessageType>(
+  private async executeRequest<T extends "exist_pending_workflows" | "recovery">(
     applicationId: string,
-    command: ConductorCommandInput<T> & { type: T },
-    options: {
-      actor: string;
-      version?: string;
-      comment?: string;
-      projectId?: string;
-      technicalAudit?: boolean;
-    },
+    command: ConductorCommandInput<"exist_pending_workflows" | "recovery"> & { type: T },
+    version: string,
   ): Promise<ExecutorResponseMap[T]> {
-    validateCommand(command);
-    let routedCommand = command;
-    if (applicationScopedReads.has(command.type)) {
-      const application = await this.repository.applications.findById(applicationId);
-      if (!application) throw new ControlError("APPLICATION_NOT_FOUND", 404);
-      routedCommand = scopeApplicationCommand(command, application.name);
+    if (this.active >= 256) {
+      throw new ControlError("BACKPRESSURE");
     }
-    if (this.active >= 256) throw new ControlError("BACKPRESSURE", 429);
     this.active++;
-    const id = uuidV7();
-    // Reads do not change state and run continuously (Admin, policy, recovery): only
-    // mutating commands are audited.
-    const audited = !readCommands.has(command.type);
     let response: ExecutorResponse | null = null;
-    let transportError: string | null = null;
     try {
-      if (audited) {
-        await this.audit(() =>
-          this.repository.control.auditAttempt({ id, applicationId, command, ...options }),
-        );
+      const candidates = await this.repository.control.candidates(applicationId, version);
+      if (!candidates.length) {
+        throw new ControlError("NO_HEALTHY_EXECUTOR");
       }
-      const candidates = await this.repository.control.candidates(applicationId, options.version);
-      if (!candidates.length) throw new ControlError("NO_HEALTHY_EXECUTOR", 503);
       // Mutating commands are sent to exactly one selected executor, without retries.
-      const targets = readCommands.has(command.type) ? candidates : candidates.slice(0, 1);
+      const targets =
+        command.type === "exist_pending_workflows" ? candidates : candidates.slice(0, 1);
       const deadline = Date.now() + this.timeoutMs;
       for (const candidate of targets) {
         try {
-          response = await this.deliver(applicationId, routedCommand, candidate, deadline);
+          response = await this.deliver(applicationId, command, candidate, deadline);
           break;
         } catch (cause) {
-          if (Date.now() >= deadline || candidate === targets[targets.length - 1]) throw cause;
+          if (Date.now() >= deadline || candidate === targets[targets.length - 1]) {
+            throw cause;
+          }
         }
       }
-      if (!response) throw new ControlError("EXECUTOR_REQUEST_FAILED", 502);
-      if (response.error_message || ("success" in response && !response.success))
+      if (!response || response.type !== command.type) {
+        throw new ControlError("EXECUTOR_REQUEST_FAILED");
+      }
+      if (response.error_message || ("success" in response && !response.success)) {
         throw new ControlError(
           "EXECUTOR_COMMAND_FAILED",
-          502,
           response.error_message ?? "Executor rejected command",
         );
+      }
       return response as ExecutorResponseMap[T];
-    } catch (cause) {
-      if (!response) transportError = cause instanceof Error ? cause.message : "TRANSPORT_ERROR";
-      if (cause instanceof ControlError) throw cause;
-      throw new ControlError(
-        "EXECUTOR_REQUEST_FAILED",
-        502,
-        transportError ?? "Executor request failed",
-      );
     } finally {
       this.active--;
-      if (audited) {
-        await this.audit(() =>
-          this.repository.control.auditResult(
-            id,
-            options.technicalAudit ? summarizeResponse(response) : response,
-            transportError,
-          ),
-        );
-      }
     }
-  }
-
-  async read<T extends ConductorMessageType>(
-    applicationId: string,
-    command: ConductorCommandInput<T> & { type: T },
-    version?: string,
-  ): Promise<ExecutorResponseMap[T]> {
-    if (!readCommands.has(command.type)) throw new ControlError("INVALID_READ_COMMAND");
-    return this.request(applicationId, command, { actor: "control-plane:read", version });
   }
 
   private async deliver(
@@ -238,14 +172,16 @@ export class CommandRouter {
       });
       try {
         const row = await this.repository.control.requestResult(id);
-        if (!row) break;
+        if (!row) {
+          break;
+        }
         if (row.completed) {
-          if (row.error || !row.response)
+          if (row.error || !row.response) {
             throw new ControlError(
               "EXECUTOR_REQUEST_FAILED",
-              502,
               row.error ?? "Missing executor response",
             );
+          }
           return row.response;
         }
         await Promise.race([
@@ -253,33 +189,11 @@ export class CommandRouter {
           delay(Math.min(1000, Math.max(1, deadline - Date.now()))).then(() => undefined),
         ]);
       } finally {
-        if (this.responseWaiters.get(id) === wake) this.responseWaiters.delete(id);
+        if (this.responseWaiters.get(id) === wake) {
+          this.responseWaiters.delete(id);
+        }
       }
     }
-    throw new ControlError("EXECUTOR_REQUEST_FAILED", 502, "Executor request timed out");
+    throw new ControlError("EXECUTOR_REQUEST_FAILED", "Executor request timed out");
   }
-  private async audit(work: () => Promise<void>) {
-    try {
-      await work();
-    } catch (cause) {
-      this.warn(`Request audit: ${String(cause)}`);
-    }
-  }
-}
-
-function summarizeResponse(response: ExecutorResponse | null): object | null {
-  if (!response) return null;
-  const value = response as ExecutorResponse & {
-    output?: unknown;
-    success?: boolean;
-    exist?: boolean;
-  };
-  return {
-    type: response.type,
-    request_id: response.request_id,
-    ...(response.error_message === undefined ? {} : { error_message: response.error_message }),
-    ...(value.success === undefined ? {} : { success: value.success }),
-    ...(value.exist === undefined ? {} : { exist: value.exist }),
-    ...(Array.isArray(value.output) ? { output_count: value.output.length } : {}),
-  };
 }

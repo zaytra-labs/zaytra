@@ -1,3 +1,4 @@
+import type { WorkflowExecutionContext } from "@zaytra/service-runtime";
 import type {
   NotificationChannel,
   NotificationDefinitionKey,
@@ -12,6 +13,7 @@ import {
 import { BaseScript, Transactional } from "../../kernel/BaseScript.js";
 
 export interface MaterializeNotificationParams {
+  command?: Pick<WorkflowExecutionContext, "commandId" | "requestHash">;
   projectId: string;
   organizationId: string;
   key: NotificationDefinitionKey;
@@ -49,6 +51,17 @@ export class MaterializeNotificationScript extends BaseScript<
     if (params.projectId !== this.context.project.id) {
       throw new Error("PROJECT_CONTEXT_MISMATCH");
     }
+    if (params.command) {
+      return this.repository.commandResults.once(params.command, "enqueue", () =>
+        this.materialize(params),
+      );
+    }
+    return this.materialize(params);
+  }
+
+  private async materialize(
+    params: MaterializeNotificationParams,
+  ): Promise<MaterializeNotificationResult> {
     const definition = this.definitions.get(params.key);
     const definitionSetting = await this.repository.settings.getDefinitionSetting(params.key);
     const enabled = definition.optional ? (definitionSetting?.enabled ?? false) : true;

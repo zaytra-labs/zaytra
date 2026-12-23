@@ -153,6 +153,23 @@ describe("hasMany relation filters", () => {
     expect(ids(await sectionQuery.execute(getDb(), { where: sectionsWhere }))).toEqual([1]);
   });
 
+  it("SC-16sn SC-oes6: nested conditions do not combine rows of different elements", async () => {
+    const find = async (task: object) =>
+      ids(await sectionQuery.execute(getDb(), { where: project({ tasks: { _some: task } }) }));
+    const estimated = (durationMs: number) => ({
+      subtasks: { _some: { durationMs: { _eq: durationMs } } },
+    });
+    // The subtask of 200 belongs to task "hotfix", another task of the same section is "schema".
+    expect(await find({ title: { _eq: "hotfix" }, ...estimated(200) })).toEqual([1]);
+    expect(await find({ title: { _eq: "schema" }, ...estimated(200) })).toEqual([]);
+    // Task 1 has subtask 10 of 50 and subtask 11 of 150.
+    const subtask = (id: number) => ({
+      subtasks: { _some: { id: { _eq: id }, durationMs: { _gt: 100 } } },
+    });
+    expect(await find(subtask(11))).toEqual([1]);
+    expect(await find(subtask(10))).toEqual([]);
+  });
+
   it("supports relay pagination and distinguishes filters in the cursor hash", async () => {
     const relay = taskRelay;
     const where = project({ subtasks: { _some: { durationMs: { _gt: 100 } } } });
@@ -174,6 +191,30 @@ describe("hasMany relation filters", () => {
     // Task 1 has two matching subtasks; EXISTS does not multiply rows.
     expect(ids(await taskQuery.execute(getDb(), { where }))).toEqual([1, 2, 3]);
     expect(await taskQuery.count(getDb(), { where })).toBe(3);
+  });
+
+  it("SC-mqc7: 25 owners with three matching rows each fill two pages without repeats", async () => {
+    await getClient().exec(`
+      INSERT INTO many_relation_tests.tasks SELECT n, 'one', NULL, 'bulk' FROM generate_series(101, 125) n;
+      INSERT INTO many_relation_tests.subtasks
+        SELECT n * 10 + k, 'one', n, 100 + k, 0 FROM generate_series(101, 125) n, generate_series(1, 3) k;
+    `);
+    const where = project({
+      title: { _eq: "bulk" },
+      subtasks: { _some: { durationMs: { _gt: 100 } } },
+    });
+    const first = await taskRelay.execute(getDb(), { first: 20, where });
+    const second = await taskRelay.execute(getDb(), {
+      first: 20,
+      after: first.pageInfo.endCursor!,
+      where,
+    });
+    expect(first.edges).toHaveLength(20);
+    expect(second.edges).toHaveLength(5);
+    expect([...first.edges, ...second.edges].map(({ node }) => node.id)).toEqual(
+      Array.from({ length: 25 }, (_, index) => 101 + index),
+    );
+    expect(await taskRelay.count(getDb(), { where })).toBe(25);
   });
 
   it("negates relation filters with _not and combines quantifiers with AND", async () => {
@@ -204,7 +245,7 @@ describe("hasMany relation filters", () => {
     expect(ids(await taskQuery.execute(getDb(), { where }))).toEqual([1, 3, 4]);
   });
 
-  it("does not see rows of another tenant or rows hidden by the relation scope", async () => {
+  it("SC-q6j0: does not see rows of another tenant or rows hidden by the relation scope", async () => {
     // Subtask 51 references task 1 but belongs to project two.
     expect(
       ids(
@@ -221,6 +262,14 @@ describe("hasMany relation filters", () => {
         }),
       ),
     ).toEqual([]);
+    // Neither of them violates "no such subtask".
+    expect(
+      ids(
+        await taskQuery.execute(getDb(), {
+          where: project({ subtasks: { _none: { durationMs: { _in: [500, 900] } } } }),
+        }),
+      ),
+    ).toEqual([1, 2, 3, 4]);
     expect(
       ids(
         await taskQuery.execute(getDb(), {

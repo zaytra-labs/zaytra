@@ -5,24 +5,25 @@ export class GetCurrentUserScript extends BaseScript<GetCurrentUserParams, GetCu
   protected async execute(params: GetCurrentUserParams): Promise<GetCurrentUserResult> {
     const { accessToken } = params;
 
-    const result = await this.repository.user.getCurrentUser(accessToken);
-
-    if (!result.success) {
+    const token =
+      await this.services.applicationTokenValidation.validateAdminAccessToken(accessToken);
+    if (token.status === "unavailable") {
       return {
         user: null,
         userErrors: [
-          {
-            code: "UNAUTHORIZED",
-            message: result.error || "Invalid or expired token",
-            field: null,
-          },
+          { code: "AUTH_UNAVAILABLE", message: "Authentication unavailable", field: null },
         ],
       };
     }
-
+    const user =
+      token.status === "active"
+        ? await this.repository.user.findById(token.userId, { cache: "no-store" })
+        : null;
     return {
-      user: result.user,
-      userErrors: [],
+      user,
+      userErrors: user
+        ? []
+        : [{ code: "UNAUTHORIZED", message: "Invalid or expired token", field: null }],
     };
   }
 

@@ -1,8 +1,8 @@
 "use client";
 
-import { App } from "antd";
 import { useMemo } from "react";
 import { useIntl } from "react-intl";
+import { toast } from "sonner";
 import { formatAdminMessage } from "../localized-message";
 
 /** User-level error from GraphQL (`userErrors`) */
@@ -32,26 +32,25 @@ const DEFAULT_FALLBACK_KEY = "admin.core.common.unexpectedError";
  * keys are translated, everything else is shown as is.
  */
 export function useToast(): IToast {
-  const { message } = App.useApp();
   const intl = useIntl();
 
   return useMemo(
     () => ({
-      success: (value) => void message.success(formatAdminMessage(intl, value)),
-      error: (value) => void message.error(formatAdminMessage(intl, value)),
-      warning: (value) => void message.warning(formatAdminMessage(intl, value)),
-      info: (value) => void message.info(formatAdminMessage(intl, value)),
+      success: (value) => void toast.success(formatAdminMessage(intl, value)),
+      error: (value) => void toast.error(formatAdminMessage(intl, value)),
+      warning: (value) => void toast.warning(formatAdminMessage(intl, value)),
+      info: (value) => void toast.info(formatAdminMessage(intl, value)),
       userErrors: (errors, fallbackKey = DEFAULT_FALLBACK_KEY) => {
         if (!errors?.length) {
           return false;
         }
-        void message.error(
+        void toast.error(
           formatAdminMessage(intl, errors[0]?.message || fallbackKey) ||
             intl.formatMessage({ id: fallbackKey }),
         );
         return true;
       },
     }),
-    [message, intl],
+    [intl],
   );
 }

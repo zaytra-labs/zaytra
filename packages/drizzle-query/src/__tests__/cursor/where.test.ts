@@ -6,6 +6,25 @@ import type { SeekTransforms } from "../../cursor/types.js";
 // ============ buildCursorWhereInput ============
 
 describe("buildCursorWhereInput", () => {
+  it("keeps the comparison and NULL branches independent on a shared nested path", () => {
+    const params: CursorParams = {
+      type: "item",
+      filtersHash: "",
+      seek: [
+        { field: "item.name", value: "A", direction: "asc" },
+        { field: "item.rank", value: 1, direction: "asc" },
+      ],
+    };
+    expect(buildCursorWhereInput(params, true, undefined, false, true)).toEqual({
+      _or: [
+        { item: { name: { _gt: "A" } } },
+        { item: { name: { _is: null } } },
+        { item: { name: { _eq: "A" }, rank: { _gt: 1 } } },
+        { item: { name: { _eq: "A" }, rank: { _is: null } } },
+      ],
+    });
+  });
+
   describe("forward pagination (after cursor)", () => {
     it("builds lexicographic ladder for two fields with desc order", () => {
       const params: CursorParams = {

@@ -3,3 +3,6 @@ node_modules
 .data
 .env
 .git
+
+**/.env.admin
+**/.env.ops

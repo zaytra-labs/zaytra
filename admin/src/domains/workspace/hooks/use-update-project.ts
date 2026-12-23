@@ -51,12 +51,8 @@ interface UseUpdateProjectReturn {
  * const { updateProject, loading } = useUpdateProject();
  *
  * const handleUpdate = async () => {
- *   const { project, userErrors } = await updateProject("project-123", 0, {
- *     contactDetails: {
- *       name: "Updated Project Name",
- *       slug: "my-project",
- *       phoneNumbers: [],
- *     },
+ *   const { project, userErrors } = await updateProject("project-123", {
+ *     identity: { name: "my-project", displayName: "Updated Project Name" },
  *   });
  *
  *   if (userErrors.length > 0) {
@@ -68,12 +64,10 @@ interface UseUpdateProjectReturn {
 export function useUpdateProject(): UseUpdateProjectReturn {
   const [mutate, { loading, error }] = useMutation<
     {
-      projectMutation: {
-        projectUpdate: {
-          project: ApiProject | null;
-          operationResults: ApiProjectUpdateOperationResult[];
-          userErrors: ApiGenericUserError[];
-        };
+      projectUpdate: {
+        project: ApiProject | null;
+        operationResults: ApiProjectUpdateOperationResult[];
+        userErrors: ApiGenericUserError[];
       };
     },
     {
@@ -94,7 +88,7 @@ export function useUpdateProject(): UseUpdateProjectReturn {
           operations,
         },
       });
-      const payload = result.data?.projectMutation.projectUpdate;
+      const payload = result.data?.projectUpdate;
 
       return {
         project: payload?.project ?? null,

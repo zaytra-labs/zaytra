@@ -70,6 +70,16 @@ export interface IModalStackDefinition<T extends IModalStackPayload = IModalStac
   component: ModalStackComponent;
   localization?: { scopes: string[] };
   url?: IModalUrlCodec<T>;
+  /**
+   * Host surface whose documents register the modal: the tenant Admin when omitted. A modal of one
+   * surface cannot be opened on the other host.
+   */
+  surface?: "tenant" | "ops";
+  /**
+   * `frame` (default) fills the window and renders `ModalFrame`; `dialog` is a compact centered card
+   * for a short form and renders `ModalDialog`.
+   */
+  presentation?: "frame" | "dialog";
 }
 
 /**

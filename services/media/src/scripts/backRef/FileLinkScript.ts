@@ -7,6 +7,7 @@ export class FileLinkScript extends BaseScript<FileLinkParams, FileLinkResult> {
 
     const link = await this.repository.fileBackRef.link({
       fileId,
+      attachmentId: params.attachmentId,
       service: entityRef.service,
       entityType: entityRef.entityType,
       entityId: entityRef.entityId,

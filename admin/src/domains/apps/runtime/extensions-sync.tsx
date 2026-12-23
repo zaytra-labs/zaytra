@@ -5,11 +5,12 @@ import { useQuery } from "@apollo/client/react";
 import { useEffect } from "react";
 import type { AdminExtensionDescriptor, AdminSlotName } from "zaytra/admin";
 import { usePathParams } from "@/registry/path-params-context";
-import { acceptDescriptors } from "./descriptors";
+import { scopedDescriptors } from "./descriptors";
 
 export const ADMIN_EXTENSIONS_QUERY = gql`
   query AdminExtensions {
     adminExtensions {
+      scope
       key
       owner {
         kind
@@ -71,7 +72,7 @@ type AdminExtensionNode = Omit<AdminExtensionDescriptor, "owner" | "slots"> & {
   >;
 };
 
-interface AdminExtensionsQueryData {
+export interface AdminExtensionsQueryData {
   adminExtensions: AdminExtensionNode[];
 }
 
@@ -96,13 +97,15 @@ interface ExtensionsSyncProps {
 
 /**
  * Loads the current project's extension descriptors and passes the accepted ones to the shell. The request
- * is sent only on project pages: `adminExtensions` requires a project, and Apollo passes it as a header
- * based on the same route. The request has no variables, so the Apollo cache does not distinguish projects: for
- * each project the component is remounted and reads descriptors from the network.
+ * uses the project's selection headers. Workspace views mount their own organization catalog.
+ * Changing either part of a project selection remounts this query with a fresh network result.
  */
 export function ExtensionsSync(props: ExtensionsSyncProps) {
-  const projectName = usePathParams().getParam("projectName");
-  return projectName ? <ProjectExtensionsSync key={projectName} {...props} /> : null;
+  const params = usePathParams();
+  const projectName = params.getParam("projectName");
+  return projectName ? (
+    <ProjectExtensionsSync key={params.getParam("orgName") + "/" + projectName} {...props} />
+  ) : null;
 }
 
 function ProjectExtensionsSync({ onDescriptors, onReset }: ExtensionsSyncProps) {
@@ -116,11 +119,7 @@ function ProjectExtensionsSync({ onDescriptors, onReset }: ExtensionsSyncProps) 
     if (!data) {
       return;
     }
-    const { accepted, rejected } = acceptDescriptors(data.adminExtensions.map(toDescriptor));
-    for (const { key, reason } of rejected) {
-      console.error("[AdminExtensions] Descriptor rejected", { extension: key, reason });
-    }
-    onDescriptors(accepted);
+    onDescriptors(scopedDescriptors(data.adminExtensions.map(toDescriptor), "project"));
   }, [data, onDescriptors]);
 
   return null;

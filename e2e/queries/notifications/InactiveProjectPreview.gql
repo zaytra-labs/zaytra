@@ -1,0 +1,11 @@
+query InactiveProjectPreview {
+  notificationPreview(input: { key: "iam.auth.login_code", channel: EMAIL }) {
+    preview {
+      text
+    }
+    userErrors {
+      code
+      message
+    }
+  }
+}

@@ -3,6 +3,7 @@ import type { ColDef } from "ag-grid-community";
 import type { ComponentType, ReactNode } from "react";
 import type { IFilterSchema, IResolvedFilter } from "@/layouts/filters/core/types";
 import type { OrderByInput, SortFieldMapping } from "@/hooks";
+import type { BadgeVariant } from "zaytra/admin";
 
 /**
  * Base interface for pickable entities
@@ -142,7 +143,7 @@ export interface IEntityPickerPayload<T extends IPickableEntity = IPickableEntit
  */
 export interface IStatusConfig {
   label: ReactNode;
-  color: string;
+  variant: BadgeVariant;
 }
 
 export type StatusMap = Record<string, IStatusConfig>;

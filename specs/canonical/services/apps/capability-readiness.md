@@ -2,7 +2,6 @@
 id: "crd1"
 type: feature
 title: App capability configuration readiness
-status: draft
 service: apps
 owners:
   - apps

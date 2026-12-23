@@ -9,13 +9,15 @@ import {
   createExecutionErrorLogger,
   combineErrorReporters,
 } from "../src/index.js";
-import { createSentryPolicy } from "../src/sentry-policy.js";
+import { createSentryPolicy, maskCredentialText } from "../src/sentry-policy.js";
 
 function capture(detail?: "redacted" | "diagnostic", level = "debug") {
   const lines: Record<string, any>[] = [];
   const destination = new Writable({
     write(chunk, _encoding, done) {
-      for (const line of String(chunk).split("\n").filter(Boolean)) lines.push(JSON.parse(line));
+      for (const line of String(chunk).split("\n").filter(Boolean)) {
+        lines.push(JSON.parse(line));
+      }
       done();
     },
   });
@@ -77,6 +79,99 @@ test("diagnostic mode keeps messages, fields, causes and masks credentials", () 
   assert.equal(line!.error.cause.message, "connection refused to db:5432");
   assert.match(line!.error.stack, /Document import failed\n\s+at /);
   assert.doesNotMatch(JSON.stringify(lines), /hunter2|abc\.def|pa55|ak_live/);
+});
+
+test("SC-8qsb diagnostic logs and Sentry exclude realm proofs from URLs, requests and provider failures", () => {
+  const { logger, lines } = capture("diagnostic");
+  const ticket = "synthetic-ticket-not-for-logs";
+  const code = "synthetic-authorization-code";
+  const otp = "301927";
+  const reset = "https://iam.example.test/auth/platform/reset-password/" + ticket;
+  const message = `${reset}?ticket=${ticket}&code=${code}&otp=${otp} refresh_token=${ticket}`;
+  logger.error(
+    {
+      error: new Error(message),
+      req: { method: "GET", url: reset + "?token=" + ticket },
+      body: { ticket, otp, code, code_verifier: ticket, newPassword: ticket },
+      sms: { code: otp },
+      result: { code: "INVALID_AUTHORIZATION" },
+    },
+    "Invalid login link",
+  );
+  const policy = createSentryPolicy(
+    { environment: "stage", release: "1", runtime: "core", service: "iam", detail: "diagnostic" },
+    true,
+  );
+  const event = policy.beforeSend(
+    {
+      fingerprint: [message],
+      exception: { values: [{ value: message }] },
+    },
+    { originalException: new Error(message) },
+  );
+  const trace = policy.beforeSendTransaction({
+    type: "transaction",
+    transaction: message,
+    spans: [{ description: message, data: { otp, code } }],
+  } as Parameters<typeof policy.beforeSendTransaction>[0]);
+  assert.ok(event);
+  assert.equal(lines[0]!.result.code, "INVALID_AUTHORIZATION");
+  assert.equal(
+    lines[0]!.req.url,
+    "https://iam.example.test/auth/platform/reset-password/[REDACTED]",
+  );
+  const serialized = JSON.stringify([lines, event, trace]);
+  for (const proof of [ticket, code, otp]) {
+    assert.equal(serialized.includes(proof), false);
+  }
+});
+
+test("SC-8qsb masks nested credentials in encoded navigation URLs, exceptions and fingerprints", () => {
+  const value = "synthetic-credential-for-redaction";
+  const urls = [
+    "callbackURL=https%3A%2F%2Fexample.test%2Freturn%3Ftoken%3D" + value + "%26lang%3Den",
+    "return_to=%2Freset-password%2Fpart%2D" + value + "%3Fsession_token%3D" + value + "%23section",
+    "return_to=%2Fpage%3fcodeVerifier%3d" + value + "%26code-verifier%3d" + value + "#safe",
+    "current_password=" + value + "&new_password=" + value + ";sessionToken=" + value,
+    ...["%3B", "%20", "%22", "%27"].map((separator) => "nested" + separator + "CSRF%3D" + value),
+  ];
+  for (const url of urls) {
+    const masked = maskCredentialText(url);
+    assert.ok(masked.includes("[REDACTED]"));
+    assert.equal(masked.includes(value), false);
+  }
+  assert.ok(maskCredentialText(urls[0]!).endsWith("%26lang%3Den"));
+  assert.ok(maskCredentialText(urls[1]!).endsWith("%23section"));
+  assert.ok(maskCredentialText(urls[2]!).endsWith("#safe"));
+  const message = urls.join(" ");
+  const { logger, lines } = capture("diagnostic");
+  logger.error(
+    {
+      error: Object.assign(new Error(message), { code: 671923 }),
+      nested: { CODE: "671923", Code: 671923, csrf: value, csrfToken: value },
+      req: { method: "GET", url: "/account#" + value, routeOptions: { url: "/account#" + value } },
+      status: { code: 403 },
+      symbolic: { code: "AUTHENTICATION_REQUIRED" },
+    },
+    message,
+  );
+  assert.equal(lines[0]!.error.code, "[REDACTED]");
+  assert.equal(lines[0]!.req.url, "/account");
+  assert.equal(lines[0]!.req.route, "/account");
+  assert.equal(lines[0]!.status.code, 403);
+  assert.equal(lines[0]!.symbolic.code, "AUTHENTICATION_REQUIRED");
+  const policy = createSentryPolicy(
+    { environment: "stage", release: "1", runtime: "core", service: "iam", detail: "diagnostic" },
+    true,
+  );
+  const event = policy.beforeSend(
+    { fingerprint: urls, exception: { values: [{ value: message }] } },
+    { originalException: new Error(message) },
+  );
+  assert.ok(event);
+  const result = JSON.stringify([lines, event]);
+  assert.equal(result.includes(value), false);
+  assert.equal(result.includes("671923"), false);
 });
 
 test("diagnostic mode summarizes HTTP objects and survives cycles", () => {

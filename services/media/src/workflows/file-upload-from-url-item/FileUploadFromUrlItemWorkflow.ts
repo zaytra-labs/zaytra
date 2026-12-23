@@ -25,8 +25,11 @@ import { Kernel } from "../../kernel/Kernel.js";
 import type { RunScriptContext } from "../../kernel/types.js";
 import { TransactionalStep } from "../MediaTransactionalStep.js";
 import { ALLOWED_IMAGE_UPLOAD_MIME_TYPES, analyzeMedia } from "../../infrastructure/media/index.js";
-import { fetchRemoteImage } from "../../infrastructure/media/remoteImageFetch.js";
-import { getBucketName, getS3Client } from "../../infrastructure/s3/index.js";
+import {
+  fetchRemoteImage,
+  REMOTE_IMAGE_MAX_BYTES,
+} from "../../infrastructure/media/remoteImageFetch.js";
+import { ManagedUpload } from "../../repositories/ManagedUpload.js";
 import { isImageSourceFailure } from "../../infrastructure/media/imageSourceErrors.js";
 import type {
   FileUploadFromUrlItemInput,
@@ -66,8 +69,13 @@ export class FileUploadFromUrlItemWorkflow extends BrokerWorkflows {
       );
       fileId = result.fileId;
     } catch (error) {
-      // Only a source failure moves the item to FAILED; other errors remain workflow errors.
-      if (!isImageSourceFailure(error)) {
+      if (toOperationError(error).message.includes("MEDIA_OWNER_CLOSED")) {
+        await retryDurableOperation(() => this.state(input, "FAILED", null, "MEDIA_OWNER_CLOSED"));
+        return;
+      }
+      // Transient policy outages remain retryable. A definite refusal affects only this item.
+      const code = toOperationError(error).code;
+      if (!isImageSourceFailure(error) && code !== "LIMIT_EXCEEDED" && code !== "FILE_TOO_LARGE") {
         throw error;
       }
       await retryDurableOperation(() =>
@@ -88,9 +96,18 @@ export class FileUploadFromUrlItemWorkflow extends BrokerWorkflows {
       return existing;
     }
     const stored = await retryDurableOperation(() => this.fetchAndStore(input));
-    const committed = await retryDurableOperation(() => this.commit(stored, input.context));
+    let commit: Awaited<ReturnType<FileUploadFromUrlItemWorkflow["commit"]>>;
+    try {
+      commit = await retryDurableOperation(() => this.commit(stored, input.context));
+    } catch (error) {
+      if (toOperationError(error).message.includes("MEDIA_OWNER_CLOSED")) {
+        await this.abandon(stored.attemptId);
+      }
+      throw error;
+    }
+    const { result: committed, application } = commit;
     if (!committed.reused) {
-      await this.emitCreated(input, committed, workflowContext);
+      await this.emitCreated(input, committed, application!, workflowContext);
     }
     return {
       fileId: committed.fileId,
@@ -116,59 +133,76 @@ export class FileUploadFromUrlItemWorkflow extends BrokerWorkflows {
   private async fetchAndStore(
     input: FileUploadFromUrlItemInput,
   ): Promise<UrlUploadImageCommitInput> {
-    const remote = await fetchRemoteImage(input.sourceUrl);
-    let metadata: Awaited<ReturnType<typeof analyzeMedia>>;
+    const managed = new ManagedUpload(this.kernel.repository, this.kernel.storage);
+    const owner = {
+      ownerType: "project" as const,
+      ownerId: input.context.projectId,
+      organizationId: input.context.organizationId,
+    };
     try {
-      metadata = await analyzeMedia(remote.content, remote.declaredMimeType);
-    } catch {
-      throw new KernelError("Invalid image content", "REMOTE_IMAGE_TYPE_UNSUPPORTED");
-    }
-    if (!ALLOWED_IMAGE_UPLOAD_MIME_TYPES.has(metadata.mimeType)) {
-      throw new KernelError("Image type is not supported", "REMOTE_IMAGE_TYPE_UNSUPPORTED");
-    }
-    const contentHash = createHash("sha256").update(remote.content).digest("hex");
-    const sourceKey = createHash("sha256").update(input.sourceUrl).digest("hex");
-    const objectKey = `${input.context.projectId}/url-uploads/${sourceKey}/${contentHash}.${metadata.ext}`;
-    const originalName = remote.originalName ?? `${contentHash}.${metadata.ext}`;
-    let stored: { etag?: string };
-    try {
-      stored = await getS3Client().putObject(
-        getBucketName(),
-        objectKey,
-        remote.content,
-        remote.content.length,
-        {
-          "Content-Type": metadata.mimeType,
-          "x-amz-meta-content-hash": contentHash,
-          "x-amz-meta-original-name": encodeURIComponent(originalName),
+      return await managed.withStream(
+        owner,
+        REMOTE_IMAGE_MAX_BYTES,
+        async (stream) => {
+          const remote = await fetchRemoteImage(input.sourceUrl, stream);
+          let metadata: Awaited<ReturnType<typeof analyzeMedia>>;
+          try {
+            metadata = await analyzeMedia(remote.content, remote.declaredMimeType);
+          } catch {
+            throw new KernelError("Invalid image content", "REMOTE_IMAGE_TYPE_UNSUPPORTED");
+          }
+          if (!ALLOWED_IMAGE_UPLOAD_MIME_TYPES.has(metadata.mimeType)) {
+            throw new KernelError("Image type is not supported", "REMOTE_IMAGE_TYPE_UNSUPPORTED");
+          }
+          const contentHash = createHash("sha256").update(remote.content).digest("hex");
+          const originalName = remote.originalName ?? `${contentHash}.${metadata.ext}`;
+          const stored = await managed.store(
+            owner,
+            remote.content,
+            { mimeType: metadata.mimeType, ext: metadata.ext, originalName },
+            DBOS.workflowID!,
+            stream,
+          );
+          return {
+            ...stored,
+            sourceUrl: input.sourceUrl,
+            mimeType: metadata.mimeType,
+            ext: metadata.ext,
+            width: metadata.width,
+            height: metadata.height,
+            originalName,
+          };
         },
+        DBOS.workflowID!,
       );
     } catch (error) {
       throw { ...toOperationError(error), retryable: isTransientOperationFailure(error) };
     }
-    return {
-      sourceUrl: input.sourceUrl,
-      contentHash,
-      sizeBytes: remote.content.length,
-      mimeType: metadata.mimeType,
-      ext: metadata.ext,
-      width: metadata.width,
-      height: metadata.height,
-      originalName,
-      objectKey,
-      etag: stored.etag,
-    };
   }
 
   @TransactionalStep()
-  private commit(input: UrlUploadImageCommitInput, context: RunScriptContext) {
-    return this.kernel.runScript(UrlUploadImageCommitScript, input, context);
+  private abandon(attemptId: string) {
+    return new ManagedUpload(this.kernel.repository, this.kernel.storage).abandon(attemptId);
+  }
+
+  @TransactionalStep()
+  private async commit(input: UrlUploadImageCommitInput, context: RunScriptContext) {
+    const result = await this.kernel.runScript(UrlUploadImageCommitScript, input, context);
+    const application =
+      !result.reused && result.fileId
+        ? await this.kernel.repository.commandResults.application(
+            { type: GlobalIdEntity.File, id: result.fileId },
+            [0],
+          )
+        : undefined;
+    return { result, application };
   }
 
   @ChildWorkflowStep()
   private async emitCreated(
     input: FileUploadFromUrlItemInput,
     result: UrlUploadImageCommitResult,
+    application: import("@zaytra/event-contracts").CommandApplicationFact,
     workflowContext?: WorkflowExecutionContext,
   ): Promise<void> {
     await retryCheckpointedOperation(() =>
@@ -176,24 +210,25 @@ export class FileUploadFromUrlItemWorkflow extends BrokerWorkflows {
         this.broker,
         {
           eventType: "fileCreated",
+          audit: aggregateMutationAudit("fileCreated", {
+            applications: [application],
+            projectId: input.context.projectId,
+            action: "CREATE",
+            command: "fileUploadFromUrl",
+            aggregate: { type: GlobalIdEntity.File, id: result.fileId },
+            operations: [
+              {
+                position: 0,
+                type: "fileUploadFromUrl",
+                action: "CREATE",
+                target: { type: GlobalIdEntity.File, id: result.fileId },
+                changes: [...result.auditChanges],
+              },
+            ],
+          }),
           payload: {
             fileId: result.fileId,
             projectId: input.context.projectId,
-            audit: aggregateMutationAudit("fileCreated", {
-              projectId: input.context.projectId,
-              action: "CREATE",
-              command: "fileUploadFromUrl",
-              aggregate: { type: GlobalIdEntity.File, id: result.fileId },
-              operations: [
-                {
-                  position: 0,
-                  type: "fileUploadFromUrl",
-                  action: "CREATE",
-                  target: { type: GlobalIdEntity.File, id: result.fileId },
-                  changes: [...result.auditChanges],
-                },
-              ],
-            }),
           },
           context: { organizationId: input.context.organizationId, userId: input.context.userId },
           subject: { type: GlobalIdEntity.File, id: result.fileId },
@@ -213,17 +248,23 @@ export class FileUploadFromUrlItemWorkflow extends BrokerWorkflows {
   }
 
   @TransactionalStep()
-  private state(
+  private async state(
     input: FileUploadFromUrlItemInput,
     status: UrlUploadItemStateInput["status"],
     fileId: string | null = null,
     error: string | null = null,
   ) {
+    if (status === "FAILED") {
+      await new ManagedUpload(this.kernel.repository, this.kernel.storage).abandonWorkflow(
+        DBOS.workflowID!,
+      );
+    }
     return this.kernel.runScript(
       UrlUploadItemStateScript,
       {
         jobId: input.jobId,
         position: input.position,
+        workerId: DBOS.workflowID!,
         status,
         fileId,
         errorCode: error,

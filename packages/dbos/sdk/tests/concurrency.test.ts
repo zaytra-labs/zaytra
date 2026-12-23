@@ -1,8 +1,9 @@
+import { sql } from 'drizzle-orm';
 import { DBOS, DBOSClient, DBOSConfig } from '../src';
 import { randomUUID } from 'node:crypto';
 import { sleepms } from '../src/utils';
 import { ensureTestDatabase, generateDBOSTestConfig, setUpDBOSTestSysDb } from './helpers';
-import { KnexDataSource } from '../../knex-datasource';
+import { DrizzleDataSource } from '../../drizzle-datasource';
 import { StepInfo } from '../src/workflow';
 
 const dbBackedQueueName = 'concDbBackedQueue';
@@ -11,10 +12,9 @@ const config = generateDBOSTestConfig();
 
 const dbname = 'conc_test_userdb';
 const dbConfig = { user: process.env.PGUSER || 'postgres', database: dbname };
-const knexConfig = { client: 'pg', connection: dbConfig };
-const knexds = new KnexDataSource('app-db', knexConfig);
+const source = new DrizzleDataSource('app-db', dbConfig);
 
-const testTableName = 'dbos_concurrency_test_kv';
+const testTableName = sql.identifier('dbos_concurrency_test_kv');
 
 const simpleWF = DBOS.registerWorkflow(
   async () => {
@@ -38,20 +38,20 @@ const regStepRetry = DBOS.registerStep(
   { name: 'regStepRetry', retriesAllowed: true, maxAttempts: 5, intervalSeconds: 0.01, backoffRate: 1 },
 );
 
-const cleanDB = knexds.registerTransaction(async () => {
-  await knexds.client.raw(`DELETE FROM ${testTableName}`);
+const cleanDB = source.registerTransaction(async () => {
+  await source.client.execute(sql`DELETE FROM ${testTableName}`);
 });
 
-const regDSTx = knexds.registerTransaction(
+const regDSTx = source.registerTransaction(
   async (id) => {
-    await knexds.client.raw(`INSERT INTO ${testTableName}(id, value) VALUES (?, ?)`, [id, 1]);
+    await source.client.execute(sql`INSERT INTO ${testTableName}(id, value) VALUES (${id}, 1)`);
     return 'tx done';
   },
   { name: 'regDSTx' },
 );
 
 let retryCnt = 0;
-const regDSTxRetry = knexds.registerTransaction(
+const regDSTxRetry = source.registerTransaction(
   async (id) => {
     if (retryCnt <= 2) {
       ++retryCnt;
@@ -60,7 +60,7 @@ const regDSTxRetry = knexds.registerTransaction(
       throw e;
     }
     retryCnt = 0;
-    await knexds.client.raw(`INSERT INTO ${testTableName}(id, value) VALUES (?, ?)`, [id, 1]);
+    await source.client.execute(sql`INSERT INTO ${testTableName}(id, value) VALUES (${id}, 1)`);
     return 'txr done';
   },
   { name: 'regDSTxRetry' },
@@ -125,7 +125,7 @@ const runALotOfThingsAtOnce = DBOS.registerWorkflow(
         // Grabs the call num before running in internalStep
         func: async () => {
           return (
-            await knexds.runTransaction(
+            await source.runTransaction(
               async () => {
                 return Promise.resolve('A');
               },
@@ -379,7 +379,7 @@ const runALotOfTransactionsAtOnce = DBOS.registerWorkflow(
       {
         func: async () => {
           return (
-            await knexds.runTransaction(
+            await source.runTransaction(
               async () => {
                 return Promise.resolve('A');
               },
@@ -404,9 +404,9 @@ const runALotOfTransactionsAtOnce = DBOS.registerWorkflow(
       {
         func: async () => {
           return (
-            await knexds.runTransaction(
+            await source.runTransaction(
               async () => {
-                await knexds.client.raw(`INSERT INTO ${testTableName}(id, value) VALUES (?, ?)`, [5, 1]);
+                await source.client.execute(sql`INSERT INTO ${testTableName}(id, value) VALUES (${5}, 1)`);
                 return Promise.resolve('5');
               },
               { name: 'runTx5' },
@@ -444,9 +444,9 @@ describe('concurrency-tests', () => {
       await client.destroy();
     }
 
-    await knexds.runTransaction(async () => {
-      await knexds.client.raw(`DROP TABLE IF EXISTS ${testTableName};`);
-      await knexds.client.raw(`CREATE TABLE IF NOT EXISTS ${testTableName} (id INTEGER PRIMARY KEY, value TEXT);`);
+    await source.runTransaction(async () => {
+      await source.client.execute(sql`DROP TABLE IF EXISTS ${testTableName};`);
+      await source.client.execute(sql`CREATE TABLE IF NOT EXISTS ${testTableName} (id INTEGER PRIMARY KEY, value TEXT);`);
     });
 
     ConcurrTestClass.cnt = 0;
@@ -619,9 +619,9 @@ class ConcurrTestClass {
     return await ConcurrTestClass.testDSReadWrite(id);
   }
 
-  @knexds.transaction()
+  @source.transaction()
   static async testDSReadWrite(id: number) {
-    await knexds.client.raw(`INSERT INTO ${testTableName}(id, value) VALUES (?, ?)`, [id, 1]);
+    await source.client.execute(sql`INSERT INTO ${testTableName}(id, value) VALUES (${id}, 1)`);
     ConcurrTestClass.cnt++;
     return id;
   }

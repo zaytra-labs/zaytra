@@ -2,9 +2,11 @@ name: Specs
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
   push:
     branches: [main, extensions]
+
+permissions:
+  contents: read
 
 concurrency:
   group: specs-${{ github.ref }}
@@ -15,12 +17,18 @@ jobs:
     name: Validate specs and spec changes
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      NODE_TEST_REPORTERS: >-
+        --test-reporter=spec --test-reporter-destination=stdout --test-reporter=${{ github.workspace
+        }}/scripts/test-results/node.mjs --test-reporter-destination=stderr
+    permissions:
+      contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
@@ -28,7 +36,7 @@ jobs:
         run: corepack enable
 
       - name: Cache Yarn
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .yarn/cache
           key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
@@ -37,14 +45,39 @@ jobs:
       - name: Install
         run: yarn install --immutable
 
-      - name: Validate specs
-        run: yarn zaytra specs validate
+      - name: Validate spec structure
+        run: yarn zaytra specs validate --structure-only
 
-      # A pull request that changes an implementation file without its spec needs the
-      # no-spec-change label (specs/AGENTS.md, "Workflow and checks").
-      - name: Check spec changes
+      - name: Test coverage analysis and Playwright integration
+        env:
+          NODE_OPTIONS: ${{ env.NODE_TEST_REPORTERS }}
+          ZAYTRA_TEST_RESULTS: ${{ github.workspace }}/.zaytra/framework-results
+        run: node --import tsx --conditions=zaytra-source --test packages/cli/src/testing/*.test.ts
+
+      - name: Validate E2E suite paths and execution modes
+        run: yarn e2e:migration:suite monolith --dry-run
+
+      - name: Check UI coverage, scenario links and new public operations
         if: github.event_name == 'pull_request'
-        run: >-
-          yarn zaytra specs check-changes --base "origin/${{ github.base_ref }}" ${{
-          contains(github.event.pull_request.labels.*.name, 'no-spec-change') && '--allow-unchanged'
-          || '' }}
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: yarn zaytra test check --static --base "$BASE_SHA" --fail-on-dangling
+
+      # A commit that changes an implementation file without its spec records the reason in a
+      # Spec-Unchanged trailer (specs/AGENTS.md, "Workflow and checks").
+      - name: Check implementation changes against specs
+        if: github.event_name == 'pull_request'
+        env:
+          BASE: origin/${{ github.base_ref }}
+        run: yarn zaytra specs check-changes --structure-only --base "$BASE"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if:
+          ${{ !cancelled() && github.event_name == 'push' && github.repository ==
+          'zaytra-labs/zaytra' }}
+        with:
+          name: spec-results
+          path: .zaytra/framework-results/
+          include-hidden-files: true
+          if-no-files-found: error
+          overwrite: true

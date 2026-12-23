@@ -1,118 +1,125 @@
+/**
+ * @e2eScope Audit log
+ * @e2e UI-alog — Show the project activity and the recorded details of an event
+ * @e2e UI-aldt — Show who made a change and the values before and after
+ * @e2e UI-alpg — Load older events on request and repeat a failed load
+ * @e2e UI-alro — Refuse the audit log to a project viewer
+ */
 "use client";
 
 import { useMemo, useState } from "react";
-import { DatePicker, Flex, Select, Typography } from "antd";
-import { createStyles } from "antd-style";
-import type { Dayjs } from "dayjs";
+import dayjs from "dayjs";
 import { AuditAction, type ApiAuditEntryWhereInput } from "@/graphql/types";
 import { DataLayout } from "@/layouts/data";
+import { HistoryFilters } from "../components/history-filters";
 import { AuditTimeline } from "../components";
 import { useIntl, FormattedMessage } from "react-intl";
+import { DateRangePicker, Label, SelectField } from "zaytra/admin";
+import { getDatePickerLocale } from "@/localization/date-locale";
 
-const useStyles = createStyles(({ token }) => ({
-  content: {
-    width: "100%",
-    maxWidth: 960,
-    marginInline: "auto",
-    paddingBottom: token.paddingXL,
-  },
-  toolbar: {
-    width: "100%",
-    flexWrap: "wrap",
-  },
-  actionFilter: {
-    minWidth: 220,
-    flex: "1 1 220px",
-  },
-  dateFilter: {
-    flex: "0 1 320px",
-  },
-}));
+const styles = {
+  toolbar: "flex w-full flex-wrap items-end gap-2",
+  field: "grid gap-2",
+  actionFilter: "w-44",
+  dateFilter: "w-60",
+};
 
-type DateRange = [Dayjs | null, Dayjs | null] | null;
+type DateRange = { from: Date; to: Date } | null;
 
 export default function AuditLogPage() {
   const adminIntl = useIntl();
-  const { styles } = useStyles();
+  const [filters, setFilters] = useState<ApiAuditEntryWhereInput>({});
   const [actions, setActions] = useState<AuditAction[]>([]);
   const [dateRange, setDateRange] = useState<DateRange>(null);
   const where = useMemo<ApiAuditEntryWhereInput | null>(() => {
-    const occurredFrom = dateRange?.[0]?.startOf("day").toISOString();
-    const occurredTo = dateRange?.[1]?.endOf("day").toISOString();
-    if (!actions.length && !occurredFrom && !occurredTo) {
+    const historyFrom = dateRange ? dayjs(dateRange.from).startOf("day").toISOString() : undefined;
+    const historyBefore = dateRange
+      ? dayjs(dateRange.to).add(1, "day").startOf("day").toISOString()
+      : undefined;
+    if (!Object.keys(filters).length && !actions.length && !historyFrom && !historyBefore) {
       return null;
     }
     return {
+      ...filters,
       ...(actions.length ? { actions } : {}),
-      ...(occurredFrom ? { occurredFrom } : {}),
-      ...(occurredTo ? { occurredTo } : {}),
+      ...(historyFrom ? { historyFrom } : {}),
+      ...(historyBefore ? { historyBefore } : {}),
     };
-  }, [actions, dateRange]);
+  }, [actions, dateRange, filters]);
 
   return (
-    <DataLayout name="audit-log">
-      <DataLayout.Header>
-        <Flex vertical gap={2}>
-          <DataLayout.Title>
-            <FormattedMessage id="admin.system.page.auditLog" />
-          </DataLayout.Title>
-          <Typography.Text type="secondary">
-            <FormattedMessage id="admin.system.page.aChronologicalRecordOfChangesMadeInThisS" />
-          </Typography.Text>
-        </Flex>
-      </DataLayout.Header>
+    <DataLayout
+      name="audit-log"
+      fullWidth
+      title={<FormattedMessage id="admin.system.page.auditLog" />}
+      description={
+        <FormattedMessage id="admin.system.page.aChronologicalRecordOfChangesMadeInThisS" />
+      }
+    >
       <DataLayout.Toolbar>
-        <Flex className={styles.toolbar} gap="small">
-          <Select
-            allowClear
-            className={styles.actionFilter}
-            data-testid="audit-log-action-filter"
-            maxTagCount="responsive"
-            mode="multiple"
-            onChange={setActions}
-            options={[
-              {
-                label: adminIntl.formatMessage({
-                  id: "admin.system.page.created",
-                }),
-                value: AuditAction.Create,
-              },
-              {
-                label: adminIntl.formatMessage({
-                  id: "admin.system.page.updated",
-                }),
-                value: AuditAction.Update,
-              },
-              {
-                label: adminIntl.formatMessage({
-                  id: "admin.system.page.deleted",
-                }),
-                value: AuditAction.Delete,
-              },
-            ]}
-            placeholder={adminIntl.formatMessage({
-              id: "admin.system.page.allActions",
-            })}
-            value={actions}
-          />
-          <div className={styles.dateFilter} data-testid="audit-log-date-filter">
-            <DatePicker.RangePicker
+        <div className={styles.toolbar}>
+          <HistoryFilters onChange={setFilters} />
+          <div className={styles.field}>
+            <Label htmlFor="audit-log-action">
+              <FormattedMessage id="admin.system.page.action" />
+            </Label>
+            <SelectField
+              id="audit-log-action"
+              multiple
               allowClear
-              style={{ width: "100%" }}
-              onChange={(value) => setDateRange(value as DateRange)}
-              value={dateRange}
+              className={styles.actionFilter}
+              data-testid="audit-log-action-filter"
+              maxTagCount="responsive"
+              onChange={setActions}
+              options={[
+                {
+                  label: adminIntl.formatMessage({
+                    id: "admin.system.page.created",
+                  }),
+                  value: AuditAction.Create,
+                },
+                {
+                  label: adminIntl.formatMessage({
+                    id: "admin.system.page.updated",
+                  }),
+                  value: AuditAction.Update,
+                },
+                {
+                  label: adminIntl.formatMessage({
+                    id: "admin.system.page.deleted",
+                  }),
+                  value: AuditAction.Delete,
+                },
+              ]}
+              placeholder={adminIntl.formatMessage({
+                id: "admin.system.page.allActions",
+              })}
+              value={actions}
             />
           </div>
-        </Flex>
+          <div className={styles.field}>
+            <Label htmlFor="audit-log-date">
+              <FormattedMessage id="admin.system.page.date" />
+            </Label>
+            <div className={styles.dateFilter} data-testid="audit-log-date-filter">
+              <DateRangePicker
+                id="audit-log-date"
+                placeholder={<FormattedMessage id="admin.system.page.dateRange" />}
+                allowClear
+                locale={getDatePickerLocale(adminIntl.locale)}
+                onChange={setDateRange}
+                value={dateRange}
+              />
+            </div>
+          </div>
+        </div>
       </DataLayout.Toolbar>
-      <DataLayout.Content className={styles.content}>
-        <AuditTimeline
-          title={adminIntl.formatMessage({
-            id: "admin.system.page.projectActivity",
-          })}
-          where={where}
-        />
-      </DataLayout.Content>
+      <AuditTimeline
+        title={adminIntl.formatMessage({
+          id: "admin.system.page.projectActivity",
+        })}
+        where={where}
+      />
     </DataLayout>
   );
 }

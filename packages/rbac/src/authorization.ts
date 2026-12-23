@@ -1,6 +1,6 @@
 import type { Action } from "./definitions.js";
 import type { AuthorizeParams, Authorizer } from "./auth.js";
-import { validateAuthorizeInput, type ResourceName } from "./validators.js";
+import { normalizeReadDomain, validateAuthorizeInput, type ResourceName } from "./validators.js";
 
 /** Expanded permission embedded in a verified Admin Context snapshot. */
 export interface AdminAuthorizationPermission {
@@ -23,7 +23,6 @@ export interface AdminAuthorizationContext {
     readonly organizationId: string;
   } | null;
   readonly permissions: readonly AdminAuthorizationPermission[];
-  readonly isSiteAdmin: boolean;
   readonly isOrganizationOwner: boolean;
 }
 
@@ -33,7 +32,7 @@ export interface AdminContextAuthorizeInput extends AuthorizeParams {
 
 type AdminPermissionContext = Pick<
   AdminAuthorizationContext,
-  "permissions" | "isSiteAdmin" | "isOrganizationOwner"
+  "permissions" | "isOrganizationOwner"
 >;
 
 /** Evaluate only the RBAC permission portion of an Admin Context snapshot. */
@@ -49,7 +48,7 @@ export function adminContextAllows(
   if (!validated.success) {
     return false;
   }
-  if (context.isSiteAdmin || context.isOrganizationOwner) {
+  if (context.isOrganizationOwner) {
     return true;
   }
 
@@ -76,7 +75,7 @@ export function authorizeAdminContext(
   }
 
   const subject = input.subject ?? context.user.id;
-  if (subject !== context.user.id) {
+  if (!subject || subject !== context.user.id) {
     return false;
   }
 
@@ -92,14 +91,15 @@ export function authorizeAdminContext(
     return false;
   }
 
+  const domain = normalizeReadDomain(input.domain);
   if (
-    input.domain !== "org" &&
-    (!context.project || input.domain !== `project:${context.project.id}`)
+    !domain ||
+    (domain !== "org" && (!context.project || domain !== `project:${context.project.id}`))
   ) {
     return false;
   }
 
-  return adminContextAllows(context, input);
+  return adminContextAllows(context, { ...input, domain });
 }
 
 /**

@@ -1,3 +1,8 @@
+/**
+ * @e2eScope Windows
+ * @e2e UI-dlgs — Open a window while the previous one is still closing
+ * @e2e UI-dscd — Ask before a window with unsaved changes closes
+ */
 "use client";
 
 import { Suspense } from "react";
@@ -21,8 +26,10 @@ const NestedModalStack = ({ items, totalCount, level = 0 }: INestedModalStackPro
 
   const hasMore = rest.length > 0;
 
+  // The key keeps the open state with its item: a modal opened while the one below it closes takes
+  // over that level and must not inherit "closed".
   return (
-    <ModalStackItem item={current} level={level} totalCount={totalCount}>
+    <ModalStackItem key={current.uuid} item={current} level={level} totalCount={totalCount}>
       {hasMore && <NestedModalStack items={rest} totalCount={totalCount} level={level + 1} />}
     </ModalStackItem>
   );

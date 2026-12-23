@@ -81,8 +81,8 @@ export function IsGlobalId({
  * @example
  * ```typescript
  * class MyDto {
- *   @IsGlobalIdArray(GlobalIdEntity.ProjectLocale)
- *   localeIds!: string[]; // Will be normalized to UUIDs
+ *   @IsGlobalIdArray(GlobalIdEntity.Project)
+ *   projectIds!: string[]; // Will be normalized to UUIDs
  *
  *   @IsGlobalIdArray(GlobalIdEntity.Member, { message: "Invalid member IDs" })
  *   memberIds!: string[];

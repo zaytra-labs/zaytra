@@ -44,6 +44,22 @@ describe("ScheduledTaskRuns.start", () => {
     expect(start).not.toHaveBeenCalled();
   });
 
+  it("SC-z0r7: schedulers that wake a few milliseconds apart address one job", async () => {
+    const [first, second] = [claimed(1), claimed(1)];
+    const start = async () => undefined;
+    const run = await first.runs.start("media.gc", options, start);
+    expect(
+      await second.runs.start("media.gc", { ...options, now: options.now + 7 }, start),
+    ).toEqual(run);
+    // The storage gives this one job only to the scheduler that claims it first.
+    const slot = ({ query }: typeof first) =>
+      query.mock.calls.find(([text]) => text.includes("RETURNING attempt"))?.[1]?.slice(0, 3);
+    expect(slot(second)).toEqual(slot(first));
+    const late = jest.fn(start);
+    expect(await claimed(null).runs.start("media.gc", options, late)).toBeNull();
+    expect(late).not.toHaveBeenCalled();
+  });
+
   it("releases the lease when the start is not confirmed", async () => {
     const { query, runs } = claimed(1);
     await expect(

@@ -1,8 +1,10 @@
 import { describe, expect, it } from "vitest";
 import type { AdminExtensionDescriptor } from "zaytra/admin";
 import { acceptDescriptors, versionedManifestUrl } from "./descriptors";
+import { localAdminRemote } from "@zaytra/admin-contract/descriptor";
 
 const descriptor: AdminExtensionDescriptor = {
+  scope: "project",
   key: "service:billing",
   owner: { kind: "service", code: "billing" },
   module: "billing",
@@ -11,7 +13,7 @@ const descriptor: AdminExtensionDescriptor = {
   description: "",
   icon: null,
   version: "abcdef123456",
-  sdkVersionRange: "^3.0.0",
+  sdkVersionRange: "^4.0.0",
   remote: {
     name: "zaytra_service_billing",
     manifestUrl: "/_zaytra/admin/modules/billing/mf-manifest.json",
@@ -100,4 +102,44 @@ describe("versionedManifestUrl", () => {
       ),
     ).toBe(`https://cdn.example.com/billing/mf-manifest.json?v=${hash}`);
   });
+});
+
+it("SC-x4sh isolates service surfaces even with the same remote and module key", () => {
+  const forSlot = (scope: "organization" | "operator", slot: string): AdminExtensionDescriptor => ({
+    ...descriptor,
+    scope,
+    page: null,
+    slots: [{ ...descriptor.slots[0]!, slot }],
+  });
+  const workspace = forSlot("organization", "workspace.organization.tabs");
+  const operator = forSlot("operator", "platform.navigation");
+  expect(acceptDescriptors([workspace, operator])).toMatchObject({ accepted: [] });
+  expect(acceptDescriptors([operator, workspace], "organization").accepted).toEqual([workspace]);
+  expect(
+    acceptDescriptors([{ ...workspace, owner: { kind: "app", code: "billing" } }], "organization")
+      .accepted,
+  ).toEqual([]);
+  expect(
+    acceptDescriptors([{ ...workspace, page: descriptor.page }], "organization").accepted,
+  ).toEqual([]);
+  expect(
+    acceptDescriptors([forSlot("organization", "project.settings.tabs")], "organization").accepted,
+  ).toEqual([]);
+  expect(acceptDescriptors([], "organization")).toEqual({ accepted: [], rejected: [] });
+});
+
+it("SC-axo1 accepts on the Ops host only operator modules built into the shell", () => {
+  const operator: AdminExtensionDescriptor = {
+    ...descriptor,
+    scope: "operator",
+    owner: { kind: "service", code: "billing" },
+    page: null,
+    navigation: [],
+    modals: [],
+    installationId: null,
+    slots: [{ ...descriptor.slots[0]!, slot: "platform.organization.tabs" }],
+  };
+  const local = { ...operator, remote: localAdminRemote(operator.owner, "billing") };
+  expect(acceptDescriptors([operator], "operator").accepted).toEqual([]);
+  expect(acceptDescriptors([local], "operator").accepted).toEqual([local]);
 });

@@ -16,17 +16,23 @@ export const cachedNoContext = {
           node.decorators?.some(
             (d) => (d.expression.callee?.name ?? d.expression.name) === "Cached",
           )
-        )
+        ) {
           cachedMethods.push(node);
+        }
       },
       "MethodDefinition:exit"(node) {
-        if (cachedMethods.at(-1) === node) cachedMethods.pop();
+        if (cachedMethods.at(-1) === node) {
+          cachedMethods.pop();
+        }
       },
       MemberExpression(node) {
-        if (!cachedMethods.length) return;
+        if (!cachedMethods.length) {
+          return;
+        }
         const name = node.computed ? node.property.value : node.property.name;
-        if (["$ctx", "ctx", "context", "request", "headers"].includes(name))
+        if (["$ctx", "ctx", "context", "request", "headers"].includes(name)) {
           context.report({ node, messageId: "context" });
+        }
       },
     };
   },

@@ -30,11 +30,13 @@ const localeSchema = z
 export const userUpdateProfileInputSchema = z.object({
   firstName: z
     .string()
+    .trim()
     .min(1, "First name must be at least 1 character")
     .max(100, "First name must be at most 100 characters")
     .optional(),
   lastName: z
     .string()
+    .trim()
     .min(1, "Last name must be at least 1 character")
     .max(100, "Last name must be at most 100 characters")
     .optional(),
@@ -42,9 +44,15 @@ export const userUpdateProfileInputSchema = z.object({
   image: z.string().uuid("Invalid image ID").nullable().optional(),
 });
 
-export const userUpdateProfileParamsSchema = userUpdateProfileInputSchema.extend({
-  userId: z.string().min(1, "User ID is required"),
-});
+export const userUpdateProfileParamsSchema = userUpdateProfileInputSchema
+  .omit({ image: true })
+  .extend({
+    avatar: z
+      .object({ fileId: z.string().uuid(), attachmentId: z.string().min(1).max(128) })
+      .nullable()
+      .optional(),
+    userId: z.string().min(1, "User ID is required"),
+  });
 
 export type UserUpdateProfileInput = z.infer<typeof userUpdateProfileInputSchema>;
 

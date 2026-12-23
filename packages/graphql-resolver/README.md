@@ -287,16 +287,16 @@ const result = await TaskType.load(
 
 ## BaseType
 
-Convenience base class with lazy data loading:
+Convenience base class with eager `$preload()` data loading:
 
 ```ts
 import { BaseType, PreloadNotFoundError } from "@zaytra/graphql-resolver";
 
 class TaskType extends BaseType<string, Task, MyContext> {
   // value = task ID
-  // $data = loaded Task entity (lazy)
+  // $data = preloaded Task entity
 
-  // Override to preload data from ID
+  // Declare to preload data from ID before field resolution
   protected async $preload(): Promise<Task> {
     const task = await this.$ctx.loaders.tasks.load(this.$props);
     if (!task) {
@@ -322,9 +322,11 @@ const task = await TaskType.load(taskId, query, ctx);
 const tasks = await TaskType.loadMany(taskIds, query, ctx);
 ```
 
-`$preload()` is lazy and non-nullable. `PreloadNotFoundError` is converted to `null` for the whole
-root object; other preload errors are rethrown unchanged and are never wrapped as errors of the
-field that first accessed `$data`.
+`$preload()` is optional on `BaseType`, non-lazy, and non-nullable: whenever a resolver declares
+`$preload()`, the executor calls it before resolving any fields and caches the result for `$data`
+and `$get()`. `PreloadNotFoundError` is converted to `null` for the whole root object without
+invoking field resolvers; other preload errors are rethrown unchanged and are never wrapped as field
+errors.
 
 ## Integration with GraphQL
 

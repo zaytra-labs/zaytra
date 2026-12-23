@@ -1,13 +1,11 @@
 import { workflowConductorKey } from "@zaytra/service-config";
-import { createHash, randomBytes } from "node:crypto";
+import { createHash } from "node:crypto";
 import type { LoggerService } from "@nestjs/common";
 import type { Repository } from "../../repositories/index.js";
-import { RepositoryError, type JsonObject } from "../../repositories/common.js";
+import { RepositoryError } from "../../repositories/common.js";
 import { CommandRouter } from "../../control/commandRouter.js";
 import { Dispatcher } from "../../control/dispatcher.js";
 import { Controllers } from "../../control/controllers.js";
-import { DEFAULT_HISTORY_RETENTION_SECONDS } from "../../control/historyRetention.js";
-import type { Application } from "../../repositories/models/index.js";
 import {
   ConductorUpgradeError,
   type ConductorWebSocketConnection,
@@ -23,18 +21,9 @@ export interface ConductorControlPlaneOptions {
   readonly systemSchema: string;
   readonly requestTimeoutMs?: number;
   readonly executorTimeoutSeconds?: number;
-  readonly retentionSeconds?: number;
-  readonly retentionBatchSize?: number;
   /** Node heartbeat period; the node lease is three periods. Defaults to 5 s. */
   readonly tickIntervalMs?: number;
-  /**
-   * Expiry pass period: executor transitions to DISCONNECTED/DEAD, cleanup of expired transport
-   * requests and audit, then recovery of dead ones and running the policy. Not more often than the
-   * tick; once a minute by default.
-   */
   readonly expireIntervalMs?: number;
-  /** Counting pending, alert and the recommended number of executors when the policy runs. */
-  readonly policyObservation?: boolean;
   readonly logger?: Pick<LoggerService, "log" | "warn" | "error" | "debug">;
 }
 
@@ -52,7 +41,7 @@ interface ExecutorRegistration {
 export class ConductorControlPlane {
   readonly gateway: ConductorWebSocketGateway;
   readonly nodeId = uuidV7();
-  readonly router: CommandRouter;
+  private readonly router: CommandRouter;
   private readonly dispatcher: Dispatcher;
   private readonly controllers: Controllers;
   private readonly connections = new Map<string, ConductorWebSocketConnection>();
@@ -84,21 +73,16 @@ export class ConductorControlPlane {
     private readonly repository: Repository,
     private readonly options: ConductorControlPlaneOptions,
   ) {
-    if (!options.appNames.length) throw new Error("appNames must not be empty");
-    for (const name of options.appNames) requireNonEmpty(name, "appName");
+    if (!options.appNames.length) {
+      throw new Error("appNames must not be empty");
+    }
+    for (const name of options.appNames) {
+      requireNonEmpty(name, "appName");
+    }
     requireNonEmpty(options.conductorKey, "conductorKey");
     requireNonEmpty(options.environment, "environment");
     requireNonEmpty(options.databaseRef, "databaseRef");
     requireNonEmpty(options.systemSchema, "systemSchema");
-    if ((options.retentionSeconds ?? DEFAULT_HISTORY_RETENTION_SECONDS) <= 0)
-      throw new Error("retentionSeconds must be positive");
-    const retentionBatchSize = options.retentionBatchSize ?? 500;
-    if (
-      !Number.isInteger(retentionBatchSize) ||
-      retentionBatchSize < 1 ||
-      retentionBatchSize > 10000
-    )
-      throw new Error("retentionBatchSize must be an integer between 1 and 10000");
     this.tickIntervalMs = options.tickIntervalMs ?? 5_000;
     this.expireIntervalMs = options.expireIntervalMs ?? 60_000;
     if (!Number.isInteger(this.tickIntervalMs) || this.tickIntervalMs < 1_000) {
@@ -135,16 +119,12 @@ export class ConductorControlPlane {
       (id) => this.connections.get(id),
       (message) => options.logger?.warn(message),
     );
-    this.controllers = new Controllers(
-      repository,
-      this.router,
-      (message) => options.logger?.warn(message),
-      { policyObservation: options.policyObservation ?? false },
+    this.controllers = new Controllers(repository, this.router, (message) =>
+      options.logger?.warn(message),
     );
   }
 
-  async initialize(): Promise<Application[]> {
-    const applications: Application[] = [];
+  async initialize(): Promise<void> {
     for (const name of new Set(this.options.appNames)) {
       const application = await this.repository.applications.register({
         id: uuidV7(),
@@ -160,12 +140,6 @@ export class ConductorControlPlane {
         uuidV7(),
         digest(workflowConductorKey(this.options.conductorKey, name)),
       );
-      await this.repository.control.ensurePolicy(
-        application.id,
-        this.options.retentionSeconds ?? DEFAULT_HISTORY_RETENTION_SECONDS,
-        this.options.retentionBatchSize ?? 500,
-      );
-      applications.push(application);
     }
     await this.repository.control.node(this.nodeId, this.nodeLeaseMs);
     await this.router.initialize();
@@ -174,7 +148,6 @@ export class ConductorControlPlane {
     this.healthy = true;
     this.timer = setInterval(() => void this.tick(), 100);
     this.timer.unref();
-    return applications;
   }
 
   async close(): Promise<void> {
@@ -188,7 +161,9 @@ export class ConductorControlPlane {
   }
 
   private async tick(): Promise<void> {
-    if (this.ticking || this.stopped) return;
+    if (this.ticking || this.stopped) {
+      return;
+    }
     this.ticking = true;
     try {
       if (Date.now() - this.lastHeartbeatAttempt >= this.tickIntervalMs) {
@@ -197,8 +172,7 @@ export class ConductorControlPlane {
         this.lastHeartbeat = Date.now();
         this.healthy = true;
       }
-      // DEAD occurs only in the expiry pass, so selection of dead ones and the policy run together
-      // with it; second-level precision is needed only for the node heartbeat.
+      // Recover newly dead executors in the same expiry pass.
       if (!this.controllerTask && Date.now() - this.lastController >= this.expireIntervalMs) {
         this.lastController = Date.now();
         this.controllerTask = this.controllers
@@ -223,18 +197,20 @@ export class ConductorControlPlane {
     return 3 * this.tickIntervalMs;
   }
 
-  async issueCredential(applicationId: string): Promise<{ id: string; key: string }> {
-    const id = uuidV7();
-    const key = randomBytes(32).toString("base64url");
-    await this.repository.control.credential(applicationId, id, digest(key));
-    return { id, key };
-  }
-
   private async authorize(appName: string, conductorKey: string): Promise<boolean> {
-    if (this.stopped) throw new ConductorUpgradeError(503, "Control plane is shutting down");
+    if (this.stopped) {
+      throw new ConductorUpgradeError(503, "Control plane is shutting down");
+    }
+    if (!this.options.appNames.includes(appName)) {
+      return false;
+    }
     const credential = await this.repository.control.authenticate(appName, digest(conductorKey));
-    if (!credential) return false;
-    if (!credential.enabled) throw new ConductorUpgradeError(403, "Application is disabled");
+    if (!credential) {
+      return false;
+    }
+    if (!credential.enabled) {
+      throw new ConductorUpgradeError(403, "Application is disabled");
+    }
     return true;
   }
 
@@ -246,7 +222,9 @@ export class ConductorControlPlane {
       executor.appName,
       digest(connection.conductorKey),
     );
-    if (!applicationId) throw new Error("Application credential revoked");
+    if (!applicationId) {
+      throw new Error("Application credential revoked");
+    }
     const identity = parseExecutorIdentity(executor);
     const registered = await this.repository.applications.withLock(applicationId, async () => {
       const registered = await this.repository.executors.register({
@@ -256,7 +234,6 @@ export class ConductorControlPlane {
         applicationVersion: executor.applicationVersion,
         runtime: identity.runtime,
         instance: identity.instance,
-        capabilities: executorCapabilities(executor),
       });
       await this.repository.control.setOwner(applicationId, registered.id, this.nodeId);
       return registered;
@@ -276,19 +253,25 @@ export class ConductorControlPlane {
     connection: ConductorWebSocketConnection,
   ): Promise<void> {
     const registration = this.registrations.get(connection);
-    if (!registration || this.heartbeatInFlight.has(connection)) return;
+    if (!registration || this.heartbeatInFlight.has(connection)) {
+      return;
+    }
     this.heartbeatInFlight.add(connection);
     try {
       const incarnationId = await this.repository.applications.withLock(
         registration.applicationId,
         async () => {
-          if (this.registrations.get(connection) !== registration) return null;
+          if (this.registrations.get(connection) !== registration) {
+            return null;
+          }
           const current = await this.repository.executors.findCurrent(
             registration.applicationId,
             executor.executorId,
           );
           // A late ping of an old connection must not displace the new incarnation.
-          if (current && current.id !== registration.incarnationId) return null;
+          if (current && current.id !== registration.incarnationId) {
+            return null;
+          }
           if (current && current.state !== "DEAD") {
             await this.repository.executors.heartbeat(registration.applicationId, current.id);
             return current.id;
@@ -297,7 +280,9 @@ export class ConductorControlPlane {
             executor.appName,
             digest(connection.conductorKey),
           );
-          if (applicationId !== registration.applicationId) return null;
+          if (applicationId !== registration.applicationId) {
+            return null;
+          }
           const identity = parseExecutorIdentity(executor);
           const renewed = await this.repository.executors.register({
             applicationId,
@@ -306,13 +291,14 @@ export class ConductorControlPlane {
             applicationVersion: executor.applicationVersion,
             runtime: identity.runtime,
             instance: identity.instance,
-            capabilities: executorCapabilities(executor),
           });
           await this.repository.control.setOwner(applicationId, renewed.id, this.nodeId);
           return renewed.id;
         },
       );
-      if (!incarnationId || incarnationId === registration.incarnationId) return;
+      if (!incarnationId || incarnationId === registration.incarnationId) {
+        return;
+      }
       if (this.registrations.get(connection) !== registration) {
         await this.repository.executors.setState(
           registration.applicationId,
@@ -329,8 +315,9 @@ export class ConductorControlPlane {
       if (
         error instanceof RepositoryError &&
         ["RECOVERY_IN_PROGRESS", "EXECUTOR_RETIRED", "INVALID_TRANSITION"].includes(error.code)
-      )
+      ) {
         return;
+      }
       throw error;
     } finally {
       this.heartbeatInFlight.delete(connection);
@@ -345,7 +332,9 @@ export class ConductorControlPlane {
   ): Promise<void> {
     const registration = this.registrations.get(connection);
     this.registrations.delete(connection);
-    if (!registration) return;
+    if (!registration) {
+      return;
+    }
     this.connections.delete(registration.incarnationId);
 
     const current = await this.repository.executors.findCurrent(
@@ -384,15 +373,8 @@ function parseExecutorIdentity(executor: ConductorExecutor): {
   return { runtime: executor.language, instance: executor.hostname };
 }
 
-function executorCapabilities(executor: ConductorExecutor): JsonObject {
-  return {
-    ...(executor.metadata as JsonObject | undefined),
-    hostname: executor.hostname,
-    language: executor.language,
-    dbosVersion: executor.dbosVersion,
-  };
-}
-
 function requireNonEmpty(value: string, field: string): void {
-  if (!value.trim()) throw new Error(`Conductor ${field} must not be empty`);
+  if (!value.trim()) {
+    throw new Error(`Conductor ${field} must not be empty`);
+  }
 }

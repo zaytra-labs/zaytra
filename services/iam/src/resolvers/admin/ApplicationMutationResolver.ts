@@ -1,3 +1,4 @@
+import { organizationContext } from "./organizationContext.js";
 import { TypeAuthorizationError, ZodResolver } from "@zaytra/graphql-resolver";
 import { ServiceLinkedResourceAuthorizationError } from "@zaytra/rbac";
 import { AuthorizationError, ProtectedResource } from "@zaytra/service-runtime";
@@ -21,11 +22,8 @@ import type {
   ApplicationAuthRealmEnabledSetInput,
   ApplicationAuthUpdateInput,
   ApplicationCreateInput,
-  ApplicationMutationApplicationAuthProviderValidateArgs,
-  ApplicationMutationApplicationUpdateArgs,
-  ApplicationOAuthClientCreateInput,
+  MutationApplicationUpdateArgs,
   ApplicationOAuthClientEnabledSetInput,
-  ApplicationOAuthClientSkipConsentSetInput,
   ApplicationOAuthClientUpdateInput,
   ApplicationUpdateInput,
   ApplicationUserAccountUnlinkInput,
@@ -39,13 +37,10 @@ import {
   ApplicationAuthProviderCredentialsDeleteInputSchema,
   ApplicationAuthProviderCredentialsRotateInputSchema,
   ApplicationAuthProviderUpdateInputSchema,
-  ApplicationAuthProviderValidateInputSchema,
   ApplicationAuthRealmEnabledSetInputSchema,
   ApplicationAuthUpdateInputSchema,
   ApplicationCreateInputSchema,
-  ApplicationOAuthClientCreateInputSchema,
   ApplicationOAuthClientEnabledSetInputSchema,
-  ApplicationOAuthClientSkipConsentSetInputSchema,
   ApplicationOAuthClientUpdateInputSchema,
   ApplicationUserAccountUnlinkInputSchema,
   ApplicationUserSessionsRevokeAllInputSchema,
@@ -137,7 +132,7 @@ export class ApplicationMutationResolver extends IAMType<Record<string, never>> 
     }
   }
 
-  async applicationUpdate(args: ApplicationMutationApplicationUpdateArgs) {
+  async applicationUpdate(args: MutationApplicationUpdateArgs) {
     let organizationId: string;
     let applicationId: string;
     try {
@@ -163,7 +158,9 @@ export class ApplicationMutationResolver extends IAMType<Record<string, never>> 
         userErrors: [createUserError("UNAUTHENTICATED", "User must be authenticated", null)],
       };
     }
+    let commandContext: ReturnType<typeof organizationContext>;
     try {
+      commandContext = organizationContext(adminContext, organizationId);
       await this.assertApplicationProtectedResource({
         organizationId: args.organizationId,
         applicationId: args.applicationId,
@@ -191,7 +188,6 @@ export class ApplicationMutationResolver extends IAMType<Record<string, never>> 
         requestTimestamp: this.$ctx.requestTimestamp,
         userId: actorId,
         organizationId,
-        projectId: organizationId,
         locale: "en",
       },
     };
@@ -211,7 +207,7 @@ export class ApplicationMutationResolver extends IAMType<Record<string, never>> 
           windowMs: 5_000,
         },
         {
-          adminContext,
+          adminContext: commandContext,
           queueName: IAM_AGGREGATE_MUTATIONS_QUEUE,
           enqueueOptions: {
             queuePartitionKey: `${organizationId}:application:${applicationId}`,
@@ -273,23 +269,6 @@ export class ApplicationMutationResolver extends IAMType<Record<string, never>> 
           idTokenTtlSeconds: input.idTokenTtlSeconds ?? undefined,
           refreshTokenTtlSeconds: input.refreshTokenTtlSeconds ?? undefined,
           sessionTtlSeconds: input.sessionTtlSeconds ?? undefined,
-          branding: input.branding
-            ? {
-                displayName:
-                  input.branding.displayName === undefined ? undefined : input.branding.displayName,
-                headline:
-                  input.branding.headline === undefined ? undefined : input.branding.headline,
-                logoUrl: input.branding.logoUrl === undefined ? undefined : input.branding.logoUrl,
-                primaryColor:
-                  input.branding.primaryColor === null
-                    ? null
-                    : enumLower(input.branding.primaryColor),
-                backgroundColor:
-                  input.branding.backgroundColor === null
-                    ? null
-                    : enumLower(input.branding.backgroundColor),
-              }
-            : undefined,
           defaultLocale: input.defaultLocale == null ? undefined : (input.defaultLocale as "en"),
           trustedOrigins: input.trustedOrigins ?? undefined,
           emailDelivery: input.emailDelivery ?? undefined,
@@ -399,72 +378,6 @@ export class ApplicationMutationResolver extends IAMType<Record<string, never>> 
     return this.providerMutation(args.input, "delete");
   }
 
-  @ZodResolver(ApplicationAuthProviderValidateInputSchema())
-  async applicationAuthProviderValidate(
-    args: ApplicationMutationApplicationAuthProviderValidateArgs,
-  ) {
-    const input = {
-      organizationId: args.organizationId,
-      applicationId: args.applicationId,
-      ...args.input,
-    };
-    try {
-      await this.assertApplicationAdminMutable(input, PROVIDERS_RESOURCE, "admin");
-      const result = await this.$ctx.kernel.applicationAuthAdminManagement.validateProvider(
-        {
-          organizationId: decodeOrganizationId(input.organizationId),
-          applicationId: decodeApplicationId(input.applicationId),
-          provider: enumLower(input.provider),
-        },
-        this.adminActor(),
-      );
-      return {
-        validation: await this.resolvers.applicationAuthProviderValidation(result),
-        userErrors: [],
-      };
-    } catch (error) {
-      return this.failure("validation", error, rejection("provider_validate", "provider", input));
-    }
-  }
-
-  @ZodResolver(ApplicationOAuthClientCreateInputSchema())
-  async applicationOAuthClientCreate(args: {
-    input: ScopedInput<ApplicationOAuthClientCreateInput>;
-  }) {
-    try {
-      await this.assertApplicationAdminMutable(args.input, OAUTH_CLIENT_RESOURCE);
-      const input = args.input;
-      const result = await this.$ctx.kernel.applicationOAuthClientManagement.create(
-        {
-          organizationId: decodeOrganizationId(input.organizationId),
-          applicationId: decodeApplicationId(input.applicationId),
-          name: input.name,
-          clientType: enumLower(input.clientType),
-          environment: enumLower(input.environment),
-          redirectUris: input.redirectUris,
-          postLogoutRedirectUris: input.postLogoutRedirectUris ?? undefined,
-          skipConsent: input.skipConsent ?? undefined,
-          enableEndSession: input.enableEndSession ?? undefined,
-        },
-        this.adminActor(),
-      );
-      return {
-        client: await this.resolvers.applicationOAuthClient(result.client),
-        clientSecret: result.clientSecret,
-        userErrors: [],
-      };
-    } catch (error) {
-      return {
-        ...(await this.failure(
-          "client",
-          error,
-          rejection("oauth_client_create", "oauth_client", args.input),
-        )),
-        clientSecret: null,
-      };
-    }
-  }
-
   @ZodResolver(ApplicationOAuthClientUpdateInputSchema())
   async applicationOAuthClientUpdate(args: {
     input: ScopedOAuthClientInput<ApplicationOAuthClientUpdateInput>;
@@ -480,8 +393,6 @@ export class ApplicationMutationResolver extends IAMType<Record<string, never>> 
           name: input.name ?? undefined,
           environment: enumLower(input.environment),
           redirectUris: input.redirectUris ?? undefined,
-          postLogoutRedirectUris: input.postLogoutRedirectUris ?? undefined,
-          enableEndSession: input.enableEndSession ?? undefined,
         },
         this.adminActor(),
       );
@@ -502,14 +413,7 @@ export class ApplicationMutationResolver extends IAMType<Record<string, never>> 
   async applicationOAuthClientEnabledSet(args: {
     input: ScopedOAuthClientInput<ApplicationOAuthClientEnabledSetInput>;
   }) {
-    return this.oauthClientStateMutation(args.input, "enabled");
-  }
-
-  @ZodResolver(ApplicationOAuthClientSkipConsentSetInputSchema())
-  async applicationOAuthClientSkipConsentSet(args: {
-    input: ScopedOAuthClientInput<ApplicationOAuthClientSkipConsentSetInput>;
-  }) {
-    return this.oauthClientStateMutation(args.input, "skipConsent");
+    return this.oauthClientStateMutation(args.input);
   }
 
   async applicationOAuthClientSecretRotate(args: {
@@ -536,28 +440,6 @@ export class ApplicationMutationResolver extends IAMType<Record<string, never>> 
         )),
         clientSecret: null,
       };
-    }
-  }
-
-  async applicationOAuthClientArchive(args: {
-    input: ScopedOAuthClientInput<Record<string, never>>;
-  }) {
-    try {
-      await this.assertApplicationAdminMutable(args.input, OAUTH_CLIENT_RESOURCE, "admin");
-      const client = await this.$ctx.kernel.applicationOAuthClientManagement.archive(
-        decodeOAuthClientRevisionInput(args.input),
-        this.adminActor(),
-      );
-      return {
-        client: await this.resolvers.applicationOAuthClient(client),
-        userErrors: [],
-      };
-    } catch (error) {
-      return this.failure(
-        "client",
-        error,
-        rejection("oauth_client_archive", "oauth_client", args.input),
-      );
     }
   }
 
@@ -641,12 +523,12 @@ export class ApplicationMutationResolver extends IAMType<Record<string, never>> 
     operation: ApplicationUpdateOperationResult,
   ) {
     const type = toGraphqlApplicationOperationType(operation.type);
-    const entityId =
-      operation.entityId && operation.type.startsWith("user")
-        ? encodeGlobalIdByType(operation.entityId, GlobalIdEntity.ApplicationUser)
-        : operation.entityId && (operation.type === "fields" || operation.type === "lifecycle")
-          ? encodeGlobalIdByType(operation.entityId, GlobalIdEntity.Application)
-          : (operation.entityId ?? null);
+    let entityId = operation.entityId ?? null;
+    if (entityId && operation.type.startsWith("user")) {
+      entityId = encodeGlobalIdByType(entityId, GlobalIdEntity.ApplicationUser);
+    } else if (entityId && (operation.type === "fields" || operation.type === "lifecycle")) {
+      entityId = encodeGlobalIdByType(entityId, GlobalIdEntity.Application);
+    }
     const auth =
       operation.applied &&
       (operation.type === "authentication" ||
@@ -720,37 +602,29 @@ export class ApplicationMutationResolver extends IAMType<Record<string, never>> 
         provider: enumLower(input.provider),
       };
       const management = this.$ctx.kernel.applicationAuthAdminManagement;
-      const result =
-        operation === "configure"
-          ? await management.configureProvider(
-              {
-                ...base,
-                clientId: (input as ApplicationAuthProviderConfigureInput).clientId,
-                clientSecret: (input as ApplicationAuthProviderConfigureInput).clientSecret,
-                scopes: (input as ApplicationAuthProviderConfigureInput).scopes,
-              },
-              this.adminActor(),
-            )
-          : operation === "update"
-            ? await management.updateProvider(
-                {
-                  ...base,
-                  enabled: (input as ApplicationAuthProviderUpdateInput).enabled ?? undefined,
-                  scopes: (input as ApplicationAuthProviderUpdateInput).scopes ?? undefined,
-                },
-                this.adminActor(),
-              )
-            : operation === "rotate"
-              ? await management.rotateProviderCredentials(
-                  {
-                    ...base,
-                    clientId: (input as ApplicationAuthProviderCredentialsRotateInput).clientId,
-                    clientSecret: (input as ApplicationAuthProviderCredentialsRotateInput)
-                      .clientSecret,
-                  },
-                  this.adminActor(),
-                )
-              : await management.deleteProviderCredentials(base, this.adminActor());
+      const actor = this.adminActor();
+      let result;
+      if (operation === "configure") {
+        const { clientId, clientSecret, scopes } = input as ApplicationAuthProviderConfigureInput;
+        result = await management.configureProvider(
+          { ...base, clientId, clientSecret, scopes },
+          actor,
+        );
+      } else if (operation === "update") {
+        const { enabled, scopes } = input as ApplicationAuthProviderUpdateInput;
+        result = await management.updateProvider(
+          { ...base, enabled: enabled ?? undefined, scopes: scopes ?? undefined },
+          actor,
+        );
+      } else if (operation === "rotate") {
+        const { clientId, clientSecret } = input as ApplicationAuthProviderCredentialsRotateInput;
+        result = await management.rotateProviderCredentials(
+          { ...base, clientId, clientSecret },
+          actor,
+        );
+      } else {
+        result = await management.deleteProviderCredentials(base, actor);
+      }
       this.clearApplication(result.organizationId, result.applicationId);
       const configuration = await this.authResolver(result);
       return {
@@ -758,48 +632,27 @@ export class ApplicationMutationResolver extends IAMType<Record<string, never>> 
         userErrors: [],
       };
     } catch (error) {
-      const action =
-        operation === "configure"
-          ? "provider_configure"
-          : operation === "update"
-            ? "provider_update"
-            : operation === "rotate"
-              ? "provider_credentials_rotate"
-              : "provider_credentials_delete";
+      const action = (
+        {
+          configure: "provider_configure",
+          update: "provider_update",
+          rotate: "provider_credentials_rotate",
+          delete: "provider_credentials_delete",
+        } as const
+      )[operation];
       return this.failure("provider", error, rejection(action, "provider", input));
     }
   }
 
   private async oauthClientStateMutation(
-    input:
-      | ScopedOAuthClientInput<ApplicationOAuthClientEnabledSetInput>
-      | ScopedOAuthClientInput<ApplicationOAuthClientSkipConsentSetInput>,
-    operation: "enabled" | "skipConsent",
+    input: ScopedOAuthClientInput<ApplicationOAuthClientEnabledSetInput>,
   ) {
     try {
-      await this.assertApplicationAdminMutable(
-        input,
-        OAUTH_CLIENT_RESOURCE,
-        operation === "enabled" ? "write" : "admin",
+      await this.assertApplicationAdminMutable(input, OAUTH_CLIENT_RESOURCE, "write");
+      const client = await this.$ctx.kernel.applicationOAuthClientManagement.setEnabled(
+        { ...decodeOAuthClientRevisionInput(input), enabled: input.enabled },
+        this.adminActor(),
       );
-      const base = decodeOAuthClientRevisionInput(input);
-      const management = this.$ctx.kernel.applicationOAuthClientManagement;
-      const client =
-        operation === "enabled"
-          ? await management.setEnabled(
-              {
-                ...base,
-                enabled: (input as ApplicationOAuthClientEnabledSetInput).enabled,
-              },
-              this.adminActor(),
-            )
-          : await management.setSkipConsent(
-              {
-                ...base,
-                skipConsent: (input as ApplicationOAuthClientSkipConsentSetInput).skipConsent,
-              },
-              this.adminActor(),
-            );
       return {
         client: await this.resolvers.applicationOAuthClient(client),
         userErrors: [],
@@ -808,11 +661,7 @@ export class ApplicationMutationResolver extends IAMType<Record<string, never>> 
       return this.failure(
         "client",
         error,
-        rejection(
-          operation === "enabled" ? "oauth_client_enabled_set" : "oauth_client_skip_consent_set",
-          "oauth_client",
-          input,
-        ),
+        rejection("oauth_client_enabled_set", "oauth_client", input),
       );
     }
   }
@@ -1096,14 +945,12 @@ function auditTargetId(audit: GraphqlRejectionAudit): string | undefined {
       undefined
     );
   }
-  const candidate =
-    audit.targetType === "provider"
-      ? audit.input.provider
-      : audit.targetType === "auth_method"
-        ? audit.input.methodId
-        : audit.targetType === "oauth_client"
-          ? audit.input.clientId
-          : undefined;
+  const candidate = {
+    provider: audit.input.provider,
+    auth_method: audit.input.methodId,
+    oauth_client: audit.input.clientId,
+    auth_configuration: undefined,
+  }[audit.targetType];
   if (typeof candidate !== "string" || candidate.length > 512) {
     return undefined;
   }
@@ -1134,35 +981,36 @@ function mapApplicationUpdateOperations(
   }
   if (input.authentication) {
     const auth = input.authentication;
-    operations.push({
-      type: "authentication",
-      command: {
-        ...scope,
-        registrationMode: enumLower(auth.registrationMode),
-        emailVerificationRequired: auth.emailVerificationRequired ?? undefined,
-        accessTokenTtlSeconds: auth.accessTokenTtlSeconds ?? undefined,
-        idTokenTtlSeconds: auth.idTokenTtlSeconds ?? undefined,
-        refreshTokenTtlSeconds: auth.refreshTokenTtlSeconds ?? undefined,
-        sessionTtlSeconds: auth.sessionTtlSeconds ?? undefined,
-        branding: auth.branding
-          ? {
-              displayName:
-                auth.branding.displayName === undefined ? undefined : auth.branding.displayName,
-              headline: auth.branding.headline === undefined ? undefined : auth.branding.headline,
-              logoUrl: auth.branding.logoUrl === undefined ? undefined : auth.branding.logoUrl,
-              primaryColor:
-                auth.branding.primaryColor === null ? null : enumLower(auth.branding.primaryColor),
-              backgroundColor:
-                auth.branding.backgroundColor === null
-                  ? null
-                  : enumLower(auth.branding.backgroundColor),
-            }
-          : undefined,
-        defaultLocale: auth.defaultLocale == null ? undefined : (auth.defaultLocale as "en"),
-        trustedOrigins: auth.trustedOrigins ?? undefined,
-        emailDelivery: auth.emailDelivery ?? undefined,
-      },
-    });
+    if (auth.redirectUris) {
+      operations.push({
+        type: "webClientProvision",
+        command: {
+          ...scope,
+          name: "Web client",
+          environment: auth.redirectUris.some((uri) => uri.startsWith("http://"))
+            ? "development"
+            : "production",
+          redirectUris: auth.redirectUris,
+        },
+      });
+    }
+    if (Object.entries(auth).some(([key, v]) => key !== "redirectUris" && v != null)) {
+      operations.push({
+        type: "authentication",
+        command: {
+          ...scope,
+          registrationMode: enumLower(auth.registrationMode),
+          emailVerificationRequired: auth.emailVerificationRequired ?? undefined,
+          accessTokenTtlSeconds: auth.accessTokenTtlSeconds ?? undefined,
+          idTokenTtlSeconds: auth.idTokenTtlSeconds ?? undefined,
+          refreshTokenTtlSeconds: auth.refreshTokenTtlSeconds ?? undefined,
+          sessionTtlSeconds: auth.sessionTtlSeconds ?? undefined,
+          defaultLocale: auth.defaultLocale == null ? undefined : (auth.defaultLocale as "en"),
+          trustedOrigins: auth.trustedOrigins ?? undefined,
+          emailDelivery: auth.emailDelivery ?? undefined,
+        },
+      });
+    }
   }
   if (input.authenticationRealmEnabled !== null && input.authenticationRealmEnabled !== undefined) {
     operations.push({
@@ -1183,14 +1031,12 @@ function mapApplicationUpdateOperations(
     });
   }
   for (const provider of input.authenticationProviders ?? []) {
-    const selected =
-      provider.action === "CONFIGURE"
-        ? provider.configure
-        : provider.action === "UPDATE"
-          ? provider.update
-          : provider.action === "ROTATE_CREDENTIALS"
-            ? provider.rotateCredentials
-            : provider.deleteCredentials;
+    const selected = {
+      CONFIGURE: provider.configure,
+      UPDATE: provider.update,
+      ROTATE_CREDENTIALS: provider.rotateCredentials,
+      DELETE_CREDENTIALS: provider.deleteCredentials,
+    }[provider.action];
     if (!selected) {
       userErrors.push(
         createUserError(
@@ -1235,22 +1081,6 @@ function mapApplicationUpdateOperations(
     }
   }
   for (const client of input.oauthClients ?? []) {
-    if (client.action === "CREATE" && client.create) {
-      operations.push({
-        type: "oauthClientCreate",
-        command: {
-          ...scope,
-          name: client.create.name,
-          clientType: enumLower(client.create.clientType),
-          environment: enumLower(client.create.environment),
-          redirectUris: client.create.redirectUris,
-          postLogoutRedirectUris: client.create.postLogoutRedirectUris ?? undefined,
-          skipConsent: client.create.skipConsent ?? undefined,
-          enableEndSession: client.create.enableEndSession ?? undefined,
-        },
-      });
-      continue;
-    }
     if (!client.clientId) {
       userErrors.push(
         createUserError("INVALID_INPUT", `${client.action} requires clientId`, [
@@ -1269,8 +1099,6 @@ function mapApplicationUpdateOperations(
           name: client.update.name ?? undefined,
           environment: enumLower(client.update.environment),
           redirectUris: client.update.redirectUris ?? undefined,
-          postLogoutRedirectUris: client.update.postLogoutRedirectUris ?? undefined,
-          enableEndSession: client.update.enableEndSession ?? undefined,
         },
       });
     } else if (client.action === "SET_ENABLED" && client.enabled != null) {
@@ -1278,15 +1106,8 @@ function mapApplicationUpdateOperations(
         type: "oauthClientEnabledSet",
         command: { ...base, enabled: client.enabled },
       });
-    } else if (client.action === "SET_SKIP_CONSENT" && client.skipConsent != null) {
-      operations.push({
-        type: "oauthClientSkipConsentSet",
-        command: { ...base, skipConsent: client.skipConsent },
-      });
     } else if (client.action === "ROTATE_SECRET") {
       operations.push({ type: "oauthClientSecretRotate", command: base });
-    } else if (client.action === "ARCHIVE") {
-      operations.push({ type: "oauthClientArchive", command: base });
     } else {
       userErrors.push(
         createUserError("INVALID_INPUT", `${client.action} requires its matching input`, [
@@ -1359,7 +1180,7 @@ function toGraphqlApplicationOperationType(
   if (type.startsWith("provider")) {
     return ApplicationOperationType.AuthenticationProvider;
   }
-  if (type.startsWith("oauthClient")) {
+  if (type === "webClientProvision" || type.startsWith("oauthClient")) {
     return ApplicationOperationType.OauthClient;
   }
   return ApplicationOperationType.User;

@@ -41,9 +41,3 @@ type FileUploadFromUrlItem {
   file: File
   userErrors: [GenericUserError!]!
 }
-type Subscription {
-  """
-  The current snapshot and subsequent changes; completes after COMPLETED.
-  """
-  fileUploadFromUrlJobActivity(id: ID!): FileUploadFromUrlJob
-}

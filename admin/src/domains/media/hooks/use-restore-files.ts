@@ -11,9 +11,7 @@ interface RestoreFilesResult {
 }
 
 interface FileRestoreManyResponse {
-  mediaMutation: {
-    fileUpdate: ApiFileUpdatePayload;
-  };
+  fileUpdate: ApiFileUpdatePayload;
 }
 
 export function useRestoreFiles() {
@@ -25,7 +23,7 @@ export function useRestoreFiles() {
     async (ids: string[]): Promise<RestoreFilesResult> => {
       const results = await Promise.all(ids.map((fileId) => mutate({ variables: { fileId } })));
       const payloads = results.flatMap((result) =>
-        result.data?.mediaMutation.fileUpdate ? [result.data.mediaMutation.fileUpdate] : [],
+        result.data?.fileUpdate ? [result.data.fileUpdate] : [],
       );
 
       return {

@@ -1,4 +1,5 @@
 import type {
+  Notifications,
   NotificationChannel,
   NotificationDefinitionKey,
   NotificationPurpose,
@@ -17,7 +18,7 @@ export interface NotificationSnapshotPayload {
 export type NotificationSourceEvent = DomainEvent<
   string,
   Record<string, unknown> & { notification: NotificationSnapshotPayload }
->;
+> & { context: { organizationId: string } };
 
 export interface IngestEventWorkflowInput {
   event: NotificationSourceEvent;
@@ -26,6 +27,7 @@ export interface IngestEventWorkflowInput {
 }
 
 export interface EnqueueWorkflowInput {
+  protectedContent?: Notifications.ProtectedNotificationContent;
   projectId: string;
   organizationId: string;
   key: NotificationDefinitionKey;
@@ -54,14 +56,12 @@ export interface MaterializationWorkflowResult {
 }
 
 export interface DeliveryWorkflowInput {
+  protectedContent?: Notifications.ProtectedNotificationContent;
   projectId: string;
   organizationId: string;
   deliveryId: string;
   locale?: string;
-  defaultLocale?: string;
   displayName?: string;
-  timezone?: string;
-  email?: string | null;
 }
 
 /** One retention pass per 15-minute bucket. */

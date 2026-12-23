@@ -1,54 +1,39 @@
 "use client";
-
 import { useMutation } from "@apollo/client/react";
-import { useCallback } from "react";
+import { useRef } from "react";
+import type { ApiMutationProposeOwnershipArgs, ApiOwnershipProposalPayload } from "@/graphql/types";
+import { useCommandKeys } from "@/hooks/use-command-keys";
 import { TRANSFER_OWNERSHIP_MUTATION } from "../graphql";
-import type { ApiOrganizationUpdatePayload, ApiGenericUserError } from "@/graphql/types";
 
-interface TransferOwnershipResult {
-  success: boolean;
-  userErrors: ApiGenericUserError[];
-}
-
-interface UseTransferOwnershipReturn {
-  transferOwnership: (
-    organizationId: string,
-    newOwnerId: string,
-  ) => Promise<TransferOwnershipResult>;
-  loading: boolean;
-  error: Error | null;
-}
-
-/**
- * Hook for transferring organization ownership to another admin.
- * Only the current owner can transfer ownership.
- * The new owner must already have admin role in the organization.
- */
-export function useTransferOwnership(): UseTransferOwnershipReturn {
+export function useTransferOwnership() {
   const [mutate, { loading, error }] = useMutation<
-    { organizationMutation: { organizationUpdate: ApiOrganizationUpdatePayload } },
-    { organizationId: string; input: { newOwnerId: string } }
+    { proposeOwnership: ApiOwnershipProposalPayload },
+    ApiMutationProposeOwnershipArgs
   >(TRANSFER_OWNERSHIP_MUTATION);
-
-  const transferOwnership = useCallback(
-    async (organizationId: string, newOwnerId: string): Promise<TransferOwnershipResult> => {
-      const result = await mutate({
-        variables: { organizationId, input: { newOwnerId } },
-      });
-      const payload = result.data?.organizationMutation.organizationUpdate;
-      const operation = payload?.operationResults[0];
-
-      return {
-        success: operation?.applied ?? false,
-        userErrors: [...(payload?.userErrors ?? []), ...(operation?.errors ?? [])],
-      };
-    },
-    [mutate],
-  );
-
+  const keyFor = useCommandKeys();
+  const pending = useRef(false);
   return {
-    transferOwnership,
     loading,
-    error: error ?? null,
+    error,
+    async transferOwnership(organizationId: string, recipientId: string) {
+      if (pending.current) {
+        return;
+      }
+      pending.current = true;
+      const key = keyFor({ organizationId, recipientId });
+      try {
+        const result = await mutate({
+          variables: { organizationId, recipientId, commandKey: key.commandKey },
+        });
+        const outcome = result.data?.proposeOwnership;
+        if (!outcome || (!outcome.proposalId && !outcome.userErrors.length)) {
+          throw Error("Missing proposal result");
+        }
+        key.settle();
+        return outcome;
+      } finally {
+        pending.current = false;
+      }
+    },
   };
 }

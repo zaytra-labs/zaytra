@@ -1,0 +1,21 @@
+query AppByCode($code: String!) {
+  apps(first: 1, where: { code: { _eq: $code } }) {
+    edges {
+      node {
+        code
+        installation {
+          id
+          status
+        }
+      }
+      cursor
+    }
+    pageInfo {
+      hasNextPage
+      hasPreviousPage
+      startCursor
+      endCursor
+    }
+    totalCount
+  }
+}

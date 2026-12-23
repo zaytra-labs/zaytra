@@ -1,27 +1,16 @@
 "use client";
 
 import { useState, type ReactNode } from "react";
-import { Button, Flex, Typography } from "antd";
-import { createStyles } from "antd-style";
 import { useIntl } from "react-intl";
 import { useConfirm, type ConfirmPreset } from "../confirm";
 import { Section } from "../section";
 import { useToast } from "../toast";
+import { Text, Button } from "../shadcn";
 
-const useStyles = createStyles(({ token }) => ({
-  row: {
-    minHeight: 72,
-    paddingBlock: token.paddingSM,
-    paddingInline: token.padding,
-    "&:not(:last-child)": {
-      borderBottom: `1px solid ${token.colorBorderSecondary}`,
-    },
-  },
-  copy: {
-    flex: 1,
-    minWidth: 0,
-  },
-}));
+const styles = {
+  row: "flex flex-wrap items-center justify-between gap-x-6 gap-y-3 py-4 first:pt-0 last:pb-0 not-last:border-b not-last:border-b-border",
+  copy: "flex min-w-60 flex-1 flex-col gap-0.5",
+};
 
 export interface DangerZoneRow {
   key: string;
@@ -29,6 +18,8 @@ export interface DangerZoneRow {
   description?: ReactNode;
   /** Label of the button on the right */
   actionLabel: ReactNode;
+  /** Icon before the button label */
+  icon?: ReactNode;
   /**
    * The action. Without `confirmDisabled` it is called only after confirmation and is started by the button
    * in the dialog; an exception stays in the dialog as an error. With `confirmDisabled` the exception
@@ -58,7 +49,6 @@ export interface DangerZoneProps {
 /** Block of irreversible actions: "description + button" rows, each confirmed via `useConfirm`. */
 export function DangerZone({ rows, title, className, testId = "danger-zone" }: DangerZoneProps) {
   const intl = useIntl();
-  const { styles } = useStyles();
   const confirm = useConfirm();
   const toast = useToast();
   // Key of the row with an open dialog or a running action: a repeated click is ignored.
@@ -100,31 +90,30 @@ export function DangerZone({ rows, title, className, testId = "danger-zone" }: D
 
   return (
     <Section
+      variant="card"
       tone="danger"
-      flush
       className={className}
       testId={testId}
       title={title ?? intl.formatMessage({ id: "admin.core.dangerZone.title" })}
     >
       {rows.map((row) => (
-        <Flex key={row.key} align="center" justify="space-between" gap={24} className={styles.row}>
-          <Flex vertical gap={2} className={styles.copy}>
-            <Typography.Text strong>{row.title}</Typography.Text>
-            {row.description ? (
-              <Typography.Text type="secondary">{row.description}</Typography.Text>
-            ) : null}
-          </Flex>
+        <div className={styles.row} key={row.key}>
+          <div className={styles.copy}>
+            <Text strong>{row.title}</Text>
+            {row.description ? <Text tone="secondary">{row.description}</Text> : null}
+          </div>
           <Button
-            danger
-            size="small"
+            variant="destructive"
+            type="button"
             loading={row.loading || busyKey === row.key}
             disabled={row.disabled || (busyKey !== undefined && busyKey !== row.key)}
             data-testid={row.testId}
             onClick={() => void run(row)}
           >
+            {row.loading || busyKey === row.key ? null : row.icon}
             {row.actionLabel}
           </Button>
-        </Flex>
+        </div>
       ))}
     </Section>
   );

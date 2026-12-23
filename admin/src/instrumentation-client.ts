@@ -3,6 +3,9 @@ import { getAdminRuntimeConfig } from "./runtime-config/client";
 import { ADMIN_RUNTIME_CONFIG_ELEMENT_ID } from "./runtime-config/types";
 
 function initialize() {
+  if (!document.getElementById(ADMIN_RUNTIME_CONFIG_ELEMENT_ID)) {
+    return;
+  }
   const config = getAdminRuntimeConfig();
   void initializeAdminSentry(config.sentry, "browser", config.graphql.endpoint);
 }

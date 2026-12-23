@@ -6,7 +6,7 @@ import type {
   AdminModalApi,
   AdminNavigationApi,
   AdminNotificationsApi,
-  AdminProjectContext,
+  AdminSurfaceContext,
   AdminSdk,
 } from "./contracts";
 
@@ -30,9 +30,33 @@ export function useAdminSdk(): AdminSdk {
   return sdk;
 }
 
-/** Organization, project and scopes in which the module is open. */
-export function useAdminContext(): AdminProjectContext {
+/** The verified surface on which the module is mounted. */
+export function useAdminContext(): AdminSurfaceContext {
   return useAdminSdk().context;
+}
+
+export function useProjectContext() {
+  const context = useAdminContext();
+  if (context.scope !== "project") {
+    throw Error("A project extension is required");
+  }
+  return context;
+}
+
+export function useOrganizationContext() {
+  const context = useAdminContext();
+  if (context.scope !== "organization") {
+    throw Error("A workspace slot is required");
+  }
+  return context;
+}
+
+export function useOperatorContext() {
+  const context = useAdminContext();
+  if (context.scope !== "operator") {
+    throw Error("An operator slot is required");
+  }
+  return context;
 }
 
 /** Scopes granted to the App installation, and a check for a single scope. */

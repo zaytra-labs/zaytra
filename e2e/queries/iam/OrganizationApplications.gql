@@ -1,0 +1,29 @@
+query OrganizationApplications(
+  $by: OrganizationLookupInput!
+  $id: ID!
+  $where: ApplicationWhereInput
+) {
+  organization(by: $by) {
+    id
+    selected: application(id: $id) {
+      id
+      name
+    }
+    applications(first: 10, where: $where, orderBy: [{ field: NAME, direction: asc }]) {
+      edges {
+        node {
+          id
+          name
+        }
+        cursor
+      }
+      pageInfo {
+        hasNextPage
+        hasPreviousPage
+        startCursor
+        endCursor
+      }
+      totalCount
+    }
+  }
+}

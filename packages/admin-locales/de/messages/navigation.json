@@ -10,11 +10,8 @@
   "admin.navigation.system.files": "Dateien",
   "admin.navigation.system.general": "Allgemein",
   "admin.navigation.system.notifications": "Benachrichtigungen",
-  "admin.navigation.system.roles": "Rollen",
   "admin.navigation.system.settings": "Einstellungen",
   "admin.navigation.system.system": "System",
-  "admin.navigation.system.users": "Benutzer",
   "admin.navigation.workspace.organization.organization": "Organisation",
-  "admin.navigation.workspace.organizations.organizations": "Organisationen",
-  "admin.navigation.system.workflowControl": "Workflow-Steuerung"
+  "admin.navigation.workspace.organizations.organizations": "Organisationen"
 }

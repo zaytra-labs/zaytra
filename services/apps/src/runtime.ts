@@ -1,4 +1,4 @@
-import type { ServiceDeclaration } from "@zaytra/service-config";
+import type { PlatformServiceDeclaration as ServiceDeclaration } from "@zaytra/service-config/platform";
 import { runtimeDeclaration as platformDeclaration } from "./runtime-declaration.js";
 import { appWorkflowDeclarations, discoverApps } from "./runtime/app-discovery.js";
 

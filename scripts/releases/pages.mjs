@@ -1,7 +1,7 @@
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import MarkdownIt from "markdown-it";
-import { cli, platform, renderNotes, packageLink } from "./notes.mjs";
+import { auth, cli, platform, renderNotes, packageLink } from "./notes.mjs";
 
 const md = new MarkdownIt({ html: false });
 md.disable("image");
@@ -31,10 +31,11 @@ export function writePages(out, releases) {
   const filters = [
     [platform, "platform", "Platform"],
     [cli, "cli", "CLI"],
+    [auth, "auth", "Auth"],
   ];
   const byPackage = new Map(filters.map(([name]) => [name, []]));
   const navigation =
-    '<nav aria-label="Filter by package"><a href="/changelog/">All releases</a><a href="/changelog/platform/">Platform</a><a href="/changelog/cli/">CLI</a></nav>';
+    '<nav aria-label="Filter by package"><a href="/changelog/">All releases</a><a href="/changelog/platform/">Platform</a><a href="/changelog/cli/">CLI</a><a href="/changelog/auth/">Auth</a></nav>';
   for (const r of releases) {
     const url = "/changelog/" + r.id + "/";
     const dir = join(root, r.id);

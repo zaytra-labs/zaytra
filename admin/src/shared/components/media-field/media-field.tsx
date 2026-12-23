@@ -1,102 +1,34 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { Button, Flex, Spin, Typography, Upload } from "antd";
-import { createStyles } from "antd-style";
 import {
   LuImage as ImageOutlined,
   LuLoaderCircle as LoadingOutlined,
   LuTrash2 as DeleteOutlined,
-  LuUpload as UploadOutlined,
+  LuCloudUpload as UploadOutlined,
 } from "react-icons/lu";
 import { useIntl } from "react-intl";
 import { ImageCropModal } from "@/ui-kit/image-crop";
-import { useToast } from "zaytra/admin";
+import { useToast, Button, Text, cn } from "zaytra/admin";
 
-const useStyles = createStyles(({ token }) => ({
-  avatarRow: {
-    display: "flex",
-    alignItems: "center",
-    gap: token.marginLG,
-  },
-  avatarFrame: {
-    width: 80,
-    height: 80,
-    flex: "0 0 80px",
-    overflow: "hidden",
-    border: `1px solid ${token.colorBorder}`,
-    background: token.colorPrimaryBg,
-    color: token.colorPrimary,
-    fontSize: 28,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-  },
-  circle: {
-    borderRadius: "50%",
-  },
-  rounded: {
-    borderRadius: token.borderRadiusLG,
-  },
-  image: {
-    width: "100%",
-    height: "100%",
-    objectFit: "cover",
-    display: "block",
-  },
-  hint: {
-    color: token.colorTextSecondary,
-    fontSize: token.fontSizeSM,
-  },
-  bannerPreview: {
-    position: "relative",
-    borderRadius: token.borderRadius,
-    overflow: "hidden",
-  },
-  bannerImage: {
-    width: "100%",
-    height: 120,
-    objectFit: "cover",
-    display: "block",
-  },
-  bannerRemove: {
-    position: "absolute",
-    top: token.marginXS,
-    right: token.marginXS,
-  },
-  dropArea: {
-    padding: `${token.paddingLG}px ${token.padding}px`,
-    border: `1px dashed ${token.colorBorder}`,
-    borderRadius: token.borderRadiusLG,
-    cursor: "pointer",
-    textAlign: "center",
-    transition: `all ${token.motionDurationMid} ease`,
-    "&:hover": {
-      borderColor: token.colorPrimary,
-      background: token.colorPrimaryBg,
-    },
-  },
-  dropAreaError: {
-    borderColor: token.colorError,
-  },
-  dropAreaDisabled: {
-    cursor: "not-allowed",
-    opacity: 0.6,
-  },
-  dropIcon: {
-    fontSize: 32,
-    color: token.colorTextSecondary,
-    marginBottom: token.marginXS,
-  },
-  bannerLoading: {
-    height: 120,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    border: `1px solid ${token.colorBorder}`,
-    borderRadius: token.borderRadius,
-  },
-}));
+const styles = {
+  avatarRow: "flex items-center gap-4",
+  avatarFrame:
+    "size-16 flex-none overflow-hidden border border-border bg-muted text-muted-foreground text-2xl flex items-center justify-center",
+  circle: "rounded-full",
+  rounded: "rounded-lg",
+  image: "w-full h-full object-cover block",
+  hint: "text-muted-foreground text-xs",
+  bannerPreview: "relative rounded-md overflow-hidden",
+  bannerImage: "w-full h-30 object-cover block",
+  bannerRemove: "absolute top-2 right-2",
+  dropArea:
+    "py-6 px-4 border border-dashed border-input rounded-lg cursor-pointer text-center transition-all duration-200 hover:border-primary hover:bg-primary/5",
+  dropAreaError: "border-destructive",
+  dropAreaDisabled: "cursor-not-allowed opacity-60",
+  dropIcon: "text-[32px] text-muted-foreground mb-2",
+  bannerLoading: "h-30 flex items-center justify-center border border-input rounded-md",
+};
 
 /** Minimal value shape: fits `ApiFile` and `{ id, url }` from the avatar mutation */
 export interface IMediaFieldValue {
@@ -108,7 +40,7 @@ interface IMediaFieldBaseProps<TValue extends IMediaFieldValue> {
   value: TValue | null;
   onChange: (value: TValue | null) => void;
   /**
-   * `avatar`: 80px preview and buttons next to it (avatar, logo);
+   * `avatar`: 64px preview and buttons next to it (avatar, logo);
    * `banner`: full-width upload area and 120px preview (OG image).
    */
   variant?: "avatar" | "banner";
@@ -136,6 +68,48 @@ interface IMediaFieldBaseProps<TValue extends IMediaFieldValue> {
    * (in avatar mode a `<id>-upload-button` button is used instead of the area).
    */
   testId?: string;
+}
+
+/** Opens the file dialog on a click on its children; the chosen file goes to `onSelect`. */
+function FileSelect({
+  accept,
+  disabled,
+  onSelect,
+  children,
+}: {
+  accept: string;
+  disabled?: boolean;
+  onSelect: (file: File) => void;
+  children: ReactNode;
+}) {
+  const inputRef = useRef<HTMLInputElement>(null);
+  return (
+    <div
+      className="contents"
+      onClick={() => {
+        if (!disabled) {
+          inputRef.current?.click();
+        }
+      }}
+    >
+      {children}
+      <input
+        ref={inputRef}
+        type="file"
+        hidden
+        accept={accept}
+        disabled={disabled}
+        onClick={(event) => event.stopPropagation()}
+        onChange={(event) => {
+          const file = event.target.files?.[0];
+          event.target.value = "";
+          if (file) {
+            onSelect(file);
+          }
+        }}
+      />
+    </div>
+  );
 }
 
 interface IMediaFieldUploadProps<TValue extends IMediaFieldValue> {
@@ -200,7 +174,6 @@ export function MediaField<TValue extends IMediaFieldValue = IMediaFieldValue>(
   } = props;
   const intl = useIntl();
   const toast = useToast();
-  const { styles, cx } = useStyles();
   const [uploading, setUploading] = useState(false);
   const [cropSrc, setCropSrc] = useState<string | null>(null);
   const pendingNameRef = useRef("image");
@@ -285,14 +258,13 @@ export function MediaField<TValue extends IMediaFieldValue = IMediaFieldValue>(
     onPick ? (
       trigger
     ) : (
-      <Upload
+      <FileSelect
         accept={props.accept ?? DEFAULT_ACCEPT}
-        showUploadList={false}
-        beforeUpload={handleBeforeUpload}
+        onSelect={handleBeforeUpload}
         disabled={busy}
       >
         {trigger}
-      </Upload>
+      </FileSelect>
     );
 
   const cropModal =
@@ -318,7 +290,7 @@ export function MediaField<TValue extends IMediaFieldValue = IMediaFieldValue>(
           className={styles.bannerLoading}
           data-testid={testId ? `${testId}-uploading` : undefined}
         >
-          <Spin indicator={<LoadingOutlined />} />
+          <LoadingOutlined className="size-5 animate-spin text-muted-foreground" />
         </div>
       );
     }
@@ -331,16 +303,17 @@ export function MediaField<TValue extends IMediaFieldValue = IMediaFieldValue>(
           <img src={value.url} alt={alt} className={styles.bannerImage} />
           {clearable ? (
             <Button
-              type="primary"
-              danger
-              size="small"
-              icon={<DeleteOutlined />}
-              aria-label={removeLabel}
+              variant="destructive"
+              size="icon-sm"
+              type="button"
               className={styles.bannerRemove}
+              aria-label={removeLabel}
               disabled={disabled}
               onClick={() => onChange(null)}
               data-testid={testId ? `${testId}-remove-button` : undefined}
-            />
+            >
+              <DeleteOutlined />
+            </Button>
           ) : null}
         </div>
       );
@@ -349,7 +322,7 @@ export function MediaField<TValue extends IMediaFieldValue = IMediaFieldValue>(
       <>
         {withTrigger(
           <div
-            className={cx(
+            className={cn(
               styles.dropArea,
               status === "error" && styles.dropAreaError,
               disabled && styles.dropAreaDisabled,
@@ -370,13 +343,13 @@ export function MediaField<TValue extends IMediaFieldValue = IMediaFieldValue>(
             aria-disabled={disabled}
             data-testid={testId ? `${testId}-upload-area` : undefined}
           >
-            <Flex align="center" justify="center" vertical>
+            <div className="flex flex-col items-center justify-center">
               <UploadOutlined className={styles.dropIcon} />
-              <Typography.Text strong type="secondary">
+              <Text tone="secondary" strong>
                 {uploadLabel}
-              </Typography.Text>
-              {hint ? <Typography.Text type="secondary">{hint}</Typography.Text> : null}
-            </Flex>
+              </Text>
+              {hint ? <Text tone="secondary">{hint}</Text> : null}
+            </div>
           </div>,
         )}
         {cropModal}
@@ -384,13 +357,13 @@ export function MediaField<TValue extends IMediaFieldValue = IMediaFieldValue>(
     );
   }
 
-  const frameClass = cx(styles.avatarFrame, shape === "circle" ? styles.circle : styles.rounded);
+  const frameClass = cn(styles.avatarFrame, shape === "circle" ? styles.circle : styles.rounded);
 
   return (
     <div className={styles.avatarRow}>
       <div className={frameClass}>
         {uploading ? (
-          <Spin indicator={<LoadingOutlined />} />
+          <LoadingOutlined className="size-5 animate-spin text-muted-foreground" />
         ) : value ? (
           <img
             src={value.url}
@@ -402,16 +375,18 @@ export function MediaField<TValue extends IMediaFieldValue = IMediaFieldValue>(
           (placeholderIcon ?? <ImageOutlined />)
         )}
       </div>
-      <Flex vertical gap={8}>
-        <Flex gap={8}>
+      <div className="flex flex-col gap-2">
+        <div className="flex gap-2">
           {withTrigger(
             <Button
-              icon={<UploadOutlined />}
-              size="small"
+              variant="outline"
+              size="sm"
+              type="button"
               disabled={busy}
               onClick={onPick ? handlePick : undefined}
               data-testid={testId ? `${testId}-upload-button` : undefined}
             >
+              <UploadOutlined />
               {value
                 ? (changeLabel ?? intl.formatMessage({ id: "admin.core.mediaField.change" }))
                 : uploadLabel}
@@ -419,19 +394,20 @@ export function MediaField<TValue extends IMediaFieldValue = IMediaFieldValue>(
           )}
           {value && clearable ? (
             <Button
-              size="small"
-              danger
-              icon={<DeleteOutlined />}
+              variant="ghost"
+              size="sm"
+              type="button"
               disabled={busy}
               onClick={() => onChange(null)}
               data-testid={testId ? `${testId}-remove-button` : undefined}
             >
+              <DeleteOutlined />
               {removeLabel}
             </Button>
           ) : null}
-        </Flex>
-        {hint ? <Typography.Text className={styles.hint}>{hint}</Typography.Text> : null}
-      </Flex>
+        </div>
+        {hint ? <Text className={styles.hint}>{hint}</Text> : null}
+      </div>
       {cropModal}
     </div>
   );

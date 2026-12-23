@@ -1,10 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Descriptions, Flex, Typography } from "antd";
-import { createStyles } from "antd-style";
 import { CopyableChip } from "@/ui-kit/copyable-chip";
-import { Section } from "zaytra/admin";
+import { Section, Text, cn } from "zaytra/admin";
 
 export interface ITechnicalMetadataItem {
   key: string;
@@ -29,23 +27,14 @@ export interface ITechnicalMetadataProps {
   sections: ITechnicalMetadataSection[];
 }
 
-const useStyles = createStyles(({ token }) => ({
-  json: {
-    marginTop: token.margin,
-  },
-  pre: {
-    margin: 0,
-    maxHeight: 320,
-    overflow: "auto",
-    padding: token.paddingXS,
-    borderRadius: token.borderRadius,
-    background: token.colorFillQuaternary,
-    fontFamily: token.fontFamilyCode,
-    fontSize: token.fontSizeSM,
-    whiteSpace: "pre-wrap",
-    wordBreak: "break-word",
-  },
-}));
+const styles = {
+  list: "m-0 flex flex-col gap-4",
+  row: "flex items-baseline text-sm leading-[1.5715]",
+  label: "shrink-0 text-muted-foreground after:ms-0.5 after:me-2 after:content-[':']",
+  value: "m-0 min-w-0 flex-1 wrap-break-word",
+  json: "mt-4",
+  pre: "m-0 max-h-80 overflow-auto p-2 rounded-md bg-muted/60 font-mono text-xs whitespace-pre-wrap wrap-break-word",
+};
 
 function hasJson(value: unknown) {
   return Boolean(value && typeof value === "object" && Object.keys(value as object).length);
@@ -77,7 +66,6 @@ function stringifyJson(value: unknown) {
  * A single look for all "Technical metadata" modals.
  */
 export function TechnicalMetadata({ sections }: ITechnicalMetadataProps) {
-  const { styles } = useStyles();
   return (
     <>
       {sections.map((section) => (
@@ -86,27 +74,29 @@ export function TechnicalMetadata({ sections }: ITechnicalMetadataProps) {
           title={section.title}
           testId={`technical-metadata-${section.key}`}
         >
-          <Descriptions
-            column={1}
-            items={section.items.map((item) => ({
-              key: item.key,
-              label: item.label,
-              children: item.id ? (
-                <CopyableChip value={item.id} mono />
-              ) : item.value !== undefined && item.value !== null ? (
-                item.value
-              ) : (
-                <Typography.Text type="secondary">{item.empty ?? "—"}</Typography.Text>
-              ),
-            }))}
-          />
+          <dl className={styles.list}>
+            {section.items.map((item) => (
+              <div key={item.key} className={styles.row}>
+                <dt className={styles.label}>{item.label}</dt>
+                <dd className={styles.value}>
+                  {item.id ? (
+                    <CopyableChip value={item.id} mono />
+                  ) : item.value !== undefined && item.value !== null ? (
+                    item.value
+                  ) : (
+                    <Text tone="secondary">{item.empty ?? "—"}</Text>
+                  )}
+                </dd>
+              </div>
+            ))}
+          </dl>
           {section.json && hasJson(section.json.value) ? (
-            <Flex vertical gap={8} className={styles.json}>
-              <Typography.Text strong>{section.json.label}</Typography.Text>
+            <div className={cn("flex flex-col gap-2", styles.json)}>
+              <Text strong>{section.json.label}</Text>
               <pre className={styles.pre} tabIndex={0}>
                 {stringifyJson(section.json.value)}
               </pre>
-            </Flex>
+            </div>
           ) : null}
         </Section>
       ))}

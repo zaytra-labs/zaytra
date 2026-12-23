@@ -21,11 +21,15 @@ export async function writeRelease(output: string, files: Record<string, string>
       await mkdir(dirname(join(temp, name)), { recursive: true });
       await writeFile(join(temp, name), content, { mode: 0o600 });
     }
-    if (existsSync(out)) await rename(out, old);
+    if (existsSync(out)) {
+      await rename(out, old);
+    }
     await rename(temp, out);
   } catch (error) {
     await rm(temp, { recursive: true, force: true });
-    if (existsSync(old) && !existsSync(out)) await rename(old, out);
+    if (existsSync(old) && !existsSync(out)) {
+      await rename(old, out);
+    }
     throw error;
   }
   await rm(old, { recursive: true, force: true });

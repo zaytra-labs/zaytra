@@ -1,11 +1,15 @@
 "use client";
 
-import { useState, useRef, type ReactNode } from "react";
-import { Dropdown, Typography } from "antd";
-import type { MenuProps } from "antd";
+import { useState, type ReactNode } from "react";
 import { LuChevronLeft as LeftOutlined, LuChevronRight as RightOutlined } from "react-icons/lu";
 
-import { useStyles } from "./navigable-dropdown.styles";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "zaytra/admin";
 
 // ============================================================================
 // Types
@@ -34,97 +38,83 @@ interface INavigableDropdownProps {
 // Component
 // ============================================================================
 
+/** Two-level menu: an item with children opens its list in place, with a back row on top. */
 export const NavigableDropdown = ({ levels, children, testId }: INavigableDropdownProps) => {
-  const { styles } = useStyles();
   const [open, setOpen] = useState(false);
   const [activeParent, setActiveParent] = useState<string | null>(null);
-  const navigatingRef = useRef(false);
 
   const activeLevel = levels.find((l) => l.key === activeParent);
-
-  const handleMenuClick: MenuProps["onClick"] = (info) => {
-    const level = levels.find((l) => l.key === info.key);
-    if (level?.children?.length) {
-      // Has children — navigate to sublevel
-      navigatingRef.current = true;
-      setActiveParent(info.key);
-    } else if (level?.onClick) {
-      // Leaf item — fire and close
-      level.onClick();
-      setOpen(false);
-    }
-  };
-
-  const topLevelItems: MenuProps["items"] = levels.map((level) => {
-    const hasChildren = level.children && level.children.length > 0;
-    return {
-      key: level.key,
-      icon: level.icon,
-      "data-testid": testId ? `${testId}-option-${level.key}` : undefined,
-      label: (
-        <span style={{ display: "flex", alignItems: "center", justifyContent: "space-between" }}>
-          <span>{level.label}</span>
-          {hasChildren && (
-            <Typography.Text disabled style={{ fontSize: 10, lineHeight: 1 }}>
-              <RightOutlined />
-            </Typography.Text>
-          )}
-        </span>
-      ),
-    };
-  });
+  const showChildren = Boolean(activeLevel?.children?.length);
 
   return (
-    <Dropdown
-      menu={{ items: activeParent ? [] : topLevelItems, onClick: handleMenuClick }}
-      trigger={["click"]}
+    <DropdownMenu
       open={open}
-      onOpenChange={(v) => {
-        if (navigatingRef.current) {
-          navigatingRef.current = false;
-          return;
-        }
-        setOpen(v);
-        if (!v) {
+      onOpenChange={(next) => {
+        setOpen(next);
+        if (!next) {
           setActiveParent(null);
         }
       }}
-      popupRender={(menu) =>
-        activeParent && activeLevel && activeLevel.children?.length ? (
-          <div className={styles.panel} data-testid={testId ? `${testId}-children` : undefined}>
-            <div
-              className={styles.back}
-              onClick={() => {
-                navigatingRef.current = true;
+    >
+      <DropdownMenuTrigger asChild>{children}</DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        className="min-w-35"
+        data-testid={showChildren && testId ? `${testId}-children` : undefined}
+      >
+        {showChildren && activeLevel ? (
+          <>
+            <DropdownMenuItem
+              className="font-medium"
+              onSelect={(event) => {
+                event.preventDefault();
                 setActiveParent(null);
               }}
             >
-              <LeftOutlined style={{ fontSize: 10 }} />
+              <LeftOutlined className="size-3" />
               <span>{activeLevel.label}</span>
-            </div>
-            <div className={styles.list}>
+            </DropdownMenuItem>
+            <DropdownMenuSeparator />
+            <div className="max-h-60 overflow-y-auto">
               {(activeLevel.children ?? []).map((child) => (
-                <div
+                <DropdownMenuItem
                   key={child.key}
-                  className={styles.listItem}
+                  className="truncate"
                   data-testid={testId ? `${testId}-child-${child.key}` : undefined}
-                  onClick={() => {
+                  onSelect={() => {
                     child.onClick();
-                    setOpen(false);
                     setActiveParent(null);
                   }}
                 >
                   {child.label}
-                </div>
+                </DropdownMenuItem>
               ))}
             </div>
-          </div>
+          </>
         ) : (
-          menu
-        )
-      }
-    >
-      {children}
-    </Dropdown>
+          levels.map((level) => {
+            const hasChildren = Boolean(level.children?.length);
+            return (
+              <DropdownMenuItem
+                key={level.key}
+                data-testid={testId ? `${testId}-option-${level.key}` : undefined}
+                onSelect={(event) => {
+                  if (hasChildren) {
+                    event.preventDefault();
+                    setActiveParent(level.key);
+                  } else {
+                    level.onClick?.();
+                  }
+                }}
+              >
+                {level.icon}
+                <span className="flex-1">{level.label}</span>
+                {hasChildren ? <RightOutlined className="size-3 opacity-50" /> : null}
+              </DropdownMenuItem>
+            );
+          })
+        )}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 };

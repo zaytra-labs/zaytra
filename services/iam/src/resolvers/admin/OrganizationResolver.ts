@@ -1,3 +1,10 @@
+import { requireAdminContext, canReadApplications } from "./adminReadContext.js";
+import { organizationGlobalId } from "./organizationGlobalId.js";
+import type { OrganizationApplicationArgs } from "../../api/graphql-admin/generated/types.js";
+import { z } from "zod";
+import { membershipRead } from "../../services/membershipRead.js";
+import { GraphQLError } from "graphql";
+import { rosterPage, type RosterArgs } from "../../repositories/organization/roster.js";
 import { PreloadNotFoundError, SubgraphReference } from "@zaytra/graphql-resolver";
 import {
   decodeGlobalIdByType,
@@ -5,7 +12,6 @@ import {
   GlobalIdEntity,
 } from "@zaytra/graphql-global-id";
 import type { Organization } from "../../repositories/models/authorization.js";
-import { ORG_DOMAIN } from "../../casbin/CasbinService.js";
 import { IAMType } from "./IAMType.js";
 import { mapApplicationConnectionInput } from "./ApplicationConnectionResolver.js";
 
@@ -17,7 +23,7 @@ import { mapApplicationConnectionInput } from "./ApplicationConnectionResolver.j
 )
 export class OrganizationResolver extends IAMType<string, Organization> {
   async $preload() {
-    const org = await this.$ctx.kernel.repository.organization.findById(this.$props);
+    const org = await this.$ctx.loaders.organization.load(this.$props);
     if (!org) {
       throw new PreloadNotFoundError(`Organization not found: ${this.$props}`);
     }
@@ -28,14 +34,58 @@ export class OrganizationResolver extends IAMType<string, Organization> {
     return encodeGlobalIdByType(this.$props, GlobalIdEntity.Organization);
   }
 
+  async members(args: RosterArgs = {}) {
+    const {
+      adminContext: ctx,
+      kernel: { repository },
+    } = this.$ctx;
+    const denied = () =>
+      new GraphQLError("Membership unavailable", { extensions: { code: "FORBIDDEN" } });
+    if (!ctx?.user.id || ctx.organizationId !== this.$props) {
+      throw denied();
+    }
+    const input = rosterPage(this.$props, args);
+    const page = await membershipRead(repository, this.$props, ctx.user.id, [], async (access) => {
+      if (!access.canReadMembers) {
+        throw denied();
+      }
+      return repository.membership.roster(input);
+    });
+    if (!page) {
+      throw denied();
+    }
+    return this.resolvers.organizationMemberConnection(page);
+  }
+
   membership() {
     return this.resolvers.membership({
-      domain: ORG_DOMAIN,
+      domain: "org",
       organizationId: this.$props,
     });
   }
 
+  application({ id }: OrganizationApplicationArgs) {
+    const claims = requireAdminContext(this.$ctx, true);
+    let applicationId: string;
+    try {
+      applicationId = z.uuid().parse(organizationGlobalId(id, GlobalIdEntity.Application));
+    } catch {
+      throw new GraphQLError("Invalid application ID", { extensions: { code: "INVALID_ID" } });
+    }
+    if (!canReadApplications(claims, this.$props)) {
+      return null;
+    }
+    return this.resolvers.application({
+      id: applicationId,
+      organizationId: this.$props,
+      applicationsReadAuthorized: true,
+    });
+  }
+
   applications(args: Parameters<typeof mapApplicationConnectionInput>[1]) {
+    if (!canReadApplications(requireAdminContext(this.$ctx, true), this.$props)) {
+      throw new GraphQLError("Applications unavailable", { extensions: { code: "FORBIDDEN" } });
+    }
     return this.resolvers.applicationConnection(mapApplicationConnectionInput(this.$props, args));
   }
 

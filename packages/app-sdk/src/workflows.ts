@@ -10,14 +10,20 @@ export function registerAppWorkflows(
   manifest: Pick<AppManifest, "workflows">,
   workflows: Readonly<Record<string, AppWorkflow>>,
 ): void {
-  for (const name of Object.keys(workflows))
-    if (!Object.hasOwn(manifest.workflows, name))
+  for (const name of Object.keys(workflows)) {
+    if (!Object.hasOwn(manifest.workflows, name)) {
       throw new TypeError("APP_WORKFLOW_DECLARATION_REQUIRED");
+    }
+  }
   for (const name of Object.keys(manifest.workflows)) {
-    if (!workflows[name]) throw new TypeError("APP_WORKFLOW_HANDLER_REQUIRED");
+    if (!workflows[name]) {
+      throw new TypeError("APP_WORKFLOW_HANDLER_REQUIRED");
+    }
     broker.registerWorkflow(name, workflows[name]!);
   }
-  for (const [name, declaration] of Object.entries(manifest.workflows))
-    if (declaration.intervalMs !== undefined)
+  for (const [name, declaration] of Object.entries(manifest.workflows)) {
+    if (declaration.intervalMs !== undefined) {
       broker.registerSchedule(name, { workflow: name, intervalMs: declaration.intervalMs });
+    }
+  }
 }

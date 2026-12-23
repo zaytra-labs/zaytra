@@ -105,8 +105,9 @@ export class SmtpConnectionRepository {
     };
     const input: SmtpConnectionRelayInput = {
       ...paginationArgs,
+      select: ["id"],
       where: mergedWhere,
-      orderBy: orderBy ?? [{ field: "createdAt", direction: "asc" }],
+      orderBy: orderBy?.length ? orderBy : [{ field: "createdAt", direction: "asc" }],
     };
     const [result, totalCount] = await Promise.all([
       smtpConnectionRelayQuery.execute(this.connection, input),

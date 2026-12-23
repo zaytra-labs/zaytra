@@ -90,8 +90,19 @@ describe("Policy RBAC contract", () => {
       "run",
       { organizationId: "org-id" },
       {
+        callerService: "reports",
+        scope: { kind: "organization", instanceId: "test", organizationId: "org-id" },
         authorization: {
-          kind: "admin",
+          kind: "tenant",
+          mode: "TENANT",
+          sessionId: "session",
+          admittedAt: 1000,
+          grant: {
+            id: "018f8f6d-7980-7000-9000-000000000001",
+            scopes: ["openid"],
+            expiresAt: 60000,
+            expirySource: "grant",
+          },
           subject: "platform-user",
           organizationId: "org-id",
         },

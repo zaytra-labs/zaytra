@@ -99,9 +99,13 @@ export function assertMetricContract(name: string, labelNames: readonly string[]
   ) {
     throw new Error(`Metric ${name} does not match its registered label schema`);
   }
-  if (!name.startsWith("zaytra_")) throw new Error(`Metric ${name} must use the zaytra_ prefix`);
+  if (!name.startsWith("zaytra_")) {
+    throw new Error(`Metric ${name} must use the zaytra_ prefix`);
+  }
   for (const label of labelNames) {
-    if (name === "zaytra_runtime_info" && (label === "version" || label === "commit")) continue;
+    if (name === "zaytra_runtime_info" && (label === "version" || label === "commit")) {
+      continue;
+    }
     if (FORBIDDEN_METRIC_LABELS.has(label)) {
       throw new Error(`Metric ${name} uses forbidden application label ${label}`);
     }

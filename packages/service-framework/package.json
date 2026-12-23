@@ -28,7 +28,6 @@
     "@zaytra/graphql-admin-foundation": "*",
     "@zaytra/graphql-global-id": "*",
     "@zaytra/graphql-resolver": "*",
-    "@zaytra/graphql-subscription-transport": "*",
     "@zaytra/rbac": "*",
     "@zaytra/request-context": "*",
     "@zaytra/service-config": "*",

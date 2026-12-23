@@ -1,26 +1,12 @@
 "use client";
 
-import { Typography } from "antd";
-import { createStyles } from "antd-style";
 import { DataLayout } from "@/layouts/data";
 import type { AdminPageLayoutProps } from "zaytra/admin";
 
-const useStyles = createStyles(({ token }) => ({
-  content: {
-    display: "flex",
-    flexDirection: "column",
-    gap: token.padding,
-    paddingBottom: token.padding,
-  },
-  description: {
-    display: "block",
-  },
-  title: {
-    alignItems: "center",
-    display: "inline-flex",
-    gap: token.paddingSM,
-  },
-}));
+const styles = {
+  content: "flex flex-col gap-6",
+  title: "items-center inline-flex gap-3",
+};
 
 export function ExtensionPageLayout({
   title,
@@ -29,16 +15,17 @@ export function ExtensionPageLayout({
   actions,
   onBack,
   onCreate,
+  fullWidth,
   children,
 }: AdminPageLayoutProps) {
-  const { styles } = useStyles();
-
   return (
     <DataLayout
       extra={actions}
       name="admin-app"
       onBack={onBack}
       onCreate={onCreate}
+      fullWidth={fullWidth}
+      description={description}
       title={
         <span className={styles.title}>
           {icon}
@@ -46,14 +33,7 @@ export function ExtensionPageLayout({
         </span>
       }
     >
-      <div className={styles.content}>
-        {description ? (
-          <Typography.Text className={styles.description} type="secondary">
-            {description}
-          </Typography.Text>
-        ) : null}
-        {children}
-      </div>
+      <div className={styles.content}>{children}</div>
     </DataLayout>
   );
 }

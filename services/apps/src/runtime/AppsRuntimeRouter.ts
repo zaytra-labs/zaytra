@@ -162,19 +162,26 @@ export class AppsRuntimeRouter {
 
   runPreparedWorkflow<TResult = unknown>(
     prepared: PreparedAppWorkflowInvocation,
+    parent?: import("@zaytra/service-runtime").WorkflowExecutionContext,
   ): Promise<TResult> {
     const options = prepared.options as BrokerWorkflowStartOptions | undefined;
-    const scopedOptions = options?.adminContext
-      ? options
-      : {
-          ...options,
-          workflowContext: {
-            service: {
-              organizationId: prepared.invocation.context.organizationId,
-              projectId: prepared.invocation.context.projectId,
-            },
+    let scopedOptions: BrokerWorkflowStartOptions;
+    if (parent) {
+      scopedOptions = { ...options, workflowContext: parent };
+    } else if (options?.adminContext) {
+      scopedOptions = options;
+    } else {
+      scopedOptions = {
+        ...options,
+        workflowContext: {
+          scope: {
+            kind: "organization",
+            organizationId: prepared.invocation.context.organizationId,
+            projectId: prepared.invocation.context.projectId,
           },
-        };
+        },
+      };
+    }
     return this.broker.runWorkflow<TResult, AppWorkflowInvocation<unknown>>(
       prepared.workflowName,
       prepared.invocation,

@@ -1,5 +1,9 @@
-import type { TransactionManager } from "@zaytra/service-runtime";
-import { ReadOnly, Transactional } from "@zaytra/service-runtime";
+import { InvalidationScope, iamTags } from "@zaytra/cache";
+import type { AuthRealm } from "../auth/AuthScope.js";
+import { platformBinding } from "../auth/platformBootstrap.js";
+import { applicationRealmId, owningApplication } from "./models/auth.js";
+import { readyOrganization } from "./organization/organizationReadiness.js";
+import { ReadOnly, Transactional, type TransactionManager } from "@zaytra/service-runtime";
 import {
   createQuery,
   createRelayQuery,
@@ -26,7 +30,9 @@ import {
   APPLICATION_OAUTH_GRANT_TYPES,
   APPLICATION_OAUTH_PROTOCOL_POLICY_VERSION,
   APPLICATION_OAUTH_RESPONSE_TYPES,
-  APPLICATION_OAUTH_SCOPES,
+  ACCOUNT_SCOPES,
+  LOGIN_SCOPES,
+  oauthScopes,
   createApplicationOAuthClientPolicyMetadata,
   hasExactStringValues,
   readApplicationOAuthClientPolicyMetadata,
@@ -35,38 +41,40 @@ import { BaseRepository } from "./BaseRepository.js";
 import {
   application,
   applicationAuthConfiguration,
+  applicationOauthClientResource as binding,
+  applicationOauthResource as resource,
+  authRealm,
+  authConfiguration,
   applicationOauthClient,
+  oauthGrant,
   organization,
 } from "./models/index.js";
 
 export interface ActiveApplicationOAuthClientPolicy {
+  revision: number;
   clientId: string;
-  applicationId: string;
+  realmId: string;
+  scopes: readonly string[];
   resource: string;
-  tokenEndpointAuthMethod: "none" | "client_secret_basic" | "client_secret_post";
+  tokenEndpointAuthMethod: "client_secret_basic";
   public: boolean;
 }
 
-export interface ActiveApplicationOAuthHostedUiClient extends ActiveApplicationOAuthClientPolicy {
-  name: string | null;
-  icon: string | null;
+export interface ActiveApplicationAuthorizationClient {
   redirectUris: readonly string[];
-  postLogoutRedirectUris: readonly string[];
-  enableEndSession: boolean;
   scopes: readonly string[];
 }
 
 /**
  * Client authentication material for IAM-side checks that run before (or in
- * place of) Better Auth: headless API calls and token-endpoint rate limiting.
+ * place of) Better Auth on headless, token, introspection and revocation requests.
  * Only hashes are returned; plaintext secrets are never stored.
  */
 export interface ApplicationOAuthClientCredentials extends ActiveApplicationOAuthClientPolicy {
   clientSecretHash: string | null;
   previousClientSecretHash: string | null;
-  previousClientSecretExpiresAt: Date | null;
+  previousSecretActive: boolean;
   skipConsent: boolean;
-  headlessEnabled: boolean;
 }
 
 export interface ApplicationOAuthClientManagementScope {
@@ -76,7 +84,7 @@ export interface ApplicationOAuthClientManagementScope {
   realmEnabled: boolean;
 }
 
-export type ManagedApplicationOAuthClientType = "public" | "confidential";
+export type ManagedApplicationOAuthClientType = "confidential";
 export type ManagedApplicationOAuthClientEnvironment = "development" | "production";
 
 /** Secret-free representation used by the administrative domain service. */
@@ -88,16 +96,13 @@ export interface ManagedApplicationOAuthClient {
   clientType: ManagedApplicationOAuthClientType;
   environment: ManagedApplicationOAuthClientEnvironment;
   redirectUris: readonly string[];
-  postLogoutRedirectUris: readonly string[];
   resourceAudience: string;
   grantTypes: readonly string[];
   responseTypes: readonly string[];
-  tokenEndpointAuthMethod: "none" | "client_secret_basic";
+  tokenEndpointAuthMethod: "client_secret_basic";
   requirePKCE: boolean;
   protocolPolicyVersion: number;
   skipConsent: boolean;
-  headlessEnabled: boolean;
-  enableEndSession: boolean;
   disabled: boolean;
   archived: boolean;
   revision: number;
@@ -116,34 +121,34 @@ export interface ManagedApplicationOAuthClientPage {
   hasNextPage: boolean;
 }
 
+// Explicitly project the management view on every page, including its cursor fields.
+// The OAuth storage row also contains the current and previous client secrets.
+const managedPageFields = [
+  "id",
+  "realmId",
+  "clientId",
+  "name",
+  "public",
+  "environment",
+  "redirectUris",
+  "resourceAudience",
+  "grantTypes",
+  "responseTypes",
+  "tokenEndpointAuthMethod",
+  "requirePKCE",
+  "protocolPolicyVersion",
+  "skipConsent",
+  "disabled",
+  "revision",
+  "createdAt",
+  "updatedAt",
+  "deletedAt",
+  "createdBy",
+  "updatedBy",
+] as const;
 export const applicationOAuthClientRelayQuery = createRelayQuery(
   createQuery(applicationOauthClient)
-    .include([
-      "id",
-      "applicationId",
-      "clientId",
-      "name",
-      "public",
-      "environment",
-      "redirectUris",
-      "postLogoutRedirectUris",
-      "resourceAudience",
-      "grantTypes",
-      "responseTypes",
-      "tokenEndpointAuthMethod",
-      "requirePKCE",
-      "protocolPolicyVersion",
-      "skipConsent",
-      "headlessEnabled",
-      "enableEndSession",
-      "disabled",
-      "revision",
-      "createdAt",
-      "updatedAt",
-      "deletedAt",
-      "createdBy",
-      "updatedBy",
-    ])
+    .include([...managedPageFields])
     .maxLimit(100)
     .defaultLimit(20),
   { name: "applicationOAuthClient", tieBreaker: "id" },
@@ -175,8 +180,6 @@ export interface ListManagedApplicationOAuthClientsInput {
   environments?: readonly ManagedApplicationOAuthClientEnvironment[];
   disabled?: boolean;
   archived?: boolean;
-  /** Only the service-managed web client of a service-linked realm has `headlessEnabled`. */
-  headlessEnabled?: boolean;
   orderBy?: "name" | "createdAt" | "updatedAt";
   orderDirection?: "asc" | "desc";
 }
@@ -190,9 +193,7 @@ export interface CreateManagedApplicationOAuthClientInput {
   clientType: ManagedApplicationOAuthClientType;
   environment: ManagedApplicationOAuthClientEnvironment;
   redirectUris: readonly string[];
-  postLogoutRedirectUris: readonly string[];
   skipConsent: boolean;
-  enableEndSession: boolean;
   actorId: string;
 }
 
@@ -204,20 +205,17 @@ export interface UpdateManagedApplicationOAuthClientInput {
     name?: string;
     environment?: ManagedApplicationOAuthClientEnvironment;
     redirectUris?: readonly string[];
-    postLogoutRedirectUris?: readonly string[];
-    enableEndSession?: boolean;
   };
 }
 
 const managedClientSelection = {
   id: applicationOauthClient.id,
-  applicationId: applicationOauthClient.applicationId,
+  applicationId: owningApplication(applicationOauthClient.realmId),
   clientId: applicationOauthClient.clientId,
   name: applicationOauthClient.name,
   public: applicationOauthClient.public,
   environment: applicationOauthClient.environment,
   redirectUris: applicationOauthClient.redirectUris,
-  postLogoutRedirectUris: applicationOauthClient.postLogoutRedirectUris,
   resourceAudience: applicationOauthClient.resourceAudience,
   grantTypes: applicationOauthClient.grantTypes,
   responseTypes: applicationOauthClient.responseTypes,
@@ -225,8 +223,6 @@ const managedClientSelection = {
   requirePKCE: applicationOauthClient.requirePKCE,
   protocolPolicyVersion: applicationOauthClient.protocolPolicyVersion,
   skipConsent: applicationOauthClient.skipConsent,
-  headlessEnabled: applicationOauthClient.headlessEnabled,
-  enableEndSession: applicationOauthClient.enableEndSession,
   disabled: applicationOauthClient.disabled,
   revision: applicationOauthClient.revision,
   createdAt: applicationOauthClient.createdAt,
@@ -236,9 +232,10 @@ const managedClientSelection = {
   updatedBy: applicationOauthClient.updatedBy,
 } as const;
 
-type ManagedClientRecord = {
-  [K in keyof typeof managedClientSelection]: (typeof managedClientSelection)[K]["_"]["data"];
-};
+type ManagedClientRecord = Pick<
+  typeof applicationOauthClient.$inferSelect,
+  Exclude<keyof typeof managedClientSelection, "applicationId">
+> & { applicationId: string };
 
 /**
  * Minimal read boundary used by the public OAuth resource guard.
@@ -254,192 +251,169 @@ export class ApplicationOAuthClientRepository extends BaseRepository {
 
   @ReadOnly()
   async findActivePolicy(
-    applicationId: string,
+    realm: AuthRealm,
     clientId: string,
   ): Promise<ActiveApplicationOAuthClientPolicy | null> {
-    const applicationIdResult = z.string().uuid().safeParse(applicationId);
-    const clientIdResult = z.string().min(1).max(512).safeParse(clientId);
-    if (!applicationIdResult.success || !clientIdResult.success) {
+    if (
+      !clientId ||
+      clientId.length > 512 ||
+      (realm.kind === "platform" && clientId !== platformBinding(realm).clientId)
+    ) {
       return null;
     }
-    const validApplicationId = applicationIdResult.data;
-    const validClientId = clientIdResult.data;
-    const [record] = await this.connection
+    const c = applicationOauthClient;
+    const [row] = await this.connection
       .select({
-        clientId: applicationOauthClient.clientId,
-        applicationId: applicationOauthClient.applicationId,
-        resourceAudience: applicationOauthClient.resourceAudience,
-        tokenEndpointAuthMethod: applicationOauthClient.tokenEndpointAuthMethod,
-        public: applicationOauthClient.public,
-        protocolPolicyVersion: applicationOauthClient.protocolPolicyVersion,
-        grantTypes: applicationOauthClient.grantTypes,
-        responseTypes: applicationOauthClient.responseTypes,
-        requirePKCE: applicationOauthClient.requirePKCE,
-        metadata: applicationOauthClient.metadata,
-        configuredResource: applicationAuthConfiguration.resource,
+        scheme: c.tokenEndpointAuthMethod,
+        revision: c.revision,
+        public: c.public,
+        protocol: c.protocolPolicyVersion,
+        grants: c.grantTypes,
+        responses: c.responseTypes,
+        metadata: c.metadata,
+        scopes: c.scopes,
+        allowed: resource.allowedScopes,
+        audience: resource.identifier,
+        skip: c.skipConsent,
       })
-      .from(applicationOauthClient)
+      .from(c)
+      .innerJoin(authRealm, eq(authRealm.id, c.realmId))
+      .innerJoin(authConfiguration, eq(authConfiguration.realmId, c.realmId))
       .innerJoin(
-        applicationAuthConfiguration,
-        eq(applicationAuthConfiguration.applicationId, applicationOauthClient.applicationId),
-      )
-      .innerJoin(application, eq(application.id, applicationOauthClient.applicationId))
-      .innerJoin(organization, eq(organization.id, application.organizationId))
-      .where(
+        binding,
         and(
-          eq(applicationOauthClient.applicationId, validApplicationId),
-          eq(applicationOauthClient.clientId, validClientId),
-          eq(applicationOauthClient.disabled, false),
-          isNull(applicationOauthClient.deletedAt),
-          eq(applicationAuthConfiguration.realmEnabled, true),
-          isNull(application.deletedAt),
-          isNull(organization.deletedAt),
+          eq(binding.realmId, c.realmId),
+          eq(binding.clientId, c.clientId),
+          eq(binding.resourceId, c.resourceAudience),
         ),
       )
-      .limit(1);
-
-    if (!record) {
-      return null;
-    }
+      .innerJoin(
+        resource,
+        and(eq(resource.realmId, binding.realmId), eq(resource.identifier, binding.resourceId)),
+      )
+      .where(
+        and(
+          eq(c.realmId, realm.id),
+          eq(c.clientId, clientId),
+          eq(c.disabled, false),
+          isNull(c.deletedAt),
+          eq(c.requirePKCE, true),
+          realm.kind === "application"
+            ? eq(c.resourceAudience, authConfiguration.resource)
+            : undefined,
+          eq(authRealm.kind, realm.kind),
+          eq(authRealm.enabled, true),
+          eq(resource.disabled, false),
+          realm.kind === "application"
+            ? and(
+                eq(authRealm.applicationId, realm.applicationId),
+                sql`EXISTS (SELECT 1 FROM iam.application a JOIN iam.organization o ON o.id=a.organization_id
+            WHERE a.id=${authRealm.applicationId} AND o.id=${realm.organizationId}
+            AND a.deleted_at IS NULL AND o.deleted_at IS NULL AND NOT o.provisioning)`,
+              )
+            : and(
+                isNull(authRealm.applicationId),
+                eq(resource.identifier, platformBinding(realm).resource),
+              ),
+        ),
+      );
     if (
-      record.applicationId !== validApplicationId ||
-      record.resourceAudience !== record.configuredResource ||
-      record.protocolPolicyVersion !== APPLICATION_OAUTH_PROTOCOL_POLICY_VERSION ||
-      !record.requirePKCE ||
-      !hasExactStringValues(record.grantTypes, APPLICATION_OAUTH_GRANT_TYPES) ||
-      !hasExactStringValues(record.responseTypes, APPLICATION_OAUTH_RESPONSE_TYPES)
+      !row ||
+      row.protocol !== APPLICATION_OAUTH_PROTOCOL_POLICY_VERSION ||
+      !hasExactStringValues(row.grants, APPLICATION_OAUTH_GRANT_TYPES) ||
+      !hasExactStringValues(row.responses, APPLICATION_OAUTH_RESPONSE_TYPES) ||
+      row.scheme !== "client_secret_basic" ||
+      !row.skip ||
+      row.public
     ) {
       return null;
     }
-
-    const metadata = readApplicationOAuthClientPolicyMetadata(record.metadata ?? undefined, {
-      applicationId: validApplicationId,
-      resource: record.configuredResource,
-    });
-    if (metadata.clientId !== validClientId) {
-      return null;
+    if (realm.kind === "application") {
+      const metadata = readApplicationOAuthClientPolicyMetadata(row.metadata ?? undefined, {
+        applicationId: realm.applicationId,
+        resource: row.audience,
+      });
+      if (metadata.clientId !== clientId) {
+        return null;
+      }
     }
-    if (
-      record.tokenEndpointAuthMethod !== "none" &&
-      record.tokenEndpointAuthMethod !== "client_secret_basic" &&
-      record.tokenEndpointAuthMethod !== "client_secret_post"
-    ) {
-      return null;
-    }
-
     return {
-      clientId: record.clientId,
-      applicationId: record.applicationId,
-      resource: record.configuredResource,
-      tokenEndpointAuthMethod: record.tokenEndpointAuthMethod,
-      public: record.public,
+      clientId,
+      revision: row.revision,
+      realmId: realm.id,
+      resource: row.audience,
+      public: row.public,
+      tokenEndpointAuthMethod: row.scheme,
+      scopes: oauthScopes(realm.kind).filter(
+        (scope) => row.scopes?.includes(scope) && row.allowed?.includes(scope),
+      ),
     };
   }
 
   @ReadOnly()
   async findCredentials(
-    applicationId: string,
+    realm: AuthRealm,
     clientId: string,
   ): Promise<ApplicationOAuthClientCredentials | null> {
-    const policy = await this.findActivePolicy(applicationId, clientId);
+    const policy = await this.findActivePolicy(realm, clientId);
     if (!policy) {
       return null;
     }
+    const c = applicationOauthClient;
     const [record] = await this.connection
       .select({
-        clientSecret: applicationOauthClient.clientSecret,
-        previousClientSecret: applicationOauthClient.previousClientSecret,
-        previousClientSecretExpiresAt: applicationOauthClient.previousClientSecretExpiresAt,
-        skipConsent: applicationOauthClient.skipConsent,
-        headlessEnabled: applicationOauthClient.headlessEnabled,
+        clientSecretHash: c.clientSecret,
+        previousClientSecretHash: c.previousClientSecret,
+        previousSecretActive: sql<boolean>`coalesce(${c.previousClientSecretExpiresAt} > clock_timestamp(), false)`,
+        revision: c.revision,
+        skipConsent: c.skipConsent,
       })
-      .from(applicationOauthClient)
+      .from(c)
       .where(
         and(
-          eq(applicationOauthClient.applicationId, applicationId),
-          eq(applicationOauthClient.clientId, clientId),
-          eq(applicationOauthClient.disabled, false),
-          isNull(applicationOauthClient.deletedAt),
+          eq(c.realmId, realm.id),
+          eq(c.clientId, clientId),
+          eq(c.public, policy.public),
+          eq(c.revision, policy.revision),
+          eq(c.tokenEndpointAuthMethod, policy.tokenEndpointAuthMethod),
+          eq(c.disabled, false),
+          isNull(c.deletedAt),
         ),
-      )
-      .limit(1);
-    if (!record) {
-      return null;
-    }
-    return {
-      ...policy,
-      clientSecretHash: record.clientSecret,
-      previousClientSecretHash: record.previousClientSecret,
-      previousClientSecretExpiresAt: record.previousClientSecretExpiresAt
-        ? new Date(record.previousClientSecretExpiresAt)
-        : null,
-      skipConsent: record.skipConsent,
-      headlessEnabled: record.headlessEnabled,
-    };
+      );
+    return record ? { ...policy, ...record } : null;
   }
 
   @ReadOnly()
-  async isDisabled(applicationId: string, clientId: string): Promise<boolean> {
-    const applicationIdResult = z.string().uuid().safeParse(applicationId);
-    const clientIdResult = z.string().min(1).max(512).safeParse(clientId);
-    if (!applicationIdResult.success || !clientIdResult.success) {
-      return false;
-    }
-    const [record] = await this.connection
-      .select({ clientId: applicationOauthClient.clientId })
-      .from(applicationOauthClient)
-      .where(
-        and(
-          eq(applicationOauthClient.applicationId, applicationIdResult.data),
-          eq(applicationOauthClient.clientId, clientIdResult.data),
-          eq(applicationOauthClient.disabled, true),
-          isNull(applicationOauthClient.deletedAt),
-        ),
-      )
-      .limit(1);
-    return Boolean(record);
-  }
-
-  @ReadOnly()
-  async findActiveHostedUiClient(
-    applicationId: string,
+  async findActiveAuthorizationClient(
+    realm: AuthRealm,
     clientId: string,
-  ): Promise<ActiveApplicationOAuthHostedUiClient | null> {
-    const policy = await this.findActivePolicy(applicationId, clientId);
+  ): Promise<ActiveApplicationAuthorizationClient | null> {
+    const policy = await this.findActivePolicy(realm, clientId);
     if (!policy) {
       return null;
     }
+    const c = applicationOauthClient;
     const [client] = await this.connection
       .select({
-        name: applicationOauthClient.name,
-        icon: applicationOauthClient.icon,
-        redirectUris: applicationOauthClient.redirectUris,
-        postLogoutRedirectUris: applicationOauthClient.postLogoutRedirectUris,
-        enableEndSession: applicationOauthClient.enableEndSession,
-        scopes: applicationOauthClient.scopes,
+        redirectUris: c.redirectUris,
       })
-      .from(applicationOauthClient)
+      .from(c)
       .where(
         and(
-          eq(applicationOauthClient.applicationId, applicationId),
-          eq(applicationOauthClient.clientId, clientId),
-          eq(applicationOauthClient.disabled, false),
-          isNull(applicationOauthClient.deletedAt),
+          eq(c.realmId, realm.id),
+          eq(c.clientId, clientId),
+          eq(c.revision, policy.revision),
+          eq(c.disabled, false),
+          isNull(c.deletedAt),
         ),
-      )
-      .limit(1);
-    if (!client) {
-      return null;
-    }
-    return {
-      ...policy,
-      name: client.name,
-      icon: client.icon,
-      redirectUris: Object.freeze([...client.redirectUris]),
-      postLogoutRedirectUris: Object.freeze([...(client.postLogoutRedirectUris ?? [])]),
-      enableEndSession: client.enableEndSession,
-      scopes: Object.freeze([...(client.scopes ?? [])]),
-    };
+      );
+    return client
+      ? {
+          ...client,
+          redirectUris: Object.freeze([...client.redirectUris]),
+          scopes: Object.freeze(policy.scopes),
+        }
+      : null;
   }
 
   @ReadOnly()
@@ -471,7 +445,7 @@ export class ApplicationOAuthClientRepository extends BaseRepository {
           eq(application.organizationId, organizationIdResult.data),
           eq(application.id, applicationIdResult.data),
           isNull(application.deletedAt),
-          isNull(organization.deletedAt),
+          readyOrganization,
         ),
       )
       .limit(1);
@@ -486,7 +460,7 @@ export class ApplicationOAuthClientRepository extends BaseRepository {
     options: { includeArchived?: boolean } = {},
   ): Promise<ManagedApplicationOAuthClient | null> {
     const conditions: SQL[] = [
-      eq(applicationOauthClient.applicationId, applicationId),
+      eq(applicationOauthClient.realmId, applicationRealmId(applicationId)),
       eq(applicationOauthClient.clientId, clientId),
     ];
     if (!options.includeArchived) {
@@ -504,7 +478,9 @@ export class ApplicationOAuthClientRepository extends BaseRepository {
   async listManaged(
     input: ListManagedApplicationOAuthClientsInput,
   ): Promise<ManagedApplicationOAuthClientPage> {
-    const conditions: SQL[] = [eq(applicationOauthClient.applicationId, input.applicationId)];
+    const conditions: SQL[] = [
+      eq(applicationOauthClient.realmId, applicationRealmId(input.applicationId)),
+    ];
     if (input.search) {
       const search = `%${input.search}%`;
       const condition = or(
@@ -516,16 +492,13 @@ export class ApplicationOAuthClientRepository extends BaseRepository {
       }
     }
     if (input.clientTypes?.length === 1) {
-      conditions.push(eq(applicationOauthClient.public, input.clientTypes[0] === "public"));
+      conditions.push(eq(applicationOauthClient.public, false));
     }
     if (input.environments?.length) {
       conditions.push(inArray(applicationOauthClient.environment, [...input.environments]));
     }
     if (input.disabled !== undefined) {
       conditions.push(eq(applicationOauthClient.disabled, input.disabled));
-    }
-    if (input.headlessEnabled !== undefined) {
-      conditions.push(eq(applicationOauthClient.headlessEnabled, input.headlessEnabled));
     }
     if (input.archived === true) {
       conditions.push(isNotNull(applicationOauthClient.deletedAt));
@@ -535,12 +508,7 @@ export class ApplicationOAuthClientRepository extends BaseRepository {
 
     const where = and(...conditions);
     const direction = input.orderDirection === "asc" ? asc : desc;
-    const orderColumn =
-      input.orderBy === "name"
-        ? applicationOauthClient.name
-        : input.orderBy === "createdAt"
-          ? applicationOauthClient.createdAt
-          : applicationOauthClient.updatedAt;
+    const orderColumn = applicationOauthClient[input.orderBy ?? "updatedAt"];
     const [records, totals] = await Promise.all([
       this.connection
         .select(managedClientSelection)
@@ -566,17 +534,28 @@ export class ApplicationOAuthClientRepository extends BaseRepository {
     input: ManagedApplicationOAuthClientConnectionInput,
   ): Promise<ManagedApplicationOAuthClientConnectionResult> {
     const { applicationId, where, orderBy, ...pagination } = input;
+    const [policy] = await this.connection
+      .select({ realmId: applicationAuthConfiguration.realmId })
+      .from(applicationAuthConfiguration)
+      .where(eq(applicationAuthConfiguration.applicationId, applicationId));
+    if (!policy) {
+      throw new Error("Application policy not found");
+    }
     const queryScope: ApplicationOAuthClientRelayInput["where"] = {
-      _and: [{ applicationId: { _eq: applicationId } }],
+      _and: [{ realmId: { _eq: policy.realmId } }],
     };
     const executeInput: ApplicationOAuthClientRelayInput = {
       ...pagination,
+      select: [...managedPageFields],
+      filters: { applicationId },
       where,
       scope: queryScope,
-      orderBy: orderBy ?? [
-        { field: "updatedAt", direction: "desc" },
-        { field: "id", direction: "asc" },
-      ],
+      orderBy: orderBy?.length
+        ? orderBy
+        : [
+            { field: "updatedAt", direction: "desc" },
+            { field: "id", direction: "asc" },
+          ],
     };
     const [result, totalCount] = await Promise.all([
       applicationOAuthClientRelayQuery.execute(this.connection, executeInput),
@@ -588,7 +567,7 @@ export class ApplicationOAuthClientRepository extends BaseRepository {
     return {
       edges: result.edges.map((edge) => ({
         cursor: edge.cursor,
-        client: mapManagedClient(edge.node as ManagedClientRecord),
+        client: mapManagedClient({ ...edge.node, applicationId } as ManagedClientRecord),
       })),
       pageInfo: result.pageInfo,
       totalCount,
@@ -598,29 +577,29 @@ export class ApplicationOAuthClientRepository extends BaseRepository {
   @Transactional()
   async createManaged(
     input: CreateManagedApplicationOAuthClientInput,
-  ): Promise<ManagedApplicationOAuthClient> {
+  ): Promise<ManagedApplicationOAuthClient | null> {
     const id = await this.generateUuidV7();
-    const isPublic = input.clientType === "public";
+
     const [created] = await this.connection
       .insert(applicationOauthClient)
       .values({
         id,
-        applicationId: input.applicationId,
+        realmId: applicationRealmId(input.applicationId),
         clientId: input.clientId,
         clientSecret: input.clientSecretHash,
         disabled: false,
-        skipConsent: input.skipConsent,
-        enableEndSession: input.enableEndSession,
-        scopes: [...APPLICATION_OAUTH_SCOPES],
+        skipConsent: true,
+        // The administrator-managed web client is the application's own server. Account
+        // self-service still requires each transaction to request the account scope.
+        scopes: [...LOGIN_SCOPES, ...ACCOUNT_SCOPES],
         userId: null,
         name: input.name,
         redirectUris: [...input.redirectUris],
-        postLogoutRedirectUris: [...input.postLogoutRedirectUris],
-        tokenEndpointAuthMethod: isPublic ? "none" : "client_secret_basic",
+        tokenEndpointAuthMethod: "client_secret_basic",
         grantTypes: [...APPLICATION_OAUTH_GRANT_TYPES],
         responseTypes: [...APPLICATION_OAUTH_RESPONSE_TYPES],
-        public: isPublic,
-        type: isPublic ? "native" : "web",
+        public: false,
+        type: "web",
         requirePKCE: true,
         referenceId: input.applicationId,
         metadata: createApplicationOAuthClientPolicyMetadata({
@@ -634,10 +613,19 @@ export class ApplicationOAuthClientRepository extends BaseRepository {
         createdBy: input.actorId,
         updatedBy: input.actorId,
       })
+      .onConflictDoNothing({
+        target: [applicationOauthClient.realmId, applicationOauthClient.resourceAudience],
+      })
       .returning(managedClientSelection);
     if (!created) {
-      throw new Error("OAuth client could not be created");
+      return null;
     }
+    await this.connection.insert(binding).values({
+      id: await this.generateUuidV7(),
+      realmId: applicationRealmId(input.applicationId),
+      clientId: created.clientId,
+      resourceId: input.resource,
+    });
     return mapManagedClient(created as ManagedClientRecord);
   }
 
@@ -652,25 +640,41 @@ export class ApplicationOAuthClientRepository extends BaseRepository {
         ...(patch.name !== undefined ? { name: patch.name } : {}),
         ...(patch.environment !== undefined ? { environment: patch.environment } : {}),
         ...(patch.redirectUris !== undefined ? { redirectUris: [...patch.redirectUris] } : {}),
-        ...(patch.postLogoutRedirectUris !== undefined
-          ? { postLogoutRedirectUris: [...patch.postLogoutRedirectUris] }
-          : {}),
-        ...(patch.enableEndSession !== undefined
-          ? { enableEndSession: patch.enableEndSession }
-          : {}),
         updatedBy: input.actorId,
         updatedAt: new Date().toISOString(),
         revision: sql`${applicationOauthClient.revision} + 1`,
       })
       .where(
         and(
-          eq(applicationOauthClient.applicationId, input.applicationId),
+          eq(applicationOauthClient.realmId, applicationRealmId(input.applicationId)),
           eq(applicationOauthClient.clientId, input.clientId),
           isNull(applicationOauthClient.deletedAt),
         ),
       )
       .returning(managedClientSelection);
+    if (updated) {
+      InvalidationScope.touch(iamTags.client(input.clientId));
+    }
     return updated ? mapManagedClient(updated as ManagedClientRecord) : null;
+  }
+
+  private async invalidatePolicy(applicationId: string, clientId: string) {
+    InvalidationScope.touch(iamTags.client(clientId));
+    // The policy trigger closes the affected grants in the UPDATE statement.
+    // Include concurrent closures since transaction start as a conservative superset.
+    const changed = await this.connection
+      .select({ id: oauthGrant.id })
+      .from(oauthGrant)
+      .where(
+        and(
+          eq(oauthGrant.realmId, applicationRealmId(applicationId)),
+          eq(oauthGrant.clientId, clientId),
+          sql`${oauthGrant.revokedAt} >= transaction_timestamp()`,
+        ),
+      );
+    for (const { id } of changed) {
+      InvalidationScope.touch(iamTags.grant(id));
+    }
   }
 
   @Transactional()
@@ -690,38 +694,15 @@ export class ApplicationOAuthClientRepository extends BaseRepository {
       })
       .where(
         and(
-          eq(applicationOauthClient.applicationId, input.applicationId),
+          eq(applicationOauthClient.realmId, applicationRealmId(input.applicationId)),
           eq(applicationOauthClient.clientId, input.clientId),
           isNull(applicationOauthClient.deletedAt),
         ),
       )
       .returning(managedClientSelection);
-    return updated ? mapManagedClient(updated as ManagedClientRecord) : null;
-  }
-
-  @Transactional()
-  async setManagedSkipConsent(input: {
-    applicationId: string;
-    clientId: string;
-    skipConsent: boolean;
-    actorId: string;
-  }): Promise<ManagedApplicationOAuthClient | null> {
-    const [updated] = await this.connection
-      .update(applicationOauthClient)
-      .set({
-        skipConsent: input.skipConsent,
-        updatedBy: input.actorId,
-        updatedAt: new Date().toISOString(),
-        revision: sql`${applicationOauthClient.revision} + 1`,
-      })
-      .where(
-        and(
-          eq(applicationOauthClient.applicationId, input.applicationId),
-          eq(applicationOauthClient.clientId, input.clientId),
-          isNull(applicationOauthClient.deletedAt),
-        ),
-      )
-      .returning(managedClientSelection);
+    if (updated) {
+      await this.invalidatePolicy(input.applicationId, input.clientId);
+    }
     return updated ? mapManagedClient(updated as ManagedClientRecord) : null;
   }
 
@@ -731,19 +712,21 @@ export class ApplicationOAuthClientRepository extends BaseRepository {
     clientId: string;
     clientSecretHash: string;
     /**
-     * The replaced secret stays valid until this moment (rotation overlap
+     * The replaced secret stays valid for this duration (rotation overlap
      * window); null revokes it together with any earlier previous secret.
      */
-    previousSecretExpiresAt: Date | null;
+    previousSecretValidForMs: number | null;
     actorId: string;
   }): Promise<ManagedApplicationOAuthClient | null> {
     const [updated] = await this.connection
       .update(applicationOauthClient)
       .set({
-        previousClientSecret: input.previousSecretExpiresAt
+        previousClientSecret: input.previousSecretValidForMs
           ? sql`${applicationOauthClient.clientSecret}`
           : null,
-        previousClientSecretExpiresAt: input.previousSecretExpiresAt?.toISOString() ?? null,
+        previousClientSecretExpiresAt: input.previousSecretValidForMs
+          ? sql`clock_timestamp() + ${input.previousSecretValidForMs} * interval '1 millisecond'`
+          : null,
         clientSecret: input.clientSecretHash,
         updatedBy: input.actorId,
         updatedAt: new Date().toISOString(),
@@ -751,40 +734,16 @@ export class ApplicationOAuthClientRepository extends BaseRepository {
       })
       .where(
         and(
-          eq(applicationOauthClient.applicationId, input.applicationId),
+          eq(applicationOauthClient.realmId, applicationRealmId(input.applicationId)),
           eq(applicationOauthClient.clientId, input.clientId),
           eq(applicationOauthClient.public, false),
           isNull(applicationOauthClient.deletedAt),
         ),
       )
       .returning(managedClientSelection);
-    return updated ? mapManagedClient(updated as ManagedClientRecord) : null;
-  }
-
-  @Transactional()
-  async archiveManaged(input: {
-    applicationId: string;
-    clientId: string;
-    actorId: string;
-  }): Promise<ManagedApplicationOAuthClient | null> {
-    const now = new Date().toISOString();
-    const [updated] = await this.connection
-      .update(applicationOauthClient)
-      .set({
-        disabled: true,
-        deletedAt: now,
-        updatedBy: input.actorId,
-        updatedAt: now,
-        revision: sql`${applicationOauthClient.revision} + 1`,
-      })
-      .where(
-        and(
-          eq(applicationOauthClient.applicationId, input.applicationId),
-          eq(applicationOauthClient.clientId, input.clientId),
-          isNull(applicationOauthClient.deletedAt),
-        ),
-      )
-      .returning(managedClientSelection);
+    if (updated) {
+      InvalidationScope.touch(iamTags.client(input.clientId));
+    }
     return updated ? mapManagedClient(updated as ManagedClientRecord) : null;
   }
 }
@@ -793,7 +752,7 @@ function mapManagedClient(record: ManagedClientRecord): ManagedApplicationOAuthC
   if (!record.name) {
     throw new Error("Managed OAuth client name is missing");
   }
-  const expectedAuthMethod = record.public ? "none" : "client_secret_basic";
+  const expectedAuthMethod = "client_secret_basic";
   if (record.tokenEndpointAuthMethod !== expectedAuthMethod) {
     throw new Error("Managed OAuth client auth method violates policy");
   }
@@ -802,10 +761,9 @@ function mapManagedClient(record: ManagedClientRecord): ManagedApplicationOAuthC
     applicationId: record.applicationId,
     clientId: record.clientId,
     name: record.name,
-    clientType: record.public ? "public" : "confidential",
+    clientType: "confidential",
     environment: record.environment,
     redirectUris: Object.freeze([...record.redirectUris]),
-    postLogoutRedirectUris: Object.freeze([...(record.postLogoutRedirectUris ?? [])]),
     resourceAudience: record.resourceAudience,
     grantTypes: Object.freeze([...record.grantTypes]),
     responseTypes: Object.freeze([...record.responseTypes]),
@@ -813,8 +771,6 @@ function mapManagedClient(record: ManagedClientRecord): ManagedApplicationOAuthC
     requirePKCE: record.requirePKCE,
     protocolPolicyVersion: record.protocolPolicyVersion,
     skipConsent: record.skipConsent,
-    headlessEnabled: record.headlessEnabled,
-    enableEndSession: record.enableEndSession,
     disabled: record.disabled,
     archived: record.deletedAt !== null,
     revision: record.revision,

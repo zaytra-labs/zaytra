@@ -43,9 +43,13 @@ let correlationSource:
 export function configureBrokerCorrelationSource(
   source: NonNullable<typeof correlationSource>,
 ): () => void {
-  if (correlationSource) throw new Error("Broker correlation source already configured");
+  if (correlationSource) {
+    throw new Error("Broker correlation source already configured");
+  }
   correlationSource = source;
   return () => {
-    if (correlationSource === source) correlationSource = undefined;
+    if (correlationSource === source) {
+      correlationSource = undefined;
+    }
   };
 }

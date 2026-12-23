@@ -1,9 +1,17 @@
 "use client";
 
-import { Alert, Button, Skeleton } from "antd";
 import type { ReactNode } from "react";
 import { useIntl, FormattedMessage } from "react-intl";
-import { useConfirm } from "zaytra/admin";
+import {
+  useConfirm,
+  Button,
+  Alert,
+  AlertTitle,
+  AlertDescription,
+  AlertAction,
+  SkeletonParagraph,
+} from "zaytra/admin";
+import { LuCircleX, LuTriangleAlert } from "react-icons/lu";
 
 export type ModalFrameStatus = "ready" | "loading" | "error" | "notFound" | "conflict";
 
@@ -62,51 +70,63 @@ export const ModalStateAlerts = ({
 
   switch (status) {
     case "loading":
-      return (
-        <Skeleton active paragraph={{ rows: skeletonRows }} data-testid="modal-state-loading" />
-      );
+      return <SkeletonParagraph rows={skeletonRows} data-testid="modal-state-loading" />;
     case "error":
       return (
-        <Alert
-          type="error"
-          showIcon
-          data-testid="modal-state-error"
-          message={error ?? <FormattedMessage id="admin.core.modalFrame.error.title" />}
-          action={
-            onRetry ? (
-              <Button size="small" onClick={retry} data-testid="modal-state-retry">
+        <Alert variant="destructive" data-testid="modal-state-error">
+          <LuCircleX />
+          <AlertTitle>
+            {error ?? <FormattedMessage id="admin.core.modalFrame.error.title" />}
+          </AlertTitle>
+          <AlertAction>
+            {onRetry ? (
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                onClick={retry}
+                data-testid="modal-state-retry"
+              >
                 <FormattedMessage id="admin.core.modalFrame.error.retry" />
               </Button>
-            ) : undefined
-          }
-        />
+            ) : undefined}
+          </AlertAction>
+        </Alert>
       );
     case "notFound":
       return (
-        <Alert
-          type="error"
-          showIcon
-          data-testid="modal-state-not-found"
-          message={<FormattedMessage id="admin.core.modalFrame.notFound.title" />}
-          description={<FormattedMessage id="admin.core.modalFrame.notFound.description" />}
-        />
+        <Alert variant="destructive" data-testid="modal-state-not-found">
+          <LuCircleX />
+          <AlertTitle>
+            <FormattedMessage id="admin.core.modalFrame.notFound.title" />
+          </AlertTitle>
+          <AlertDescription>
+            <FormattedMessage id="admin.core.modalFrame.notFound.description" />
+          </AlertDescription>
+        </Alert>
       );
     case "conflict":
       return (
-        <Alert
-          type="warning"
-          showIcon
-          data-testid="modal-state-conflict"
-          message={<FormattedMessage id="admin.core.modalFrame.conflict.title" />}
-          description={error}
-          action={
-            onReloadLatest ? (
-              <Button size="small" onClick={reload} data-testid="modal-state-reload-latest">
+        <Alert variant="warning" data-testid="modal-state-conflict">
+          <LuTriangleAlert />
+          <AlertTitle>
+            <FormattedMessage id="admin.core.modalFrame.conflict.title" />
+          </AlertTitle>
+          {error ? <AlertDescription>{error}</AlertDescription> : null}
+          <AlertAction>
+            {onReloadLatest ? (
+              <Button
+                variant="outline"
+                size="sm"
+                type="button"
+                onClick={reload}
+                data-testid="modal-state-reload-latest"
+              >
                 <FormattedMessage id="admin.core.modalFrame.conflict.reload" />
               </Button>
-            ) : undefined
-          }
-        />
+            ) : undefined}
+          </AlertAction>
+        </Alert>
       );
     default:
       return null;

@@ -2,7 +2,7 @@ export interface DomainEvent<TType extends string = string, TPayload = unknown> 
   eventId: string;
   eventType: TType;
   /**
-   * Monotonic sequence within organizationId + subject.type + subject.id.
+   * Monotonic sequence within scope type + scope ID + subject.type + subject.id.
    * Assigned by the events service when the event is persisted.
    */
   eventSequence?: number;
@@ -16,8 +16,40 @@ export interface DomainEvent<TType extends string = string, TPayload = unknown> 
   actor?: { type: "user" | "service" | "system"; id?: string };
 }
 
+export interface EventScope {
+  scopeType: "organization" | "instance";
+  scopeId: string;
+}
+
+export function eventScope(context: { organizationId?: string; instanceId?: string }): EventScope {
+  const { organizationId, instanceId } = context;
+  const scopeId = organizationId ?? instanceId;
+  if (
+    (organizationId !== undefined) === (instanceId !== undefined) ||
+    typeof scopeId !== "string" ||
+    !scopeId.trim()
+  ) {
+    throw new Error("Invalid event scope");
+  }
+  return { scopeType: instanceId === undefined ? "organization" : "instance", scopeId };
+}
+
+export function scopeContext(scope: EventScope) {
+  if (
+    typeof scope?.scopeId !== "string" ||
+    !scope.scopeId.trim() ||
+    !["organization", "instance"].includes(scope.scopeType)
+  ) {
+    throw new Error("Invalid dispatch scope");
+  }
+  return scope.scopeType === "instance"
+    ? { instanceId: scope.scopeId }
+    : { organizationId: scope.scopeId };
+}
+
 export interface EventContext {
-  organizationId: string;
+  organizationId?: string;
+  instanceId?: string;
   userId?: string;
   correlationId: string;
   causationId?: string;
@@ -35,12 +67,21 @@ export type EventHandlerResponse<T = void> =
   | { success: true; data?: T }
   | { success: false; error: { message: string; code?: string; retryable: boolean } };
 
+export interface EventFailure {
+  eventId: string;
+  code: string;
+  retryable: boolean;
+  message: string;
+}
+
 export type EventBatchHandlerResponse<T = void> =
   | { success: true; data?: T }
   | {
       success: false;
       error: { message: string; code?: string; retryable: boolean };
       failedEventIds?: string[];
+      /** Exhaustive partition of this attempt, including successes. */
+      outcomes?: Array<{ eventId: string; success: true } | (EventFailure & { success: false })>;
     };
 
 /**
@@ -76,9 +117,9 @@ export interface EventEmitResult {
   status: "pending";
 }
 
-/** Input of the per-organization dispatch coordinator. */
+/** Input of the per-scope dispatch coordinator. */
 export interface EventDispatchInput {
-  organizationId: string;
+  scope: EventScope;
 }
 
 export interface EventDispatchResult {
@@ -90,7 +131,7 @@ export interface EventDispatchResult {
 export type EventDeliveryStatus = "pending" | "claimed" | "dispatching" | "dispatched" | "failed";
 
 export interface EventAwaitDeliveryInput {
-  organizationId: string;
+  scope: EventScope;
   eventIds: string[];
   timeoutMs: number;
 }
@@ -147,7 +188,16 @@ export interface AggregateMutationAudit {
   applications?: readonly CommandApplicationFact[];
   kind: "aggregate-mutation";
   schemaVersion: 1;
-  projectId: string;
+  scope: "PROJECT" | "ORGANIZATION" | "INSTANCE";
+  platform?: {
+    source: "OPERATOR" | "TENANT" | "SYSTEM";
+    role?: string;
+    roleEpoch?: number;
+    organizationId?: string;
+    projectId?: string;
+    tenantVisible?: boolean;
+  };
+  projectId: string | null;
   action: "CREATE" | "UPDATE" | "DELETE";
   command: string;
   aggregate: { type: string; id: string };

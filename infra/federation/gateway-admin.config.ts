@@ -5,7 +5,6 @@ import { defineConfig } from "@graphql-hive/gateway";
 import { ADMIN_CONTEXT_HEADER, REQUEST_TIMESTAMP_HEADER } from "@zaytra/request-context";
 import { GraphQLError } from "graphql";
 import { createAdminContextPlugin } from "./plugins/admin-context/index.js";
-import { createHttpSubscriptionGatewayConfig } from "./http-subscriptions.js";
 import { jsonScalar } from "./scalars.js";
 import { createGatewayObservability } from "./gateway-observability.js";
 
@@ -15,9 +14,6 @@ const observability = createGatewayObservability({
 await initializeGatewayRbac();
 const adminContext = createAdminContextPlugin({ logger: observability.logger });
 await observability.init();
-const subscriptions = createHttpSubscriptionGatewayConfig(
-  process.env.HIVE_ADMIN_CALLBACK_URL ?? "http://localhost:4001/callback",
-);
 const unsupportedNodeQuery = () => {
   throw new GraphQLError("node query is not supported in current schema version");
 };
@@ -29,9 +25,8 @@ export function createGatewayConfig(
   plugins: readonly import("@graphql-hive/gateway-runtime").GatewayPlugin[] = [],
 ) {
   return defineConfig({
-    ...subscriptions,
     ...(observability.logger ? { logging: observability.logger } : {}),
-    disableWebsockets: false,
+    disableWebsockets: true,
     multipart: true,
     maskedErrors: { maskError: maskGatewayError },
     requestId: adminContext.requestId,
@@ -52,7 +47,6 @@ export function createGatewayConfig(
     propagateHeaders: {
       fromClientToSubgraphs({ request }) {
         return {
-          authorization: request.headers.get("authorization"),
           [ADMIN_CONTEXT_HEADER]: adminContext.contextFor(request),
           [REQUEST_TIMESTAMP_HEADER]: adminContext.requestTimestampFor(request),
           "x-project-name": request.headers.get("x-project-name"),

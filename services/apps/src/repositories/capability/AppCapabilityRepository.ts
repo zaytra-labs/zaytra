@@ -346,7 +346,9 @@ export class AppCapabilityRepository extends BaseRepository {
         ),
       )
       .limit(1);
-    if (!row?.appVersion) return null;
+    if (!row?.appVersion) {
+      return null;
+    }
     return {
       ...row,
       appVersion: row.appVersion,
@@ -624,7 +626,9 @@ export class AppCapabilityRepository extends BaseRepository {
       .orderBy(desc(appInstallationManifestSnapshots.createdAt))
       .limit(1);
     const manifest = snapshot?.manifest as AppManifest | undefined;
-    if (enabled && !manifest) throw new Error("APP_MANIFEST_NOT_FOUND");
+    if (enabled && !manifest) {
+      throw new Error("APP_MANIFEST_NOT_FOUND");
+    }
     const slots = await this.connection
       .select({
         id: appBindings.id,

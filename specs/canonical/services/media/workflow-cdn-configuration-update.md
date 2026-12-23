@@ -1,20 +1,31 @@
 ---
 id: "1d8g"
 type: feature
-title: "`cdnConfigurationUpdate` workflow"
-status: draft
+title: "Internal `cdnConfigurationUpdate` workflow"
 service: media
 owners:
   - media
 parent: "[[specs/canonical/services/media/index]]"
 implementation:
+  - services/media/src/workflows/CommandEffects.ts
+  - services/media/migrations/domains/0700_commands/0700_commands__results.sql
+  - services/media/src/repositories/Repository.ts
+  - packages/workflow-runtime/src/registry/CommandResults.ts
   - services/media/src/workflows/cdn-configuration-update/CdnConfigurationUpdateWorkflow.ts
+  - services/media/src/workflows/cdn-configuration-update/scripts/CdnConfigurationOperationScripts.ts
+  - services/media/src/infrastructure/cdn/normalizeSettings.ts
+  - services/media/src/infrastructure/cdn/routingConditions.ts
+  - services/media/src/infrastructure/cdn/transformSchema.ts
+  - services/media/src/repositories/CdnConfigurationRepository.ts
+  - services/media/src/repositories/CdnRoutingRuleRepository.ts
 includes:
   - spec: "5085"
     ref: "[[specs/canonical/shared/durable-workflow]]"
 tags:
   - workflow
   - dbos
+related:
+  - "[[specs/canonical/shared/command-application-recovery]]"
 ---
 
 ## Requirements
@@ -34,28 +45,28 @@ the settings of the current project and do not affect another media library.
 
 #### SC-cu1c — Configuration of another tenant
 
-The command contains a global ID of a configuration of another project. The payload returns
-`NOT_FOUND`, the configuration is `null`, the operation results are empty, and the foreign settings
-are not revealed.
+The command contains the ID of a configuration of another project. The result returns `NOT_FOUND`,
+the configuration is `null`, the operation results are empty, and the foreign settings are not
+revealed.
 
 ### BR-cu2v — The command contains at least one well-formed operation
 
 The input must contain at least one `fields`, `lifecycle`, `routingRuleCreate`, `routingRuleUpdate`,
-or `routingRuleDelete` operation. An empty set must return `EMPTY_OPERATIONS` for `operations`.
-`fields` and rule update-values must not be empty; an empty passed `routingRules` list must return
-`EMPTY_OPERATION_LIST`. A rule create must contain create-values, and update and delete a valid
-global `routingRuleId`. An invalid global ID must return `INVALID_ID`, and an unknown type an
-explicit error before writing.
+or `routingRuleDelete` operation. An empty list must return `EMPTY_OPERATIONS` for `operations`. The
+values of `fields` and of a rule update must not be empty, and a rule update and delete must contain
+`routingRuleId`; a violation must return `INVALID_OPERATION` for the operation and block the whole
+batch. An unknown type must fail the workflow with an explicit error before writing.
 
 #### SC-cu2w — Empty update
 
-No operation section is passed. The payload contains `EMPTY_OPERATIONS`, the configuration does not
+The list of operations is empty. The result contains `EMPTY_OPERATIONS`, the configuration does not
 change, and there are no operation results and no event.
 
 #### SC-cu2x — Routing rule update without an ID
 
-An `UPDATE` operation does not contain `routingRuleId`. It is rejected as `INVALID_OPERATION` before
-the workflow starts and changes neither the configuration nor the rules.
+A `routingRuleUpdate` operation does not contain `routingRuleId`. It is rejected as
+`INVALID_OPERATION` before the first write, the other operations get `PREVALIDATION_FAILED`, and
+neither the configuration nor the rules change.
 
 #### SC-cu2y — Unsupported operation type
 
@@ -117,7 +128,7 @@ The `fields` operation must support changing `name`, `provider`, `baseUrl`, `pat
 `null` for JSON configurations must turn into an empty object. The resulting merge of old and new
 fields must again pass the checks of an absolute HTTP(S) `baseUrl`, a required `secretRef` when
 signing, and a same-origin `urlTemplate`. An invalid result must return a stable field error and not
-change the configuration.
+change the configuration. A taken `name` must return `ALREADY_EXISTS`.
 
 #### SC-cu5u — A partial change keeps the other fields
 
@@ -159,8 +170,8 @@ integer `priority` from 0 to 1000000 inclusive, a boolean `enabled`, and JSON ob
 and `transformOverrides`; missing values get `priority: 0`, `enabled: true`, and empty objects. An
 update must change only the passed fields, and `null` for the two JSON objects must clear them to
 `{}`. A delete must delete only the selected rule. A rule name must be unique within the asset
-group, and the target configuration binding must not be changed via update. A missing, duplicate, or
-taken-target error must be bound to the original position.
+group; a taken name must return `ALREADY_EXISTS` for `name`. The target configuration binding must
+not be changed via update. An error must be bound to the original position.
 
 #### SC-cu7q — Creating a routing rule
 
@@ -230,7 +241,8 @@ changed fields. A fully unsuccessful batch and a prevalidation failure must not 
 
 The fields and one rule are successfully changed, and another rule operation got an error. One event
 lists only the two applied positions in the original order and does not claim the unsuccessful
-change.
+change. The private audit retains each applied position's own application time and group when
+publication is retried. The public payload contains no audit data.
 
 #### SC-cu9f — No applied operations
 
@@ -239,8 +251,8 @@ All positions got business errors. The payload returns their results, but there 
 
 ### BR-cu0m — Update has exact short-term command idempotency
 
-A public start must use a `time-window` of 5000 milliseconds with the tenant, the configuration ID,
-the `cdnConfigurationUpdate` operation, and the normalized ordered list of operations. Reordering
+A start must use a `time-window` of 5000 milliseconds with the tenant, the configuration ID, the
+`cdnConfigurationUpdate` operation, and the normalized ordered list of operations. Reordering
 positions makes a different command; actor, request ID, and timestamp are not part of the content. A
 retry within the window must get the stored operation results and must not apply already completed
 positions or the event again. After the window a new command evaluates the current state.
@@ -262,3 +274,13 @@ default; enabling a configuration must not make it the default automatically. An
 Fields disables the current default configuration. One transaction clears both flags, does not
 assign a neighboring configuration, and subsequent delivery uses the fallback until an explicit
 `setDefault`.
+
+### BR-cuc9 — Independent operations have durable results
+
+Validation and each operation position have separate command results. The service commits a position
+with its result and preserves the outcomes of other positions on a business refusal.
+
+#### SC-cuc9 — A committed position is retried
+
+A retry with the same command identity reuses the recorded position and continues pending effects
+without applying that position again.

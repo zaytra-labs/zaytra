@@ -1,5 +1,4 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { eq } from "drizzle-orm";
 import type {
   EventHandlerResponse,
   FileDeletedEvent,
@@ -7,7 +6,6 @@ import type {
 } from "@zaytra/event-contracts";
 import { EventHandler, EventHandlers, InjectBroker, ServiceBroker } from "@zaytra/service-runtime";
 import { Kernel } from "../kernel/Kernel.js";
-import { organization, user } from "../repositories/models/index.js";
 
 @Injectable()
 export class FileEventHandlers extends EventHandlers {

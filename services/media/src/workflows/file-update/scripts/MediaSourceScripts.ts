@@ -58,6 +58,7 @@ abstract class MediaSourceScriptBase<TParams, TResult> extends BaseScript<TParam
         },
       ];
     }
+    await this.repository.file.lockGraph(this.projectId, [mediaFileId, sourceFileId]);
     const [mediaFile, sourceFile] = await Promise.all([
       this.findProjectFile(mediaFileId),
       this.findProjectFile(sourceFileId, includeDeletedSource),
@@ -68,6 +69,18 @@ abstract class MediaSourceScriptBase<TParams, TResult> extends BaseScript<TParam
     }
     if (!sourceFile) {
       errors.push({ field: ["sourceFileId"], code: "NOT_FOUND", message: "Source file not found" });
+    }
+    if (
+      !includeDeletedSource &&
+      mediaFile &&
+      sourceFile &&
+      (await this.repository.file.createsCycle(mediaFileId, sourceFileId, mediaFile.assetGroupId))
+    ) {
+      errors.push({
+        field: ["sourceFileId"],
+        code: "CYCLIC_MEDIA_REFERENCE",
+        message: "A source relationship cannot form a cycle",
+      });
     }
     return errors;
   }

@@ -1,7 +1,6 @@
-import type { IamRunScriptContext } from "../../../kernel/types.js";
-import type { UserUpdateProfileParams } from "./UserUpdateProfileDto.js";
+import type { IamRequestContext } from "../../../kernel/types.js";
+import type { UserUpdateProfileInput } from "./UserUpdateProfileDto.js";
 
-export interface UserUpdateProfileWorkflowInput extends UserUpdateProfileParams {
-  readonly nextAvatarId?: string | null;
-  readonly context: IamRunScriptContext;
+export interface UserUpdateProfileWorkflowInput extends UserUpdateProfileInput {
+  readonly context: IamRequestContext;
 }

@@ -1,11 +1,15 @@
 import { AppManifestSchema, type ZaytraAppDefinition } from "@zaytra/app-sdk";
 import type { HostedAppDefinition } from "@zaytra/app-graphql-runtime";
 import type { WorkflowDeclaration } from "@zaytra/service-config";
-import { getServiceConfig } from "@zaytra/service-config";
+import { getServiceConfig, isLive } from "@zaytra/service-config";
 import { loadUnitRegistry } from "@zaytra/service-config/platform";
+import { admitApp } from "./app-admission.js";
 
 interface AppApplicationConfig {
   readonly enabled?: boolean;
+  readonly approval?: unknown;
+  /** Ends the use of a disabled App: the host revokes every secret of its installations. */
+  readonly withdrawn?: boolean;
   readonly module?: unknown;
 }
 
@@ -16,6 +20,23 @@ export function assertAppApplicationConfig(code: string, config: AppApplicationC
       `services.apps.applications.${code}.module is not supported: Apps are loaded from the platform and project manifests`,
     );
   }
+  if (config.withdrawn && config.enabled !== false) {
+    throw new Error(`services.apps.applications.${code}.withdrawn needs enabled: false`);
+  }
+}
+
+/** Codes of Apps whose use has ended in this deployment. */
+export function withdrawnApps(): readonly string[] {
+  return Object.entries(configuredApplications())
+    .filter(([, config]) => config?.withdrawn === true)
+    .map(([code]) => code);
+}
+
+function configuredApplications(): Record<string, AppApplicationConfig | undefined> {
+  return (
+    (getServiceConfig("apps").service.applications as
+      Record<string, AppApplicationConfig | undefined> | undefined) ?? {}
+  );
 }
 
 let discovered: Promise<readonly HostedAppDefinition[]> | undefined;
@@ -32,9 +53,8 @@ export function discoverApps(): Promise<readonly HostedAppDefinition[]> {
 }
 
 async function loadConfiguredApps(): Promise<readonly HostedAppDefinition[]> {
-  const applications =
-    (getServiceConfig("apps").service.applications as
-      Record<string, AppApplicationConfig | undefined> | undefined) ?? {};
+  const applications = configuredApplications();
+  const live = isLive(getServiceConfig("apps").global);
   const registry = loadUnitRegistry();
   const apps: HostedAppDefinition[] = [];
   for (const [code, config] of Object.entries(applications)) {
@@ -53,12 +73,14 @@ async function loadConfiguredApps(): Promise<readonly HostedAppDefinition[]> {
     if (!definition || typeof definition.create !== "function") {
       throw new Error(`App "${code}" entry ${unit.entry} does not export an App definition`);
     }
-    const definedCode = AppManifestSchema.parse(definition.manifest).code;
+    const manifest = AppManifestSchema.parse(definition.manifest);
+    const definedCode = manifest.code;
     if (definedCode !== code) {
       throw new Error(
         `App directory "${code}" must contain App "${code}", but its manifest defines "${definedCode}"`,
       );
     }
+    admitApp(manifest, config.approval, live);
     apps.push(Object.freeze({ definition, moduleUrl: unit.entryUrl }));
   }
   return Object.freeze(apps);
@@ -80,6 +102,12 @@ export function appWorkflowDeclarations(
         className: "AppWorkflowActivation",
         configName: appWorkflowInstanceName(manifest.code, name),
         policies: workflow.policies,
+        ...(!workflow.policies.length
+          ? {
+              authorization: "tenant" as const,
+              serviceAccess: { callers: ["apps"], scope: "project" as const },
+            }
+          : {}),
       };
       return workflow.execution === "queued"
         ? {

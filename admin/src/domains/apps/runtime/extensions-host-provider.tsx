@@ -1,6 +1,6 @@
 "use client";
 
-import { App } from "antd";
+import { toast } from "sonner";
 import { useApolloClient } from "@apollo/client/react";
 import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useRef, type ReactNode } from "react";
@@ -13,10 +13,7 @@ import type {
 } from "zaytra/admin";
 import { usePathParams } from "@/registry/path-params-context";
 import type { SidebarItem } from "@/registry/registry";
-import {
-  SIDEBAR_ROOT_KEY,
-  useDynamicSidebarStore,
-} from "@/layouts/app/components/sidebar/dynamic-sidebar-store";
+import { SIDEBAR_ROOT_KEY, useDynamicSidebarStore } from "./dynamic-sidebar-store";
 import { ExtensionDataGrid } from "./host/ui/data-grid";
 import { ExtensionLoadingContent } from "./host/ui/loading-content";
 import { ExtensionModalLayout } from "./host/ui/modal-layout";
@@ -157,7 +154,6 @@ export function ExtensionsHostProvider({ children }: { children: ReactNode }) {
   const adminIntl = useIntl();
   const router = useRouter();
   const client = useApolloClient();
-  const { notification } = App.useApp();
   const path = usePathParams();
   const setSidebarChildren = useDynamicSidebarStore((state) => state.setChildren);
   const clearSidebarChildren = useDynamicSidebarStore((state) => state.clearChildren);
@@ -182,6 +178,7 @@ export function ExtensionsHostProvider({ children }: { children: ReactNode }) {
         const previous = previousByKey.get(descriptor.key);
         const canReuse =
           previous &&
+          previous.sdk.context.scope === "project" &&
           previous.sdk.context.orgName === orgName &&
           previous.sdk.context.projectName === projectName &&
           descriptorSignature(previous.descriptor) === descriptorSignature(descriptor);
@@ -215,7 +212,12 @@ export function ExtensionsHostProvider({ children }: { children: ReactNode }) {
             description: descriptor.description,
             icon: descriptor.icon,
           },
-          context: { orgName, projectName, grantedScopes: descriptor.grantedScopes },
+          context: {
+            scope: "project",
+            orgName,
+            projectName,
+            grantedScopes: descriptor.grantedScopes,
+          },
           scope,
           modals: createExtensionModalApi(descriptor, owner),
           navigation: {
@@ -253,10 +255,10 @@ export function ExtensionsHostProvider({ children }: { children: ReactNode }) {
             },
           },
           notifications: {
-            success: (message, description) => notification.success({ message, description }),
-            error: (message, description) => notification.error({ message, description }),
-            info: (message, description) => notification.info({ message, description }),
-            warning: (message, description) => notification.warning({ message, description }),
+            success: (message, description) => void toast.success(message, { description }),
+            error: (message, description) => void toast.error(message, { description }),
+            info: (message, description) => void toast.info(message, { description }),
+            warning: (message, description) => void toast.warning(message, { description }),
           },
           ui: createUi(descriptor),
         });
@@ -293,7 +295,8 @@ export function ExtensionsHostProvider({ children }: { children: ReactNode }) {
                   id: "admin.navigation.apps.runtime.adminAppsHostProvider.apps",
                 }),
                 icon: <LuBlocks />,
-                order: 0,
+                // After the shell's own groups: Settings and Activity.
+                order: 50,
               },
             ]
           : []),
@@ -301,7 +304,7 @@ export function ExtensionsHostProvider({ children }: { children: ReactNode }) {
       ]);
       setSidebarChildren(SIDEBAR_ROOT_KEY, sidebar.domains);
     },
-    [adminIntl, client, notification, path, router, setSidebarChildren],
+    [adminIntl, client, path, router, setSidebarChildren],
   );
 
   const resetExtensions = useCallback(() => {

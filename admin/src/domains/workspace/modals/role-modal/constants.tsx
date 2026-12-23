@@ -1,35 +1,13 @@
 import {
   LuEye as EyeOutlined,
   LuPencil as EditOutlined,
+  LuSettings as SettingOutlined,
   LuShield as SafetyOutlined,
 } from "react-icons/lu";
 import { Action } from "@/graphql/types";
 import type { ApiResourceDefinition } from "@/graphql/types";
-import type {
-  IPermissionCategory,
-  IPermissionLevel,
-  IPermissionPreset,
-  FormPermission,
-} from "./types";
+import type { IPermissionLevel, IPermissionPreset, FormPermission } from "./types";
 import { FormattedMessage } from "react-intl";
-
-/**
- * Build single permission category from API resources.
- */
-export function buildPermissionCategories(
-  apiResources: ApiResourceDefinition[],
-): IPermissionCategory[] {
-  return [
-    {
-      id: "permissions",
-      label: <FormattedMessage id="admin.workspace.roleModal.constants.permissions" />,
-      description: (
-        <FormattedMessage id="admin.workspace.roleModal.constants.resourceAccessPermissions" />
-      ),
-      resources: apiResources,
-    },
-  ];
-}
 
 /**
  * Get all resource names from API resources
@@ -47,19 +25,16 @@ export const PERMISSION_LEVELS: IPermissionLevel[] = [
     action: Action.Read,
     label: "admin.workspace.roleModal.constants.view",
     description: "admin.workspace.roleModal.constants.canViewDataOnly",
-    color: "blue",
   },
   {
     action: Action.Write,
     label: "admin.workspace.roleModal.constants.edit",
     description: "admin.workspace.roleModal.constants.canViewAndModifyData",
-    color: "orange",
   },
   {
     action: Action.Admin,
     label: "admin.workspace.roleModal.constants.admin",
     description: "admin.workspace.roleModal.constants.fullControlIncludingDeleteAndSettings",
-    color: "red",
   },
 ];
 
@@ -79,9 +54,7 @@ export const PERMISSION_PRESETS: IPermissionPreset[] = [
   {
     id: "editor",
     label: <FormattedMessage id="admin.workspace.roleModal.constants.editor" />,
-    description: (
-      <FormattedMessage id="admin.workspace.roleModal.constants.canViewAndEditButNotDeleteOrManageSetti" />
-    ),
+    description: <FormattedMessage id="admin.workspace.roleModal.constants.canViewAndModifyData" />,
     icon: <EditOutlined />,
     getPermissions: (resources) =>
       resources.map((resource) => ({ resource, action: Action.Write })),
@@ -102,8 +75,7 @@ export const PERMISSION_PRESETS: IPermissionPreset[] = [
     description: (
       <FormattedMessage id="admin.workspace.roleModal.constants.configurePermissionsIndividually" />
     ),
-    icon: null,
-    getPermissions: () => [], // No preset - keeps current
+    icon: <SettingOutlined />,
   },
 ];
 

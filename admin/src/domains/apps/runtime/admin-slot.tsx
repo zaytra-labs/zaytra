@@ -1,7 +1,6 @@
 "use client";
 
 import { Suspense, use, useSyncExternalStore, type ReactNode } from "react";
-import { Skeleton } from "antd";
 import { ADMIN_SLOTS } from "@zaytra/admin-contract/descriptor";
 import {
   AdminSdkProvider,
@@ -9,6 +8,7 @@ import {
   type AdminSlotComponent,
   type AdminSlotContextMap,
   type AdminSlotName,
+  SkeletonParagraph,
 } from "zaytra/admin";
 import { ExtensionBoundary } from "./extension-boundary";
 import { loadExtensionModule } from "./federation/load-remote-module";
@@ -22,7 +22,7 @@ interface RemoteContributionProps<TSlot extends AdminSlotName> {
   context: AdminSlotContextMap[TSlot];
 }
 
-function RemoteContribution<TSlot extends AdminSlotName>({
+export function RemoteContribution<TSlot extends AdminSlotName>({
   active,
   module,
   context,
@@ -54,7 +54,7 @@ export function SlotContribution<TSlot extends AdminSlotName>({
 
   return (
     <ExtensionBoundary extensionKey={contribution.extensionKey} fallback={fallback}>
-      <Suspense fallback={<Skeleton active paragraph={{ rows: 2 }} />}>
+      <Suspense fallback={<SkeletonParagraph rows={2} />}>
         <RemoteContribution
           active={active}
           module={contribution.descriptor.module}

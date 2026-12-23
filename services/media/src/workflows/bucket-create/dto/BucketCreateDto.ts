@@ -2,11 +2,29 @@ import { z } from "zod";
 import type { UserError } from "../../../kernel/BaseScript.js";
 
 export const bucketCreateSchema = z.object({
-  bucketName: z.string().trim().min(1, "bucketName is required").max(255),
-  region: z.string().trim().max(100).optional(),
-  status: z.string().trim().max(50).optional(),
+  bucketName: z
+    .string()
+    .trim()
+    .toLowerCase()
+    .min(3)
+    .max(63)
+    .regex(
+      /^(?!xn--)(?!\d+\.\d+\.\d+\.\d+$)(?!.*\.\.)[a-z0-9][a-z0-9.-]*[a-z0-9]$/,
+      "bucketName is not a valid bucket name",
+    ),
+  region: z
+    .string()
+    .trim()
+    .max(32)
+    .regex(/^[a-z]{2}(-gov)?-[a-z]+-[0-9]$/, "region is not a valid region")
+    .optional(),
+  status: z
+    .string()
+    .trim()
+    .pipe(z.enum(["active", "archived"]))
+    .optional(),
   priority: z.number().int().min(0).max(1000).optional(),
-  endpointUrl: z.string().trim().max(2048).optional(),
+  endpointUrl: z.string().trim().max(2048).nullish(),
 });
 
 export interface BucketCreateParams {

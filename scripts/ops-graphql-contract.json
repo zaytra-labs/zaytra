@@ -1,0 +1,220 @@
+{
+  "roots": {
+    "Query.operatorBillingAccount": {
+      "owner": "billing",
+      "args": "",
+      "type": "BillingAccount",
+      "access": "billing.accounts:read"
+    },
+    "Mutation.billingReconcile": {
+      "owner": "billing",
+      "args": "commandKey:String!",
+      "type": "Boolean!",
+      "access": "billing.accounts:sync"
+    },
+    "Query.operatorExtensions": {
+      "owner": "iam",
+      "args": "",
+      "type": "[OperatorExtension!]!",
+      "access": "active operator and service capability per slot"
+    },
+    "Query.currentOperator": {
+      "owner": "iam",
+      "args": "",
+      "type": "Operator!",
+      "access": "active operator"
+    },
+    "Query.operators": {
+      "owner": "iam",
+      "args": "after:ID",
+      "type": "[Assignment!]!",
+      "access": "operators:manage and audit receipt"
+    },
+    "Mutation.inviteOperator": {
+      "owner": "iam",
+      "args": "userId:ID!, role:String!, purpose:String!, expiresInHours:Int",
+      "type": "Boolean!",
+      "access": "operators:manage and audit receipt"
+    },
+    "Mutation.cancelOperatorInvitation": {
+      "owner": "iam",
+      "args": "userId:ID!",
+      "type": "Boolean!",
+      "access": "operators:manage"
+    },
+    "Mutation.revokeOperator": {
+      "owner": "iam",
+      "args": "userId:ID!",
+      "type": "Boolean!",
+      "access": "operators:manage"
+    },
+    "Mutation.testSystemMail": {
+      "owner": "iam",
+      "args": "",
+      "type": "Boolean!",
+      "access": "operators:manage"
+    },
+    "Mutation.setPlatformUserBlocked": {
+      "owner": "iam",
+      "args": "userId:ID!, blocked:Boolean!",
+      "type": "Boolean!",
+      "access": "users:block and operators:manage for operators"
+    },
+    "Query.organizationDirectory": {
+      "owner": "iam",
+      "args": "search:String",
+      "type": "[DirectoryEntry!]!",
+      "access": "directory:read"
+    },
+    "Mutation.inviteOwner": {
+      "owner": "iam",
+      "args": "email:String!, handle:String!, displayName:String!, profileCode:String!, commandKey:String!",
+      "type": "ID!",
+      "access": "owners:invite"
+    },
+    "Mutation.initiateOwnership": {
+      "owner": "iam",
+      "args": "organizationId:ID!, recipientId:ID!, commandKey:String!",
+      "type": "ID!",
+      "access": "ownership:transfer"
+    },
+    "Query.entitlementProfiles": {
+      "owner": "operations",
+      "args": "",
+      "type": "[OperationsProfile!]!",
+      "access": "profiles:read"
+    },
+    "Query.entitlementState": {
+      "owner": "operations",
+      "args": "organizationId:ID",
+      "type": "OperationsState!",
+      "access": "resources:read"
+    },
+    "Mutation.applyEntitlements": {
+      "owner": "operations",
+      "args": "organizationId:ID!, commandKey:String!, profileCode:String!, overrides:[OperationsOverrideInput!]!, effectiveAt:String, replacePending:Boolean, reason:String!",
+      "type": "ID!",
+      "access": "overrides:write"
+    },
+    "Mutation.saveProfile": {
+      "owner": "operations",
+      "args": "code:String!, commandKey:String!, terms:[OperationsTermInput!]!",
+      "type": "Boolean!",
+      "access": "profiles:write"
+    },
+    "Mutation.publishProfile": {
+      "owner": "operations",
+      "args": "code:String!, commandKey:String!",
+      "type": "Boolean!",
+      "access": "profiles:write"
+    },
+    "Mutation.setInstanceLimits": {
+      "owner": "operations",
+      "args": "commandKey:String!, terms:[OperationsTermInput!]!",
+      "type": "Boolean!",
+      "access": "settings:write"
+    },
+    "Mutation.retrySnapshots": {
+      "owner": "operations",
+      "args": "",
+      "type": "Boolean!",
+      "access": "snapshots:retry"
+    },
+    "Query.organizationStates": {
+      "owner": "iam",
+      "args": "organizationId:ID, cursor:ID, limit:Int",
+      "type": "TenantStates!",
+      "access": "directory:read"
+    },
+    "Query.projectStates": {
+      "owner": "iam",
+      "args": "organizationId:ID, cursor:ID, limit:Int",
+      "type": "TenantStates!",
+      "access": "directory:read"
+    },
+    "Mutation.setHold": {
+      "owner": "iam",
+      "args": "organizationId:ID!, projectId:ID, reason:String!, commandKey:String!",
+      "type": "TenantChange!",
+      "access": "holds:manage"
+    },
+    "Mutation.clearHold": {
+      "owner": "iam",
+      "args": "organizationId:ID!, projectId:ID, reason:String!, commandKey:String!",
+      "type": "TenantChange!",
+      "access": "holds:manage"
+    },
+    "Mutation.requestDeletion": {
+      "owner": "iam",
+      "args": "organizationId:ID!, projectId:ID, handle:String!, commandKey:String!",
+      "type": "TenantChange!",
+      "access": "organizations:delete"
+    },
+    "Mutation.restoreTenant": {
+      "owner": "iam",
+      "args": "organizationId:ID!, projectId:ID, requestId:ID!, commandKey:String!",
+      "type": "TenantChange!",
+      "access": "organizations:restore"
+    },
+    "Query.instanceSettings": {
+      "owner": "operations",
+      "args": "",
+      "type": "InstanceSettingsState!",
+      "access": "settings:write"
+    },
+    "Query.instanceNotices": {
+      "owner": "operations",
+      "args": "",
+      "type": "[InstanceNoticeState!]!",
+      "access": "settings:write"
+    },
+    "Mutation.updateInstanceSettings": {
+      "owner": "operations",
+      "args": "commandKey:String!, settings:InstanceSettingsInput!",
+      "type": "Int!",
+      "access": "settings:write"
+    },
+    "Mutation.setMaintenance": {
+      "owner": "operations",
+      "args": "commandKey:String!, maintenance:Boolean!, banner:String!",
+      "type": "Int!",
+      "access": "maintenance:manage"
+    },
+    "Mutation.scheduleInstanceNotice": {
+      "owner": "operations",
+      "args": "commandKey:String!, subject:String!, text:String!, sendAt:String!",
+      "type": "ID!",
+      "access": "settings:write"
+    },
+    "Query.topology": {
+      "owner": "operations",
+      "args": "",
+      "type": "[RuntimePlacement!]!",
+      "access": "health:read"
+    },
+    "Query.executors": {
+      "owner": "operations",
+      "args": "",
+      "type": "[ExecutorHeartbeat!]!",
+      "access": "health:read"
+    },
+    "Query.dependencyHealth": {
+      "owner": "operations",
+      "args": "",
+      "type": "[DependencyObservation!]!",
+      "access": "health:read"
+    },
+    "Query.runs": {
+      "owner": "operations",
+      "args": "id:ID, cursor:ID, limit:Int, operation:String, status:String",
+      "type": "RetainedRuns!",
+      "access": "health:read"
+    },
+    "Query.auditedPayload": {
+      "owner": "operations",
+      "args": "id:ID!, reason:String!",
+      "type": "RedactedPayload",
+      "access": "workflows:disclose and audit receipt"
+    }
+  }
+}

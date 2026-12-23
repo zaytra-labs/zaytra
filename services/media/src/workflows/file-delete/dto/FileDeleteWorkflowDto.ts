@@ -9,5 +9,6 @@ export interface FileDeleteWorkflowInput {
 
 export interface FileDeleteWorkflowResult {
   readonly deletedFileId: string | null;
+  usage?: import("../../../loaders/FileUsageLoader.js").FileUsageSummary;
   readonly userErrors: readonly UserError[];
 }

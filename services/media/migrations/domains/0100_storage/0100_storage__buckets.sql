@@ -2,7 +2,7 @@
 
 CREATE TABLE "media"."buckets" (
   "id" uuid PRIMARY KEY NOT NULL,
-  "project_id" uuid NOT NULL,
+  "project_id" uuid,
   "bucket_name" varchar(63) NOT NULL,
   "region" varchar(32) DEFAULT 'us-east-1' NOT NULL,
   "status" varchar(16) DEFAULT 'active' NOT NULL,

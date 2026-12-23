@@ -1,3 +1,4 @@
+import { validateRecoveryCommand } from "../api/websocket/protocolValidation.js";
 import type { Repository } from "../repositories/Repository.js";
 import { listenToPostgresChannel } from "@zaytra/cache";
 import type { ConductorWebSocketConnection } from "../api/websocket/conductorWebSocketApi.js";
@@ -21,10 +22,14 @@ export class Dispatcher {
       this.repository.listenerClient,
       `wfc_${this.nodeId.replaceAll("-", "")}`,
       (id) => {
-        if (this.closed || !/^[0-9a-f-]{36}$/.test(id)) return;
+        if (this.closed || !/^[0-9a-f-]{36}$/.test(id)) {
+          return;
+        }
         // An excess notification does not get into the queue: the request completes by its
         // deadline.
-        if (this.active.size >= 32) return;
+        if (this.active.size >= 32) {
+          return;
+        }
         const task = this.execute(id).catch((cause) => this.warn(`Transport: ${String(cause)}`));
         this.active.add(task);
         void task.finally(() => this.active.delete(task));
@@ -36,11 +41,13 @@ export class Dispatcher {
   async drain() {
     this.closed = true;
     await this.unlisten?.();
-    await Promise.allSettled([...this.active]);
+    await Promise.allSettled(this.active);
   }
   private async execute(id: string) {
     const row = await this.repository.control.takeRequest(id, this.nodeId);
-    if (!row) return;
+    if (!row) {
+      return;
+    }
     try {
       const target = await this.repository.control.owned(
         row.application_id,
@@ -49,12 +56,17 @@ export class Dispatcher {
       );
       const connection = this.connection(row.executor_incarnation_id);
       const remaining = new Date(row.deadline).getTime() - Date.now();
-      if (!target || !connection || remaining <= 0) throw new Error("STALE_CONNECTION_OR_DEADLINE");
+      if (!target || !connection || remaining <= 0) {
+        throw new Error("STALE_CONNECTION_OR_DEADLINE");
+      }
       const authorized = await this.repository.control.authorize(
         connection.appName,
         createHash("sha256").update(connection.conductorKey).digest("hex"),
       );
-      if (authorized !== row.application_id) throw new Error("APPLICATION_CREDENTIAL_REJECTED");
+      if (authorized !== row.application_id) {
+        throw new Error("APPLICATION_CREDENTIAL_REJECTED");
+      }
+      validateRecoveryCommand(row.command);
       const response = await this.gateway.request(connection, row.command, remaining);
       await this.repository.control.completeRequest(id, response, null);
     } catch (cause) {

@@ -55,7 +55,7 @@ export class AppInstallationUpdatePrevalidateScript implements AppsWorkflowScrip
         input.operations.some((operation) =>
           ["STATUS_SUSPEND", "VERSION_UPGRADE"].includes(operation.type),
         ))
-    )
+    ) {
       return {
         valid: false,
         errorsByOperationIndex: {},
@@ -67,6 +67,7 @@ export class AppInstallationUpdatePrevalidateScript implements AppsWorkflowScrip
           ),
         ],
       };
+    }
     const capabilityOperations = input.operations.filter(
       (operation) =>
         operation.type === "CAPABILITY_ASSIGN" || operation.type === "CAPABILITY_UNASSIGN",

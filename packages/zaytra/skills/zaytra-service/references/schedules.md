@@ -15,4 +15,5 @@ export class CheckSchedule extends ServiceSchedule {
 ```
 
 The started workflow calls `await this.broker.completeScheduledTask(input.run)` as its last step.
-Fan out per project with a queued, partitioned workflow; never do long work inside the tick.
+Start each queued child through a dedicated `@ChildWorkflowStep()` directly from the parent body.
+Use stable parent, step and call identities per project and period. Never do long work in the tick.

@@ -9,8 +9,8 @@ export type MakeMaybe<T, K extends keyof T> = Omit<T, K> & { [SubKey in K]: Mayb
 export type MakeEmpty<T extends { [key: string]: unknown }, K extends keyof T> = { [_ in K]?: never };
 export type Incremental<T> = T | { [P in keyof T]?: P extends ' $fragmentName' | '__typename' ? T[P] : never };
 export type Omit<T, K extends keyof T> = Pick<T, Exclude<keyof T, K>>;
-export type RequireFields<T, K extends keyof T> = Omit<T, K> & { [P in K]-?: NonNullable<T[P]> };
 export type EnumResolverSignature<T, AllowedValues = any> = { [key in keyof T]?: AllowedValues };
+export type RequireFields<T, K extends keyof T> = Omit<T, K> & { [P in K]-?: NonNullable<T[P]> };
 /** All built-in and custom scalars, mapped to their actual values */
 export type Scalars = {
   ID: { input: string; output: string; }
@@ -41,6 +41,7 @@ export enum AuditAction {
 
 export type AuditActivityConnection = {
   __typename?: 'AuditActivityConnection';
+  canComment: Scalars['Boolean']['output'];
   edges: Array<AuditActivityEdge>;
   pageInfo: PageInfo;
   totalCount: Scalars['Int']['output'];
@@ -102,6 +103,7 @@ export type AuditComment = Node & {
 };
 
 export type AuditCommentCreateInput = {
+  clientMutationId: Scalars['ID']['input'];
   entityId: Scalars['ID']['input'];
   message: Scalars['String']['input'];
 };
@@ -119,13 +121,15 @@ export type AuditEntry = Node & {
   aggregate: AuditTarget;
   applications: Array<AuditCommandApplication>;
   command: Scalars['String']['output'];
+  commandId: Scalars['String']['output'];
   eventId: Scalars['String']['output'];
   eventType: Scalars['String']['output'];
+  groupId: Scalars['String']['output'];
   id: Scalars['ID']['output'];
   occurredAt: Scalars['DateTime']['output'];
   operations: Array<AuditOperation>;
-  payload: Scalars['JSON']['output'];
   recordedAt: Scalars['DateTime']['output'];
+  scope: Scalars['String']['output'];
   sequence: Scalars['Int']['output'];
   source: AuditSource;
 };
@@ -147,20 +151,16 @@ export type AuditEntryWhereInput = {
   actions?: InputMaybe<Array<AuditAction>>;
   actorId?: InputMaybe<Scalars['ID']['input']>;
   aggregateId?: InputMaybe<Scalars['ID']['input']>;
+  aggregateType?: InputMaybe<Scalars['String']['input']>;
   commands?: InputMaybe<Array<Scalars['String']['input']>>;
+  correlationId?: InputMaybe<Scalars['String']['input']>;
+  eventType?: InputMaybe<Scalars['String']['input']>;
+  historyBefore?: InputMaybe<Scalars['DateTime']['input']>;
+  historyFrom?: InputMaybe<Scalars['DateTime']['input']>;
   occurredFrom?: InputMaybe<Scalars['DateTime']['input']>;
   occurredTo?: InputMaybe<Scalars['DateTime']['input']>;
+  sourceService?: InputMaybe<Scalars['String']['input']>;
   targetId?: InputMaybe<Scalars['ID']['input']>;
-};
-
-export type AuditMutation = {
-  __typename?: 'AuditMutation';
-  commentCreate: AuditCommentCreatePayload;
-};
-
-
-export type AuditMutationCommentCreateArgs = {
-  input: AuditCommentCreateInput;
 };
 
 export type AuditOperation = {
@@ -180,51 +180,6 @@ export enum AuditOperationAction {
   Unlink = 'UNLINK',
   Update = 'UPDATE'
 }
-
-/** Project-scoped access to the audit trail and administrative activity. */
-export type AuditQuery = {
-  __typename?: 'AuditQuery';
-  activityLog: AuditActivityConnection;
-  auditEntries: AuditEntryConnection;
-  auditEntry: Maybe<AuditEntry>;
-  timeline: AuditEntryConnection;
-};
-
-
-/** Project-scoped access to the audit trail and administrative activity. */
-export type AuditQueryActivityLogArgs = {
-  after?: InputMaybe<Scalars['String']['input']>;
-  before?: InputMaybe<Scalars['String']['input']>;
-  entityId: Scalars['ID']['input'];
-  first?: InputMaybe<Scalars['Int']['input']>;
-  last?: InputMaybe<Scalars['Int']['input']>;
-};
-
-
-/** Project-scoped access to the audit trail and administrative activity. */
-export type AuditQueryAuditEntriesArgs = {
-  after?: InputMaybe<Scalars['String']['input']>;
-  before?: InputMaybe<Scalars['String']['input']>;
-  first?: InputMaybe<Scalars['Int']['input']>;
-  last?: InputMaybe<Scalars['Int']['input']>;
-  where?: InputMaybe<AuditEntryWhereInput>;
-};
-
-
-/** Project-scoped access to the audit trail and administrative activity. */
-export type AuditQueryAuditEntryArgs = {
-  id: Scalars['ID']['input'];
-};
-
-
-/** Project-scoped access to the audit trail and administrative activity. */
-export type AuditQueryTimelineArgs = {
-  after?: InputMaybe<Scalars['String']['input']>;
-  before?: InputMaybe<Scalars['String']['input']>;
-  first?: InputMaybe<Scalars['Int']['input']>;
-  last?: InputMaybe<Scalars['Int']['input']>;
-  targetId: Scalars['ID']['input'];
-};
 
 export type AuditSource = {
   __typename?: 'AuditSource';
@@ -262,7 +217,12 @@ export { LocaleCode };
 
 export type Mutation = {
   __typename?: 'Mutation';
-  auditMutation: AuditMutation;
+  auditCommentCreate: AuditCommentCreatePayload;
+};
+
+
+export type MutationAuditCommentCreateArgs = {
+  input: AuditCommentCreateInput;
 };
 
 /**
@@ -290,7 +250,36 @@ export type PageInfo = {
 
 export type Query = {
   __typename?: 'Query';
-  auditQuery: AuditQuery;
+  auditActivityLog: AuditActivityConnection;
+  auditEntries: AuditEntryConnection;
+  organizationAuditEntries: AuditEntryConnection;
+};
+
+
+export type QueryAuditActivityLogArgs = {
+  after?: InputMaybe<Scalars['String']['input']>;
+  before?: InputMaybe<Scalars['String']['input']>;
+  entityId: Scalars['ID']['input'];
+  first?: InputMaybe<Scalars['Int']['input']>;
+  last?: InputMaybe<Scalars['Int']['input']>;
+};
+
+
+export type QueryAuditEntriesArgs = {
+  after?: InputMaybe<Scalars['String']['input']>;
+  before?: InputMaybe<Scalars['String']['input']>;
+  first?: InputMaybe<Scalars['Int']['input']>;
+  last?: InputMaybe<Scalars['Int']['input']>;
+  where?: InputMaybe<AuditEntryWhereInput>;
+};
+
+
+export type QueryOrganizationAuditEntriesArgs = {
+  after?: InputMaybe<Scalars['String']['input']>;
+  before?: InputMaybe<Scalars['String']['input']>;
+  first?: InputMaybe<Scalars['Int']['input']>;
+  last?: InputMaybe<Scalars['Int']['input']>;
+  where?: InputMaybe<AuditEntryWhereInput>;
 };
 
 export type User = {
@@ -402,6 +391,7 @@ export type ResolversInterfaceTypes<_RefType extends Record<string, unknown>> = 
 export type ResolversTypes = ResolversObject<{
   AuditAction: AuditAction;
   AuditActivityConnection: ResolverTypeWrapper<Omit<AuditActivityConnection, 'edges'> & { edges: Array<ResolversTypes['AuditActivityEdge']> }>;
+  Boolean: ResolverTypeWrapper<Scalars['Boolean']['output']>;
   Int: ResolverTypeWrapper<Scalars['Int']['output']>;
   AuditActivityEdge: ResolverTypeWrapper<Omit<AuditActivityEdge, 'node'> & { node: ResolversTypes['AuditActivityItem'] }>;
   String: ResolverTypeWrapper<Scalars['String']['output']>;
@@ -419,10 +409,8 @@ export type ResolversTypes = ResolversObject<{
   AuditEntryConnection: ResolverTypeWrapper<AuditEntryConnection>;
   AuditEntryEdge: ResolverTypeWrapper<AuditEntryEdge>;
   AuditEntryWhereInput: AuditEntryWhereInput;
-  AuditMutation: ResolverTypeWrapper<AuditMutation>;
   AuditOperation: ResolverTypeWrapper<AuditOperation>;
   AuditOperationAction: AuditOperationAction;
-  AuditQuery: ResolverTypeWrapper<Omit<AuditQuery, 'activityLog'> & { activityLog: ResolversTypes['AuditActivityConnection'] }>;
   AuditSource: ResolverTypeWrapper<AuditSource>;
   AuditTarget: ResolverTypeWrapper<AuditTarget>;
   AuditValue: ResolverTypeWrapper<AuditValue>;
@@ -437,7 +425,6 @@ export type ResolversTypes = ResolversObject<{
   Mutation: ResolverTypeWrapper<{}>;
   Node: ResolverTypeWrapper<ResolversInterfaceTypes<ResolversTypes>['Node']>;
   PageInfo: ResolverTypeWrapper<PageInfo>;
-  Boolean: ResolverTypeWrapper<Scalars['Boolean']['output']>;
   Query: ResolverTypeWrapper<{}>;
   URL: ResolverTypeWrapper<Scalars['URL']['output']>;
   User: ResolverTypeWrapper<User>;
@@ -447,6 +434,7 @@ export type ResolversTypes = ResolversObject<{
 /** Mapping between all available schema types and the resolvers parents */
 export type ResolversParentTypes = ResolversObject<{
   AuditActivityConnection: Omit<AuditActivityConnection, 'edges'> & { edges: Array<ResolversParentTypes['AuditActivityEdge']> };
+  Boolean: Scalars['Boolean']['output'];
   Int: Scalars['Int']['output'];
   AuditActivityEdge: Omit<AuditActivityEdge, 'node'> & { node: ResolversParentTypes['AuditActivityItem'] };
   String: Scalars['String']['output'];
@@ -462,9 +450,7 @@ export type ResolversParentTypes = ResolversObject<{
   AuditEntryConnection: AuditEntryConnection;
   AuditEntryEdge: AuditEntryEdge;
   AuditEntryWhereInput: AuditEntryWhereInput;
-  AuditMutation: AuditMutation;
   AuditOperation: AuditOperation;
-  AuditQuery: Omit<AuditQuery, 'activityLog'> & { activityLog: ResolversParentTypes['AuditActivityConnection'] };
   AuditSource: AuditSource;
   AuditTarget: AuditTarget;
   AuditValue: AuditValue;
@@ -477,7 +463,6 @@ export type ResolversParentTypes = ResolversObject<{
   Mutation: {};
   Node: ResolversInterfaceTypes<ResolversParentTypes>['Node'];
   PageInfo: PageInfo;
-  Boolean: Scalars['Boolean']['output'];
   Query: {};
   URL: Scalars['URL']['output'];
   User: User;
@@ -485,6 +470,7 @@ export type ResolversParentTypes = ResolversObject<{
 }>;
 
 export type AuditActivityConnectionResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['AuditActivityConnection'] = ResolversParentTypes['AuditActivityConnection']> = ResolversObject<{
+  canComment?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   edges?: Resolver<Array<ResolversTypes['AuditActivityEdge']>, ParentType, ContextType>;
   pageInfo?: Resolver<ResolversTypes['PageInfo'], ParentType, ContextType>;
   totalCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
@@ -548,13 +534,15 @@ export type AuditEntryResolvers<ContextType = ServiceContext, ParentType extends
   aggregate?: Resolver<ResolversTypes['AuditTarget'], ParentType, ContextType>;
   applications?: Resolver<Array<ResolversTypes['AuditCommandApplication']>, ParentType, ContextType>;
   command?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  commandId?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   eventId?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   eventType?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  groupId?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
   occurredAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
   operations?: Resolver<Array<ResolversTypes['AuditOperation']>, ParentType, ContextType>;
-  payload?: Resolver<ResolversTypes['JSON'], ParentType, ContextType>;
   recordedAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
+  scope?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   sequence?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   source?: Resolver<ResolversTypes['AuditSource'], ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
@@ -573,25 +561,12 @@ export type AuditEntryEdgeResolvers<ContextType = ServiceContext, ParentType ext
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
-export type AuditMutationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['AuditMutation'] = ResolversParentTypes['AuditMutation']> = ResolversObject<{
-  commentCreate?: Resolver<ResolversTypes['AuditCommentCreatePayload'], ParentType, ContextType, RequireFields<AuditMutationCommentCreateArgs, 'input'>>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
 export type AuditOperationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['AuditOperation'] = ResolversParentTypes['AuditOperation']> = ResolversObject<{
   action?: Resolver<ResolversTypes['AuditOperationAction'], ParentType, ContextType>;
   changes?: Resolver<Array<ResolversTypes['AuditChange']>, ParentType, ContextType>;
   position?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   target?: Resolver<Maybe<ResolversTypes['AuditTarget']>, ParentType, ContextType>;
   type?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type AuditQueryResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['AuditQuery'] = ResolversParentTypes['AuditQuery']> = ResolversObject<{
-  activityLog?: Resolver<ResolversTypes['AuditActivityConnection'], ParentType, ContextType, RequireFields<AuditQueryActivityLogArgs, 'entityId'>>;
-  auditEntries?: Resolver<ResolversTypes['AuditEntryConnection'], ParentType, ContextType, Partial<AuditQueryAuditEntriesArgs>>;
-  auditEntry?: Resolver<Maybe<ResolversTypes['AuditEntry']>, ParentType, ContextType, RequireFields<AuditQueryAuditEntryArgs, 'id'>>;
-  timeline?: Resolver<ResolversTypes['AuditEntryConnection'], ParentType, ContextType, RequireFields<AuditQueryTimelineArgs, 'targetId'>>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
@@ -644,7 +619,7 @@ export interface JsonScalarConfig extends GraphQLScalarTypeConfig<ResolversTypes
 export type LocaleCodeResolvers = EnumResolverSignature<{ ak?: any, am?: any, ar?: any, as?: any, az?: any, be?: any, bg?: any, bm?: any, bn?: any, bo?: any, br?: any, bs?: any, ca?: any, ce?: any, ckb?: any, cs?: any, cy?: any, da?: any, de?: any, dz?: any, ee?: any, el?: any, en?: any, eo?: any, es?: any, et?: any, eu?: any, fa?: any, ff?: any, fi?: any, fil?: any, fo?: any, fr?: any, fy?: any, ga?: any, gd?: any, gl?: any, gu?: any, gv?: any, ha?: any, he?: any, hi?: any, hr?: any, hu?: any, hy?: any, ia?: any, id?: any, ig?: any, ii?: any, is?: any, it?: any, ja?: any, jv?: any, ka?: any, ki?: any, kk?: any, kl?: any, km?: any, kn?: any, ko?: any, ks?: any, ku?: any, kw?: any, ky?: any, lb?: any, lg?: any, ln?: any, lo?: any, lt?: any, lu?: any, lv?: any, mg?: any, mi?: any, mk?: any, ml?: any, mn?: any, mr?: any, ms?: any, mt?: any, my?: any, nb?: any, nd?: any, ne?: any, nl?: any, nn?: any, no?: any, om?: any, or?: any, os?: any, pa?: any, pl?: any, ps?: any, pt_BR?: any, pt_PT?: any, qu?: any, rm?: any, rn?: any, ro?: any, ru?: any, rw?: any, sa?: any, sc?: any, sd?: any, se?: any, sg?: any, si?: any, sk?: any, sl?: any, sn?: any, so?: any, sq?: any, sr?: any, su?: any, sv?: any, sw?: any, ta?: any, te?: any, tg?: any, th?: any, ti?: any, tk?: any, to?: any, tr?: any, tt?: any, ug?: any, uk?: any, ur?: any, uz?: any, vi?: any, wo?: any, xh?: any, yi?: any, yo?: any, zh_CN?: any, zh_TW?: any, zu?: any }, ResolversTypes['LocaleCode']>;
 
 export type MutationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Mutation'] = ResolversParentTypes['Mutation']> = ResolversObject<{
-  auditMutation?: Resolver<ResolversTypes['AuditMutation'], ParentType, ContextType>;
+  auditCommentCreate?: Resolver<ResolversTypes['AuditCommentCreatePayload'], ParentType, ContextType, RequireFields<MutationAuditCommentCreateArgs, 'input'>>;
 }>;
 
 export type NodeResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Node'] = ResolversParentTypes['Node']> = ResolversObject<{
@@ -661,7 +636,9 @@ export type PageInfoResolvers<ContextType = ServiceContext, ParentType extends R
 }>;
 
 export type QueryResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Query'] = ResolversParentTypes['Query']> = ResolversObject<{
-  auditQuery?: Resolver<ResolversTypes['AuditQuery'], ParentType, ContextType>;
+  auditActivityLog?: Resolver<ResolversTypes['AuditActivityConnection'], ParentType, ContextType, RequireFields<QueryAuditActivityLogArgs, 'entityId'>>;
+  auditEntries?: Resolver<ResolversTypes['AuditEntryConnection'], ParentType, ContextType, Partial<QueryAuditEntriesArgs>>;
+  organizationAuditEntries?: Resolver<ResolversTypes['AuditEntryConnection'], ParentType, ContextType, Partial<QueryOrganizationAuditEntriesArgs>>;
 }>;
 
 export interface UrlScalarConfig extends GraphQLScalarTypeConfig<ResolversTypes['URL'], any> {
@@ -693,9 +670,7 @@ export type Resolvers<ContextType = ServiceContext> = ResolversObject<{
   AuditEntry?: AuditEntryResolvers<ContextType>;
   AuditEntryConnection?: AuditEntryConnectionResolvers<ContextType>;
   AuditEntryEdge?: AuditEntryEdgeResolvers<ContextType>;
-  AuditMutation?: AuditMutationResolvers<ContextType>;
   AuditOperation?: AuditOperationResolvers<ContextType>;
-  AuditQuery?: AuditQueryResolvers<ContextType>;
   AuditSource?: AuditSourceResolvers<ContextType>;
   AuditTarget?: AuditTargetResolvers<ContextType>;
   AuditValue?: AuditValueResolvers<ContextType>;

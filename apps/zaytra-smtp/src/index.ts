@@ -1,6 +1,4 @@
 import { appGraphQL, defineApp } from "@zaytra/app-sdk";
-import { decodeGlobalIdByType } from "@zaytra/graphql-global-id";
-import { SMTP_CONNECTION_GLOBAL_ID_TYPE } from "./globalId.js";
 import { smtpManifest } from "../app.manifest.js";
 import { SmtpApp } from "./SmtpApp.js";
 import {
@@ -24,32 +22,70 @@ export default defineApp({
   graphql: {
     admin: {
       handlers: {
-        "Query.smtpAppQuery": appGraphQL.handler(async (_parent, _args, context) => {
+        "Query.smtpProviderPresets": appGraphQL.handler(async (_parent, _args, context) => {
           assertSmtpAdminAccess(context, "read");
-          const resolverContext = createSmtpResolverContext(context);
-          const resolver = await getSmtpResolverRegistry(resolverContext).query({});
-          return resolver.smtpAppQuery();
+          const resolver = await getSmtpResolverRegistry(createSmtpResolverContext(context)).query(
+            {},
+          );
+          return resolver.smtpProviderPresets();
         }),
-        "Mutation.smtpAppMutation": appGraphQL.handler(async (_parent, _args, context) => {
+        "Query.smtpConfigurations": appGraphQL.handler(async (_parent, args, context) => {
+          assertSmtpAdminAccess(context, "read");
+          const resolver = await getSmtpResolverRegistry(createSmtpResolverContext(context)).query(
+            {},
+          );
+          return resolver.smtpConfigurations(
+            args as Parameters<typeof resolver.smtpConfigurations>[0],
+          );
+        }),
+        "Query.smtpConfiguration": appGraphQL.handler(async (_parent, args, context) => {
+          assertSmtpAdminAccess(context, "read");
+          const resolver = await getSmtpResolverRegistry(createSmtpResolverContext(context)).query(
+            {},
+          );
+          return resolver.smtpConfiguration(
+            args as Parameters<typeof resolver.smtpConfiguration>[0],
+          );
+        }),
+        "Mutation.smtpConfigurationCreate": appGraphQL.handler(async (_parent, args, context) => {
           assertSmtpAdminAccess(context, "write");
-          const resolverContext = createSmtpResolverContext(context);
-          const resolver = await getSmtpResolverRegistry(resolverContext).mutation({});
-          return resolver.smtpAppMutation();
+          const resolver = await getSmtpResolverRegistry(
+            createSmtpResolverContext(context),
+          ).mutation({});
+          return resolver.smtpConfigurationCreate(
+            args as Parameters<typeof resolver.smtpConfigurationCreate>[0],
+          );
         }),
-        "SmtpConfiguration.__resolveReference": appGraphQL.handler((parent, _args, context) => {
-          assertSmtpAdminAccess(context, "read");
-          const reference = parent as { id?: unknown };
-          if (typeof reference.id !== "string") {
-            return null;
-          }
-          try {
-            const id = decodeGlobalIdByType(reference.id, SMTP_CONNECTION_GLOBAL_ID_TYPE);
-            const resolverContext = createSmtpResolverContext(context);
-            return getSmtpResolverRegistry(resolverContext).smtpConnection(id);
-          } catch {
-            return null;
-          }
+        "Mutation.smtpConfigurationUpdate": appGraphQL.handler(async (_parent, args, context) => {
+          assertSmtpAdminAccess(context, "write");
+          const resolver = await getSmtpResolverRegistry(
+            createSmtpResolverContext(context),
+          ).mutation({});
+          return resolver.smtpConfigurationUpdate(
+            args as Parameters<typeof resolver.smtpConfigurationUpdate>[0],
+          );
         }),
+        "Mutation.smtpConfigurationDelete": appGraphQL.handler(async (_parent, args, context) => {
+          assertSmtpAdminAccess(context, "write");
+          const resolver = await getSmtpResolverRegistry(
+            createSmtpResolverContext(context),
+          ).mutation({});
+          return resolver.smtpConfigurationDelete(
+            args as Parameters<typeof resolver.smtpConfigurationDelete>[0],
+          );
+        }),
+        "SmtpConfiguration.__resolveReference": appGraphQL.handler(
+          async (parent, _args, context) => {
+            assertSmtpAdminAccess(context, "read");
+            const reference = parent as { id?: unknown };
+            if (typeof reference.id !== "string") {
+              return null;
+            }
+            const registry = getSmtpResolverRegistry(createSmtpResolverContext(context));
+            const query = await registry.query({});
+            return query.smtpConfiguration({ id: reference.id });
+          },
+        ),
       },
     },
   },

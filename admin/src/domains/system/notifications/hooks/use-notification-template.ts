@@ -24,7 +24,7 @@ export function useNotificationTemplate(
   );
 
   return {
-    template: query.data?.notificationsQuery.template ?? null,
+    template: query.data?.notificationDefinitions[0]?.template ?? null,
     loading: query.loading,
     error: query.error ?? null,
     refetch: query.refetch,

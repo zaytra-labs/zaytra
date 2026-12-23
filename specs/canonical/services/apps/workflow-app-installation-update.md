@@ -2,12 +2,17 @@
 id: "mm7z"
 type: feature
 title: Workflow `appInstallationUpdate`
-status: draft
 service: apps
 owners:
   - apps
 parent: "[[specs/canonical/services/apps/index]]"
+api:
+  - Mutation.appInstallationUpdate
 implementation:
+  - services/apps/src/workflows/CommandEffects.ts
+  - services/apps/migrations/domains/0700_commands/0700_commands__results.sql
+  - services/apps/src/repositories/Repository.ts
+  - packages/workflow-runtime/src/registry/CommandResults.ts
   - services/apps/src/workflows/app-installation-update/AppInstallationUpdateWorkflow.ts
 includes:
   - spec: "5085"
@@ -15,6 +20,8 @@ includes:
 tags:
   - workflow
   - dbos
+related:
+  - "[[specs/canonical/shared/broker-workflow-invocation]]"
 ---
 
 ## Requirements
@@ -69,3 +76,13 @@ action, so that the owner reconciles the installation's open obligations.
 An administrator revokes a token as compromised. Callbacks to the previous address get 404, the App
 receives a notification about the address change, and capability owners with a reconciliation action
 receive a reconciliation request with the reason `RECEIVER_TOKEN_REVOKED`.
+
+### BR-aic9 — Independent operations have durable results
+
+Validation and each operation position have separate command results. The service commits a position
+with its result and preserves the outcomes of other positions on a business refusal.
+
+#### SC-aic9 — A committed position is retried
+
+A retry with the same command identity reuses the recorded position and continues pending effects
+without applying that position again.

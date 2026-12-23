@@ -27,14 +27,27 @@ export interface AdminBranding {
   };
 }
 
+/**
+ * Host surface of a document: the tenant Admin or the operator console. The server decides it by
+ * the request host; the browser never chooses it.
+ */
+export type AdminSurface = "tenant" | "ops";
+
 export interface AdminRuntimeConfig {
+  surface: AdminSurface;
   environment: string;
   version: string;
   graphql: {
-    /** Public GraphQL path in the admin ingress (`admin.graphql.public_path`). */
+    /**
+     * Public GraphQL path: `admin.graphql.public_path` on the tenant surface, the Ops GraphQL route
+     * of this server on the operator console.
+     */
     endpoint: string;
   };
-  /** Origins of extension remote modules besides the shell origin (`admin.asset_origins`). */
+  /**
+   * Origins of extension remote modules besides the shell origin (`admin.asset_origins`). Empty on
+   * the operator console, which loads only modules built into the shell.
+   */
   assetOrigins: string[];
   /** Absent if Sentry is disabled in `observability`. */
   sentry?: AdminSentryConfig;

@@ -1,21 +1,17 @@
+import type {
+  ProjectReadScope,
+  ProjectRelayInput,
+} from "../repositories/project/ProjectRepository.js";
+
 import { defineCachedQuery, iamTags } from "@zaytra/cache";
 export const userById = defineCachedQuery<string>({
   service: "iam",
   name: "user.byId",
   version: 1,
+  versionLease: false,
   scope: "global",
   vary: [],
   tags: (_s, id) => [iamTags.user(id)],
-  ttlSeconds: 600,
-  cacheNull: false,
-});
-export const sessionValidate = defineCachedQuery<{ uid: string; sid: string }>({
-  service: "iam",
-  name: "session.validate",
-  version: 1,
-  scope: "global",
-  vary: [],
-  tags: (_s, a) => [iamTags.session(a.sid), iamTags.user(a.uid)],
   ttlSeconds: 600,
   cacheNull: false,
 });
@@ -23,34 +19,73 @@ export const memberQuery = defineCachedQuery<{ organizationId: string; userId: s
   service: "iam",
   name: "org.member",
   version: 1,
+  versionLease: false,
   scope: "global",
   vary: [],
   tags: (_s, a) => [iamTags.org(a.organizationId)],
   ttlSeconds: 600,
   cacheNull: false,
 });
-export const permissionsQuery = defineCachedQuery<{
+export interface ContextSelection {
   organizationId: string;
   userId: string;
-  domain: string;
-}>({
+  project?: { id: string; name: string };
+}
+
+export const contextSelection = defineCachedQuery<ContextSelection>({
   service: "iam",
-  name: "org.permissions",
+  name: "context.selection",
   version: 1,
   scope: "global",
   vary: [],
-  tags: (_s, a) => [iamTags.org(a.organizationId)],
+  tags: (_s, a) => [
+    iamTags.org(a.organizationId),
+    iamTags.user(a.userId),
+    ...(a.project ? [iamTags.project(a.project.id), iamTags.projectName(a.project.name)] : []),
+  ],
+  ttlSeconds: 30,
+  versionLease: false,
+  cacheNull: false,
+});
+
+export const projectByName = defineCachedQuery<string>({
+  service: "iam",
+  name: "project.byName",
+  version: 2,
+  versionLease: false,
+  scope: "global",
+  vary: [],
+  tags: (_s, name) => [iamTags.projectName(name), iamTags.instance("settings")],
   ttlSeconds: 600,
   cacheNull: false,
 });
-export const enforcerQuery = defineCachedQuery<string>({
+export const projectById = defineCachedQuery<{ id: string; organizationId: string }>({
   service: "iam",
-  name: "org.enforcer",
-  version: 1,
+  name: "project.byId",
+  version: 2,
+  versionLease: false,
   scope: "global",
   vary: [],
-  tags: (_s, id) => [iamTags.org(id)],
+  tags: (_s, a) => [iamTags.project(a.id), iamTags.org(a.organizationId)],
   ttlSeconds: 600,
-  localOnly: true,
+  cacheNull: true,
+});
+export const projectConnection = defineCachedQuery<{
+  organizationId: string;
+  scope: ProjectReadScope;
+  args: ProjectRelayInput;
+}>({
+  service: "iam",
+  name: "project.connection",
+  version: 2,
+  versionLease: false,
+  scope: "global",
+  vary: [],
+  tags: (_s, a) => [
+    iamTags.organizationProjects(a.organizationId),
+    iamTags.org(a.organizationId),
+    iamTags.instance("settings"),
+  ],
+  ttlSeconds: 600,
   cacheNull: false,
 });

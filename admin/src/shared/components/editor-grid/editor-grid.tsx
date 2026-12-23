@@ -1,7 +1,6 @@
 "use client";
 
 import React, { useCallback, useMemo, useRef } from "react";
-import { createStyles } from "antd-style";
 import { AgGridReact } from "ag-grid-react";
 import type {
   CellEditRequestEvent,
@@ -24,193 +23,10 @@ import { useAgGridTheme } from "@/hooks";
 // Styles
 // ============================================================================
 
-const useStyles = createStyles(({ token }) => ({
-  gridWrapper: {
-    height: "100%",
-    width: "100%",
-
-    // AG Grid CSS variables for borders
-    "--ag-borders": "solid 1px",
-    "--ag-border-color": token.colorBorder,
-    "--ag-row-border-color": token.colorBorder,
-    "--ag-header-column-separator-display": "block",
-    "--ag-header-column-separator-color": token.colorBorder,
-    "--ag-header-column-separator-width": "1px",
-
-    ".ag-root-wrapper": {
-      borderRadius: token.borderRadius,
-    },
-
-    ".ag-header": {
-      backgroundColor: token.colorFillQuaternary,
-    },
-
-    ".ag-row-hover": {
-      backgroundColor: token.colorBgTextHover,
-    },
-
-    ".ag-cell": {
-      display: "flex",
-      alignItems: "center",
-      fontSize: 13,
-      borderRight: `1px solid ${token.colorBorder}`,
-    },
-
-    // Selectable cell styles
-    ".ag-cell:has([data-selectable])": {
-      cursor: "default",
-      userSelect: "none",
-    },
-
-    // Make selectable div fill the cell
-    "[data-selectable]": {
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      alignItems: "center",
-    },
-
-    // Selected cell styles
-    ".ag-cell:has([data-selected='true'])": {
-      backgroundColor: "var(--ag-range-selection-background-color)",
-    },
-
-    ".ag-header-cell": {
-      fontSize: 13,
-      fontWeight: 500,
-      color: token.colorTextSecondary,
-      borderRight: `1px solid ${token.colorBorder}`,
-    },
-
-    // Transparent resize handles (visible on hover), full height
-    ".ag-header-cell-resize": {
-      opacity: 0,
-      transition: "opacity 0.2s",
-      height: "100%",
-      top: 0,
-      "&:hover": {
-        opacity: 1,
-      },
-    },
-
-    // Pinned columns
-    ".ag-pinned-left-cols-container, .ag-pinned-right-cols-container": {
-      backgroundColor: token.colorBgContainer,
-    },
-
-    // =========================================================================
-    // CELL RENDERER STYLES
-    // =========================================================================
-
-    // === Base Cell (for non-selectable cells) ===
-    ".ec-cell": {
-      display: "flex",
-      alignItems: "center",
-      width: "100%",
-      height: "100%",
-    },
-
-    // === Cell Modifiers (work with SelectableCell via className prop) ===
-    ".ec-cell--right, [data-selectable].ec-cell--right": {
-      justifyContent: "flex-end",
-      paddingRight: 4,
-    },
-    ".ec-cell--center, [data-selectable].ec-cell--center": {
-      justifyContent: "center",
-    },
-
-    // === Diff (edited value: oldValue → newValue) ===
-    ".ec-diff": {
-      display: "flex",
-      alignItems: "center",
-      gap: 4,
-      fontStyle: "italic",
-    },
-    ".ec-diff__old": {
-      color: token.colorTextSecondary,
-      textDecoration: "line-through",
-    },
-    ".ec-diff__arrow": {
-      color: token.colorTextSecondary,
-      fontSize: 12,
-    },
-    ".ec-diff__new": {
-      fontWeight: 600,
-    },
-    ".ec-diff__new--negative": {
-      fontWeight: 600,
-      color: token.colorError,
-    },
-
-    // === Value States ===
-    ".ec-value--zero": {
-      color: token.colorError,
-    },
-    ".ec-value--secondary": {
-      color: token.colorTextSecondary,
-    },
-
-    // === Title Cell ===
-    ".ec-title": {
-      display: "flex",
-      alignItems: "center",
-      gap: 8,
-      height: "100%",
-      width: "100%",
-    },
-    ".ec-title__text": {
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap",
-    },
-    ".ec-title__error": {
-      color: token.colorError,
-      fontSize: 12,
-      overflow: "hidden",
-      textOverflow: "ellipsis",
-      whiteSpace: "nowrap",
-    },
-
-    // === Image Cell ===
-    ".ec-image": {
-      width: 40,
-      height: 40,
-      borderRadius: 4,
-      objectFit: "cover" as const,
-    },
-    ".ec-image--placeholder": {
-      width: 40,
-      height: 40,
-      borderRadius: 4,
-      background: token.colorBgContainerDisabled,
-      flexShrink: 0,
-    },
-    ".ec-media-cell": {
-      width: "100%",
-      height: "100%",
-      display: "flex",
-      alignItems: "center",
-      justifyContent: "flex-start",
-      gap: 8,
-      minWidth: 0,
-    },
-
-    // === Dash (empty/N/A cell) ===
-    ".ec-dash": {
-      display: "inline-block",
-      width: 24,
-      height: 4,
-      backgroundColor: token.colorBorder,
-      borderRadius: 2,
-      verticalAlign: "middle",
-    },
-
-    // === Option Value (read-only) ===
-    ".ec-option": {
-      color: token.colorTextSecondary,
-    },
-  },
-}));
+const styles = {
+  gridWrapper:
+    "h-full w-full [--ag-borders:solid_1px] [--ag-border-color:var(--input)] [--ag-row-border-color:var(--input)] [--ag-header-column-separator-display:block] [--ag-header-column-separator-color:var(--input)] [--ag-header-column-separator-width:1px] [&_.ag-root-wrapper]:rounded-md [&_.ag-header]:bg-muted/60 [&_.ag-row-hover]:bg-accent [&_.ag-cell]:flex [&_.ag-cell]:items-center [&_.ag-cell]:text-[13px] [&_.ag-cell]:border-r [&_.ag-cell]:border-r-input [&_.ag-cell:has([data-selectable])]:cursor-default [&_.ag-cell:has([data-selectable])]:select-none [&_[data-selectable]]:w-full [&_[data-selectable]]:h-full [&_[data-selectable]]:flex [&_[data-selectable]]:items-center [&_.ag-cell:has([data-selected='true'])]:bg-ag-range-selection-background-color [&_.ag-header-cell]:text-[13px] [&_.ag-header-cell]:font-medium [&_.ag-header-cell]:text-muted-foreground [&_.ag-header-cell]:border-r [&_.ag-header-cell]:border-r-input [&_.ag-header-cell-resize]:opacity-0 [&_.ag-header-cell-resize]:transition-opacity [&_.ag-header-cell-resize]:duration-200 [&_.ag-header-cell-resize]:h-full [&_.ag-header-cell-resize]:top-0 [&_.ag-header-cell-resize]:hover:opacity-100 [&_.ag-pinned-left-cols-container]:bg-card [&_.ag-pinned-right-cols-container]:bg-card [&_.ec-cell]:flex [&_.ec-cell]:items-center [&_.ec-cell]:w-full [&_.ec-cell]:h-full [&_.ec-cell--right]:justify-end [&_.ec-cell--right]:pr-1 [&_[data-selectable].ec-cell--right]:justify-end [&_[data-selectable].ec-cell--right]:pr-1 [&_.ec-cell--center]:justify-center [&_[data-selectable].ec-cell--center]:justify-center [&_.ec-diff]:flex [&_.ec-diff]:items-center [&_.ec-diff]:gap-1 [&_.ec-diff]:italic [&_.ec-diff\\_\\_old]:text-muted-foreground [&_.ec-diff\\_\\_old]:line-through [&_.ec-diff\\_\\_arrow]:text-muted-foreground [&_.ec-diff\\_\\_arrow]:text-xs [&_.ec-diff\\_\\_new]:font-semibold [&_.ec-diff\\_\\_new--negative]:font-semibold [&_.ec-diff\\_\\_new--negative]:text-destructive [&_.ec-value--zero]:text-destructive [&_.ec-value--secondary]:text-muted-foreground [&_.ec-title]:flex [&_.ec-title]:items-center [&_.ec-title]:gap-2 [&_.ec-title]:h-full [&_.ec-title]:w-full [&_.ec-title\\_\\_text]:overflow-hidden [&_.ec-title\\_\\_text]:text-ellipsis [&_.ec-title\\_\\_text]:whitespace-nowrap [&_.ec-title\\_\\_error]:text-destructive [&_.ec-title\\_\\_error]:text-xs [&_.ec-title\\_\\_error]:overflow-hidden [&_.ec-title\\_\\_error]:text-ellipsis [&_.ec-title\\_\\_error]:whitespace-nowrap [&_.ec-image]:w-10 [&_.ec-image]:h-10 [&_.ec-image]:rounded-sm [&_.ec-image]:object-cover [&_.ec-image--placeholder]:w-10 [&_.ec-image--placeholder]:h-10 [&_.ec-image--placeholder]:rounded-sm [&_.ec-image--placeholder]:bg-muted [&_.ec-image--placeholder]:shrink-0 [&_.ec-media-cell]:w-full [&_.ec-media-cell]:h-full [&_.ec-media-cell]:flex [&_.ec-media-cell]:items-center [&_.ec-media-cell]:justify-start [&_.ec-media-cell]:gap-2 [&_.ec-media-cell]:min-w-0 [&_.ec-option]:text-muted-foreground",
+};
 
 // ============================================================================
 // Inner Grid Component (has access to cell selection context)
@@ -256,7 +72,6 @@ function EditorGridInnerComponent<T extends IEditorRowBase>({
   dataTestId,
   onCellDoubleClicked,
 }: EditorGridInnerProps<T>) {
-  const { styles } = useStyles();
   const agGridTheme = useAgGridTheme();
   const { api: selectionApi } = useCellSelectionContext();
 

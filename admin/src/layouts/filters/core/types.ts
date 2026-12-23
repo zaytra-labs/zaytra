@@ -74,6 +74,8 @@ export interface IFilterSchema {
    * as a segment, for example `roles._some.name`.
    */
   payloadKey: string;
+  /** Message id of the field name; without it the technical key is shown. */
+  label?: string;
   /** Translation message id. */
   description?: string;
   /** For Relation type - entity identifier */

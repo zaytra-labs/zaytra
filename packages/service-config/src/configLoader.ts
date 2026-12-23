@@ -1,7 +1,8 @@
 import { ObservabilityConfigSchema, observabilityConfigurationError } from "./observability.js";
 import fs from "fs";
 import path from "path";
-import { parseConfigYaml, PLACEHOLDER_PATTERN } from "./yaml.js";
+import { substituteEnvVars, withWorkflowDatabase } from "./project-config.js";
+import { parseConfigYaml } from "./yaml.js";
 import { ZodError } from "zod";
 import { validateDeploymentMode } from "./deployment-mode.js";
 import { ConfigSchema, type Config, type GlobalConfig, type ServiceConfig } from "./schema.js";
@@ -54,48 +55,6 @@ export function resolveProjectRoot(startDir: string = process.cwd()): string {
 }
 
 /**
- * Substitute ${ENV_VAR} patterns with environment variable values
- */
-function substituteEnvVars(obj: unknown): unknown {
-  if (typeof obj === "string") {
-    // Match ${ENV_VAR} pattern
-    const envVarPattern = new RegExp(PLACEHOLDER_PATTERN.source, PLACEHOLDER_PATTERN.flags);
-    let result = obj;
-    let match;
-
-    while ((match = envVarPattern.exec(obj)) !== null) {
-      const expression = match[1];
-      const delimiter = expression.indexOf(":-");
-      const envVarName = delimiter < 0 ? expression : expression.slice(0, delimiter);
-      const fallback = delimiter < 0 ? undefined : expression.slice(delimiter + 2);
-      const provided = process.env[envVarName];
-      const envValue = fallback !== undefined ? provided || fallback : provided;
-
-      if (envValue !== undefined) {
-        result = result.replace(match[0], envValue);
-      }
-      // If env var is not set, keep the placeholder (will fail validation if required)
-    }
-
-    return result;
-  }
-
-  if (Array.isArray(obj)) {
-    return obj.map(substituteEnvVars);
-  }
-
-  if (obj !== null && typeof obj === "object") {
-    const result: Record<string, unknown> = {};
-    for (const [key, value] of Object.entries(obj)) {
-      result[key] = substituteEnvVars(value);
-    }
-    return result;
-  }
-
-  return obj;
-}
-
-/**
  * Contents of the configuration file after env substitution and `global` overrides from env, without
  * schema validation. The shared part of the full loader and the narrow admin shell configuration.
  */
@@ -105,7 +64,7 @@ export function readConfigSource(): unknown {
   if (!rawConfig || typeof rawConfig !== "object") {
     throw new Error("Invalid configuration file format");
   }
-  return applyGlobalOverrides(substituteEnvVars(rawConfig));
+  return applyGlobalOverrides(substituteEnvVars(rawConfig, process.env));
 }
 
 /**
@@ -128,7 +87,9 @@ function loadYamlConfig(): Config {
     }
 
     // Validate with Zod schema
-    const validatedConfig = ConfigSchema.parse(substitutedConfig);
+    const validatedConfig = ConfigSchema.parse(
+      withWorkflowDatabase(substitutedConfig, process.env),
+    );
 
     validateRuntimeTopology(validatedConfig);
     validateDeploymentMode(validatedConfig);

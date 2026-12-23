@@ -37,12 +37,13 @@ export function mapAppInstallationUpdateInput(
           : "RECEIVER_TOKEN_ROTATE",
       fieldPath: ["operations", "receiverToken"],
     });
-    if (input.lifecycle)
+    if (input.lifecycle) {
       errors.push({
         code: "INVALID_INPUT",
         field: ["operations", "receiverToken"],
         message: "Rotation cannot be combined with a lifecycle change.",
       });
+    }
   }
   if (input.configuration) {
     operations.push({

@@ -1,0 +1,15 @@
+mutation ProjectDelete($projectId: ID!, $commandKey: String!) {
+  projectDelete(projectId: $projectId, commandKey: $commandKey) {
+    projectId
+    state
+    requestId
+    cutoffAt
+    purgeDeadlineAt
+    lifecycleGeneration
+    userErrors {
+      code
+      field
+      message
+    }
+  }
+}

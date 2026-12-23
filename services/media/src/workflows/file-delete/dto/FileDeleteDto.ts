@@ -13,6 +13,8 @@ export interface FileDeleteParams {
 
 export interface FileDeleteResult {
   deletedFileId: string | null;
+  usage?: import("../../../loaders/FileUsageLoader.js").FileUsageSummary;
   changed: boolean;
+  generation?: string;
   userErrors: UserError[];
 }

@@ -1,6 +1,5 @@
 import { encodeGlobalIdByType, GlobalIdEntity } from "@zaytra/graphql-global-id";
 import type { ApplicationAuthProviderName } from "../../auth/applicationSocialProviders.js";
-import type { ApplicationAuthProviderValidationResult } from "../../services/ApplicationAuthAdminManagementService.js";
 import { IAMType } from "./IAMType.js";
 
 export interface ApplicationAuthProviderResolverInput {
@@ -66,29 +65,6 @@ export class ApplicationAuthProviderResolver extends IAMType<ApplicationAuthProv
   }
 }
 
-/** Application social provider validation result resolver. */
-export class ApplicationAuthProviderValidationResolver extends IAMType<ApplicationAuthProviderValidationResult> {
-  provider() {
-    return this.$props.provider.toUpperCase();
-  }
-
-  status() {
-    return this.$props.status.toUpperCase();
-  }
-
-  reasonCode() {
-    return this.$props.reasonCode;
-  }
-
-  revision() {
-    return this.$props.revision;
-  }
-
-  checkedAt() {
-    return this.$props.checkedAt;
-  }
-}
-
 /** Application social provider mutation payload resolver. */
 interface ApplicationAuthProviderPayloadValue {
   provider: ApplicationAuthProviderResolver | null;
@@ -98,22 +74,6 @@ interface ApplicationAuthProviderPayloadValue {
 export class ApplicationAuthProviderPayloadResolver extends IAMType<ApplicationAuthProviderPayloadValue> {
   provider() {
     return this.$props.provider;
-  }
-
-  userErrors() {
-    return this.$props.userErrors;
-  }
-}
-
-/** Application social provider validation payload resolver. */
-interface ApplicationAuthProviderValidationPayloadValue {
-  validation: ApplicationAuthProviderValidationResolver | null;
-  userErrors: readonly unknown[];
-}
-
-export class ApplicationAuthProviderValidationPayloadResolver extends IAMType<ApplicationAuthProviderValidationPayloadValue> {
-  validation() {
-    return this.$props.validation;
   }
 
   userErrors() {

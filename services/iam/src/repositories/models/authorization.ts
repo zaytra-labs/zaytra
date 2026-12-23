@@ -3,15 +3,16 @@ import {
   boolean,
   check,
   foreignKey,
+  primaryKey,
   timestamp,
   index,
   unique,
   uniqueIndex,
   uuid,
   varchar,
-  serial,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { platformUser } from "./auth.js";
 import { iamSchema } from "./schema.js";
 
 // ============================================================================
@@ -24,17 +25,36 @@ export const organization = iamSchema.table(
   "organization",
   {
     id: uuid("id").primaryKey().defaultRandom(),
+    /** Ordinary reads and writes require local confirmation of the Media group. */
+    lifecycleState: text("lifecycle_state").notNull().default("ACTIVE"),
+    provisionId: text("provision_id"),
+    initialProfile: text("initial_profile"),
+    suspended: boolean("suspended")
+      .notNull()
+      .generatedAlwaysAs(
+        sql`holds @> '{"OPERATOR":{"active":true}}' OR holds @> '{"BILLING":{"active":true}}'`,
+      ),
+    provisioning: boolean("provisioning").notNull().default(false),
     /** URL-friendly identifier (e.g., "my-org") */
     name: varchar("name", { length: 128 }).notNull(),
     /** Human-readable display name (e.g., "My Organization") */
     displayName: varchar("display_name", { length: 256 }).notNull(),
     /** Media file ID for organization logo (references media service) */
     logoId: text("logo_id"),
+    logoAttachmentId: text("logo_attachment_id"),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
     deletedAt: timestamp("deleted_at", { withTimezone: true }),
   },
-  (table) => [uniqueIndex("idx_organization_name").on(table.name)],
+  (table) => [
+    check(
+      "organization_provisioning_state",
+      sql`${table.provisioning} = (${table.lifecycleState} IN ('PROVISIONING','CANCELLING','CANCELLED')) AND (${table.lifecycleState} <> 'CANCELLED' OR ${table.deletedAt} IS NOT NULL)`,
+    ),
+    uniqueIndex("idx_organization_name")
+      .on(table.name)
+      .where(sql`lifecycle_state <> 'CANCELLED'`),
+  ],
 );
 
 export type Organization = typeof organization.$inferSelect;
@@ -86,7 +106,7 @@ export type NewApplication = typeof application.$inferInsert;
 
 // ============================================================================
 // Organization Member table
-// Links users to organizations with org-level roles
+// Links users to organizations
 // ============================================================================
 
 export const organizationMember = iamSchema.table(
@@ -96,7 +116,9 @@ export const organizationMember = iamSchema.table(
     organizationId: uuid("organization_id")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
-    userId: varchar("user_id", { length: 128 }).notNull(),
+    userId: text("user_id")
+      .notNull()
+      .references(() => platformUser.id, { onDelete: "restrict" }),
     /** Organization owner flag. Only one member per org can have is_owner=true */
     isOwner: boolean("is_owner").notNull().default(false),
     invitedBy: varchar("invited_by", { length: 128 }),
@@ -106,6 +128,9 @@ export const organizationMember = iamSchema.table(
   (table) => [
     index("idx_org_member_org").on(table.organizationId),
     index("idx_org_member_user").on(table.userId),
+    uniqueIndex("idx_org_member_one_owner")
+      .on(table.organizationId)
+      .where(sql`${table.isOwner}`),
     uniqueIndex("idx_org_member_unique").on(table.organizationId, table.userId),
   ],
 );
@@ -114,33 +139,8 @@ export type OrganizationMember = typeof organizationMember.$inferSelect;
 export type NewOrganizationMember = typeof organizationMember.$inferInsert;
 
 // ============================================================================
-// Registered Resources table
-// Services register their resources at startup for permission management
-// ============================================================================
-
-export const registeredResource = iamSchema.table(
-  "registered_resource",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    service: varchar("service", { length: 64 }).notNull(),
-    name: varchar("name", { length: 128 }).notNull(),
-    displayName: varchar("display_name", { length: 256 }),
-    actions: text("actions").notNull(), // JSON array of action names
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [
-    uniqueIndex("idx_registered_resource_unique").on(table.service, table.name),
-    index("idx_registered_resource_service").on(table.service),
-  ],
-);
-
-export type RegisteredResource = typeof registeredResource.$inferSelect;
-export type NewRegisteredResource = typeof registeredResource.$inferInsert;
-
-// ============================================================================
 // Role table
-// Roles are scoped to organizations
+// Roles are scoped to organizations and domains
 // ============================================================================
 
 export const role = iamSchema.table(
@@ -163,6 +163,11 @@ export const role = iamSchema.table(
     index("idx_role_org").on(table.organizationId),
     index("idx_role_domain").on(table.organizationId, table.domain),
     unique("role_organization_id_id_unique").on(table.organizationId, table.id),
+    unique("role_organization_id_domain_id_unique").on(
+      table.organizationId,
+      table.domain,
+      table.id,
+    ),
     // Same role name can exist in different domains
     uniqueIndex("idx_role_org_domain_name").on(table.organizationId, table.domain, table.name),
   ],
@@ -172,8 +177,41 @@ export type Role = typeof role.$inferSelect;
 export type NewRole = typeof role.$inferInsert;
 
 // ============================================================================
-// User-Role table (user-role assignment per organization + domain)
-// Domain allows scoping roles to specific projects within an organization
+// Role Permission table
+// Stores permissions for custom roles (system role grants come from @zaytra/rbac)
+// ============================================================================
+
+export const rolePermission = iamSchema.table(
+  "role_permission",
+  {
+    organizationId: uuid("organization_id")
+      .notNull()
+      .references(() => organization.id, { onDelete: "cascade" }),
+    roleId: uuid("role_id").notNull(),
+    resource: varchar("resource", { length: 128 }).notNull(),
+    action: varchar("action", { length: 16 }).notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    primaryKey({
+      name: "role_permission_pkey",
+      columns: [table.roleId, table.resource, table.action],
+    }),
+    index("idx_role_permission_org").on(table.organizationId),
+    check("role_permission_action_check", sql`${table.action} IN ('read', 'write', 'admin')`),
+    foreignKey({
+      name: "role_permission_organization_role_fk",
+      columns: [table.organizationId, table.roleId],
+      foreignColumns: [role.organizationId, role.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+export type RolePermission = typeof rolePermission.$inferSelect;
+export type NewRolePermission = typeof rolePermission.$inferInsert;
+
+// ============================================================================
+// User-Role table (single source of truth for user-role assignments)
 // ============================================================================
 
 export const userRole = iamSchema.table(
@@ -183,7 +221,7 @@ export const userRole = iamSchema.table(
     organizationId: uuid("organization_id")
       .notNull()
       .references(() => organization.id, { onDelete: "cascade" }),
-    userId: varchar("user_id", { length: 128 }).notNull(),
+    userId: text("user_id").notNull(),
     roleId: uuid("role_id").notNull(),
     // Domain scope: "org" for organization-level, or "project:{id}" for project-level
     domain: varchar("domain", { length: 256 }).notNull(),
@@ -192,12 +230,18 @@ export const userRole = iamSchema.table(
   },
   (table) => [
     index("idx_user_role_org_user").on(table.organizationId, table.userId),
+    index("idx_user_role_org_role").on(table.organizationId, table.roleId),
     index("idx_user_role_user").on(table.userId),
     index("idx_user_role_domain").on(table.domain),
     foreignKey({
-      name: "user_role_organization_role_fk",
-      columns: [table.organizationId, table.roleId],
-      foreignColumns: [role.organizationId, role.id],
+      name: "user_role_organization_domain_role_fk",
+      columns: [table.organizationId, table.domain, table.roleId],
+      foreignColumns: [role.organizationId, role.domain, role.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "user_role_organization_member_fk",
+      columns: [table.organizationId, table.userId],
+      foreignColumns: [organizationMember.organizationId, organizationMember.userId],
     }).onDelete("cascade"),
     // Unique constraint: one role per user per domain per organization
     uniqueIndex("idx_user_role_unique").on(table.organizationId, table.userId, table.domain),
@@ -206,91 +250,3 @@ export const userRole = iamSchema.table(
 
 export type UserRole = typeof userRole.$inferSelect;
 export type NewUserRole = typeof userRole.$inferInsert;
-
-// ============================================================================
-// Casbin Rule table (policies storage)
-// New format with domain support:
-// - Policies (ptype='p'): v0=role, v1=domain, v2=resource, v3=action, v4=orgId
-// - Groupings (ptype='g'): v0=user, v1=role, v2=domain, v3=orgId
-// ============================================================================
-
-export const casbinRule = iamSchema.table(
-  "casbin_rule",
-  {
-    id: serial("id").primaryKey(),
-    ptype: varchar("ptype", { length: 10 }).notNull(),
-    v0: varchar("v0", { length: 256 }),
-    v1: varchar("v1", { length: 256 }),
-    v2: varchar("v2", { length: 256 }),
-    v3: varchar("v3", { length: 256 }),
-    v4: varchar("v4", { length: 256 }),
-    v5: varchar("v5", { length: 256 }),
-    // Explicit organization_id column for efficient filtering
-    organizationId: uuid("organization_id")
-      .notNull()
-      .references(() => organization.id, {
-        onDelete: "cascade",
-      }),
-  },
-  (table) => [
-    index("idx_casbin_rule_ptype").on(table.ptype),
-    index("idx_casbin_rule_org").on(table.organizationId),
-    index("idx_casbin_rule_v0").on(table.v0),
-    index("idx_casbin_rule_v1").on(table.v1), // domain index
-    // Composite index for efficient org+domain filtering
-    index("idx_casbin_rule_org_domain").on(table.organizationId, table.v1),
-    // Subject-scoped authorization: a user's groupings and the policies of their roles
-    index("idx_casbin_rule_org_ptype_v0").on(table.organizationId, table.ptype, table.v0),
-    check("casbin_rule_ptype_check", sql`${table.ptype} IN ('p', 'g')`),
-    check(
-      "casbin_rule_organization_scope_check",
-      sql`(
-        (${table.ptype} = 'p' AND ${table.v4} IS NOT NULL AND ${table.v4} = ${table.organizationId}::text)
-        OR
-        (${table.ptype} = 'g' AND ${table.v3} IS NOT NULL AND ${table.v3} = ${table.organizationId}::text)
-      )`,
-    ),
-    unique("casbin_rule_identity_unique")
-      .on(table.ptype, table.v0, table.v1, table.v2, table.v3, table.v4, table.v5)
-      .nullsNotDistinct(),
-  ],
-);
-
-export type CasbinRule = typeof casbinRule.$inferSelect;
-export type NewCasbinRule = typeof casbinRule.$inferInsert;
-
-// ============================================================================
-// Role Hierarchy table
-// ============================================================================
-
-export const roleHierarchy = iamSchema.table(
-  "role_hierarchy",
-  {
-    id: uuid("id").primaryKey().defaultRandom(),
-    organizationId: uuid("organization_id")
-      .notNull()
-      .references(() => organization.id, { onDelete: "cascade" }),
-    parentRoleId: uuid("parent_role_id").notNull(),
-    childRoleId: uuid("child_role_id").notNull(),
-  },
-  (table) => [
-    foreignKey({
-      name: "role_hierarchy_organization_parent_role_fk",
-      columns: [table.organizationId, table.parentRoleId],
-      foreignColumns: [role.organizationId, role.id],
-    }).onDelete("cascade"),
-    foreignKey({
-      name: "role_hierarchy_organization_child_role_fk",
-      columns: [table.organizationId, table.childRoleId],
-      foreignColumns: [role.organizationId, role.id],
-    }).onDelete("cascade"),
-    uniqueIndex("idx_role_hierarchy_unique").on(
-      table.organizationId,
-      table.parentRoleId,
-      table.childRoleId,
-    ),
-  ],
-);
-
-export type RoleHierarchy = typeof roleHierarchy.$inferSelect;
-export type NewRoleHierarchy = typeof roleHierarchy.$inferInsert;

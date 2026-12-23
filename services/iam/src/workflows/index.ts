@@ -1,13 +1,16 @@
 export {
   ApplicationUserCreatedEventWorkflow,
-  ApplicationUserDeletedEventWorkflow,
   ApplicationUserStatusChangedEventWorkflow,
   ApplicationUserUpdatedEventWorkflow,
   type ApplicationUserCreatedEventWorkflowInput,
-  type ApplicationUserDeletedEventWorkflowInput,
   type ApplicationUserStatusChangedEventWorkflowInput,
   type ApplicationUserUpdatedEventWorkflowInput,
 } from "./ApplicationUserCreatedEventWorkflow.js";
+export {
+  ApplicationUserDeleteWorkflow,
+  type ApplicationUserDeleteInput,
+  type ApplicationUserDeleteResult,
+} from "./application-user-delete/ApplicationUserDeleteWorkflow.js";
 export { ApplicationUpdateWorkflow } from "./application-update/ApplicationUpdateWorkflow.js";
 export type {
   ApplicationUpdateOperation,
@@ -15,25 +18,24 @@ export type {
   ApplicationUpdateWorkflowInput,
   ApplicationUpdateWorkflowResult,
 } from "./application-update/dto/index.js";
-export { AssignRoleWorkflow, CreateRolesWorkflow } from "./OrganizationAccessWorkflows.js";
-export { RoleCreateWorkflow } from "./role-create/RoleCreateWorkflow.js";
-export type { RoleCreateResult, RoleCreateWorkflowInput } from "./role-create/dto/index.js";
-export { RoleUpdateWorkflow } from "./role-update/RoleUpdateWorkflow.js";
+export { ProjectCreateWorkflow } from "./project-create/ProjectCreateWorkflow.js";
 export type {
-  RoleUpdateOperation,
-  RoleUpdateOperationResult,
-  RoleUpdateWorkflowInput,
-  RoleUpdateWorkflowResult,
-} from "./role-update/dto/index.js";
-export { RoleDeleteWorkflow } from "./role-delete/RoleDeleteWorkflow.js";
-export type { RoleDeleteResult, RoleDeleteWorkflowInput } from "./role-delete/dto/index.js";
+  ProjectCreateResult,
+  ProjectCreateWorkflowInput,
+} from "./project-create/dto/index.js";
+export { ProjectUpdateWorkflow } from "./project-update/ProjectUpdateWorkflow.js";
+export type {
+  ProjectUpdateResult,
+  ProjectUpdateWorkflowInput,
+} from "./project-update/dto/index.js";
+export { ProjectDeleteWorkflow } from "./project-delete/ProjectDeleteWorkflow.js";
 export { OrganizationCreateWorkflow } from "./organization-create/OrganizationCreateWorkflow.js";
 export type {
   OrganizationCreateParams,
   OrganizationCreateResult,
   OrganizationCreateWorkflowInput,
 } from "./organization-create/dto/index.js";
-export { OrganizationUpdateWorkflow } from "./organization-update/OrganizationAggregateUpdateWorkflow.js";
+export { OrganizationUpdateWorkflow } from "./organization-update/OrganizationUpdateWorkflow.js";
 export type {
   OrganizationAggregateUpdateWorkflowInput,
   OrganizationAggregateUpdateWorkflowResult,
@@ -42,10 +44,6 @@ export type {
   OrganizationUpdateResult,
 } from "./organization-update/dto/index.js";
 export { OrganizationDeleteWorkflow } from "./organization-delete/OrganizationDeleteWorkflow.js";
-export type {
-  OrganizationDeleteResult,
-  OrganizationDeleteWorkflowInput,
-} from "./organization-delete/dto/index.js";
 export { UserUpdateProfileWorkflow } from "./user-update-profile/UserUpdateProfileWorkflow.js";
 export type {
   UserUpdateProfileResult,

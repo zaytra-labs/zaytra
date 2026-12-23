@@ -17,7 +17,7 @@ declare module "@zaytra/event-contracts" {
 }
 
 describe("service-declared events", () => {
-  it("publishes and handles an event declared by the service", async () => {
+  it("SC-q2r8: publishes and handles an event declared by the service", async () => {
     const runWorkflow = jest.fn(async () => ({ eventId: "e1" }));
     const broker = { runWorkflow } as unknown as ServiceBroker;
 
@@ -51,5 +51,21 @@ describe("service-declared events", () => {
       undefined,
     );
     expect(new Handlers()).toBeInstanceOf(Handlers);
+
+    // Compile-time check: the payload of another event is not a report.
+    const mismatched = () =>
+      emitEvent(
+        broker,
+        {
+          eventType: "reportGenerated",
+          // @ts-expect-error the payload of projectUpdated does not match reportGenerated
+          payload: { projectId: "p1" },
+          context: { organizationId: "org" },
+          subject: { type: "report", id: "r1" },
+          emitKey: "report:r1",
+        },
+        { source: "workflow", workflowId: "parent", stepId: "emit", callId: "r1" },
+      );
+    expect(mismatched).toBeInstanceOf(Function);
   });
 });

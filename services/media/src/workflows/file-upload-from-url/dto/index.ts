@@ -20,6 +20,7 @@ export interface FileUploadFromUrlItemStartInput {
   readonly context: RunScriptContext;
 }
 export interface UrlUploadJobCreateInput {
+  readonly workflowId: string;
   readonly jobId: string;
   readonly urls: readonly string[];
 }

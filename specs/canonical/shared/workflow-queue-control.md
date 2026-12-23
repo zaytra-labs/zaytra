@@ -2,7 +2,6 @@
 id: "qpc1"
 type: shared
 title: Batch polling and pause control of physical queues
-status: draft
 owners:
   - service-runtime
 related:

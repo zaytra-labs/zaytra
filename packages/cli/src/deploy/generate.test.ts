@@ -24,7 +24,6 @@ function environment(secrets: Secrets = "env", replicas = 1) {
     version: 1,
     name: `${secrets === "env" ? "stage" : "secrets"}-${replicas}`,
     secretsVersion: "v1",
-    iamPlatformProviderReady: true,
     images: {
       runtime: "registry.example/zaytra:1.2.3",
       traefik: "registry.example/traefik:3.7.13",
@@ -81,12 +80,18 @@ function environment(secrets: Secrets = "env", replicas = 1) {
       LOG_LEVEL: "info",
       ZAYTRA_ENVIRONMENT: "staging",
       APPS_PUBLIC_BASE_URL: "https://apps.example.test",
+      IAM_APPLICATION_AUTH_ACTIVE_KEY_VERSION: "1",
     },
     secrets: {
+      IAM_APPLICATION_AUTH_ROOT_KEYS: {
+        source: secrets,
+        key: "IAM_APPLICATION_AUTH_ROOT_KEYS",
+        consumers: ["runtime-api"],
+      },
       DATABASE_PASSWORD: {
         source: secrets,
         key: secrets === "infisical" ? "DATABASE_PASSWORD" : "TEST_DATABASE_PASSWORD",
-        consumers: ["runtime-api", "gateway-admin", "migration"],
+        consumers: ["runtime-api", "migration"],
       },
     },
     ...(secrets === "infisical"
@@ -244,7 +249,7 @@ describe("deployment bundle generation", () => {
     },
   );
 
-  test("release directory is replaced on every generation", async () => {
+  test("SC-dp7b: a new release replaces the previous one, a failed one keeps it", async () => {
     const item = await fixture();
     const generateRelease = () =>
       generateDeployment({ config: item.configFile, environment: item.environmentFile });
@@ -253,6 +258,11 @@ describe("deployment bundle generation", () => {
     await writeFile(join(output, "stale.txt"), "stale\n");
     assert.equal(await generateRelease(), output);
     await assert.rejects(stat(join(output, "stale.txt")), { code: "ENOENT" });
+    const files = (await readdir(output, { recursive: true })).sort();
+    const profile = await readFile(item.environmentFile, "utf8");
+    await writeFile(item.environmentFile, `${profile}\nunknownKey: true\n`);
+    await assert.rejects(generateRelease());
+    assert.deepEqual((await readdir(output, { recursive: true })).sort(), files);
     assert.deepEqual((await readdir(item.directory)).sort(), [
       "environment.yml",
       "release",
@@ -302,8 +312,11 @@ describe("deployment bundle generation", () => {
     assert.equal(platform.services["node-exporter"].volumes[0].bind.propagation, "rslave");
     assert.ok(platform.services["alloy-metrics"].networks.includes("monitoring"));
     assert.equal(platform.networks.monitoring.driver_opts.encrypted, "");
-    for (const [name, service] of Object.entries(platform.services))
-      if (name !== "swarm-collector") assert.doesNotMatch(JSON.stringify(service), /docker\.sock/);
+    for (const [name, service] of Object.entries(platform.services)) {
+      if (name !== "swarm-collector") {
+        assert.doesNotMatch(JSON.stringify(service), /docker\.sock/);
+      }
+    }
     assert.doesNotMatch(JSON.stringify(app), /monitoring|docker\.sock/);
     assert.match(
       await readFile(join(item.output, "runtime/swarm-collector.mjs"), "utf8"),
@@ -320,7 +333,7 @@ describe("deployment bundle generation", () => {
     assert.ok(!requirements.environment.includes("GRAFANA_AUTH"));
     await assert.rejects(stat(join(item.output, "terraform")), { code: "ENOENT" });
     const manifest = await json(join(item.output, "manifest.json"));
-    for (const [name, expected] of Object.entries(manifest.files))
+    for (const [name, expected] of Object.entries(manifest.files)) {
       assert.equal(
         createHash("sha256")
           .update(await readFile(join(item.output, name)))
@@ -328,6 +341,7 @@ describe("deployment bundle generation", () => {
         expected,
         name,
       );
+    }
   });
 
   test("disabled mode removes cloud artifacts and overrides application opt-in", async () => {
@@ -405,7 +419,7 @@ describe("deployment bundle generation", () => {
     }
   });
 
-  test("the client project image runs the platform and migrations from node_modules", () => {
+  test("SC-dp8b the client project image runs the platform and migrations from node_modules", () => {
     const { app, migration } = swarm(readEnvironment(environment()), config, projectImageLayout);
     assert.deepEqual(app.services["runtime-api"].command, [
       "node",
@@ -429,8 +443,19 @@ describe("deployment bundle generation", () => {
     ["env", 1],
     ["infisical", 3],
   ] as const) {
-    test(`generates a complete bundle for an existing Swarm (${secrets}, ${replicas})`, async () => {
-      const { output } = await generate(secrets, replicas);
+    test(`SC-dp7a: generates a complete bundle for an existing Swarm (${secrets}, ${replicas})`, async () => {
+      const { output, directory } = await generate(secrets, replicas);
+      assert.equal(output, join(directory, "release"));
+      for (const file of [
+        "swarm/application.generated.json",
+        "swarm/platform.generated.json",
+        "swarm/migration.generated.json",
+        "configs/zaytra.yml",
+        "bindings/secrets.required.json",
+        "bindings/configs.required.json",
+      ]) {
+        assert.ok((await stat(join(output, file))).isFile(), file);
+      }
       const manifest = await json(join(output, "manifest.json"));
       const application = await json(join(output, "swarm/application.generated.json"));
       const requirements = await json(join(output, "requirements.json"));
@@ -462,6 +487,67 @@ describe("deployment bundle generation", () => {
     });
   }
 
+  test("SC-dp7d: the bundle names the source and the consumers of a password, not its value", async () => {
+    const value = "do-not-write-this-password";
+    process.env.TEST_DATABASE_PASSWORD = value;
+    try {
+      const { output } = await generate();
+      const { secrets } = await json(join(output, "bindings/secrets.required.json"));
+      const password = secrets.find((secret: any) => secret.key === "DATABASE_PASSWORD");
+      assert.deepEqual([...password.consumers].sort(), ["migration", "runtime-api"]);
+      assert.ok(JSON.stringify(password).includes("TEST_DATABASE_PASSWORD"));
+
+      const mounted: string[] = [];
+      for (const stack of ["application", "platform", "migration"]) {
+        const document = await json(join(output, `swarm/${stack}.generated.json`));
+        for (const [name, service] of Object.entries(document.services) as [string, any][]) {
+          for (const mount of service.secrets ?? []) {
+            if (document.secrets[mount.source].name === password.name) {
+              mounted.push(name);
+            }
+          }
+        }
+      }
+      assert.deepEqual(mounted.sort(), ["migration", "runtime-api"]);
+      for (const file of await readdir(output, { recursive: true, withFileTypes: true })) {
+        if (file.isFile()) {
+          const content = await readFile(join(file.parentPath, file.name), "utf8");
+          assert.ok(!content.includes(value), file.name);
+        }
+      }
+    } finally {
+      delete process.env.TEST_DATABASE_PASSWORD;
+    }
+  });
+
+  test("SC-dp7j: the requirements name the stacks, networks and node label that the bundle uses", async () => {
+    const item = await fixture();
+    await writeFile(item.environmentFile, stringify(cloudEnvironment()));
+    const output = await generateDeployment({
+      config: item.configFile,
+      environment: item.environmentFile,
+    });
+    const requirements = await json(join(output, "requirements.json"));
+    assert.deepEqual(requirements.stacks.names, (await json(join(output, "manifest.json"))).stacks);
+    const [[label, value]] = Object.entries(requirements.nodeLabels) as [[string, string]];
+    const required = requirements.networks.map((network: any) => network.name);
+    const constraints = new Set<string>();
+    for (const file of Object.values(requirements.stacks.files) as string[]) {
+      const document = await json(join(output, file));
+      const external = (Object.values(document.networks) as any[]).filter((n) => n.external);
+      assert.ok(external.length > 0, file);
+      for (const network of external) {
+        assert.ok(required.includes(network.name), `${file}: ${network.name}`);
+      }
+      for (const service of Object.values(document.services) as any[]) {
+        for (const constraint of service.deploy.placement?.constraints ?? []) {
+          constraints.add(constraint);
+        }
+      }
+    }
+    assert.deepEqual([...constraints], [`node.labels.${label} == ${value}`]);
+  });
+
   test("runtimeNodes pins each runtime to its own node", async () => {
     const item = await fixture();
     const profile: any = environment();
@@ -484,7 +570,7 @@ describe("deployment bundle generation", () => {
     assert.throws(() => readEnvironment(profile), /runtimeNodes/);
   });
 
-  test("preserves Swarm overrides and rejects other files", async () => {
+  test("SC-dp7c preserves Swarm overrides and rejects other files", async () => {
     const item = await fixture();
     const overrides = join(item.directory, "overrides");
     const swarmOverride = "services:\n  runtime-api:\n    deploy:\n      replicas: 2\n";
@@ -543,7 +629,7 @@ describe("deployment bundle generation", () => {
     return { directory, environmentFile, configFile, output };
   }
 
-  test("the documented pair config.yaml and examples/stage.yml yields a complete bundle", async () => {
+  test("SC-dp7f: the documented pair config.yaml and examples/stage.yml yields a complete bundle", async () => {
     const { output } = await generateShipped();
     const manifest = await json(join(output, "manifest.json"));
     const application = await json(join(output, "swarm/application.generated.json"));
@@ -565,6 +651,8 @@ describe("deployment bundle generation", () => {
     );
     assert.equal(application.services.admin.environment.ZAYTRA_SENTRY_DSN_SECRET, "SENTRY_DSN");
     assert.deepEqual(application.services.admin.secrets, [
+      { source: "ADMIN_AUTH_CLIENT_SECRET", target: "ADMIN_AUTH_CLIENT_SECRET" },
+      { source: "ADMIN_AUTH_COOKIE_KEYS", target: "ADMIN_AUTH_COOKIE_KEYS" },
       { source: "SENTRY_DSN", target: "SENTRY_DSN" },
     ]);
     assert.equal(routes.http.routers["admin-ui"].service, "admin-ui");
@@ -576,7 +664,7 @@ describe("deployment bundle generation", () => {
     });
   });
 
-  test("stack files declare every config and secret they reference", async () => {
+  test("SC-dp7h stack files declare every config and secret they reference", async () => {
     const { output } = await generateShipped();
     const contracts = {
       configs: await json(join(output, "bindings/configs.required.json")),
@@ -603,11 +691,12 @@ describe("deployment bundle generation", () => {
     const pgpassword = contracts.secrets.secrets.find((s: any) => s.key === "PGPASSWORD");
     assert.equal(pgpassword.mountPath, "/run/secrets/PGPASSWORD");
     assert.equal(pgpassword.name, "zaytra-stage-pgpassword-v1");
-    for (const consumer of pgpassword.consumers.filter((name: string) => name !== "migration"))
+    for (const consumer of pgpassword.consumers.filter((name: string) => name !== "migration")) {
       assert.ok(
         application.services[consumer].secrets.some((s: any) => s.source === "PGPASSWORD"),
         consumer,
       );
+    }
     assert.ok(contracts.configs.configs.every((c: any) => /-[0-9a-f]{12}$/.test(c.name)));
     // Secret values do not end up in any contract artifact.
     assert.doesNotMatch(JSON.stringify(contracts), /BEGIN [A-Z ]*PRIVATE KEY|password=/);
@@ -648,7 +737,7 @@ describe("deployment bundle generation", () => {
     assert.ok(cloudflared.command.includes("127.0.0.1:2000"));
   });
 
-  test("literal $ survive docker stack deploy interpolation", async () => {
+  test("SC-dp7h literal $ survive docker stack deploy interpolation", async () => {
     const { output } = await generateShipped();
     const platform = await readFile(join(output, "swarm/platform.generated.json"), "utf8");
     assert.match(platform, /\$\$status/);
@@ -658,7 +747,7 @@ describe("deployment bundle generation", () => {
     }
   });
 
-  test("docker accepts the generated stacks without external substitutions", async (t) => {
+  test("SC-dp7h docker accepts the generated stacks without external substitutions", async (t) => {
     try {
       await execFileAsync("docker", ["compose", "version"]);
     } catch {
@@ -679,13 +768,24 @@ describe("deployment bundle generation", () => {
     }
   });
 
-  test("regenerating the same inputs matches byte for byte", async () => {
+  test("SC-dp7k regenerating the same inputs matches byte for byte", async () => {
     const first = await generateShipped();
     const second = await generateShipped();
     const manifests = await Promise.all(
       [first, second].map(async (item) => await json(join(item.output, "manifest.json"))),
     );
     assert.deepEqual(manifests[0].files, manifests[1].files);
+    const { stdout } = await execFileAsync("git", ["rev-parse", "HEAD"], { cwd: repositoryRoot });
+    assert.equal(manifests[0].repository.commit, stdout.trim());
+    for (const [input, file] of [
+      ["config", first.configFile],
+      ["environment", first.environmentFile],
+    ] as const) {
+      const checksum = createHash("sha256")
+        .update(await readFile(file))
+        .digest("hex");
+      assert.equal(manifests[0].inputs[input].sha256, checksum, input);
+    }
   });
 
   test("the profile rejects unknown keys and stack variables", () => {
@@ -735,6 +835,139 @@ describe("deployment bundle generation", () => {
         return true;
       },
     );
+  });
+
+  test("SC-dp7g a profile with an unknown section and a stack variable writes nothing", async () => {
+    const item = await fixture();
+    const profile: any = environment();
+    profile.runtimeRequirement = {};
+    profile.env.CONFIG_FILE = "config.local.yml";
+    await writeFile(item.environmentFile, stringify(profile));
+    await assert.rejects(
+      generateDeployment({ config: item.configFile, environment: item.environmentFile }),
+      (error: Error) => {
+        assert.match(error.message, /runtimeRequirement"/);
+        assert.match(error.message, /CONFIG_FILE/);
+        return true;
+      },
+    );
+    await assert.rejects(stat(join(item.directory, "release")), { code: "ENOENT" });
+  });
+
+  test("SC-dp7i a changed application configuration gets a new config name", async () => {
+    const item = await fixture();
+    const names = async () => {
+      const output = await generateDeployment({
+        config: item.configFile,
+        environment: item.environmentFile,
+      });
+      const { configs } = await json(join(output, "swarm/application.generated.json"));
+      return Object.values(configs).map(({ name }: any) => name as string);
+    };
+    const before = await names();
+    assert.deepEqual(await names(), before);
+    await writeFile(item.configFile, configYaml.replace("health_port: 8081", "health_port: 8082"));
+    const changed = (await names()).filter((name) => !before.includes(name));
+    assert.ok(changed.length > 0);
+  });
+
+  /** Generates from the default fixture after changing its profile. */
+  async function generateWith(mutate: (profile: any) => void) {
+    const item = await fixture();
+    const profile: any = environment();
+    mutate(profile);
+    await writeFile(item.environmentFile, stringify(profile));
+    return generateDeployment({ config: item.configFile, environment: item.environmentFile });
+  }
+
+  test("SC-dp9a requires the IAM root keys in every runtime that hosts IAM", async () => {
+    await assert.rejects(
+      generateWith((e) => delete e.secrets.IAM_APPLICATION_AUTH_ROOT_KEYS),
+      /bind the secret IAM_APPLICATION_AUTH_ROOT_KEYS/,
+    );
+    await assert.rejects(
+      generateWith((e) => (e.secrets.IAM_APPLICATION_AUTH_ROOT_KEYS.consumers = ["alloy-x"])),
+      /unknown consumer alloy-x/,
+    );
+    for (const version of [undefined, "0", "next"]) {
+      await assert.rejects(
+        generateWith((e) => {
+          if (version === undefined) {
+            delete e.env.IAM_APPLICATION_AUTH_ACTIVE_KEY_VERSION;
+          } else {
+            e.env.IAM_APPLICATION_AUTH_ACTIVE_KEY_VERSION = version;
+          }
+        }),
+        /IAM_APPLICATION_AUTH_ACTIVE_KEY_VERSION/,
+      );
+    }
+    await assert.rejects(
+      generateWith((e) => {
+        delete e.secrets.IAM_APPLICATION_AUTH_ROOT_KEYS;
+        e.env.IAM_APPLICATION_AUTH_ROOT_KEYS = "{}";
+      }),
+      /must be bound in secrets/,
+    );
+  });
+
+  test("SC-dp9b rejects a missing consumer and one that does not use the secret", async () => {
+    await assert.rejects(
+      generateWith((e) => e.secrets.DATABASE_PASSWORD.consumers.shift()),
+      /DATABASE_PASSWORD in runtime-api: add this consumer/,
+    );
+    for (const [key, consumer] of [
+      ["DATABASE_PASSWORD", "gateway-admin"],
+      ["IAM_APPLICATION_AUTH_ROOT_KEYS", "gateway-admin"],
+      ["IAM_APPLICATION_AUTH_ROOT_KEYS", "migration"],
+      ["APPS_SECRET_MASTER_KEY", "runtime-api"],
+      ["PROJECT_KEY", "migration"],
+    ] as const) {
+      await assert.rejects(
+        generateWith((e) => {
+          e.secrets[key] ??= { source: "env", key, consumers: [] };
+          e.secrets[key].consumers.push(consumer);
+        }),
+        new RegExp(`${consumer} does not use ${key}`),
+      );
+    }
+    // A secret that code reads from the environment must reach every process that reads it.
+    for (const [key, consumer, missing] of [
+      ["OPS_AUTH_CLIENT_SECRET", "admin", "runtime-api"],
+      ["OPS_GATEWAY_TOKEN", "runtime-api", "admin"],
+    ] as const) {
+      await assert.rejects(
+        generateWith((e) => {
+          e.secrets[key] = { source: "env", key, consumers: [consumer] };
+        }),
+        new RegExp(`${missing} reads ${key}: add this consumer`),
+      );
+    }
+    // A project service may read a variable that the platform does not know.
+    await generateWith(
+      (e) => (e.secrets.PROJECT_KEY = { source: "env", key: "K", consumers: ["runtime-api"] }),
+    );
+  });
+
+  test("SC-dp9b the shipped profile gives the gateway and the migration only their secrets", async () => {
+    const { output } = await generateShipped();
+    const { secrets } = await json(join(output, "bindings/secrets.required.json"));
+    const of = (consumer: string) =>
+      secrets
+        .filter((secret: any) => secret.consumers.includes(consumer))
+        .map((secret: any) => secret.key)
+        .sort();
+    assert.deepEqual(of("gateway-admin"), [
+      "ADMIN_CONTEXT_PRIVATE_KEY",
+      "ADMIN_CONTEXT_RESOLVER_INTERNAL_TOKEN",
+      "SENTRY_DSN",
+    ]);
+    assert.deepEqual(of("migration"), [
+      "DATABASE_URL",
+      "DBOS_DATABASE_URL",
+      "PGPASSWORD",
+      "SENTRY_DSN",
+    ]);
+    assert.ok(of("runtime-monolith").includes("IAM_APPLICATION_AUTH_ROOT_KEYS"));
   });
 
   test("rejects an unresolved config variable without leaving an output directory", async () => {

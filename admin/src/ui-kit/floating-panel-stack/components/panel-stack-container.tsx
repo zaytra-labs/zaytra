@@ -2,50 +2,17 @@
 
 import { useState, useEffect, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { createStyles, createGlobalStyle } from "antd-style";
+import "../floating-panel.css";
 
-// ============================================================================
-// Global Animations
-// ============================================================================
-
-const GlobalPanelStyles = createGlobalStyle`
-  @keyframes floatingPanelEnter {
-    from {
-      opacity: 0;
-      transform: translateX(-50%) translateY(30px) scale(0.9);
-    }
-    to {
-      opacity: 1;
-      transform: translateX(-50%) translateY(0) scale(1);
-    }
-  }
-
-  @keyframes floatingPanelExit {
-    from {
-      opacity: 1;
-      transform: translateX(-50%) translateY(0) scale(1);
-    }
-    to {
-      opacity: 0;
-      transform: translateX(-50%) translateY(30px) scale(0.9);
-    }
-  }
-`;
+import { cn } from "zaytra/admin";
 
 // ============================================================================
 // Styles
 // ============================================================================
 
-const useStyles = createStyles(({ css }) => ({
-  container: css`
-    position: fixed;
-    bottom: 24px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 1000;
-    pointer-events: none;
-  `,
-}));
+const styles = {
+  container: "fixed bottom-6 left-1/2 [transform:translateX(-50%)] z-[1000] pointer-events-none",
+};
 
 // ============================================================================
 // Component
@@ -59,7 +26,6 @@ export interface PanelStackContainerProps {
 }
 
 export function PanelStackContainer({ children, className }: PanelStackContainerProps) {
-  const { styles, cx } = useStyles();
   const [mounted, setMounted] = useState(false);
 
   useEffect(() => {
@@ -72,8 +38,7 @@ export function PanelStackContainer({ children, className }: PanelStackContainer
 
   const content = (
     <>
-      <GlobalPanelStyles />
-      <div className={cx(styles.container, className)}>{children}</div>
+      <div className={cn(styles.container, className)}>{children}</div>
     </>
   );
 

@@ -1,3 +1,4 @@
+import { type EventScope } from "@zaytra/event-contracts";
 import { Injectable } from "@nestjs/common";
 import {
   BrokerWorkflows,
@@ -16,16 +17,19 @@ import { TransactionalStep } from "./EventsTransactionalStep.js";
 import {
   DISPATCH_MAX_PAGES,
   DISPATCH_PAGE_WAIT_SECONDS,
+  dispatchFollowUpWorkflowId,
   dispatchPageWorkflowId,
 } from "./EventDispatchPolicy.js";
+import type { DispatchFollowUpInput } from "./EventDispatchFollowUpWorkflow.js";
 import type { DispatchPageInput, DispatchPageResult } from "./EventDispatchPageWorkflow.js";
 
 type OwnerResolution = { kind: "continue" } | { kind: "stop"; stop: EventDispatchResult["stop"] };
 
 /**
- * The only dispatch coordinator of an organization (deduplicated on `event_dispatch`). It never
+ * The only dispatch coordinator of a scope (deduplicated on `event_dispatch`). It never
  * sleeps in the queue: a full window, a working owner page or a slow page end the run, and
- * `settlePage` or the scheduler enqueue the next coordinator.
+ * `settlePage` or the scheduler enqueue the next coordinator. Events stored after its last
+ * selection belong to its follow-up; a run that ends with an error leaves them to the scheduler.
  */
 @Injectable()
 export class EventDispatchWorkflow extends BrokerWorkflows<
@@ -42,21 +46,47 @@ export class EventDispatchWorkflow extends BrokerWorkflows<
 
   @Workflow("dispatch")
   async run(input: EventDispatchInput): Promise<EventDispatchResult> {
+    const result = await this.claimPages(input);
+    // The last step: until this run ends, every start of the scope still joins it.
+    await this.startFollowUp(input.scope);
+    return result;
+  }
+
+  private async startFollowUp(scope: EventScope): Promise<void> {
+    const coordinatorId = DBOS.workflowID!;
+    await this.broker.startWorkflow<DispatchFollowUpInput>(
+      "events.dispatchFollowUp",
+      { scope, coordinatorId },
+      {
+        source: "workflow",
+        workflowId: coordinatorId,
+        stepId: "dispatchFollowUp",
+        organizationId: scope.scopeType === "organization" ? scope.scopeId : undefined,
+      },
+      {
+        workflowId: dispatchFollowUpWorkflowId(coordinatorId),
+        workflowContext: eventWorkflowContext(scope),
+      },
+    );
+  }
+
+  private async claimPages(input: EventDispatchInput): Promise<EventDispatchResult> {
     const coordinatorId = DBOS.workflowID!;
     let claimed = 0;
     for (let page = 1; page <= DISPATCH_MAX_PAGES; page++) {
       const pageId = dispatchPageWorkflowId(coordinatorId, page);
       await this.broker.startWorkflow<DispatchPageInput>(
         "events.dispatchPage",
-        { organizationId: input.organizationId },
+        { scope: input.scope },
         {
           source: "workflow",
           workflowId: coordinatorId,
           stepId: "dispatchPage",
           callId: String(page),
-          organizationId: input.organizationId,
+          organizationId:
+            input.scope.scopeType === "organization" ? input.scope.scopeId : undefined,
         },
-        { workflowId: pageId, workflowContext: eventWorkflowContext(input.organizationId) },
+        { workflowId: pageId, workflowContext: eventWorkflowContext(input.scope) },
       );
       let result: DispatchPageResult | null;
       try {
@@ -66,7 +96,7 @@ export class EventDispatchWorkflow extends BrokerWorkflows<
       } catch (error) {
         // Cancelled, dead-lettered or broken by the engine: the page is an owner to resolve.
         this.logger.warn(
-          { error, pageId, organizationId: input.organizationId },
+          { error, pageId, scope: input.scope },
           "Event dispatch page result unavailable, resolving owner",
         );
         result = { kind: "blocked", ownerPageId: pageId };
@@ -85,7 +115,7 @@ export class EventDispatchWorkflow extends BrokerWorkflows<
         case "windowFull":
           return { pages: page, claimed, stop: "windowFull" };
         case "blocked": {
-          const resolution = await this.resolveOwner(input.organizationId, result.ownerPageId);
+          const resolution = await this.resolveOwner(input.scope, result.ownerPageId);
           if (resolution.kind === "stop") {
             return { pages: page, claimed, stop: resolution.stop };
           }
@@ -103,10 +133,7 @@ export class EventDispatchWorkflow extends BrokerWorkflows<
    * Resume keeps the checkpointed page, subscription snapshot and delivery IDs, so manifest
    * changes after the original accept do not alter the page.
    */
-  private async resolveOwner(
-    organizationId: string,
-    ownerPageId: string,
-  ): Promise<OwnerResolution> {
+  private async resolveOwner(scope: EventScope, ownerPageId: string): Promise<OwnerResolution> {
     const status = (await DBOS.getWorkflowStatus(ownerPageId))?.status;
     switch (status) {
       case "PENDING":
@@ -134,7 +161,7 @@ export class EventDispatchWorkflow extends BrokerWorkflows<
           throw this.pageFailed(ownerPageId, "Event dispatch page failed again after resume");
         }
         // No result within the wait: the page is slow, or it finished and its record is gone.
-        return (await this.ownerHoldsClaimedEvents(organizationId, ownerPageId))
+        return (await this.ownerHoldsClaimedEvents(scope, ownerPageId))
           ? { kind: "stop", stop: "pageTimeout" }
           : { kind: "continue" };
       }
@@ -146,7 +173,7 @@ export class EventDispatchWorkflow extends BrokerWorkflows<
         // SUCCESS or no record: the owner does not run. It finished between the accept attempt
         // and this read unless it still holds `claimed` rows; then it ended without finishing the
         // page and its history is gone, so nothing can resume it.
-        if (!(await this.ownerHoldsClaimedEvents(organizationId, ownerPageId))) {
+        if (!(await this.ownerHoldsClaimedEvents(scope, ownerPageId))) {
           return { kind: "continue" };
         }
         throw this.pageFailed(
@@ -158,9 +185,9 @@ export class EventDispatchWorkflow extends BrokerWorkflows<
 
   /** A failed read ends this run; the scheduler enqueues the next coordinator. */
   @TransactionalStep()
-  private ownerHoldsClaimedEvents(organizationId: string, ownerPageId: string): Promise<boolean> {
+  private ownerHoldsClaimedEvents(scope: EventScope, ownerPageId: string): Promise<boolean> {
     return this.transactionKernel.executeScript(PageHoldsClaimedEventsScript, {
-      organizationId,
+      scope,
       pageId: ownerPageId,
     });
   }

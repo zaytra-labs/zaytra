@@ -14,7 +14,7 @@ export interface CreateAuditCommentInput {
   entityId: string;
   authorUserId: string;
   message: string;
-  requestId: string;
+  clientMutationId: string;
 }
 
 export class AuditCommentIdempotencyConflictError extends Error {
@@ -32,13 +32,25 @@ export class AuditCommentRepository extends BaseRepository {
       .insert(auditComments)
       .values(values)
       .onConflictDoNothing({
-        target: [auditComments.organizationId, auditComments.projectId, auditComments.requestId],
+        target: [
+          auditComments.organizationId,
+          auditComments.projectId,
+          auditComments.clientMutationId,
+        ],
       })
       .returning();
     if (created) {
       return created;
     }
 
+    const existing = await this.findReplay(input);
+    if (!existing) {
+      throw new AuditCommentIdempotencyConflictError();
+    }
+    return existing;
+  }
+
+  async findReplay(input: CreateAuditCommentInput): Promise<AuditCommentRecord | null> {
     const [existing] = await this.connection
       .select()
       .from(auditComments)
@@ -46,11 +58,14 @@ export class AuditCommentRepository extends BaseRepository {
         and(
           eq(auditComments.organizationId, input.organizationId),
           eq(auditComments.projectId, input.projectId),
-          eq(auditComments.requestId, input.requestId),
+          eq(auditComments.clientMutationId, input.clientMutationId),
         ),
       )
       .limit(1);
-    if (!existing || !isSameComment(existing, input)) {
+    if (!existing) {
+      return null;
+    }
+    if (!isSameComment(existing, input)) {
       throw new AuditCommentIdempotencyConflictError();
     }
     return existing;

@@ -1,5 +1,5 @@
 import { GlobalIdEntity } from "@zaytra/graphql-global-id";
-import type { DurableWorkflowContext } from "@zaytra/service-runtime";
+import type { AppsWorkflowContext } from "../../AppsWorkflowKernel.js";
 
 export interface AppInstallationUpdateUserError {
   readonly message: string;
@@ -69,7 +69,7 @@ export type AppInstallationUpdateOperation =
 export interface AppInstallationUpdateWorkflowInput {
   readonly appInstallationId: string;
   readonly operations: readonly AppInstallationUpdateOperation[];
-  readonly context: DurableWorkflowContext;
+  readonly context: AppsWorkflowContext;
 }
 
 export interface AppInstallationOperationResult {
@@ -100,6 +100,7 @@ export interface AppInstallationAuditOperation {
 }
 
 export interface AppInstallationUpdateChanges {
+  applications?: import("@zaytra/event-contracts").CommandApplicationFact[];
   readonly operations: AppInstallationAuditOperation[];
   readonly lifecycleOperationId?: string;
   readonly lifecycleOperationType?: "UPDATE" | "SUSPEND" | "RESUME";

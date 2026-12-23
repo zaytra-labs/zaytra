@@ -1,0 +1,128 @@
+type Operator {
+  userId: ID!
+  role: String!
+  capabilities: [String!]!
+}
+type Assignment {
+  userId: ID!
+  role: String!
+  purpose: String!
+  approvedBy: String!
+  assignedAt: String!
+  expiresAt: String
+  expired: Boolean!
+}
+type DirectoryEntry {
+  id: ID!
+  handle: String!
+  displayName: String!
+  state: String!
+  owner: ID
+}
+type Query {
+  organizationStates(organizationId: ID, cursor: ID, limit: Int): TenantStates!
+  projectStates(organizationId: ID, cursor: ID, limit: Int): TenantStates!
+  organizationDirectory(search: String): [DirectoryEntry!]!
+  currentOperator: Operator!
+  operatorExtensions: [OperatorExtension!]!
+  operators(after: ID): [Assignment!]!
+}
+type Mutation {
+  setHold(organizationId: ID!, projectId: ID, reason: String!, commandKey: String!): TenantChange!
+  clearHold(organizationId: ID!, projectId: ID, reason: String!, commandKey: String!): TenantChange!
+  requestDeletion(
+    organizationId: ID!
+    projectId: ID
+    handle: String!
+    commandKey: String!
+  ): TenantChange!
+  restoreTenant(
+    organizationId: ID!
+    projectId: ID
+    requestId: ID!
+    commandKey: String!
+  ): TenantChange!
+  inviteOwner(
+    email: String!
+    handle: String!
+    displayName: String!
+    profileCode: String!
+    commandKey: String!
+  ): ID!
+  initiateOwnership(organizationId: ID!, recipientId: ID!, commandKey: String!): ID!
+  inviteOperator(userId: ID!, role: String!, purpose: String!, expiresInHours: Int): Boolean!
+  cancelOperatorInvitation(userId: ID!): Boolean!
+  revokeOperator(userId: ID!): Boolean!
+  testSystemMail: Boolean!
+  setPlatformUserBlocked(userId: ID!, blocked: Boolean!): Boolean!
+}
+
+type TenantHold {
+  source: String!
+  active: Boolean!
+  generation: Int!
+  changedAt: String!
+  reason: String!
+}
+type TenantDeletion {
+  requestId: ID!
+  cutoffAt: String!
+  purgeDeadlineAt: String!
+  withinRecovery: Boolean!
+}
+type TenantState {
+  organizationId: ID!
+  projectId: ID
+  handle: String!
+  lifecycle: String!
+  lifecycleGeneration: Int!
+  effectiveState: String!
+  effectiveSuspended: Boolean!
+  status: String
+  parentLifecycle: String
+  inheritedSuspension: Boolean
+  ownerUserId: ID
+  holds: [TenantHold!]!
+  deletionRequest: TenantDeletion
+}
+type TenantStates {
+  items: [TenantState!]!
+  nextCursor: ID
+}
+type TenantChange {
+  error: String
+  state: String
+  requestId: ID
+  cutoffAt: String
+  purgeDeadlineAt: String
+  lifecycleGeneration: Int
+  source: String
+  generation: Int
+  active: Boolean
+  effectiveSuspended: Boolean
+}
+
+type OperatorExtension {
+  key: String!
+  service: String!
+  module: String!
+  displayName: String!
+  description: String!
+  version: String!
+  sdkVersionRange: String!
+  locales: [String!]!
+  remote: OperatorExtensionRemote!
+  slots: [OperatorExtensionSlot!]!
+}
+type OperatorExtensionRemote {
+  name: String!
+  manifestUrl: String!
+  contentHash: String!
+}
+type OperatorExtensionSlot {
+  id: String!
+  slot: String!
+  label: String
+  module: String!
+  order: Int!
+}

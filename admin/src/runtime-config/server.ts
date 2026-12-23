@@ -11,13 +11,16 @@
  * the launcher passes an absolute `CONFIG_FILE`; without it, the upward search reaches the project root.
  */
 import { getAdminShellConfig } from "@zaytra/service-config/admin-shell";
-import type { AdminRuntimeConfig, AdminSentryConfig } from "./types";
+import type { AdminRuntimeConfig, AdminSentryConfig, AdminSurface } from "./types";
+
+/** The Admin server route that forwards one Ops operation; it answers only on the Ops host. */
+export const OPS_GRAPHQL_PATH = "/api/ops/graphql";
 
 export function adminRuntimeVersion(): string {
   return process.env.ZAYTRA_VERSION?.trim() || "development";
 }
 
-export function loadAdminRuntimeConfig(): AdminRuntimeConfig {
+export function loadAdminRuntimeConfig(surface: AdminSurface = "tenant"): AdminRuntimeConfig {
   const config = getAdminShellConfig();
   const admin = config.admin;
   const branding = admin?.branding;
@@ -26,11 +29,17 @@ export function loadAdminRuntimeConfig(): AdminRuntimeConfig {
   const observability = config.observability?.enabled === true ? config.observability : undefined;
   const sentry = observability?.sentry?.enabled === true ? observability.sentry : undefined;
   return {
+    surface,
     environment,
     version,
-    graphql: { endpoint: admin?.graphql.public_path ?? "/graphql" },
+    graphql: {
+      endpoint: surface === "ops" ? OPS_GRAPHQL_PATH : (admin?.graphql.public_path ?? "/graphql"),
+    },
     // The `zaytra admin dev` dev origin is added only when `ZAYTRA_ADMIN_DEV=1`.
-    assetOrigins: [...new Set([...(admin?.asset_origins ?? []), ...config.devAssetOrigins])],
+    assetOrigins:
+      surface === "ops"
+        ? []
+        : [...new Set([...(admin?.asset_origins ?? []), ...config.devAssetOrigins])],
     sentry: sentry
       ? ({
           dsn: sentry.dsn,

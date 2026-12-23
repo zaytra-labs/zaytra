@@ -2,7 +2,6 @@
 id: "2itz"
 type: feature
 title: "App `smtp` workflow: `update`"
-status: draft
 service: apps
 owners:
   - apps

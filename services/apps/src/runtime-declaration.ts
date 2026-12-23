@@ -1,4 +1,4 @@
-import type { ServiceDeclaration } from "@zaytra/service-config";
+import type { PlatformServiceDeclaration as ServiceDeclaration } from "@zaytra/service-config/platform";
 /**
  * Platform workflows of the Apps service. Workflows of Apps are derived from their manifests by
  * `runtime.ts`, so this pure catalog never lists an App.
@@ -10,7 +10,10 @@ export const runtimeDeclaration: ServiceDeclaration = {
   workflows: [
     {
       name: "apps.secretRevoke",
+      authorization: "tenant",
+      serviceAccess: { effect: true, callers: ["apps"], scope: "project" },
       className: "AppSecretRevokeWorkflow",
+      waitsFor: ["events.emit"],
       execution: "direct",
       group: "api" as const,
       idempotencyStrategy: "workflow",
@@ -18,6 +21,8 @@ export const runtimeDeclaration: ServiceDeclaration = {
     },
     {
       name: "apps.appEndpointRepairAttempt",
+      authorization: "tenant",
+      serviceAccess: { effect: true, callers: ["apps"], scope: "project" },
       className: "AppEndpointRepairAttemptWorkflow",
       execution: "queued",
       group: "mutations",
@@ -32,6 +37,8 @@ export const runtimeDeclaration: ServiceDeclaration = {
       execution: "direct" as const,
       group: "api" as const,
       idempotencyStrategy: "workflow" as const,
+      authorization: "tenant" as const,
+      serviceAccess: { effect: true as const, callers: ["apps"], scope: "project" as const },
       policies: [],
       waitsFor: name === "Repair" ? ["apps.appEndpointRepairAttempt"] : [],
     })),
@@ -70,6 +77,7 @@ export const runtimeDeclaration: ServiceDeclaration = {
     },
     {
       name: "apps.appInstallationUpdate",
+      commandRecovery: "identity",
       className: "AppInstallationUpdateWorkflow",
       group: "mutations",
       execution: "queued",
@@ -104,6 +112,36 @@ export const runtimeDeclaration: ServiceDeclaration = {
   ],
   queues: [],
   contributions: {
-    auditedEvents: ["appInstallationCreated", "appInstallationDeleted", "appInstallationUpdated"],
+    auditContracts: [
+      {
+        eventType: "appInstallationCreated",
+        scope: "PROJECT",
+        commands: ["appInstallationCreate"],
+        targets: ["AppInstallation"],
+        visiblePaths: ["appCode", "status"],
+      },
+      {
+        eventType: "appInstallationUpdated",
+        scope: "PROJECT",
+        commands: ["appInstallationUpdate"],
+        targets: ["AppInstallation"],
+        visiblePaths: ["appCode", "status"],
+      },
+      {
+        eventType: "appInstallationDeleted",
+        scope: "PROJECT",
+        commands: ["appInstallationDelete"],
+        targets: ["AppInstallation"],
+        visiblePaths: ["appCode", "status"],
+      },
+      {
+        eventType: "installationSecretRevoked",
+        scope: "PROJECT",
+        commands: ["secretRevoke"],
+        targets: ["AppInstallation"],
+        visiblePaths: [],
+        privateOnly: true,
+      },
+    ],
   },
 };

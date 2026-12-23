@@ -1,0 +1,26 @@
+strictLayout: true
+strictMetadata: true
+failOnDanglingScenarios: true
+requireNewOperations: true
+requireNewUiPages: true
+thresholds:
+  ui: 80
+  scenarios: 80
+  graphql: 80
+  workflows: 80
+requiredModes:
+  e2e/tests/services/iam/graphql/mutations/organization-create.spec.ts: [default, cache]
+  e2e/tests/services/iam/graphql/mutations/organization-delete.spec.ts: [default, cache]
+  e2e/tests/services/iam/graphql/mutations/project-create.spec.ts: [default, cache]
+  e2e/tests/services/iam/graphql/mutations/project-delete.spec.ts: [default, cache]
+  e2e/tests/services/iam/graphql/mutations/project-update.spec.ts: [default, cache]
+  e2e/tests/services/iam/graphql/queries/projects.spec.ts: [default, cache]
+  e2e/tests/platform/context.spec.ts: [default, cache]
+  e2e/tests/platform/project-compensation.spec.ts: [default, cache]
+  e2e/tests/platform/project-lifecycle.spec.ts: [default, cache]
+  e2e/tests/services/iam/browser/admin-auth.spec.ts: [default, cache]
+  e2e/tests/platform/recovery.spec.ts: [recovery]
+  e2e/tests/platform/schedules.spec.ts: [schedule, schedule+retained]
+  e2e/tests/services/media/workflows/cdn-recovery.spec.ts: [recovery]
+  e2e/tests/services/media/workflows/file-recovery.spec.ts: [recovery]
+  e2e/tests/services/media/workflows/file-garbage-collector.spec.ts: [schedule]

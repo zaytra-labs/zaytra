@@ -17,9 +17,7 @@ export type ApplicationAuthAdminAuditAction =
   | "oauth_client_create"
   | "oauth_client_update"
   | "oauth_client_enabled_set"
-  | "oauth_client_skip_consent_set"
   | "oauth_client_secret_rotate"
-  | "oauth_client_archive"
   | "application_user_block"
   | "application_user_unblock"
   | "application_user_sessions_revoke_all"
@@ -48,19 +46,15 @@ export type ApplicationAuthAdminAuditReasonCategory =
  * never admitted to the audit schema.
  */
 export interface ApplicationOAuthClientAdminAuditSafeDiff {
-  clientType?: "public" | "confidential";
+  clientType?: "confidential";
   environment?: "development" | "production";
   enabled?: boolean;
   skipConsent?: boolean;
-  enableEndSession?: boolean;
   redirectUriCount?: number;
-  postLogoutRedirectUriCount?: number;
   changedFields?: readonly (
     | "name"
     | "environment"
     | "redirectUris"
-    | "postLogoutRedirectUris"
-    | "enableEndSession"
     | "enabled"
     | "skipConsent"
     | "clientSecret"
@@ -81,7 +75,6 @@ export interface ApplicationRealmAdminAuditSafeDiff {
     | "idTokenTtlSeconds"
     | "refreshTokenTtlSeconds"
     | "sessionTtlSeconds"
-    | "branding"
     | "defaultLocale"
     | "trustedOrigins"
     | "emailDelivery"
@@ -138,14 +131,24 @@ export interface ApplicationAuthAdminAuditRecord {
   safeDiff: Readonly<ApplicationAuthAdminAuditSafeDiff>;
 }
 
+/** DBOS binds one start and one outcome to the durable command and operation position. */
+export type ApplicationAuthAdminCommand = Omit<
+  ApplicationAuthAdminAuditRecord,
+  "outcome" | "reasonCategory"
+> & {
+  commandAttemptId: string;
+  outcome: "started" | "success" | "failure";
+  reasonCategory: ApplicationAuthAdminAuditReasonCategory | "started" | "rolled_back" | "skipped";
+};
+
 /**
  * Durable fail-closed administrative audit boundary.
  *
- * A success append invoked inside the IAM transaction must either participate
- * in that ambient transaction or provide equivalent atomic acknowledgement.
+ * An accepted change is pending until Audit confirms the IAM transaction.
+ * Missing durable acknowledgement aborts the caller's transaction.
  * Implementations must be idempotent by `recordId` and must not log payloads
  * rejected by their transport.
  */
 export interface ApplicationAuthAdminAuditPort {
-  append(record: ApplicationAuthAdminAuditRecord): Promise<void>;
+  append(record: ApplicationAuthAdminAuditRecord | ApplicationAuthAdminCommand): Promise<void>;
 }

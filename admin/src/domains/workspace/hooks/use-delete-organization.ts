@@ -1,55 +1,54 @@
 "use client";
 
-import { useMutation, useApolloClient } from "@apollo/client/react";
+import { useMutation } from "@apollo/client/react";
 import { useCallback } from "react";
+import { useCurrentUser } from "@/domains/auth";
+import { useDeletionKey } from "@/hooks/use-command-keys";
+import type { ApiOrganizationDeletePayload } from "@/graphql/types";
 import { DELETE_ORGANIZATION_MUTATION } from "../graphql";
-import type { ApiOrganizationDeletePayload, ApiGenericUserError } from "@/graphql/types";
 
-interface DeleteOrganizationResult {
-  deletedOrganizationId: string | null;
-  userErrors: ApiGenericUserError[];
-}
-
-interface UseDeleteOrganizationReturn {
-  deleteOrganization: (id: string) => Promise<DeleteOrganizationResult>;
-  loading: boolean;
-  error: Error | null;
-}
-
-/**
- * Hook for deleting an organization.
- * Only the owner can delete the organization.
- * Clears relevant cache entries after deletion.
- */
-export function useDeleteOrganization(): UseDeleteOrganizationReturn {
-  const client = useApolloClient();
+export function useDeleteOrganization() {
+  const { user } = useCurrentUser();
+  const keyFor = useDeletionKey(user?.id);
   const [mutate, { loading, error }] = useMutation<
-    { organizationMutation: { organizationDelete: ApiOrganizationDeletePayload } },
-    { id: string }
+    { organizationDelete: ApiOrganizationDeletePayload },
+    { organizationId: string; handle: string; commandKey: string }
   >(DELETE_ORGANIZATION_MUTATION);
 
   const deleteOrganization = useCallback(
-    async (id: string): Promise<DeleteOrganizationResult> => {
-      const result = await mutate({ variables: { id } });
-      const payload = result.data?.organizationMutation.organizationDelete;
-
-      // Evict organization from cache on successful deletion
-      if (payload?.deletedOrganizationId) {
-        client.cache.evict({ id: `Organization:${id}` });
-        client.cache.gc();
+    async (organizationId: string, handle: string) => {
+      const { commandKey, settle } = keyFor([organizationId, handle]);
+      const variables = { organizationId, handle, commandKey };
+      const send = (withoutSelection: boolean) =>
+        mutate({
+          variables,
+          context: { withoutSelection },
+          update(cache, result) {
+            if (result.data?.organizationDelete.organizationId) {
+              cache.evict({
+                id: cache.identify({ __typename: "Organization", id: organizationId }),
+              });
+              cache.gc();
+            }
+          },
+        });
+      const response = await send(false).catch(async (error: unknown) => {
+        // The account route can only read this caller's original receipt.
+        const replay = await send(true).catch(() => undefined);
+        if (!replay?.data?.organizationDelete.organizationId) {
+          throw error;
+        }
+        return replay;
+      });
+      const payload = response.data?.organizationDelete;
+      if (!payload) {
+        throw new Error("Missing deletion receipt");
       }
-
-      return {
-        deletedOrganizationId: payload?.deletedOrganizationId ?? null,
-        userErrors: payload?.userErrors ?? [],
-      };
+      settle();
+      return payload;
     },
-    [mutate, client],
+    [keyFor, mutate],
   );
 
-  return {
-    deleteOrganization,
-    loading,
-    error: error ?? null,
-  };
+  return { deleteOrganization, loading, error: error ?? null };
 }

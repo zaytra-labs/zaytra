@@ -159,7 +159,8 @@ function walkRecord(
       continue;
     }
     if (LOGICAL_LIST_KEYS.has(key) || key === "_not") {
-      const items = key === "_not" ? [value] : Array.isArray(value) ? value : [];
+      const list = Array.isArray(value) ? value : [];
+      const items = key === "_not" ? [value] : list;
       stats.logicalNodes++;
       if (limits && stats.logicalNodes > limits.maxLogicalNodes) {
         exceed("logicalNodes", limits.maxLogicalNodes, stats.logicalNodes, keyPath);

@@ -2,7 +2,6 @@
 id: "u5k2"
 type: library
 title: Durable mutation requirements
-status: draft
 owners:
   - service-runtime
 includes:

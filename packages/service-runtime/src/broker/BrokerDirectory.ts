@@ -12,12 +12,16 @@ export class BrokerDirectory {
   }
 
   deregister(serviceName: string, broker: ServiceBroker): void {
-    if (this.brokers.get(serviceName) === broker) this.brokers.delete(serviceName);
+    if (this.brokers.get(serviceName) === broker) {
+      this.brokers.delete(serviceName);
+    }
   }
 
   resolve(serviceName: string): ServiceBroker {
     const broker = this.brokers.get(serviceName);
-    if (!broker) throw new Error(`Local broker for service "${serviceName}" not found`);
+    if (!broker) {
+      throw new Error(`Local broker for service "${serviceName}" not found`);
+    }
     return broker;
   }
 

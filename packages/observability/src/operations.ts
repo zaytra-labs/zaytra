@@ -16,7 +16,9 @@ const ROOT_TYPES = { query: "Query", mutation: "Mutation", subscription: "Subscr
  */
 export function resolveOperation(name: string | null | undefined, document: DocumentNode) {
   const ast = getOperationAST(document, name);
-  if (!ast) return { operation: "unknown", type: "operation" };
+  if (!ast) {
+    return { operation: "unknown", type: "operation" };
+  }
   const fragments = new Map<string, FragmentDefinitionNode>();
   for (const definition of document.definitions) {
     if (definition.kind === Kind.FRAGMENT_DEFINITION) {
@@ -28,34 +30,40 @@ export function resolveOperation(name: string | null | undefined, document: Docu
   const collect = (selectionSet: SelectionSetNode) => {
     for (const selection of selectionSet.selections) {
       if (selection.kind === Kind.FIELD) {
-        if (selection.name.value !== "__typename") fields.add(selection.name.value);
+        if (selection.name.value !== "__typename") {
+          fields.add(selection.name.value);
+        }
       } else if (selection.kind === Kind.INLINE_FRAGMENT) {
         collect(selection.selectionSet);
       } else if (!visited.has(selection.name.value)) {
         visited.add(selection.name.value);
         const fragment = fragments.get(selection.name.value);
-        if (fragment) collect(fragment.selectionSet);
+        if (fragment) {
+          collect(fragment.selectionSet);
+        }
       }
     }
   };
   collect(ast.selectionSet);
   const root = ROOT_TYPES[ast.operation];
-  const field = fields.size === 0 ? "__typename" : fields.size === 1 ? [...fields][0] : "*";
+  const [first = "__typename"] = fields;
+  const field = fields.size > 1 ? "*" : first;
   return { operation: `${root}.${field}`, type: ast.operation };
 }
 const expected = expectedErrorCodes;
 export function graphqlOutcome(result: unknown): Outcome {
   if (Array.isArray(result)) {
     const outcomes = result.map(graphqlOutcome);
-    return outcomes.includes("system_error")
-      ? "system_error"
-      : outcomes.includes("business_error")
-        ? "business_error"
-        : "success";
+    if (outcomes.includes("system_error")) {
+      return "system_error";
+    }
+    return outcomes.includes("business_error") ? "business_error" : "success";
   }
   const errors = (result as { errors?: readonly { extensions?: { code?: unknown } }[] } | undefined)
     ?.errors;
-  if (!errors?.length) return "success";
+  if (!errors?.length) {
+    return "success";
+  }
   return errors.every((error) => isExpectedError(error)) ? "business_error" : "system_error";
 }
 export function graphqlErrorCode(error: { extensions?: { code?: unknown } }): string {

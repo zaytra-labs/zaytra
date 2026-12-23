@@ -2,7 +2,6 @@
 id: "10fq"
 type: service
 title: Apps service specification
-status: draft
 service: apps
 owners:
   - apps

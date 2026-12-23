@@ -16,7 +16,7 @@ export const FILE_REF_FRAGMENT = gql`
 `;
 
 /**
- * User fields fragment - full user information for auth responses.
+ * User fields fragment - the signed-in profile.
  */
 export const USER_FRAGMENT = gql`
   fragment UserFields on User {
@@ -28,7 +28,6 @@ export const USER_FRAGMENT = gql`
       ...FileRefFields
     }
     locale
-    isAdmin
     emailVerified
     isDeleted
     isForbidden
@@ -37,17 +36,6 @@ export const USER_FRAGMENT = gql`
     updatedAt
   }
   ${FILE_REF_FRAGMENT}
-`;
-
-/**
- * Auth token fields fragment - JWT and refresh tokens.
- */
-export const AUTH_TOKEN_FRAGMENT = gql`
-  fragment AuthTokenFields on AuthTokenPayload {
-    accessToken
-    refreshToken
-    expiresIn
-  }
 `;
 
 /**

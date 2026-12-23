@@ -2,97 +2,51 @@
 
 import { useMutation } from "@apollo/client/react";
 import { useCallback } from "react";
+import { useCurrentUser } from "@/domains/auth";
+import { useDeletionKey } from "@/hooks/use-command-keys";
+import type { ApiProjectDeletePayload } from "@/graphql/types";
 import { DELETE_PROJECT_MUTATION } from "../graphql";
-import type { ApiGenericUserError } from "@/graphql/types";
 
-interface DeleteProjectResult {
-  /**
-   * ID of the deleted project, or null if deletion failed.
-   */
-  deletedProjectId: string | null;
-  /**
-   * List of validation/business logic errors.
-   */
-  userErrors: ApiGenericUserError[];
-}
-
-interface UseDeleteProjectReturn {
-  /**
-   * Function to delete a project.
-   */
-  deleteProject: (projectId: string) => Promise<DeleteProjectResult>;
-  /**
-   * Whether the mutation is in progress.
-   */
-  loading: boolean;
-  /**
-   * GraphQL/network error, if any.
-   */
-  error: Error | null;
-}
-
-/**
- * Hook for deleting a project.
- * Automatically refetches the projects list on success.
- *
- * @example
- * ```tsx
- * const { deleteProject, loading } = useDeleteProject();
- *
- * const handleDelete = async () => {
- *   const { deletedProjectId, userErrors } = await deleteProject({
- *     id: "project-123",
- *     organizationId: "org-456",
- *   });
- *
- *   if (userErrors.length > 0) {
- *     // Handle errors (e.g., permission denied)
- *   } else if (deletedProjectId) {
- *     // Project deleted successfully
- *   }
- * };
- * ```
- */
-export function useDeleteProject(): UseDeleteProjectReturn {
+export function useDeleteProject() {
+  const { user } = useCurrentUser();
+  const keyFor = useDeletionKey(user?.id);
   const [mutate, { loading, error }] = useMutation<
-    {
-      projectMutation: {
-        projectDelete: {
-          deletedProjectId: string | null;
-          userErrors: ApiGenericUserError[];
-        };
-      };
-    },
-    { projectId: string }
-  >(DELETE_PROJECT_MUTATION, {
-    update: (cache, result) => {
-      const deletedId = result.data?.projectMutation.projectDelete.deletedProjectId;
-      if (!deletedId) {
-        return;
-      }
-
-      // Remove the deleted project from the cache
-      cache.evict({ id: cache.identify({ __typename: "Project", id: deletedId }) });
-      cache.gc();
-    },
-  });
+    { projectDelete: ApiProjectDeletePayload },
+    { projectId: string; commandKey: string }
+  >(DELETE_PROJECT_MUTATION);
 
   const deleteProject = useCallback(
-    async (projectId: string): Promise<DeleteProjectResult> => {
-      const result = await mutate({ variables: { projectId } });
-      const payload = result.data?.projectMutation.projectDelete;
-
-      return {
-        deletedProjectId: payload?.deletedProjectId ?? null,
-        userErrors: payload?.userErrors ?? [],
-      };
+    async (projectId: string) => {
+      const { commandKey, settle } = keyFor([projectId]);
+      const variables = { projectId, commandKey };
+      const send = (withoutSelection: boolean) =>
+        mutate({
+          variables,
+          context: { withoutSelection },
+          update(cache, result) {
+            if (result.data?.projectDelete.projectId) {
+              cache.evict({ id: cache.identify({ __typename: "Project", id: projectId }) });
+              cache.gc();
+            }
+          },
+        });
+      const response = await send(false).catch(async (error: unknown) => {
+        // The account route can only read this caller's original receipt.
+        const replay = await send(true).catch(() => undefined);
+        if (!replay?.data?.projectDelete.projectId) {
+          throw error;
+        }
+        return replay;
+      });
+      const payload = response.data?.projectDelete;
+      if (!payload) {
+        throw new Error("Missing deletion receipt");
+      }
+      settle();
+      return payload;
     },
-    [mutate],
+    [keyFor, mutate],
   );
 
-  return {
-    deleteProject,
-    loading,
-    error: error ?? null,
-  };
+  return { deleteProject, loading, error: error ?? null };
 }

@@ -183,7 +183,7 @@ function specChecks(project: Project, options: CheckChangesOptions): ValidationC
       "zaytra specs check-changes",
       ...(options.base ? [`--base ${options.base}`] : []),
       ...(options.staged ? ["--staged"] : []),
-      ...(options.allowUnchanged ? ["--allow-unchanged"] : []),
+      ...(options.results ? [`--results ${options.results}`] : []),
     ].join(" "),
   };
   if (!isGitWorkTree(project.root)) {
@@ -191,15 +191,21 @@ function specChecks(project: Project, options: CheckChangesOptions): ValidationC
     return checks;
   }
   try {
-    const result = checkSpecChanges(project.root, options);
-    const details = describeChanges(result);
+    const result = checkSpecChanges(project.root, {
+      ...options,
+      structureOnly: process.env.CI === "true",
+    });
+    const details = [
+      ...describeChanges(result),
+      ...result.recordedSpecs.map(
+        ({ spec, reason }) => `${spec} is recorded as unchanged: ${reason}`,
+      ),
+    ];
     checks.push({
       ...changes,
       status: result.passed ? "passed" : "failed",
       result:
-        details.length === 0
-          ? `${result.changed.length} changed file(s)`
-          : `${result.passed ? "accepted with --allow-unchanged: " : ""}${details.join("; ")}`,
+        details.length === 0 ? `${result.changed.length} changed file(s)` : details.join("; "),
     });
   } catch (error) {
     checks.push({ ...changes, status: "failed", result: (error as Error).message });

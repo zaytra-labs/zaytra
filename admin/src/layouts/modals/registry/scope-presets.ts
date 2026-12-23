@@ -7,4 +7,5 @@ export const MODAL_SCOPE_PRESETS = {
   system: ["system", "media", "apps"],
   workspace: ["workspace", "media"],
   profile: ["profile", "media", "auth"],
+  ops: ["ops"],
 } as const satisfies Record<string, readonly string[]>;

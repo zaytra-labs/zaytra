@@ -418,18 +418,18 @@ export class AppInstallationStore {
     const refused =
       normalized.code === APP_LIFECYCLE_OBLIGATIONS_OPEN ||
       normalized.code === APP_LIFECYCLE_GUARD_UNAVAILABLE;
-    const failureStatus: AppInstallationStatus =
-      refused && operation.type !== "INSTALL"
-        ? (operation.previousInstallationStatus ?? "ACTIVE")
-        : operation.type === "INSTALL"
-          ? "INSTALL_FAILED"
-          : operation.type === "UPDATE"
-            ? "UPDATE_FAILED"
-            : operation.type === "UNINSTALL"
-              ? "UNINSTALL_FAILED"
-              : operation.previousInstallationStatus === "SUSPENDED"
-                ? "SUSPENDED"
-                : "ACTIVE";
+    let failureStatus: AppInstallationStatus = "ACTIVE";
+    if (refused && operation.type !== "INSTALL") {
+      failureStatus = operation.previousInstallationStatus ?? "ACTIVE";
+    } else if (
+      operation.type === "INSTALL" ||
+      operation.type === "UPDATE" ||
+      operation.type === "UNINSTALL"
+    ) {
+      failureStatus = `${operation.type}_FAILED`;
+    } else if (operation.previousInstallationStatus === "SUSPENDED") {
+      failureStatus = "SUSPENDED";
+    }
 
     await this.repository.installation.update(operation.installationId, {
       status: failureStatus,

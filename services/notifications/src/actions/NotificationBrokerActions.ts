@@ -1,3 +1,4 @@
+import { assertProtectedEnqueue } from "./protectedContent.js";
 import { Injectable } from "@nestjs/common";
 import type { Notifications } from "@zaytra/broker-contracts";
 import type { ContextProject } from "@zaytra/request-context";
@@ -9,15 +10,11 @@ import {
   type BrokerCallContext,
 } from "@zaytra/service-runtime";
 import { runWithContext, ServiceContext } from "../context/index.js";
-import { loadNotificationProject } from "../infrastructure/templates/loadNotificationProject.js";
+import { toProjectEnvelope } from "../infrastructure/templates/ProjectEnvelope.js";
+import { readNotificationProject } from "../infrastructure/templates/loadNotificationProject.js";
 import type { NotificationDefinition } from "../infrastructure/templates/TemplateDefinitionRegistry.js";
 import { Kernel } from "../kernel/Kernel.js";
 import { Loader } from "../loaders/Loader.js";
-
-type GetProjectByIdResult = {
-  project: ContextProject | null;
-  userErrors: Array<{ message: string }>;
-};
 
 @Injectable()
 export class NotificationBrokerActions extends BrokerActions {
@@ -31,7 +28,7 @@ export class NotificationBrokerActions extends BrokerActions {
 
   /**
    * Enqueues a definition owned by the calling service for explicit recipients. The workflow loads
-   * the project profile, checks the data against the definition and attaches `project`.
+   * the project identity, checks the data against the definition and attaches `project`.
    */
   @Action("enqueue")
   async enqueue(
@@ -39,16 +36,23 @@ export class NotificationBrokerActions extends BrokerActions {
     context: BrokerCallContext,
   ): Promise<Notifications.EnqueueNotificationResult> {
     const definition = this.kernel.definitions.get(params.key);
-    if (context.caller.service !== definition.service) {
+    if (
+      context.caller.kind !== "action" ||
+      context.app ||
+      context.caller.service !== definition.service
+    ) {
       throw new Error(`Notification ${params.key} can only be enqueued by ${definition.service}`);
     }
-    const project = await this.getProject(params.projectId);
-    if (project.organizationId !== params.organizationId) {
-      throw new Error("Notification project is outside the organization");
-    }
+    assertProtectedEnqueue(params);
+    await readNotificationProject(
+      this.broker,
+      params.projectId,
+      params.organizationId,
+      params.protectedContent ? { activeOnly: true, notificationPurpose: "realmSender" } : {},
+    );
     const { channels, ...request } = params;
     const started = await this.broker.startWorkflow(
-      "notifications.enqueue",
+      params.protectedContent ? "notifications.enqueueAuth" : "notifications.enqueue",
       {
         ...request,
         subject: params.subject ?? {
@@ -67,6 +71,15 @@ export class NotificationBrokerActions extends BrokerActions {
         operation: `notifications.enqueue:${params.key}`,
         content: params,
       },
+      {
+        workflowContext: {
+          scope: {
+            kind: "organization",
+            organizationId: params.organizationId,
+            projectId: params.projectId,
+          },
+        },
+      },
     );
     return { workflowId: started.workflowId, accepted: true };
   }
@@ -79,10 +92,9 @@ export class NotificationBrokerActions extends BrokerActions {
   ): Promise<Notifications.EnqueueNotificationResult> {
     this.assertInternalCaller(context);
     this.kernel.definitions.get(params.key);
-    const project = await this.getProject(params.projectId);
-    if (project.organizationId !== params.organizationId) {
-      throw new Error("Test notification project is outside the organization");
-    }
+    await readNotificationProject(this.broker, params.projectId, params.organizationId, {
+      activeOnly: true,
+    });
     const started = await this.broker.startWorkflow(
       "notifications.enqueue",
       {
@@ -106,6 +118,15 @@ export class NotificationBrokerActions extends BrokerActions {
         operation: "notifications.sendTest",
         content: params,
       },
+      {
+        workflowContext: {
+          scope: {
+            kind: "organization",
+            organizationId: params.organizationId,
+            projectId: params.projectId,
+          },
+        },
+      },
     );
     return { workflowId: started.workflowId, accepted: true };
   }
@@ -116,8 +137,13 @@ export class NotificationBrokerActions extends BrokerActions {
     context: BrokerCallContext,
   ): Promise<Notifications.PreviewNotificationResult> {
     this.assertInternalCaller(context);
-    const project = await this.getProject(params.projectId);
-    const envelope = await loadNotificationProject(this.broker, project.id, project.organizationId);
+    const project = await readNotificationProject(
+      this.broker,
+      params.projectId,
+      params.organizationId,
+      { activeOnly: true },
+    );
+    const envelope = toProjectEnvelope(project);
     return this.withProject(project, () =>
       this.kernel.renderer.preview({ ...params, project: envelope }),
     );
@@ -132,7 +158,11 @@ export class NotificationBrokerActions extends BrokerActions {
       Pick<NotificationDefinition, "title" | "triggers">
   > {
     this.assertInternalCaller(context);
-    const project = await this.getProject(params.projectId);
+    const project = await readNotificationProject(
+      this.broker,
+      params.projectId,
+      params.organizationId,
+    );
     return this.withProject(project, async () => {
       const definition = this.kernel.definitions.get(params.key);
       const setting = await this.kernel.repository.settings.getDefinitionSetting(params.key);
@@ -162,7 +192,11 @@ export class NotificationBrokerActions extends BrokerActions {
     context: BrokerCallContext,
   ) {
     this.assertInternalCaller(context);
-    const project = await this.getProject(params.projectId);
+    const project = await readNotificationProject(
+      this.broker,
+      params.projectId,
+      params.organizationId,
+    );
     return this.withProject(project, async () => {
       const active = await this.kernel.repository.templates.findActive(
         params.key,
@@ -184,7 +218,11 @@ export class NotificationBrokerActions extends BrokerActions {
     context: BrokerCallContext,
   ) {
     this.assertInternalCaller(context);
-    const project = await this.getProject(params.projectId);
+    const project = await readNotificationProject(
+      this.broker,
+      params.projectId,
+      params.organizationId,
+    );
     return this.withProject(project, async () => {
       const bundle = await this.kernel.repository.deliveries.getBundle(params.deliveryId);
       if (!bundle) {
@@ -233,7 +271,11 @@ export class NotificationBrokerActions extends BrokerActions {
     context: BrokerCallContext,
   ) {
     this.assertInternalCaller(context);
-    const project = await this.getProject(params.projectId);
+    const project = await readNotificationProject(
+      this.broker,
+      params.projectId,
+      params.organizationId,
+    );
     return this.withProject(project, () =>
       this.kernel.repository.deliveries.listAttempts(params.deliveryId),
     );
@@ -245,17 +287,6 @@ export class NotificationBrokerActions extends BrokerActions {
     }
   }
 
-  private async getProject(projectId: string): Promise<ContextProject> {
-    const result = await this.broker.call<GetProjectByIdResult, { id: string }>(
-      "project.getProjectById",
-      { id: projectId },
-    );
-    if (!result.project) {
-      throw new Error(result.userErrors[0]?.message ?? `Project ${projectId} was not found`);
-    }
-    return result.project;
-  }
-
   private withProject<T>(project: ContextProject, operation: () => Promise<T>): Promise<T> {
     return runWithContext(
       new ServiceContext({
@@ -263,7 +294,6 @@ export class NotificationBrokerActions extends BrokerActions {
         kernel: this.kernel,
         loaders: new Loader(this.kernel.repository, this.kernel.renderer),
         project,
-        locale: project.defaultLocale,
       }),
       operation,
     );

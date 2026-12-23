@@ -1,69 +1,19 @@
 "use client";
 
-import { Typography, Flex } from "antd";
-import { createStyles } from "antd-style";
+import { FormattedMessage, useIntl } from "react-intl";
+import { cn, Text } from "zaytra/admin";
 import { PERMISSION_PRESETS, detectPreset } from "../constants";
-import type { FormPermission, IPermissionPreset } from "../types";
-import { FormattedMessage } from "react-intl";
+import type { FormPermission } from "../types";
 
-const useStyles = createStyles(({ token }) => ({
-  container: {
-    width: "100%",
-  },
-  presetGroup: {
-    width: "100%",
-    display: "flex",
-    gap: token.marginSM,
-  },
-  presetCard: {
-    flex: 1,
-    padding: token.paddingMD,
-    border: `1px solid ${token.colorBorderSecondary}`,
-    borderRadius: token.borderRadiusLG,
-    cursor: "pointer",
-    transition: "all 0.2s",
-    background: token.colorBgContainer,
-    "&:hover": {
-      borderColor: token.colorBorder,
-    },
-  },
-  presetCardSelected: {
-    borderColor: token.colorBorder,
-    background: token.colorBgLayout,
-  },
-  presetCardDisabled: {
-    cursor: "not-allowed",
-    opacity: 0.5,
-    "&:hover": {
-      borderColor: token.colorBorderSecondary,
-      background: token.colorBgContainer,
-    },
-  },
-  presetHeader: {
-    display: "flex",
-    alignItems: "center",
-    gap: token.marginXS,
-    marginBottom: token.marginXS,
-  },
-  presetIcon: {
-    fontSize: 18,
-    color: token.colorPrimary,
-  },
-  presetLabel: {
-    fontWeight: 600,
-    fontSize: token.fontSize,
-  },
-  presetDescription: {
-    color: token.colorTextSecondary,
-    fontSize: token.fontSizeSM,
-    lineHeight: 1.4,
-  },
-  radioHidden: {
-    position: "absolute",
-    opacity: 0,
-    pointerEvents: "none",
-  },
-}));
+const styles = {
+  root: "flex flex-col gap-2",
+  cards: "grid grid-cols-4 gap-2 max-[701px]:grid-cols-2",
+  card: "flex flex-col items-start gap-2 rounded-lg border border-border bg-card p-3 text-left outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+  cardSelected: "border-foreground",
+  cardDisabled: "opacity-50",
+  cardInteractive: "cursor-pointer hover:border-input hover:bg-muted/50",
+  icon: "flex size-8 items-center justify-center rounded-md border border-border bg-muted text-muted-foreground",
+};
 
 interface IPermissionPresetsProps {
   resources: string[];
@@ -72,62 +22,58 @@ interface IPermissionPresetsProps {
   disabled?: boolean;
 }
 
+/** Quick setup of a role: a preset fills the matrix, "Custom" only reports an individual setup. */
 export const PermissionPresets = ({
   resources,
   permissions,
   onChange,
   disabled = false,
 }: IPermissionPresetsProps) => {
-  const { styles, cx } = useStyles();
-
+  const intl = useIntl();
   const currentPreset = detectPreset(permissions);
 
-  const handlePresetChange = (preset: IPermissionPreset) => {
-    if (disabled || preset.id === "custom") {
-      return;
-    }
-    const newPermissions = preset.getPermissions(resources);
-    onChange(newPermissions);
-  };
-
-  // Only show viewer, editor, and admin presets (not custom)
-  const displayPresets = PERMISSION_PRESETS.filter((p) => p.id !== "custom");
-
   return (
-    <div className={styles.container}>
-      <Flex vertical style={{ width: "100%", marginBottom: 12 }}>
-        <Typography.Text strong>
-          <FormattedMessage id="admin.workspace.roleModal.permissionPresets.quickSetup" />
-        </Typography.Text>
-        <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-          <FormattedMessage id="admin.workspace.roleModal.permissionPresets.selectAPresetToQuicklyConfigurePermissions" />
-        </Typography.Text>
-      </Flex>
-      <div className={styles.presetGroup}>
-        {displayPresets.map((preset) => {
-          const isSelected = currentPreset === preset.id;
-
+    <div className={styles.root}>
+      <Text strong>
+        <FormattedMessage id="admin.workspace.roleModal.permissionPresets.quickSetup" />
+      </Text>
+      <div
+        role="radiogroup"
+        aria-label={intl.formatMessage({
+          id: "admin.workspace.roleModal.permissionPresets.quickSetup",
+        })}
+        className={styles.cards}
+      >
+        {PERMISSION_PRESETS.map(({ id, icon, label, description, getPermissions }) => {
+          const selected = currentPreset === id;
+          const interactive = !disabled && getPermissions !== undefined;
           return (
-            <div
-              key={preset.id}
-              className={cx(
-                styles.presetCard,
-                isSelected && styles.presetCardSelected,
-                disabled && styles.presetCardDisabled,
+            <button
+              key={id}
+              type="button"
+              role="radio"
+              aria-checked={selected}
+              disabled={!interactive}
+              className={cn(
+                styles.card,
+                interactive && styles.cardInteractive,
+                selected && styles.cardSelected,
+                disabled && !selected && styles.cardDisabled,
               )}
-              onClick={() => handlePresetChange(preset)}
+              onClick={() => getPermissions && onChange(getPermissions(resources))}
             >
-              <div className={styles.presetHeader}>
-                {preset.icon && <span className={styles.presetIcon}>{preset.icon}</span>}
-                <Typography.Text className={styles.presetLabel}>{preset.label}</Typography.Text>
-              </div>
-              <Typography.Text className={styles.presetDescription}>
-                {preset.description}
-              </Typography.Text>
-            </div>
+              <span className={styles.icon}>{icon}</span>
+              <Text strong>{label}</Text>
+              <Text tone="secondary" className="text-xs">
+                {description}
+              </Text>
+            </button>
           );
         })}
       </div>
+      <Text tone="secondary">
+        <FormattedMessage id="admin.workspace.roleModal.permissionPresets.selectAPresetToQuicklyConfigurePermissions" />
+      </Text>
     </div>
   );
 };

@@ -39,6 +39,10 @@ const ModalSchema = z
   })
   .strict();
 
+const PermissionSchema = z
+  .object({ resource: z.string().min(1), action: z.string().min(1) })
+  .strict();
+
 const SlotSchema = z
   .object({
     id: z.string().min(1),
@@ -48,17 +52,44 @@ const SlotSchema = z
     order: z.number().int().default(100),
     requiredScopes: z.array(z.string().min(1)).default([]),
     providerCodes: z.array(z.string().min(1)).default([]),
+    ownerOnly: z.boolean().optional(),
+    requiredPermissions: z.array(PermissionSchema).min(1).optional(),
+    requiredCapabilities: z.array(z.string().min(1)).min(1).optional(),
   })
   .strict()
   .superRefine((slot, context) => {
     const declared = (ADMIN_SLOTS as Record<string, AdminSlotDeclaration>)[slot.slot];
-    if (!declared) {
+    if (!Object.hasOwn(ADMIN_SLOTS, slot.slot) || !declared) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["slot"],
         message: `Slot "${slot.slot}" is not declared by the shell; known: ${ADMIN_SLOT_NAMES.join(", ")}`,
       });
       return;
+    }
+    if (declared.scope !== "project" && (slot.requiredScopes.length || slot.providerCodes.length)) {
+      context.addIssue({
+        code: "custom",
+        message: "Installation scopes and providers require a project",
+      });
+    }
+    const organization = declared.scope === "organization";
+    if (
+      (!organization && slot.ownerOnly !== undefined) ||
+      organization !== !!(slot.ownerOnly || slot.requiredPermissions) ||
+      slot.requiredPermissions?.some(({ resource }) => !resource.startsWith("org."))
+    ) {
+      context.addIssue({
+        code: "custom",
+        message:
+          "Only workspace slots take organization permissions or ownership, and must specify access",
+      });
+    }
+    if ((declared.scope === "operator") !== !!slot.requiredCapabilities) {
+      context.addIssue({
+        code: "custom",
+        message: "Only operator slots take capabilities, and must specify access",
+      });
     }
     if (declared.label && !slot.label) {
       context.addIssue({
@@ -83,11 +114,6 @@ const PageSchema = z
   })
   .strict();
 
-/** User permission in the project (RBAC) without which the extension is not shown to them. */
-const PermissionSchema = z
-  .object({ resource: z.string().min(1), action: z.string().min(1) })
-  .strict();
-
 /**
  * Admin module description: what it embeds into the shell. Written by the module author; the remote URL and hash
  * are added by the build.
@@ -102,6 +128,12 @@ export const AdminExtensionDefinitionSchema = z
     navigation: z.array(NavigationSchema).default([]),
     modals: z.array(ModalSchema).default([]),
     slots: z.array(SlotSchema).default([]),
+    billingRecovery: z
+      .strictObject({
+        balance: z.literal("recoveryBalance"),
+        payment: z.literal("recoveryPayment"),
+      })
+      .optional(),
     /** For an App, access is additionally limited to an active installation in the project. */
     requiredPermissions: z.array(PermissionSchema).default([]),
   })
@@ -118,6 +150,19 @@ export const AdminExtensionDefinitionSchema = z
         });
       }
     }
+    if (
+      definition.requiredPermissions.length &&
+      !definition.page &&
+      !definition.modals.length &&
+      !definition.slots.some(({ slot }) => slot.startsWith("project.")) &&
+      definition.slots.some(({ slot }) => !slot.startsWith("project."))
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["requiredPermissions"],
+        message: "Use per-slot access for organization or operator contributions",
+      });
+    }
     if (definition.navigation.length > 0 && !definition.page) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
@@ -128,6 +173,12 @@ export const AdminExtensionDefinitionSchema = z
   });
 
 export type AdminExtensionDefinition = z.output<typeof AdminExtensionDefinitionSchema>;
+
+export const AppExtensionDefinitionSchema = AdminExtensionDefinitionSchema.refine(
+  ({ slots, billingRecovery }) =>
+    !billingRecovery && slots.every(({ slot }) => slot.startsWith("project.")),
+  { path: ["slots"], message: "Apps require a project installation" },
+);
 
 /**
  * `requiredScopes` of modals and slots are checked against the App installation scopes; a service extension
@@ -156,7 +207,12 @@ export function addServiceScopeIssues(
 /** Built remote: the `mf-manifest.json` URL and its SHA-256. */
 export const AdminRemoteBuildSchema = z
   .object({
-    manifestUrl: z.string().min(1),
+    manifestUrl: z
+      .string()
+      .min(1)
+      .refine((url) => !isLocalManifestUrl(url), {
+        message: "Only embedded platform modules may use local manifests",
+      }),
     contentHash: z.string().regex(CONTENT_HASH_PATTERN),
   })
   .strict();
@@ -193,6 +249,18 @@ export const AdminModuleConfigSchema = z
   })
   .strict()
   .superRefine((config, context) => {
+    if (config.service) {
+      addServiceScopeIssues(config.extension, context, ["extension"]);
+    } else if (
+      config.extension.billingRecovery ||
+      config.extension.slots.some(({ slot }) => !slot.startsWith("project."))
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["extension", "slots"],
+        message: "Apps require a project installation",
+      });
+    }
     const used = [
       config.extension.page?.module,
       ...config.extension.modals.map(({ module }) => module),

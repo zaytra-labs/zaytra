@@ -1,8 +1,8 @@
 import { formatAdminMessage } from "@/localization";
 import { useIntl } from "react-intl";
-import { Button, Dropdown } from "antd";
-import type { MenuProps } from "antd";
+
 import { LuEllipsis as MoreOutlined, LuPencil as EditOutlined } from "react-icons/lu";
+import { Button, ActionMenu, type ActionMenuItem } from "zaytra/admin";
 
 interface IEditActionBaseProps {
   testId?: string;
@@ -21,7 +21,7 @@ interface IEditActionSingleProps extends IEditActionBaseProps {
 
 /** Several menu items: each item has its own `onClick`; `onEdit`, `label` and `direct` are not needed */
 interface IEditActionMenuProps extends IEditActionBaseProps {
-  items: NonNullable<MenuProps["items"]>;
+  items: NonNullable<ActionMenuItem[]>;
   onEdit?: never;
   label?: never;
   direct?: never;
@@ -45,46 +45,53 @@ export const EditAction = ({
   if (!items && direct) {
     return (
       <Button
-        size="small"
-        icon={<EditOutlined />}
+        variant="outline"
+        size="icon-sm"
+        type="button"
         aria-label={label}
         onClick={() => void onEdit?.()}
         data-testid={testId}
         loading={loading}
         disabled={isDisabled}
-      />
+      >
+        <EditOutlined />
+      </Button>
     );
   }
 
   return (
-    <Dropdown
-      menu={{
-        items: items ?? [
+    <ActionMenu
+      items={
+        items ?? [
           {
             key: "edit",
             label,
             "data-testid": testId ? `${testId}-menu-item` : undefined,
             disabled: isDisabled,
           },
-        ],
-        onClick: items
+        ]
+      }
+      onClick={
+        items
           ? undefined
           : () => {
               if (!isDisabled) {
                 void onEdit?.();
               }
-            },
-      }}
-      trigger={["click"]}
+            }
+      }
     >
       <Button
-        size="small"
-        icon={<MoreOutlined />}
+        variant="outline"
+        size="icon-sm"
+        type="button"
         aria-label={adminIntl.formatMessage({ id: "admin.core.detailSection.actions" })}
         data-testid={testId}
         loading={loading}
         disabled={isDisabled}
-      />
-    </Dropdown>
+      >
+        <MoreOutlined />
+      </Button>
+    </ActionMenu>
   );
 };

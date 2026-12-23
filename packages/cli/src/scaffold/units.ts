@@ -38,7 +38,7 @@ function updateDependencies(root: string, required: UnitDependencies): string[] 
 }
 
 /**
- * The draft composition spec of a new unit (`specs/AGENTS.md`: a new service or App gets its
+ * The initial composition spec of a new unit (`specs/AGENTS.md`: a new service or App gets its
  * composition spec in the same change). An existing spec is kept.
  */
 function writeCompositionSpec(

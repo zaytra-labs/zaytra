@@ -2,7 +2,6 @@
 id: "18xc"
 type: feature
 title: Workflow `ingestEvent`
-status: draft
 service: notifications
 owners:
   - notifications
@@ -38,3 +37,13 @@ without an action for all events and without batch actions.
 
 An event is published with a type that is not among the trigger types of the declared definitions.
 Events does not call the Notifications handler for this event.
+
+### BR-nig1 — Event materialization uses the current project identity
+
+For a matching event, Notifications must load an active project by the snapshot project ID
+and the event's organization. It must take the optional language from the event snapshot.
+
+#### SC-nig2 — A stale snapshot cannot reopen a project
+
+An event names a project that was closed after publication. Notifications cannot materialize
+a new delivery from the old snapshot, even after the slug is reused.

@@ -539,8 +539,10 @@ export class DBOS {
       }
     }
     if (options?.conductorKey && !globalParams.dbosCloud) {
-      // Always use a generated executor ID in Conductor.
-      globalParams.executorID = randomUUID();
+      // Always use a generated executor ID in Conductor. A configured ID stays as its prefix, so that
+      // the control plane can tell which process group the executor belongs to.
+      const configured = DBOS.#dbosConfig?.executorID;
+      globalParams.executorID = configured ? `${configured}:${randomUUID()}` : randomUUID();
     }
 
     registerInternalQueue(INTERNAL_QUEUE_NAME);

@@ -5,7 +5,6 @@ import {
   text,
   boolean,
   integer,
-  jsonb,
   timestamp,
   primaryKey,
   unique,
@@ -57,7 +56,6 @@ export const executor = workflowControlSchema.table(
     runtime: text("runtime").notNull(),
     instance: text("instance").notNull(),
     state: text("state").notNull().default("CONNECTED"),
-    capabilities: jsonb("capabilities").notNull().default({}),
     registeredAt: timestamp("registered_at", { withTimezone: true, mode: "string" })
       .notNull()
       .defaultNow(),
@@ -78,7 +76,6 @@ export const executor = workflowControlSchema.table(
     }).onDelete("restrict"),
     check("executor_state_valid", sql`state IN ('CONNECTED', 'DISCONNECTED', 'DEAD', 'RETIRED')`),
     check("executor_retirement_valid", sql`(state = 'RETIRED') = (retired_at IS NOT NULL)`),
-    check("executor_capabilities_object", sql`jsonb_typeof(capabilities) = 'object'`),
     check("executor_heartbeat_order", sql`last_heartbeat_at >= registered_at`),
     check(
       "executor_identity_nonempty",

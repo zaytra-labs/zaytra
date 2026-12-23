@@ -1,3 +1,4 @@
+import { CREDENTIAL_PASSWORD_POLICY, PLATFORM_PASSWORD_POLICY } from "../password-policy";
 import { z } from "zod";
 
 /**
@@ -21,25 +22,15 @@ export const emailSchema = z
  */
 export const credentialPasswordSchema = z
   .string()
-  .min(1, "admin.auth.schemas.commonSchema.passwordIsRequired")
-  .max(128, "admin.auth.schemas.commonSchema.passwordMustBe128CharactersOrLess");
+  .min(CREDENTIAL_PASSWORD_POLICY.minLength, "admin.auth.schemas.commonSchema.passwordIsRequired")
+  .max(CREDENTIAL_PASSWORD_POLICY.maxLength, "admin.auth.schemas.commonSchema.passwordTooLong");
 
-/**
- * Password validation schema.
- * Enforces minimum 8 characters and complexity requirements.
- */
+/** Registration and password changes use IAM's platform policy. */
 export const passwordSchema = z
   .string()
   .min(1, "admin.auth.schemas.commonSchema.passwordIsRequired")
-  .min(8, "admin.auth.schemas.commonSchema.passwordMustBeAtLeast8Characters")
-  .max(128, "admin.auth.schemas.commonSchema.passwordMustBe128CharactersOrLess")
-  .regex(/[A-Z]/, "admin.auth.schemas.commonSchema.passwordMustContainAnUppercaseLetter")
-  .regex(/[a-z]/, "admin.auth.schemas.commonSchema.passwordMustContainALowercaseLetter")
-  .regex(/[0-9]/, "admin.auth.schemas.commonSchema.passwordMustContainANumber")
-  .regex(
-    /[!@#$%^&*(),.?":{}|<>]/,
-    "admin.auth.schemas.commonSchema.passwordMustContainASpecialCharacter",
-  );
+  .min(PLATFORM_PASSWORD_POLICY.minLength, "admin.auth.schemas.commonSchema.passwordTooShort")
+  .max(PLATFORM_PASSWORD_POLICY.maxLength, "admin.auth.schemas.commonSchema.passwordTooLong");
 
 /**
  * Password confirmation schema.

@@ -13,7 +13,9 @@ export function attachWorkflowObservers(options: ExecutionObserverOptions = {}):
   const observers = new ExecutionObservers(options);
   configured = observers;
   return () => {
-    if (configured === observers) configured = new ExecutionObservers();
+    if (configured === observers) {
+      configured = new ExecutionObservers();
+    }
   };
 }
 export function runObservedWorkflow<T>(
@@ -35,7 +37,9 @@ export function workflowObservers(): ExecutionObservers {
 
 export function workflowMetadata(): { workflow?: string; service?: string; workflowId?: string } {
   const operation = scope.getStore()?.operation;
-  if (!operation) return {};
+  if (!operation) {
+    return {};
+  }
   return {
     workflow: operation,
     workflowId: scope.getStore()?.workflowId,

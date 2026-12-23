@@ -6,6 +6,10 @@
   "type": "module",
   "main": "dist/index.js",
   "scripts": {
+    "test": "yarn test:unit && yarn test:vitest",
+    "test:unit": "NODE_OPTIONS=--experimental-vm-modules jest --runInBand",
+    "test:vitest": "vitest run --root ../.. --reporter=default --reporter=../../scripts/test-results/vitest.mjs --exclude=\"**/.claude/**\" --exclude=\"**/node_modules/**\" services/media/src/workflows services/media/src/repositories/FileConnection.test.ts",
+    "test:storage": "NODE_OPTIONS=--experimental-vm-modules jest --runTestsByPath src/__tests__/media-storage.integration.test.ts src/__tests__/media-closure.integration.test.ts",
     "test:query-protection": "NODE_OPTIONS=--experimental-vm-modules jest --runTestsByPath src/infrastructure/graphql/queryProtection.test.ts"
   },
   "exports": {
@@ -22,7 +26,6 @@
     "@nestjs/schedule": "^12.0.4",
     "@zaytra/graphql-admin-foundation": "workspace:*",
     "@zaytra/graphql-global-id": "*",
-    "@zaytra/graphql-subscription-transport": "workspace:*",
     "@zaytra/reference-data": "workspace:*",
     "@zaytra/request-context": "*",
     "@zaytra/safe-http": "workspace:*",
@@ -47,6 +50,7 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@electric-sql/pglite": "^0.2.15",
     "@types/graphql-depth-limit": "^1.1.6",
     "@types/jest": "^30.0.0",
     "@types/node": "^22.12.0",
@@ -54,7 +58,8 @@
     "jest": "^30.1.3",
     "ts-jest": "^29.4.1",
     "tsx": "^4.16.2",
-    "typescript": "^5.5.4"
+    "typescript": "^5.5.4",
+    "vitest": "^5.1.2"
   },
   "engines": {
     "node": ">=18"

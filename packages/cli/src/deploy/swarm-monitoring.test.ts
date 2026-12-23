@@ -82,13 +82,21 @@ const options = { deployment: "stage", node: "a", nodeId: "a" };
 const fake =
   (manager: boolean, failures: string[] = []) =>
   async (path: string) => {
-    if (failures.some((f) => path.includes(f)))
+    if (failures.some((f) => path.includes(f))) {
       throw new Error("sensitive failure must never be exposed");
-    if (path === "/version") return { ApiVersion: "1.46" };
-    if (path.endsWith("/info"))
+    }
+    if (path === "/version") {
+      return { ApiVersion: "1.46" };
+    }
+    if (path.endsWith("/info")) {
       return { Swarm: { LocalNodeState: "active", NodeID: "a", ControlAvailable: manager } };
-    if (path.endsWith("/nodes")) return [node("a")];
-    if (path.includes("/services")) return [service];
+    }
+    if (path.endsWith("/nodes")) {
+      return [node("a")];
+    }
+    if (path.includes("/services")) {
+      return [service];
+    }
     return [];
   };
 

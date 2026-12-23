@@ -2,7 +2,6 @@
 id: "s9l2"
 type: shared
 title: Admin interface localization
-status: draft
 owners:
   - admin
 related_adrs:

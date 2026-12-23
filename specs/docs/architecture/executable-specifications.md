@@ -49,16 +49,15 @@ service spec
 - A **test** links itself to a scenario by mentioning its ID in its name or metadata. The spec never
   links to tests.
 
-A shortened example from the `project` service:
+A shortened example from IAM:
 
 ```markdown
 ---
 id: "ycgv"
 type: feature
 title: "`projectUpdate` workflow"
-status: draft
-service: project
-parent: "[[specs/canonical/services/project/index]]"
+service: iam
+parent: "[[specs/canonical/services/iam/index]]"
 includes:
   - spec: "t9b6"
     ref: "[[specs/canonical/shared/tenant-isolation]]"
@@ -112,37 +111,74 @@ satisfy, including the shared ones.
 
 ## Lifecycle
 
-| Status     | Meaning                                    |
-| ---------- | ------------------------------------------ |
-| `draft`    | under discussion, not yet mandatory        |
-| `accepted` | mandatory; every scenario must have a test |
-| `retired`  | no longer normative                        |
+The requirements of a new spec apply immediately. Omit `status`: `zaytra specs record-results` sets
+it from the JSON reports of a test run. It is optional and local to the spec's own scenarios.
 
-An accepted spec can include only accepted specs. Whether a scenario is implemented or verified is
-not written into the spec: tests show it.
+| Status     | Meaning                                                         |
+| ---------- | --------------------------------------------------------------- |
+| `verified` | Tests passed for every own scenario.                            |
+| `failed`   | A test failed before the spec was ever verified. Keep the spec. |
+| `degraded` | A previously verified spec now has a failing scenario.          |
+| `retired`  | The requirements no longer apply.                               |
+
+For example, a billing spec starts without a status. Its first failing run warrants `failed`. After
+all scenarios pass, it becomes `verified`. A later failure changes that to `degraded`. A full
+passing run returns it to `verified`. Skipped tests or missing coverage alone establish neither
+success nor failure. Remove an outdated result when changing requirements.
+
+Local hooks require matching reports for a new test result. The author may remove a status or set
+`retired`. In CI, `specs validate --structure-only` and `specs check-changes --structure-only` check
+the structure and changes without reading results, checking statuses or requiring verification
+links. The CLI also selects this mode with `CI=true`. Coverage comes from executed tests.
+
+The public `Spec statuses` workflow automatically collects results after CI and Specs finish
+for the same push to `main`. It opens or updates a separate pull request for the latest commit
+and closes it when there are no status changes.
+
+The CI job combines Node.js, Jest, Vitest and Playwright reports. The Specs job also records the
+coverage framework tests. Both workflows upload their own `spec-results` artifact for a public push
+to main. The reader accepts full test names with a suite prefix or individual titles.
+
+Only local validation of `verified` requires a test link per own scenario. Put an exact ID in a
+`test` or `it` title or inline metadata. For Playwright use `e2e/**/*.spec.ts`. See
+`specs/AGENTS.md` for the other supported paths. Validation checks references without running tests
+or changing status. Each included spec retains its own status. A composition without its own
+scenarios needs no status.
 
 ## Validation
 
 `zaytra specs validate` checks the whole `specs/` tree and fails on the first error:
 
-- frontmatter: required fields, the ID format, an allowed status;
+- frontmatter: required fields, the ID format, locally an allowed status if present;
 - structure: only `## Requirements`, rule and scenario headings and IDs, at least one scenario per
   rule, no Gherkin steps, no uppercase RFC 2119 keywords;
 - uniqueness of spec, rule and scenario IDs;
 - wiki links resolve, and every `includes` entry points to the spec with that ID;
-- composition: no cycles, no conflicting requirements, accepted specs include only accepted specs;
-- every scenario of an accepted spec is mentioned by at least one test;
+- composition: no cycles, no conflicting requirements;
+- local verification checks a test link for each own scenario of a `verified` spec;
 - the language rule;
 - every `implementation` path exists, and every service and App has a composition spec;
 - in a customer project, the rules, the schema and `specs/system/` equal the installed `zaytra`; in
   the monorepo they are the source, so there is nothing to compare.
 
 `zaytra specs check-changes --base <ref>` checks a change against its base: a change to a file
-listed in the `implementation` of a spec must change that spec too, unless the change is marked as
-not altering behaviour (the `no-spec-change` label in CI, `--allow-unchanged` locally).
+listed in the `implementation` of a spec must change that spec too, or its commit must record why
+the spec stays as it is:
 
-A pre-commit hook runs both commands before every commit, and CI runs them on every pull request
-(through `zaytra validate` in a customer project), so a change that skips the specs does not pass.
+```text
+Rename the internal helpers of the sign-in form
+
+Spec-Unchanged: ea71 - only private names changed
+```
+
+The reason lives in the history next to the change that it explains, so it cannot become outdated
+and nothing has to be cleaned up. It covers its commit and the earlier commits of the branch: the
+next change to the same file needs its own reason or a changed spec. The check cannot tell whether a
+reason is true; review and the tests linked to the scenarios do that.
+
+The pre-commit hook validates the specs, the commit-msg hook checks the change with its message, and
+CI runs both on every pull request (through `zaytra validate` in a customer project), so a change
+that skips the specs does not pass.
 
 ## One framework for the monorepo and customer projects
 
@@ -200,8 +236,9 @@ For a person or a coding agent changing behaviour:
    `zaytra specs compose <spec-id>`.
 2. Update the spec in the same change as the code. New behaviour gets a business rule and at least
    one scenario; removed behaviour removes the requirement. IDs are never reused.
-3. Write or update the tests that mention the scenario IDs.
-4. Run `zaytra specs validate` and `zaytra specs check-changes --staged` and fix every error.
+3. When adding tests, link their scenario IDs. Do not write a test result into `status`.
+4. Run `zaytra specs validate` and `zaytra specs check-changes --staged` and fix every error. If the
+   observable behaviour is the same, record the reason in a `Spec-Unchanged` line of the commit.
 
 Coding agents learn this from the rules they read first: the root `AGENTS.md` of every project links
 `specs/AGENTS.md` and `specs/docs/AGENTS.md`, and `CLAUDE.md` imports `AGENTS.md` for agents that do

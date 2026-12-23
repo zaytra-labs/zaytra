@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { pathToFileURL } from "node:url";
 import { check, history as loadHistory, versions } from "./history.mjs";
-import { cli, platform, renderNotes, repository } from "./notes.mjs";
+import { auth, cli, platform, renderNotes, repository } from "./notes.mjs";
 
 function verifyChannel(name, version, data) {
   const tag = version.includes("-") ? "beta" : "latest";
@@ -105,6 +105,14 @@ ${items.join("\n")}
 </channel></rss>\n`;
 }
 
+// A new workspace can exist before its first public release. Production still
+// verifies every current package, even when its manifest is missing.
+export function feedPackages(manifests, current) {
+  return [platform, cli, auth].filter(
+    (name) => current?.[name] || manifests.some((release) => release.packages[name]),
+  );
+}
+
 async function buildSite() {
   check();
   const manifests = loadHistory();
@@ -114,7 +122,7 @@ async function buildSite() {
   }
   const registry = {};
   await Promise.all(
-    [platform, cli].map(async (name) => {
+    feedPackages(manifests, current).map(async (name) => {
       const expected = manifests.map((r) => r.packages[name]).filter(Boolean);
       registry[name] = await readRegistry(name, expected, current?.[name]);
     }),

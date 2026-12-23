@@ -2,7 +2,6 @@
 id: "v9r0"
 type: shared
 title: Contract of service execution roles
-status: draft
 owners:
   - bootstrap
   - service-runtime

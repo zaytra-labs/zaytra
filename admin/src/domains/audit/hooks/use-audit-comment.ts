@@ -19,7 +19,7 @@ export function useAuditComment() {
   const createComment = useCallback(
     async (input: AuditCommentCreateMutationVariables["input"]) => {
       const result = await mutate({ variables: { input } });
-      return result.data?.auditMutation.commentCreate ?? { comment: null, userErrors: [] };
+      return result.data?.auditCommentCreate ?? { comment: null, userErrors: [] };
     },
     [mutate],
   );

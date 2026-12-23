@@ -25,8 +25,9 @@ export class BrokerRuntimeRouter implements OnApplicationBootstrap, OnModuleDest
   }
 
   assertProvenance(kind: "events" | "apps"): void {
-    if (!getRuntimeAssignment(this.options.config).provenance.includes(kind))
+    if (!getRuntimeAssignment(this.options.config).provenance.includes(kind)) {
       throw new Error(`Runtime may not create ${kind} provenance`);
+    }
   }
 
   createDeadline(): number {
@@ -88,7 +89,9 @@ export class BrokerRuntimeRouter implements OnApplicationBootstrap, OnModuleDest
   }
 
   onModuleDestroy(): void {
-    if (this.refreshTimer) clearInterval(this.refreshTimer);
+    if (this.refreshTimer) {
+      clearInterval(this.refreshTimer);
+    }
   }
 
   private resolve(operation: string) {
@@ -107,7 +110,9 @@ export class BrokerRuntimeRouter implements OnApplicationBootstrap, OnModuleDest
       [...remoteRuntimes].map(async ([runtimeName, baseUrl]) => {
         try {
           const manifest = await this.client.getManifest(baseUrl, Date.now() + 5_000);
-          if (manifest.runtime !== runtimeName) throw new Error("Runtime manifest owner mismatch");
+          if (manifest.runtime !== runtimeName) {
+            throw new Error("Runtime manifest owner mismatch");
+          }
           this.manifests.replace(runtimeName, manifest);
         } catch (error) {
           this.logger.warn(

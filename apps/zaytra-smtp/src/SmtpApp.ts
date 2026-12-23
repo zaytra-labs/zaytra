@@ -45,8 +45,9 @@ export class SmtpApp implements ZaytraApp {
           ? `${connection.id}:${connection.updatedAt}`
           : "smtp:unconfigured",
       };
-      if (!connection)
+      if (!connection) {
         return { ...base, status: "NOT_CONFIGURED", reasonCode: "SMTP_ACTIVE_CONNECTION_REQUIRED" };
+      }
       try {
         parseSmtpConfiguration(
           {
@@ -57,12 +58,13 @@ export class SmtpApp implements ZaytraApp {
           },
           parseSmtpDeploymentPolicy(this.host.config),
         );
-        if (connection.username && !this.connections.resolvePassword(scope, connection))
+        if (connection.username && !this.connections.resolvePassword(scope, connection)) {
           return {
             ...base,
             status: "NOT_CONFIGURED",
             reasonCode: "SMTP_CONNECTION_PASSWORD_REQUIRED",
           };
+        }
         return { ...base, status: "READY", reasonCode: null };
       } catch {
         return { ...base, status: "INVALID", reasonCode: "SMTP_CONFIGURATION_INVALID" };

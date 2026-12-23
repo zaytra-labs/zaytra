@@ -1,9 +1,10 @@
 "use client";
 
 import { useMutation } from "@apollo/client/react";
+import { organizationOutcome, refreshRoleViews } from "./organization-outcome";
 import { useCallback } from "react";
 import { DELETE_ROLE_MUTATION } from "../graphql";
-import type { ApiRoleDeletePayload, ApiGenericUserError } from "@/graphql/types";
+import type { ApiOrganizationUpdatePayload, ApiGenericUserError } from "@/graphql/types";
 
 interface DeleteRoleResult {
   deletedRoleId: string | null;
@@ -19,24 +20,26 @@ interface UseDeleteRoleReturn {
 /**
  * Hook for deleting a custom role.
  * System roles cannot be deleted.
- * Roles with assigned users cannot be deleted.
+ * The command revokes existing assignments atomically.
  */
 export function useDeleteRole(): UseDeleteRoleReturn {
   const [mutate, { loading, error }] = useMutation<
-    { roleMutation: { roleDelete: ApiRoleDeletePayload } },
+    { organizationUpdate: ApiOrganizationUpdatePayload },
     { organizationId: string; roleId: string }
   >(DELETE_ROLE_MUTATION);
 
   const deleteRole = useCallback(
     async (id: string, organizationId: string): Promise<DeleteRoleResult> => {
       const result = await mutate({
+        ...refreshRoleViews,
         variables: { organizationId, roleId: id },
       });
-      const payload = result.data?.roleMutation.roleDelete;
-
+      const payload = result.data?.organizationUpdate;
+      const { success, userErrors } = organizationOutcome(payload);
+      const position = payload?.operationResults.find((op) => op.position === 0);
       return {
-        deletedRoleId: payload?.deletedRoleId ?? null,
-        userErrors: payload?.userErrors ?? [],
+        deletedRoleId: success && position?.applied ? (position.entityId ?? null) : null,
+        userErrors,
       };
     },
     [mutate],

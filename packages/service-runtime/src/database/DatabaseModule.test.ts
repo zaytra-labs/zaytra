@@ -14,7 +14,7 @@ describe("DatabaseModule connection options", () => {
         port: 5433,
         user: "zaytra",
         password: "secret",
-        database: "portal",
+        database: "postgres",
         schema: "documents",
       },
       pool: {
@@ -41,7 +41,7 @@ describe("DatabaseModule connection options", () => {
       port: 5433,
       username: "zaytra",
       password: "secret",
-      database: "portal",
+      database: "postgres",
       min: 10,
       max: 17,
       transaction_max: 7,

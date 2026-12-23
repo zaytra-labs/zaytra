@@ -2,7 +2,7 @@ import type { ApplicationAuthConfigurationRecord } from "../repositories/models/
 import { ApplicationAuthConfigurationRepository } from "../repositories/ApplicationAuthConfigurationRepository.js";
 
 export interface ApplicationAuthCacheInvalidator {
-  invalidate(applicationId: string): void;
+  invalidate(applicationId: string): Promise<void>;
 }
 
 /** Controlled revoke-and-rebuild and root encryption-key rotation operations. */
@@ -14,23 +14,25 @@ export class ApplicationAuthSecretRotationService {
 
   async rotateRealmSecret(input: {
     applicationId: string;
-
     targetKeyVersion: number;
   }): Promise<ApplicationAuthConfigurationRecord> {
     const configuration = await this.configurations.rotateRealmSecret(
       input.applicationId,
-
       input.targetKeyVersion,
     );
-    this.cache.invalidate(input.applicationId);
+    await this.cache.invalidate(input.applicationId);
     return configuration;
+  }
+
+  rotatePlatformSecret(targetKeyVersion: number) {
+    return this.configurations.rotatePlatformSecret(targetKeyVersion);
   }
 
   reencryptStoredSecrets(input: {
     sourceVersion: number;
     targetVersion: number;
     batchSize?: number;
-  }): Promise<{ providers: number; signingKeys: number; remaining: number }> {
+  }) {
     return this.configurations.reencryptStoredSecrets(
       input.sourceVersion,
       input.targetVersion,

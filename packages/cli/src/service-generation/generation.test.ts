@@ -6,7 +6,10 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
+  realpathSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -54,6 +57,8 @@ for (const name of ["audit", "events"]) {
       generateService(f.unit, f.project);
       const snapshots = JSON.parse(
         readFileSync(join(repository, "e2e/snapshots/declarations.json"), "utf8"),
+        // Only a handwritten declaration can set it: @Workflow has no such option.
+        (field, value) => (field === "commandRecovery" ? undefined : value),
       );
       const actual = JSON.parse(
         readFileSync(join(declarationDirectory(f.unit, f.project), "declaration.json"), "utf8"),
@@ -93,11 +98,12 @@ test("AST discovers aliases, namespaces, multiple classes and path policies with
 import * as runtime from "@zaytra/service-runtime";
 throw new Error("must never execute");
 export class First { @Durable("one", {queue: "background_operations", partition: "project", configName: "configured"}) @Policy({resource:"project.file", action:"read", projectPath:"projectId"}) async run() {} }
-export class Second { @runtime.Workflow("two", {execution:"direct", waitsFor:["example.one"]}) async run() {} }
+export class Second { @runtime.Workflow("two", {execution:"direct", authorization:"account", waitsFor:["example.one"]}) async run() {} }
 `,
     );
     const result = generateService(f.unit, f.project)!;
     assert.equal(result.workflows.length, 2);
+    assert.equal(result.declaration.workflows[1]!.authorization, "account");
     assert.equal(result.declaration.workflows[0]!.className, "First");
     assert.equal(result.declaration.workflows[0]!.configName, "configured");
     assert.deepEqual(result.declaration.workflows[0]!.policies, [
@@ -118,6 +124,20 @@ for (const [label, body] of [
   ["spread", '@Workflow("one", {...options})'],
   ["queue", '@Workflow("one", {execution:"queued", queue:"missing"})'],
   ["direct partition", '@Workflow("one", {execution:"direct", partition:"project"})'],
+  ["unlisted service caller", '@Workflow("one", {serviceAccess:{callers:[],scope:"instance"}})'],
+  [
+    "project scope for account",
+    '@Workflow("one", {authorization:"account", serviceAccess:{callers:["example"],scope:"project"}})',
+  ],
+  [
+    "instance scope for tenant",
+    '@Workflow("one", {authorization:"tenant", serviceAccess:{callers:["example"],scope:"instance"}})',
+  ],
+  [
+    "event scope on an unrelated service",
+    '@Workflow("one", {serviceAccess:{callers:["example"],scope:"event"}})',
+  ],
+  ["operator authorization", '@Workflow("one", {authorization:"operator"})'],
   ["unknown field", '@Workflow("one", {queu:"oops"})'],
 ]) {
   test(`rejects ${label} with diagnostic`, () => {
@@ -133,6 +153,33 @@ for (const [label, body] of [
     }
   });
 }
+test("SC-q7v8 event delivery requires a scope-bound ordering key", () => {
+  const f = fixture("events");
+  try {
+    const fixtureRoot = join(
+      repository,
+      "packages/cli/test-fixtures/service-generation/events/src",
+    );
+    f.write("src/service.ts", readFileSync(join(fixtureRoot, "service.ts"), "utf8"));
+    const source = readFileSync(join(fixtureRoot, "workflows/Events.ts"), "utf8");
+    f.write("src/workflows/Events.ts", source);
+    const declaration = analyzeService(f.unit).declaration;
+    assert.equal(
+      declaration.workflows.find((w) => w.name === "events.deliver")?.partition,
+      "event",
+    );
+    for (const invalid of [
+      source.replace('"orderingKey"', '"other"'),
+      source.replaceAll('scope: "event"', 'scope: "organization"'),
+    ]) {
+      f.write("src/workflows/Events.ts", invalid);
+      assert.throws(() => analyzeService(f.unit), /Event scope/);
+    }
+  } finally {
+    f.close();
+  }
+});
+
 test("rejects dependency cycles and infra-to-domain edges", () => {
   const f = fixture();
   try {
@@ -217,7 +264,33 @@ test("refuses an admin schema without resolvers", () => {
     f.close();
   }
 });
-test("freshness covers additions, deletions, external SDL, corruption and missing outputs", () => {
+test("class roots expose declared fields from local and external SDL only", () => {
+  const f = fixture();
+  try {
+    f.write("external.gql", "extend type Query { available: Boolean! }");
+    f.write(
+      "src/service.ts",
+      'export default { graphql: { admin: { externalSdl: ["../external.gql"] } } };',
+    );
+    f.write("src/api/graphql-admin/schema/query.graphql", "type Query { exampleStatus: String! }");
+    f.write(
+      "src/api/graphql-admin/resolvers/QueryResolver.ts",
+      'export class QueryResolver { exampleStatus() { return "ok"; } available() { return true; } helper() {} }',
+    );
+    generateService(f.unit, f.project);
+    const definition = readFileSync(join(f.unit.path, "src/generated/definition.ts"), "utf8");
+    assert.match(definition, /ApolloQuery\(component\d+, "available", "exampleStatus"\)/);
+    assert.doesNotMatch(definition, /helper/);
+    f.write("src/api/graphql-admin/schema/commands.graphql", "type Mutation { save: Boolean }");
+    assert.throws(() => generateService(f.unit, f.project), /MutationResolver/);
+    f.write("src/api/graphql-admin/resolvers.ts", "export default {};");
+    assert.throws(() => generateService(f.unit, f.project), /either a resolver map or class roots/);
+  } finally {
+    f.close();
+  }
+});
+
+test("SC-pj8q: freshness covers additions, deletions, external SDL, corruption and missing outputs", () => {
   const f = fixture();
   try {
     f.write("schema.graphql", "scalar Test");
@@ -231,9 +304,13 @@ test("freshness covers additions, deletions, external SDL, corruption and missin
     f.write("src/new.ts", "export const added = true;");
     assert.throws(
       () => readGeneratedServiceDeclaration(directory, initial.hash, join(f.unit.path, "src")),
-      /stale/,
+      /stale.*npx zaytra build/,
     );
-    generateService(f.unit, f.project);
+    const rebuilt = generateService(f.unit, f.project)!;
+    assert.deepEqual(
+      readGeneratedServiceDeclaration(directory, rebuilt.hash, join(f.unit.path, "src")),
+      rebuilt.declaration,
+    );
     rmSync(join(f.unit.path, "src/new.ts"));
     assert.throws(() => validateGeneratedService(f.unit, f.project), /stale/);
     generateService(f.unit, f.project);
@@ -426,6 +503,63 @@ test("codegen includes external SDL and uses the generated context", async () =>
     f.close();
   }
 });
+test("SC-pj8u: codegen, export and runtime include external SDL exactly once", async () => {
+  const { buildSubgraphSchema } = await import("@apollo/subgraph");
+  const { loadSubgraphFiles, loadSubgraphTypeDefs } =
+    await import("@zaytra/graphql-admin-foundation");
+  const { discoverSubgraphs } = await import("../scripts/schema.js");
+  const { codegenConfig } = await import("../scripts/codegen.js");
+  const { copyUnitAssets } = await import("../scripts/build-services.js");
+  const f = fixture();
+  try {
+    const project = { ...f.project, packageDir: f.unit.path };
+    f.write(
+      "dist/graphql/foundation.graphql",
+      "type PageInfo @shareable { hasNextPage: Boolean! }",
+    );
+    f.write("external.graphql", "scalar External");
+    f.write("external.gql", "extend type Query { shortExtension: External }");
+    f.write(
+      "src/service.ts",
+      `export default { graphql: { admin: { externalSdl: [
+        "../external.graphql",
+        "../external.graphql",
+        "../external.gql",
+        "../dist/graphql/foundation.graphql",
+        "api/graphql-admin/schema/query.graphql"
+      ] } } };`,
+    );
+    f.write("src/api/graphql-admin/schema/query.graphql", "type Query { external: External }");
+    const [source] = discoverSubgraphs(project);
+    assert.ok(source);
+    const files = await source.schemaFiles();
+    const dependencies = [
+      join(f.unit.path, "dist/graphql/foundation.graphql"),
+      join(f.unit.path, "external.graphql"),
+      join(f.unit.path, "external.gql"),
+    ];
+    const local = join(f.unit.path, "src/api/graphql-admin/schema");
+    assert.deepEqual(files, [...dependencies, join(local, "query.graphql")]);
+    assert.deepEqual(codegenConfig(f.unit, project).schema, [
+      ...dependencies,
+      join(local, "**/*.graphql"),
+    ]);
+    const assets = join(f.project.buildDir, "assets");
+    await copyUnitAssets(f.unit, assets, true, project);
+    for (const docs of [loadSubgraphFiles(files), loadSubgraphTypeDefs(join(assets, "schema"))]) {
+      const schema = buildSubgraphSchema(docs);
+      assert.ok(schema.getType("External"));
+      assert.equal(schema.getQueryType()?.getFields().external?.type, schema.getType("External"));
+      assert.equal(
+        schema.getQueryType()?.getFields().shortExtension?.type,
+        schema.getType("External"),
+      );
+      assert.ok(schema.getType("PageInfo"));
+    }
+  } finally {
+    f.close();
+  }
+});
 test("client builds retain declarations when output and generation directories coincide", async () => {
   const { buildProjectUnit } = await import("../scripts/build-services.js");
   const f = fixture();
@@ -452,6 +586,48 @@ test("client builds retain declarations when output and generation directories c
       /zaytra\/service/,
     );
   } finally {
+    f.close();
+  }
+});
+test("SC-pj7m: a service under a symbolic link resolves #service as its own source", async () => {
+  const { buildProjectUnit } = await import("../scripts/build-services.js");
+  const f = fixture();
+  const link = join(realpathSync(tmpdir()), `zaytra-link-${process.pid}`);
+  try {
+    writeFileSync(
+      join(f.project.root, "package.json"),
+      JSON.stringify({ private: true, type: "module", dependencies: { zaytra: "0.0.3" } }),
+    );
+    f.write(
+      "package.json",
+      '{"type":"module","imports":{"#service":"./src/generated/service.ts"}}',
+    );
+    f.write(
+      "src/use-cases/Read.ts",
+      'import { UseCase } from "#service"; export class Read extends UseCase<void, number> { async execute() { return 1; } }',
+    );
+    symlinkSync(realpathSync(f.project.root), link, "dir");
+    const project: Project = {
+      ...f.project,
+      root: link,
+      buildDir: join(link, ".zaytra/build"),
+      framework: false,
+      packageDir: join(repository, "packages/zaytra"),
+    };
+    const unit: ProjectUnit = { ...f.unit, path: join(link, "services/example") };
+    const result = await buildProjectUnit(
+      unit,
+      { quiet: true, detectCircularImports: false },
+      project,
+    );
+    assert.equal(result.success, true, result.error);
+    validateGeneratedService(unit, project);
+    const artifacts = declarationDirectory(unit, project);
+    for (const file of readdirSync(artifacts).filter((name) => name.endsWith(".js"))) {
+      assert.doesNotMatch(readFileSync(join(artifacts, file), "utf8"), /["']#service["']/);
+    }
+  } finally {
+    rmSync(link, { force: true });
     f.close();
   }
 });

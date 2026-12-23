@@ -2,7 +2,6 @@
 id: "p6r4"
 type: shared
 title: Contract for local and remote broker workflow start
-status: draft
 owners:
   - service-runtime
   - dbos
@@ -11,7 +10,29 @@ includes:
     ref: "[[specs/canonical/shared/broker-http-transport]]"
   - spec: "5085"
     ref: "[[specs/canonical/shared/durable-workflow]]"
+implementation:
+  - packages/service-runtime/src/broker/dispatchIntegrationMutation.ts
+  - services/iam/src/workflows/lifecycle/DispatchHoldGlobalWorkflow.ts
+  - services/operations/src/workflows/dispatch-assignment-global/DispatchAssignmentGlobalWorkflow.ts
+  - packages/service-runtime/src/broker/BrokerWorkflows.ts
+  - packages/service-runtime/src/broker/__tests__/WorkflowExecution.spec.ts
+  - services/media/src/kernel/Kernel.ts
+  - services/media/src/context/types.ts
+  - packages/workflow-runtime/src/workflow/decorators.ts
+  - packages/service-framework/src/declaration.ts
+  - packages/cli/src/service-generation/analyze.ts
+  - packages/cli/src/service-generation/validation.ts
+  - packages/cache/src/Cache.ts
+  - packages/service-runtime/src/broker/ServiceBroker.ts
+  - packages/service-runtime/src/broker/WorkflowAuthorization.ts
+  - packages/service-runtime/src/broker/WorkflowReadAuthorization.ts
+  - packages/service-runtime/src/decorators/Authorize.ts
+  - packages/workflow-runtime/src/workflow/admission.ts
+  - packages/workflow-runtime/src/core/executionContext.ts
+  - packages/service-framework/src/context.ts
+  - packages/service-framework/src/runtime.ts
 related:
+  - "[[specs/canonical/services/iam/contract-tenant-lifecycle]]"
   - "[[specs/docs/packages/workflow-runtime/workflows]]"
   - "[[specs/docs/packages/service-runtime/service-broker]]"
 tags:
@@ -24,6 +45,10 @@ tags:
 ## Requirements
 
 ### BR-k3z7 — Workflow acceptance and execution are separated
+
+For recoverable commands, admission must enforce the resource, partition and key strategy declared
+by the owner. An unknown namespace or a caller-selected execution identity must fail before
+enqueueing. The same rules apply to local and remote starts.
 
 The qualified workflow name must be resolved at the service's API owner for command acceptance. A
 `direct` command without a selected queue must be executed through DBOS in the API runtime. When a
@@ -52,6 +77,10 @@ confirmation and identifier immediately after durable acceptance; closing the st
 not cancel the execution.
 
 ### BR-n7a4 — A repeated start joins the same workflow
+
+An integration retry after acknowledgement loss must reuse the permit and original mutation
+identity. A changed payload must conflict before any capacity wait. An accepted mutation with a
+durable business receipt must remain recoverable after workflow history retention.
 
 A remote start must pass an idempotent identity and a derived stable workflow identifier. A repeat
 of the same semantic start must join the existing execution or return its stored result. An
@@ -82,7 +111,8 @@ again.
 
 Expiry of the wait deadline or temporary unavailability of the owner must not change the state of an
 already accepted workflow. The caller must get its identifier and an unknown current outcome, which
-allow it to continue fetching the result.
+allow it to continue fetching the result. A deadline set on a separate broker action must not cancel
+the workflow or change its identity.
 
 #### SC-v3k6 — The owner is unavailable during the wait
 
@@ -91,28 +121,67 @@ execution cancelled or failed, keeps its identifier, and gets the result after t
 
 ### BR-a6q9 — The API owner performs preliminary authorization
 
+For a configured integration the API owner must classify the mutation from the authenticated service
+and operation. It must dispatch through shared admission before enqueueing the aggregate mutation. A
+caller-supplied mode, priority or hold source must not select this route. This also applies when the
+caller is Billing running in the same process as IAM or Operations.
+
+New tenant starts must observe live organization and project suspension, including internal
+schedules. A tenant or app must not designate its own request as cleanup. Only the declared owner
+may complete an admitted effect. A matching accepted execution must remain joinable.
+
 The API owner must perform the final policy check before the first durable acceptance of a command.
-A worker must receive a verifiable minimal context, preserve tenant isolation, and apply mandatory
-checks during execution and recovery. A worker assignment must not make it possible to bypass
-command acceptance by the owner. A JWT, the full HTTP request, and unconfirmed permissions must not
-be stored as DBOS input.
+The owner must bind the transport-verified calling service and deployment to the execution. A
+service without user authorization must have an explicit grant for that operation and resource
+scope. An account command must use the authenticated platform subject at instance scope. Tenant
+authorization must match the organization and any selected project. Only IAM can admit an operator
+command for its own instance. The command must carry the original Ops session and grant with a
+positive assignment epoch. Tenant authority, customer callers, service-only grants and a selected
+organization or project cannot enter this command. A denied check must prevent execution. An
+unavailable check must remain distinguishable from a denial.
+
+The worker must verify the accepted route, caller, resource scope and any original authorization
+before executing the body or compensation. User authorization must preserve the subject, mode,
+session, admission time and the grant ID, scopes, expiry and expiry source. A worker assignment must
+not make it possible to bypass command acceptance by the owner. A JWT, the full HTTP request, and
+unconfirmed permissions must not be stored as DBOS input.
 
 #### SC-j5c2 — The authorization context is spoofed
 
 A caller passes a user context that is not confirmed by a trusted transport identity. The API owner
 rejects acceptance before the job is enqueued and before any domain changes.
 
+#### SC-m0a1 — A service requests work outside its grant
+
+The caller is authenticated for an organization operation. It requests an instance operation, or
+passes an inconsistent organization or project. The owner rejects the request before acceptance. A
+caller with no grant cannot use a user ID in the payload to obtain one.
+
+#### SC-m0a2 — Authority cannot be confirmed
+
+IAM cannot read the original grant. The API reports an unavailable check and accepts no new work.
+After IAM recovers a closed grant is denied. A tenant session cannot enter as an operator.
+
 ### BR-t9h4 — A remote child workflow preserves a deterministic identity
 
 Starting a remote child workflow from a durable parent must use the parent ID and stable `stepId`
 and `callId` according to the shared child workflow contract. Re-executing the parent body may
-repeat the HTTP request but must not create a new child execution.
+repeat the HTTP request but must not create a new child execution. A child must preserve the
+original authorization and scope while the broker binds the immediate calling service. A child must
+receive its own command identity. The same bindings must govern result reads.
 
 #### SC-g7n2 — The parent is recovered after a remote start
 
 The parent workflow restarts after the remote child workflow has been accepted and before its result
 is stored. The repeated invocation uses the same child workflow identifier, joins the existing
 execution, and returns its result.
+
+#### SC-m0a3 — Local and remote children restore the same authority
+
+A workflow starts a child on a different worker. The child sees the same subject, session, mode,
+grant, admission time and resource scope during execution and compensation. The source service is
+the invoking parent service. A different caller, subject or deployment cannot read the result. The
+same rules apply when the services run together.
 
 ### BR-m2w5 — The logical DBOS application is separate from the executor instance
 
@@ -150,7 +219,14 @@ API.
 The caller passes an unknown queue, a queue without an executor for the service, a missing scope, or
 the scope `project` without an unambiguous project. The command is rejected before enqueueing and
 before any domain changes. An attempt to change the mandatory queue of a `queued` command is also
-rejected.
+rejected. Event dispatch and settlement use the declared scope pair. Adding event references cannot
+replace that pair. Each delivery reference must belong to the invocation scope.
+
+#### SC-q7v8 — Generated event delivery declarations
+
+The service analyzer accepts an Events delivery workflow with event access and an event partition on
+a workflow-partitioned queue using the declared ordering key. A different service cannot declare
+event access. A different discriminator or an organization-only scope fails validation.
 
 ### BR-q7vr — Recovery and retries preserve the accepted route
 

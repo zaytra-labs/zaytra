@@ -23,6 +23,7 @@ function configure(direct: boolean) {
     apiServices: ["media"],
     listenQueues: ["queue", "other"],
     admissionSecret: secret,
+    instanceId: "test",
     executionVersion: "v1",
     workflowApplications: { "media.route": "app" },
     workflowQueueApplications: { "media.route": { queue: "app", other: "app" } },
@@ -39,6 +40,7 @@ function configure(direct: boolean) {
             execution: direct ? "direct" : "queued",
             ...(direct ? {} : { queue: "queue" }),
             policies: [],
+            serviceAccess: { callers: ["media"], scope: "instance" },
           },
         ],
       },
@@ -65,7 +67,10 @@ it.each([
     configure(direct);
     jest.spyOn(DBOS, "workflowQueueName", "get").mockReturnValue(actual);
     const route = { applicationName: "app", ...(direct ? {} : { queueName: "queue" }) };
-    const args = [{ value: 1 }, undefined];
+    const args = [
+      { value: 1 },
+      { callerService: "media", scope: { kind: "instance", instanceId: "test" } },
+    ];
     const proof = signWorkflowAdmission(secret, "workflow", "media.route", "v1", args, route);
     const result = new RoutedWorkflow().run(...args, proof);
     if (allowed) {
@@ -80,6 +85,7 @@ it.each([
 
 const base = {
   dbos_database_url: "postgres://unused",
+  instance_id: "test",
   app_name: "app",
   execution_version: "v1",
   admission_secret: secret,
@@ -126,11 +132,36 @@ it("runs the workflow body inside the instance execution scope with the workflow
     },
   });
   body.mockImplementationOnce(async () => (inside ? "scoped" : "unscoped"));
-  const args = [{ value: 1 }, undefined];
+  const args = [
+    { value: 1 },
+    { callerService: "media", scope: { kind: "instance", instanceId: "test" } },
+  ];
   const proof = signWorkflowAdmission(secret, "workflow", "media.route", "v1", args, {
     applicationName: "app",
   });
   await expect(instance.run(...args, proof)).resolves.toBe("scoped");
   expect(seen).toHaveLength(1);
   expect(seen[0]![0]).toEqual({ value: 1 });
+});
+
+it("SC-m0a3: compensation re-enters the verified execution scope on failure", async () => {
+  configure(true);
+  jest.spyOn(DBOS, "workflowQueueName", "get").mockReturnValue(undefined);
+  const seen: unknown[] = [];
+  const instance = Object.assign(new RoutedWorkflow(), {
+    [WORKFLOW_EXECUTION_SCOPE](args: unknown[], work: () => Promise<unknown>) {
+      seen.push(args[1]);
+      return work();
+    },
+  });
+  const execution = { callerService: "media", scope: { kind: "instance", instanceId: "test" } };
+  const args = [{ value: 1 }, execution];
+  const proof = signWorkflowAdmission(secret, "workflow", "media.route", "v1", args, {
+    applicationName: "app",
+  });
+  body.mockRejectedValueOnce(new Error("after admission"));
+  await expect(instance.run(...args, proof)).rejects.toThrow("after admission");
+  expect(seen).toEqual([execution, execution]);
+  expect(seen[1]).toBe(seen[0]);
+  expect(seen[0]).not.toBe(execution);
 });

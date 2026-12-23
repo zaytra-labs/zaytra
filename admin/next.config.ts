@@ -24,23 +24,6 @@ const nextConfig: NextConfig = {
   typescript: {
     ignoreBuildErrors: process.env.ZAYTRA_SKIP_BUILD_CHECKS === "1",
   },
-  transpilePackages: [
-    "antd",
-    "@ant-design",
-    "rc-util",
-    "rc-pagination",
-    "rc-picker",
-    "@rc-component",
-  ],
-  async redirects() {
-    return [
-      {
-        source: "/",
-        destination: "/workspace",
-        permanent: false,
-      },
-    ];
-  },
 };
 
 export default function configuration(phase: string) {

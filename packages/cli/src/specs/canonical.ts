@@ -2,6 +2,8 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import { globSync } from "glob";
 import { parse as parseYaml } from "yaml";
+import { E2E_DIR, E2E_IGNORE, E2E_TEST_MATCH, UNIT_TEST_MATCH } from "../e2e-conventions.js";
+import { collectTestLinks } from "./test-links.js";
 
 /**
  * Executable specifications of a Zaytra project, with the same rules in the framework monorepo and
@@ -14,7 +16,7 @@ import { parse as parseYaml } from "yaml";
  * unqualified reference inside the system layer stays in that layer.
  */
 
-export type SpecStatus = "draft" | "accepted" | "retired";
+export type SpecStatus = "verified" | "failed" | "degraded" | "retired";
 
 export interface SpecLayer {
   readonly name: "project" | "system";
@@ -47,15 +49,24 @@ interface Frontmatter {
   id: string;
   type: string;
   title: string;
-  status: SpecStatus;
+  status?: SpecStatus;
+  service?: string;
+  api?: string[];
+  tags?: string[];
   includes?: SpecInclude[];
   implementation?: string[];
+}
+
+export interface ScenarioEntry {
+  readonly id: string;
+  readonly title: string;
 }
 
 interface RequirementBlock {
   id: string;
   text: string;
   scenarioIds: string[];
+  scenarios: ScenarioEntry[];
 }
 
 export interface CanonicalSpec {
@@ -83,7 +94,12 @@ export interface SpecsSummary {
 const REQUIREMENT_ID = /^BR-[a-z0-9]{4}$/;
 const SCENARIO_ID = /^SC-[a-z0-9]{4}$/;
 const SHORT_ID = /^[a-z0-9]{4}$/;
-const SPEC_STATUSES: ReadonlySet<SpecStatus> = new Set(["draft", "accepted", "retired"]);
+const SPEC_STATUSES: ReadonlySet<SpecStatus> = new Set([
+  "verified",
+  "failed",
+  "degraded",
+  "retired",
+]);
 const FORBIDDEN_RFC_KEYWORD = /\b(?:MUST|SHALL|SHOULD|MAY|REQUIRED|RECOMMENDED|OPTIONAL)\b/;
 const NON_LATIN_LETTER = /[^\P{L}\p{Script=Latin}]/u;
 const FRONTMATTER = /^---\n([\s\S]*?)\n---\n/;
@@ -104,6 +120,11 @@ export function readFrontmatter(content: string): Record<string, unknown> | unde
   }
   const parsed = parseYaml(match[1]!) as unknown;
   return parsed && typeof parsed === "object" ? (parsed as Record<string, unknown>) : undefined;
+}
+
+/** Scenario IDs that the text of a spec declares. */
+export function specScenarioIds(content: string): string[] {
+  return [...content.matchAll(/^#### (SC-[a-z0-9]{4})\b/gm)].map((match) => match[1]!);
 }
 
 function sectionBody(content: string, heading: string): string | undefined {
@@ -162,9 +183,13 @@ function parseRequirements(body: string, source: string): RequirementBlock[] {
     const start = heading.index;
     const end = headings[index + 1]?.index ?? body.length;
     const text = body.slice(start, end).trim();
-    const scenarioIds = [...text.matchAll(/^#### (SC-[a-z0-9]{4})\b.*$/gm)].map(
-      (scenario) => scenario[1]!,
+    const scenarios = [...text.matchAll(/^#### (SC-[a-z0-9]{4})(?:\s+[—-]\s+(.*))?$/gm)].map(
+      (scenario) => ({
+        id: scenario[1]!,
+        title: (scenario[2] ?? "").trim(),
+      }),
     );
+    const scenarioIds = scenarios.map((scenario) => scenario.id);
     if (scenarioIds.length === 0) {
       fail(`${source}: ${id} must contain at least one scenario`);
     }
@@ -174,7 +199,7 @@ function parseRequirements(body: string, source: string): RequirementBlock[] {
       }
     }
     validateScenarioSyntax(text, source);
-    return { id, text, scenarioIds };
+    return { id, text, scenarioIds, scenarios };
   });
 }
 
@@ -188,7 +213,7 @@ function parseCanonicalSpec(rootDir: string, path: string, layer: SpecLayer): Ca
   if (!frontmatter) {
     fail(`${source}: invalid YAML frontmatter`);
   }
-  for (const field of ["id", "type", "title", "status"] as const) {
+  for (const field of ["id", "type", "title"] as const) {
     if (!frontmatter[field]) {
       fail(`${source}: missing frontmatter field '${field}'`);
     }
@@ -196,9 +221,6 @@ function parseCanonicalSpec(rootDir: string, path: string, layer: SpecLayer): Ca
   frontmatter.id = String(frontmatter.id);
   if (!SHORT_ID.test(frontmatter.id)) {
     fail(`${source}: invalid canonical specification ID`);
-  }
-  if (!SPEC_STATUSES.has(frontmatter.status)) {
-    fail(`${source}: invalid canonical specification status`);
   }
   if (frontmatter.implementation !== undefined && !Array.isArray(frontmatter.implementation)) {
     fail(`${source}: implementation must be an array`);
@@ -452,42 +474,37 @@ function validateComposition(rootDir: string, specs: readonly CanonicalSpec[]): 
       if (resolve(included.path) !== linkCandidate(rootDir, wikiLinkTarget(include.ref, source))) {
         fail(`${source}: include ${reference} ref points to a different spec`);
       }
-      // The platform layer is read-only context with its own lifecycle: a project cannot accept a
-      // platform spec, so only an include within the same layer must be accepted too.
-      if (
-        spec.frontmatter.status === "accepted" &&
-        included.layer === spec.layer &&
-        included.frontmatter.status !== "accepted"
-      ) {
-        fail(`${source}: accepted spec includes non-accepted ${reference}`);
-      }
     }
     composeRequirements(spec, specsByKey, rootDir);
   }
 }
 
-/** Sources of tests that link scenarios by their IDs. */
-function testSources(rootDir: string): string {
-  return globSync("{services,apps,packages,infra,e2e,admin}/**/*.{spec,test}.{ts,tsx}", {
-    cwd: rootDir,
-    absolute: true,
-    nodir: true,
-    ignore: ["**/node_modules/**", "**/dist/**", "e2e/archive/**"],
-  })
-    .map((path) => readFileSync(path, "utf8"))
-    .join("\n");
+/** Scenario IDs that the tests of the project name. */
+export function projectTestLinks(rootDir: string): Set<string> {
+  const links = new Set<string>();
+  const options = { cwd: rootDir, absolute: true, nodir: true, ignore: E2E_IGNORE };
+  const paths = [
+    ...globSync(UNIT_TEST_MATCH, options),
+    // Playwright includes dotfiles and hidden directories when matching project E2E tests.
+    ...globSync(`${E2E_DIR}/${E2E_TEST_MATCH}`, { ...options, dot: true }),
+  ];
+  for (const path of paths) {
+    collectTestLinks(path, links);
+  }
+  return links;
 }
 
 function validateTestLinks(rootDir: string, specs: readonly CanonicalSpec[]): void {
-  const sources = testSources(rootDir);
-  for (const spec of specs) {
-    if (spec.frontmatter.status !== "accepted") {
-      continue;
-    }
+  const verified = specs.filter((spec) => spec.frontmatter.status === "verified");
+  if (verified.length === 0) {
+    return;
+  }
+  const links = projectTestLinks(rootDir);
+  for (const spec of verified) {
     for (const requirement of spec.requirements) {
       for (const scenarioId of requirement.scenarioIds) {
-        if (!sources.includes(scenarioId)) {
-          fail(`${display(rootDir, spec.path)}: accepted scenario ${scenarioId} has no test link`);
+        if (!links.has(scenarioId)) {
+          fail(`${display(rootDir, spec.path)}: verified scenario ${scenarioId} has no test link`);
         }
       }
     }
@@ -610,6 +627,7 @@ function validatePublicDocuments(rootDir: string): void {
 }
 
 export interface ValidateSpecsOptions {
+  readonly structureOnly?: boolean;
   /**
    * Checks the managed files and `specs/system/` against the installed `zaytra`; throws when they
    * differ. Absent in the framework monorepo, where these files are the source.
@@ -633,7 +651,16 @@ export function validateSpecs(rootDir: string, options: ValidateSpecsOptions = {
   validateUniqueness(rootDir, specs);
   validateComposition(rootDir, specs);
   const own = specs.filter((spec) => spec.layer === PROJECT_LAYER);
-  validateTestLinks(rootDir, own);
+  if (!options.structureOnly) {
+    for (const { path, frontmatter } of specs) {
+      if (frontmatter.status !== undefined && !SPEC_STATUSES.has(frontmatter.status)) {
+        fail(
+          `${display(rootDir, path)}: invalid canonical specification status. Omit status or use ${[...SPEC_STATUSES].join(", ")}`,
+        );
+      }
+    }
+    validateTestLinks(rootDir, own);
+  }
   validateImplementationPaths(rootDir, own);
   validateCompositionSpecs(rootDir);
   return {
@@ -714,7 +741,7 @@ export function newSpecId(rootDir: string, random: () => number = Math.random): 
 }
 
 /**
- * The draft composition spec of a new service or App: frontmatter only, so the unit passes
+ * The initial composition spec of a new service or App: frontmatter only, so the unit passes
  * `zaytra specs validate` until its requirements are written.
  */
 export function compositionSpecSource(
@@ -728,7 +755,6 @@ export function compositionSpecSource(
     `id: "${id}"`,
     `type: ${kind === "service" ? "service" : "library"}`,
     `title: ${kind === "service" ? `Service ${name}` : `App ${name}`}`,
-    "status: draft",
     ...(kind === "service" ? [`service: ${name}`] : []),
     ...(implementation.length > 0
       ? ["implementation:", ...implementation.map((path) => `  - ${path}`)]

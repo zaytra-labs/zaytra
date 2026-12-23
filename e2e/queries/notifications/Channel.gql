@@ -1,0 +1,15 @@
+mutation MigrationNotificationChannel($operations: NotificationConfigurationUpdateInput!) {
+  notificationConfigurationUpdate(operations: $operations) {
+    operationResults {
+      applied
+      errors {
+        code
+        field
+      }
+    }
+    userErrors {
+      code
+      field
+    }
+  }
+}

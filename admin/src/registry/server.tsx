@@ -1,6 +1,6 @@
 import React, { type ComponentType } from "react";
 import { notFound } from "next/navigation";
-import { moduleRegistry, type ModulePageProps } from "./registry";
+import { moduleRegistry, type AdminSurface, type ModulePageProps } from "./registry";
 import type { IModalStackDefinition } from "@/layouts/modals/types";
 
 // ============================================================================
@@ -22,6 +22,8 @@ function renderComponent(
 
 export interface CreatePageOptions {
   modulesContext?: ReturnType<typeof require.context>;
+  /** Surface of the current request; the tenant Admin when omitted. */
+  surface?: () => Promise<AdminSurface>;
 }
 
 /**
@@ -29,7 +31,7 @@ export interface CreatePageOptions {
  * The page only renders the component - layout wrapping is handled by layout.tsx
  */
 export function createPage(options: CreatePageOptions = {}) {
-  const { modulesContext } = options;
+  const { modulesContext, surface } = options;
 
   if (modulesContext) {
     modulesContext.keys().forEach((key) => modulesContext(key));
@@ -40,7 +42,7 @@ export function createPage(options: CreatePageOptions = {}) {
     const segments = params.slug ?? [];
     const pathname = "/" + segments.join("/");
 
-    const matchResult = moduleRegistry.matchPath(pathname);
+    const matchResult = moduleRegistry.matchPath(pathname, surface ? await surface() : "tenant");
 
     if (!matchResult) {
       notFound();
@@ -109,6 +111,13 @@ export function createLayout(options: CreateLayoutOptions) {
   modulesContext.keys().forEach((key) => modulesContext(key));
 
   const sidebarItems = moduleRegistry.getSidebarItems();
+  const opsSidebarItems = moduleRegistry.getSidebarItems("ops");
 
-  return { sidebarItems, getModalStackItems };
+  return {
+    sidebarItems,
+    /** Sidebar of a surface; `sidebarItems` is the tenant one. */
+    sidebarItemsFor: (surface: AdminSurface) =>
+      surface === "ops" ? opsSidebarItems : sidebarItems,
+    getModalStackItems,
+  };
 }

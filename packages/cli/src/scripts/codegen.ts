@@ -11,7 +11,7 @@
  */
 
 import { generateProjectServices } from "../service-generation/generate.js";
-import { analyzeService, isGeneratedService } from "../service-generation/analyze.js";
+import { isGeneratedService } from "../service-generation/analyze.js";
 import { generate } from "@graphql-codegen/cli";
 import type { Types } from "@graphql-codegen/plugin-helpers";
 import type { GraphQLFilterDefinition } from "@zaytra/drizzle-query";
@@ -30,8 +30,8 @@ import {
   ADMIN_SCHEMA_DIR,
   FILTERS_CODEGEN_FILE,
   GENERATED_FILTERS_FILE,
+  adminSchemaSources,
   hasAdminSubgraph,
-  sharedSchemaFiles,
 } from "../unit-conventions.js";
 
 /**
@@ -111,13 +111,8 @@ export function codegenConfig(
   unit: ProjectUnit,
   project = getProject(),
 ): Types.Config & { cwd: string } {
-  const schema = [
-    ...new Set([
-      ...sharedSchemaFiles(project),
-      ...(isGeneratedService(unit) ? analyzeService(unit).externalSdl : []),
-      join(unit.path, ADMIN_SCHEMA_DIR, "**/*.graphql"),
-    ]),
-  ];
+  const { shared, external } = adminSchemaSources(unit, project);
+  const schema = [...shared, ...external, join(unit.path, ADMIN_SCHEMA_DIR, "**/*.graphql")];
 
   return {
     cwd: unit.path,
@@ -201,6 +196,36 @@ async function runCodegenForUnit(
   project = getProject(),
 ): Promise<CodegenResult> {
   try {
+    if (
+      unit.kind === "service" &&
+      existsSync(join(unit.path, "src/api/graphql-ops/schema")) &&
+      isGeneratedService(unit)
+    ) {
+      const dir = join(unit.path, "src/api/graphql-ops");
+      await generate(
+        {
+          cwd: unit.path,
+          silent: true,
+          overwrite: true,
+          schema: join(dir, "schema/**/*.graphql"),
+          generates: {
+            [join(dir, "generated/types.ts")]: {
+              plugins: ["typescript", "typescript-resolvers"],
+              config: {
+                useTypeImports: true,
+                federation: true,
+                useIndexSignature: true,
+                contextType: "../../../generated/service.js#ServiceContext",
+              },
+            },
+          },
+        },
+        true,
+      );
+    }
+    if (!hasAdminSubgraph(unit.path)) {
+      return { unit: unit.name, success: true };
+    }
     await generateFilters(unit, project);
     await generate(codegenConfig(unit, project), true);
     restoreEnumValueImports(join(unit.path, ADMIN_GENERATED_DIR, "types.ts"), project);
@@ -216,7 +241,10 @@ export async function runCodegen(target?: string) {
   console.log("🔧 Generating GraphQL TypeScript types\n");
 
   generateProjectServices(getProject(), target ? [target] : undefined);
-  const units = discoverProjectUnits(getProject()).filter((unit) => hasAdminSubgraph(unit.path));
+  const units = discoverProjectUnits(getProject()).filter(
+    (unit) =>
+      hasAdminSubgraph(unit.path) || existsSync(join(unit.path, "src/api/graphql-ops/schema")),
+  );
   const selected = target ? units.filter((unit) => unit.name === target) : units;
 
   if (
@@ -257,7 +285,10 @@ export async function generateServiceGraphql(
   unit: ProjectUnit,
   project = getProject(),
 ): Promise<void> {
-  if (!isGeneratedService(unit) || !hasAdminSubgraph(unit.path)) {
+  if (
+    !isGeneratedService(unit) ||
+    (!hasAdminSubgraph(unit.path) && !existsSync(join(unit.path, "src/api/graphql-ops/schema")))
+  ) {
     return;
   }
   const result = await runCodegenForUnit(unit, project);

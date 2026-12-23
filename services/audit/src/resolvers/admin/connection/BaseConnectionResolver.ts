@@ -1,3 +1,5 @@
+import { InvalidCursorError, QueryBuilderError } from "@zaytra/drizzle-query";
+import { GraphQLError } from "graphql";
 import type { PageInfo } from "@zaytra/drizzle-query";
 import { AuditType } from "../AuditType.js";
 
@@ -16,7 +18,18 @@ export abstract class BaseConnectionResolver<TArgs = unknown> extends AuditType<
   TArgs,
   ConnectionData
 > {
-  abstract $preload(): Promise<ConnectionData>;
+  protected abstract loadPage(): Promise<ConnectionData>;
+
+  async $preload(): Promise<ConnectionData> {
+    try {
+      return await this.loadPage();
+    } catch (error) {
+      if (error instanceof InvalidCursorError || error instanceof QueryBuilderError) {
+        throw new GraphQLError(error.message, { extensions: { code: "BAD_USER_INPUT" } });
+      }
+      throw error;
+    }
+  }
 
   protected abstract createNodeResolver(nodeId: string): unknown | Promise<unknown>;
 

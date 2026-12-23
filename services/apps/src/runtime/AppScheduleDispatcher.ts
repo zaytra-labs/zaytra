@@ -4,7 +4,7 @@ import { Cron } from "@nestjs/schedule";
 import { metrics } from "@opentelemetry/api";
 import { sql } from "drizzle-orm";
 import { serviceHasRole } from "@zaytra/service-config";
-import { InjectBroker, type ServiceBroker } from "@zaytra/service-runtime";
+import { AuthorizationError, InjectBroker, type ServiceBroker } from "@zaytra/service-runtime";
 import type { AppInstallationContextProvider, AppWorkflowInvocation } from "@zaytra/app-sdk";
 import { Repository } from "../repositories/Repository.js";
 import { AppsRuntimeHost } from "./AppsRuntimeHost.js";
@@ -80,13 +80,24 @@ export class AppScheduleDispatcher {
       if (!row) {
         break;
       }
-      try {
-        await this.deliver(row);
-      } catch {
-        // Provider errors and durable input must not reach logs.
-        this.logger.warn("APP_SCHEDULE_DISPATCH_FAILED");
-        await this.release(row, "APP_SCHEDULE_DISPATCH_FAILED");
+      await this.dispatchClaim(row);
+    }
+  }
+
+  private async dispatchClaim(row: ScheduleRow) {
+    try {
+      await this.deliver(row);
+    } catch (error) {
+      if (
+        error instanceof AuthorizationError &&
+        error.errors.some((e) => e.code === "TENANT_SUSPENDED")
+      ) {
+        await this.skip(row);
+        return;
       }
+      // Provider errors and durable input must not reach logs.
+      this.logger.warn("APP_SCHEDULE_DISPATCH_FAILED");
+      await this.release(row, "APP_SCHEDULE_DISPATCH_FAILED");
     }
   }
 
@@ -127,10 +138,10 @@ export class AppScheduleDispatcher {
         generation = s.generation + CASE
           WHEN s.paused OR s.activation_marker <> excluded.activation_marker THEN 1 ELSE 0 END,
         activation_marker = excluded.activation_marker
-      WHERE s.paused
+      WHERE s.last_skip_reason IS DISTINCT FROM 'TENANT_PURGED' AND (s.paused
         OR s.workflow IS DISTINCT FROM excluded.workflow
         OR s.interval_ms IS DISTINCT FROM excluded.interval_ms
-        OR s.activation_marker IS DISTINCT FROM excluded.activation_marker
+        OR s.activation_marker IS DISTINCT FROM excluded.activation_marker)
     `);
   }
 
@@ -156,7 +167,11 @@ export class AppScheduleDispatcher {
       row.lease_token = randomUUID();
       if (!row.in_flight_workflow_id) {
         const interval = Number(row.interval_ms);
-        const scheduled = Math.floor(Date.now() / interval) * interval;
+        // A newly activated schedule cannot have been due before its activation.
+        const scheduled = Math.max(
+          new Date(row.next_run_at).getTime(),
+          Math.floor(Date.now() / interval) * interval,
+        );
         row.scheduled_for = new Date(scheduled);
         row.next_run_at = new Date(scheduled + interval);
         row.launch_generation = row.generation;
@@ -236,9 +251,14 @@ export class AppScheduleDispatcher {
       },
       {
         workflowContext: {
-          service: { organizationId: row.organization_id, projectId: row.project_id },
+          scope: {
+            kind: "organization",
+            organizationId: row.organization_id,
+            projectId: row.project_id,
+          },
         },
         workflowId,
+        scheduledFor: invocation.input.scheduledFor,
       },
     );
     if (started.workflowId !== workflowId) {
@@ -264,6 +284,29 @@ export class AppScheduleDispatcher {
         last_error_code = CASE WHEN in_flight_workflow_id = ${workflowId}
           THEN NULL ELSE last_error_code END
       WHERE installation_id = ${row.installation_id} AND name = ${row.name} AND lease_token = ${row.lease_token}
+    `);
+  }
+
+  // The claim already advanced next_run_at. Fence late rejections against
+  // both the lease and the run, and keep the last real outcome intact.
+  private async skip(row: ScheduleRow): Promise<void> {
+    // An unavailable status is not a tombstone. Keep retrying future occurrences.
+    const purged = await this.broker
+      .call<boolean>("iam.isProjectPurged", {
+        organizationId: row.organization_id,
+        projectId: row.project_id,
+      })
+      .catch(() => false);
+    await this.repository.db.execute(sql`
+      UPDATE apps.app_installation_schedules SET
+        last_skipped_for = scheduled_for, paused = paused OR ${purged === true},
+        last_skip_reason = ${purged === true ? "TENANT_PURGED" : "TENANT_SUSPENDED"},
+        skipped_count = skipped_count + 1,
+        in_flight_workflow_id = NULL, scheduled_for = NULL, launch_generation = NULL,
+        launch_version = NULL, launch_workflow = NULL, lease_token = NULL, lease_until = NULL
+      WHERE installation_id = ${row.installation_id} AND name = ${row.name}
+        AND lease_token = ${row.lease_token} AND in_flight_workflow_id = ${row.in_flight_workflow_id}
+        AND accepted_at IS NULL
     `);
   }
 

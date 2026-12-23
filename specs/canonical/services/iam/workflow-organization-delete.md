@@ -2,14 +2,46 @@
 id: "3xp8"
 type: feature
 title: "`organizationDelete` workflow"
-status: draft
 service: iam
 owners:
   - iam
 parent: "[[specs/canonical/services/iam/index]]"
+related:
+  - "[[specs/canonical/services/audit/contract-security-history]]"
+  - "[[specs/canonical/services/iam/contract-deletion-recovery]]"
+  - "[[specs/canonical/services/iam/contract-auth-realms]]"
+  - "[[specs/canonical/services/iam/contract-organization-members]]"
+api:
+  - Mutation.organizationDelete
 implementation:
+  - services/iam/src/services/lifecycle/commands.ts
+  - services/iam/src/resolvers/admin/deletion.ts
+  - services/iam/src/services/lifecycle/transitions.ts
+  - services/iam/src/services/lifecycle/purge.ts
+  - services/iam/src/workflows/lifecycle/PurgeTenantWorkflow.ts
+  - services/iam/src/workflows/lifecycle/LifecycleWorkflow.ts
+  - services/iam/src/api/graphql-admin/resolvers/index.ts
+  - services/iam/src/repositories/organization/MembershipRepository.ts
+  - services/iam/src/resolvers/admin/organizationGlobalId.ts
+  - services/iam/src/workflows/CommandEffects.ts
+  - services/iam/src/services/emitIamEvent.ts
+  - packages/workflow-runtime/src/registry/CommandResults.ts
+  - services/iam/src/resolvers/admin/organizationContext.ts
+  - services/iam/src/repositories/project/ProjectRepository.ts
+  - services/iam/src/resolvers/admin/OrganizationMutationResolver.ts
+  - services/iam/src/workflows/mutationPolicies.ts
+  - services/iam/src/workflows/mutationAuthorization.ts
   - services/iam/src/workflows/organization-delete/OrganizationDeleteWorkflow.ts
+  - services/iam/src/services/project/projectLifecycleEvents.ts
+  - services/iam/src/services/project/projectMedia.ts
+  - services/iam/src/repositories/organization/OrganizationRepository.ts
+  - services/iam/src/authorization/operationAccess.ts
+  - services/iam/src/repositories/authorization/AuthorizationStateReader.ts
+  - services/iam/src/repositories/authorization/lockAuthorizationFacts.ts
+  - services/iam/src/services/commandAuthorization.ts
 includes:
+  - spec: "rbac"
+    ref: "[[specs/canonical/services/iam/contract-rbac]]"
   - spec: "5085"
     ref: "[[specs/canonical/shared/durable-workflow]]"
 tags:
@@ -19,114 +51,132 @@ tags:
 
 ## Requirements
 
-### BR-od01 — Only the current owner can delete an organization
+### BR-od01 — Authority to request organization deletion
 
-`organizationDelete` must require a verified subject, the organization-level permission
-`org.profile:admin` and an actual membership with `isOwner: true` in the same organization. A
-regular organization administrator, a project administrator and a user of another tenant must not
-delete the organization. The subject ID must be taken only from the verified workflow context.
+A tenant `organizationDelete` must require a verified active platform identity, a matching tenant
+context, `org.profile:admin` and current owner membership. IAM must also accept an instance Owner
+through the separate Ops command. Both paths must verify authority before the first change. A tenant
+administrator without ownership and an instance Admin must be unable to request deletion. The
+organization page must offer the transfer and the deletion only to the owner, and must explain that
+an owner with an unverified address cannot delete the organization.
 
-#### SC-od11 — The owner deletes the organization
+#### SC-od11 — The verified owner requests deletion
 
-The current owner passes the ID of their organization. The policy and ownership checks pass, after
-which the workflow starts the deletion.
+The current owner supplies the exact handle and a durable command key for their organization. IAM
+verifies ownership and records a pending request. An instance Owner can make the same request
+through Ops without a tenant role.
 
 #### SC-od12 — The administrator is not the owner
 
-A member with the `admin` role but without `isOwner` sends the command. The payload contains
-`deletedOrganizationId: null` and `FORBIDDEN` for `organizationId`; IAM and Media are not changed.
+An administrator without ownership, or an owner with an unverified address, attempts deletion. The
+request fails with `FORBIDDEN`. No tenant state, Media resource or lifecycle event changes. The page
+of the administrator has no such action. The page of the unverified owner shows it disabled, with
+the reason.
 
 #### SC-od13 — Cross-tenant attempt
 
-A user passes the ID of another organization. The command ends with a safe error before any write
-and does not reveal the members or Media resources of the other tenant.
+A user who works in one organization passes the ID of another one. The command returns `NOT_FOUND`
+for `organizationId` before any write and does not reveal the members or Media resources of the
+other tenant.
 
-### BR-od02 — The command accepts only a valid identifier
+### BR-od02 — Target confirmation and command identity
 
-`organizationId` must be a UUID. A format error must be returned as a validation error with the path
-`organizationId` before the ownership check, the local write and the external cleanup.
+The target must be an Organization global ID. Invalid IDs must yield `INVALID_ID` before submission.
+A valid request must include a durable `commandKey` and the exact stored handle. A missing key or
+incorrect handle must leave tenant data, Media and publication untouched.
 
-#### SC-od14 — Invalid ID
+#### SC-od14 — Invalid target or confirmation
 
-The command contains a string that is not a UUID. The payload contains no deleted ID, and the IAM
-and Media state remains unchanged.
+A malformed ID is rejected before submission. A verified owner submits a handle with an extra space.
+IAM returns `INVALID_HANDLE` and creates no deletion request.
 
-### BR-od03 — The organization and its applications become unavailable atomically
+### BR-od03 — Immediate cutoff preserves recoverable state
 
-The local transactional step must soft-delete the active organization and all of its active
-applications with a single consistent time boundary. After the commit, the organization and
-applications must not be returned by regular reads or accept new changes. If the active organization
-cannot be deleted, the result must contain `NOT_FOUND` for `organizationId` and must not start the
-Media cleanup.
+Only an organization that finished provisioning may enter `PENDING_DELETION`. Cutoff must exclude
+the organization, active and inactive projects and Application Realms from ordinary access. New
+grants and transfers must observe closure. Committed work may finish. IAM must retain memberships,
+roles, applications, Media groups, handle and capacity until purge. The request must commit its
+`organization.deletionRequested` publication obligation atomically.
 
-#### SC-od15 — Deleting an organization with applications
+#### SC-od15 — Application access stops at cutoff
 
-The owner deletes an organization with several active applications. After the commit, the
-organization and all these applications are missing from active queries, and the payload contains
-its ID.
+An owner requests deletion with active applications. Live use of existing access tokens and new
+logins fails immediately. Application and grant records remain available for restoration.
 
-#### SC-od16 — Failure while deleting applications
+#### SC-od24 — Active and inactive projects share the cutoff
 
-The soft delete of the organization is prepared, but updating the dependent applications fails. The
-whole transaction is rolled back; the organization and applications remain active, and the Media
-cleanup does not start.
+Both projects disappear from selection. Roles, assignments and Media resources remain intact until
+the purge. After ordered cleanup each project has a single final deletion event.
 
-#### SC-od17 — The organization is already deleted
+#### SC-od16 — Final removal of applications fails
 
-A new semantic command specifies an organization that is no longer active. It returns
-`deletedOrganizationId: null` and `NOT_FOUND`; a repeat of a previously completed workflow instead
-returns the stored success.
+The purge cannot remove an application. Final local removal rolls back, the claim remains
+irreversible and access stays closed. Retrying completes the removal without a second release.
 
-### BR-od04 — Media is cleaned up only after the local commit
+#### SC-od17 — Another request is already pending
 
-After a successful soft delete, the workflow must durably delete the Media asset group with
-`ownerType: organization` and `ownerId` equal to the deleted organization, and then notify Media of
-the deletion of the entity `iam/organization/<organizationId>` so that all remaining back-references
-are removed. None of these effects must be performed on a business error of the local step.
+An authorized operator submits a distinct request for an already pending organization. IAM returns
+`ALREADY_PENDING` without changing the generation, cutoff or deadline. Repeating the original key
+returns the original receipt.
+
+### BR-od04 — Ordered cleanup begins only after an irreversible claim
+
+After claiming a due request IAM must drain each remaining project group and unlink its external
+references in stable project ID order. It must then close organization logos, remove the
+organization asset group and unlink remaining `iam/organization/<organizationId>` references. Only
+then may IAM remove dependent applications, grants and roles, release instance and ownership
+capacity once and publish the final project events followed by `organization.purged`. The
+organization handle must stay reserved.
 
 #### SC-od18 — Full external cleanup
 
-The IAM soft delete is committed. Media deletes the asset group, then processes the entity deletion
-fact; after that, the workflow returns a successful payload.
+A due parent request has two projects. Their direct cleanup completes in ID order, followed by logo
+closure, organization group removal and unlinking. Final publication uses each original project
+identity exactly once and then records the organization purge.
 
 #### SC-od19 — Local deletion error
 
-The transactional step returns `FORBIDDEN` or `NOT_FOUND`. There are no calls to delete the asset
-group or to clean up the entity.
+An invalid request or a stale claim reaches no cleanup step. The previous resources and reservations
+remain unchanged.
 
-### BR-od05 — A Media failure does not restore the deleted organization
+#### SC-og48 — A project still has a pending Media receipt
 
-A transient or unexpected Media cleanup error must remain a workflow error and be retried from the
-same incomplete durable step. The committed soft delete must not be compensated, and an already
-successfully completed previous cleanup must not be duplicated during recovery.
+Media has accepted a project closure but still has files to drain. The purge waits between attempts.
+It continues in order after the remaining receipt arrives.
+
+### BR-od05 — Recovery resumes the incomplete purge effect
+
+A Media error must leave the organization closed. Recovery must use the original claim and effect
+identities, preserve acknowledged steps and finish mandatory publication without a new tenant grant.
+The claim must confer no authority on another deletion.
 
 #### SC-od20 — Media temporarily unavailable
 
-The organization is already soft-deleted, but deleting the asset group temporarily fails. The
-workflow retries this step; the organization stays unavailable the whole time and, after recovery,
-is cleaned up exactly once.
+The due purge has been claimed. Media cannot remove the organization group. The workflow retries
+that step, keeps access closed and completes cleanup once Media recovers.
 
 #### SC-od21 — Failure between the two cleanup steps
 
 The asset group is deleted, but the entity deletion notification has not completed yet. Resuming
-does not repeat the first step and continues removing the remaining back-references.
+after a worker restart continues removing the remaining back-references without repeating the first
+step or requiring access to the deleted organization.
 
-### BR-od06 — The payload and idempotency unambiguously reflect the deletion
+### BR-od06 — Pending and terminal receipts
 
-A successful payload must contain the global ID of the deleted organization and an empty
-`userErrors`. Any expected error must return `deletedOrganizationId: null`. Repeating the same
-command with the previous idempotency identity must return the stored result and must not repeat the
-soft delete or the Media cleanup. Changes to one organization must be serialized by its aggregate
-identity.
+A successful request must return the global `organizationId`, `PENDING_DELETION`, request ID, UTC
+cutoff and deadline, lifecycle generation and empty `userErrors`. An expected failure must return a
+null target ID and a safe error. A verified replay must use the scoped key and original digest under
+BR-rb06, including after selection closes. Final compaction must return `PURGED` without the earlier
+payload. New requests must require current authority.
 
 #### SC-od22 — Repeating a completed deletion
 
-The client receives the result of the same execution again. The same deleted ID is returned, and no
-new write or external cleanup operations occur.
+The client resubmits the same command after losing its selection and receives the recorded pending
+request. After purge the same key returns the terminal outcome. A different handle conflicts. No
+replay creates new work.
 
 #### SC-s6ka — Deletion competes with an organization update
 
-A delete and an update of the same active organization arrive at the same time. Serialization by
-aggregate identity allows only an unambiguous order: the update either fully completes before the
-delete or receives `NOT_FOUND`; after the delete is committed, a later update does not restore the
-profile or a Media back-reference.
+An organization edit and a deletion request arrive concurrently. The edit commits before cutoff or
+observes the closed organization. Its admitted effects can settle. A new edit cannot reopen the
+organization or introduce a new Media reference after cutoff.

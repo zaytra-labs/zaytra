@@ -1,16 +1,22 @@
 mutation ProjectUpdate($projectId: ID!, $operations: ProjectUpdateInput!) {
-  projectMutation {
-    projectUpdate(projectId: $projectId, operations: $operations) {
-      project {
-        id
-        name
-        timezone
-      }
-      userErrors {
+  projectUpdate(projectId: $projectId, operations: $operations) {
+    project {
+      id
+      name
+      displayName
+    }
+    operationResults {
+      applied
+      type
+      entityId
+      errors {
         code
-        field
-        message
       }
+    }
+    userErrors {
+      code
+      field
+      message
     }
   }
 }

@@ -115,14 +115,6 @@ type SmtpConfigurationDeletePayload {
 }
 
 extend type Query {
-  smtpAppQuery: SmtpAppQuery!
-}
-
-extend type Mutation {
-  smtpAppMutation: SmtpAppMutation!
-}
-
-type SmtpAppQuery {
   smtpProviderPresets: [SmtpProviderPreset!]!
   smtpConfigurations(
     first: Int
@@ -133,7 +125,7 @@ type SmtpAppQuery {
   smtpConfiguration(id: ID!): SmtpConfiguration
 }
 
-type SmtpAppMutation {
+extend type Mutation {
   smtpConfigurationCreate(input: SmtpConfigurationCreateInput!): SmtpConfigurationCreatePayload!
   smtpConfigurationUpdate(
     smtpConfigurationId: ID!

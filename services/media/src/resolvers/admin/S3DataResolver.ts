@@ -1,6 +1,5 @@
 import { PreloadNotFoundError } from "@zaytra/graphql-resolver";
 import { MediaType } from "./MediaType.js";
-import { BucketResolver } from "./BucketResolver.js";
 import type { S3Object } from "../../repositories/models/index.js";
 import { encodeGlobalIdByType, GlobalIdEntity } from "@zaytra/graphql-global-id";
 
@@ -31,13 +30,5 @@ export class S3DataResolver extends MediaType<string, S3Object> {
   async bucketId() {
     const bucketId = await this.$get("bucketId");
     return encodeGlobalIdByType(bucketId, GlobalIdEntity.Bucket);
-  }
-
-  async bucket() {
-    const bucketId = await this.$get("bucketId");
-    if (!bucketId) {
-      return null;
-    }
-    return this.resolvers.bucket(bucketId);
   }
 }

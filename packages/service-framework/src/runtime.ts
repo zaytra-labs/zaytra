@@ -1,3 +1,5 @@
+import { LimitsService } from "@zaytra/service-config";
+import type { DomainEvent } from "@zaytra/event-contracts";
 import { randomUUID } from "node:crypto";
 import { CacheSession } from "@zaytra/cache";
 import type {
@@ -365,6 +367,7 @@ export class ServiceHost implements ServiceRuntime {
       scope: {} as ContextScope,
       ...fields,
       service: this.name,
+      limits: new LimitsService(this.name),
       kind,
       loaders,
     } as ServiceContext;
@@ -392,21 +395,30 @@ export class ServiceHost implements ServiceRuntime {
   async workflowScope<T>(instance: object, args: unknown[], work: () => Promise<T>): Promise<T> {
     const input = args[0];
     const execution = args[1] as WorkflowExecutionContext | undefined;
-    const durable = durableContextOf(input);
-    const authorization = execution?.authorization;
-    const scope: ContextScope = {
-      organizationId:
-        authorization?.organizationId ??
-        execution?.service?.organizationId ??
-        durable?.organizationId,
-      projectId: authorization?.projectId ?? execution?.service?.projectId ?? durable?.projectId,
-    };
-    const userId = authorization?.subject ?? durable?.userId;
+    if (!execution?.scope) {
+      throw new Error("Verified workflow execution context required");
+    }
+    const { scope, authorization } = execution;
+    const metadata = (
+      input as { context?: { requestId?: unknown; requestTimestamp?: unknown } } | null
+    )?.context;
     const base = this.createContext("workflow", {
-      requestId: durable?.requestId ?? DBOS.workflowID ?? randomUUID(),
-      scope,
-      ...(userId ? { user: { id: userId } } : {}),
-      ...(execution ? { execution } : {}),
+      requestId:
+        typeof metadata?.requestId === "string"
+          ? metadata.requestId
+          : (DBOS.workflowID ?? randomUUID()),
+      requestTimestamp:
+        typeof metadata?.requestTimestamp === "number"
+          ? metadata.requestTimestamp
+          : (authorization?.admittedAt ?? (await DBOS.now())),
+      scope: Object.freeze({
+        instanceId: scope.instanceId,
+        ...(scope.kind === "organization"
+          ? { organizationId: scope.organizationId, projectId: scope.projectId }
+          : {}),
+      }),
+      ...(authorization ? { user: Object.freeze({ id: authorization.subject }) } : {}),
+      execution,
     });
     const context = await this.extend(base, (hooks) =>
       hooks.workflow?.(base, { input, execution, instance }),
@@ -424,6 +436,21 @@ export class ServiceHost implements ServiceRuntime {
     const hooks = this.definition.options.context;
     const extension = hooks ? await hook(hooks) : undefined;
     if (extension) {
+      if (
+        base.kind === "workflow" &&
+        [
+          "scope",
+          "user",
+          "adminContext",
+          "operatorContext",
+          "execution",
+          "project",
+          "call",
+          "workflows",
+        ].some((field) => Object.hasOwn(extension, field))
+      ) {
+        throw new Error("Workflow hooks cannot replace verified bindings");
+      }
       Object.assign(base, extension);
     }
     return base;
@@ -436,21 +463,24 @@ export class ServiceHost implements ServiceRuntime {
   ): Promise<ServiceContext> {
     const admin = call.adminContext;
     const app = call.app;
-    const event =
-      kind === "event"
-        ? (
-            params as {
-              event?: {
-                context?: { organizationId?: string; userId?: string; correlationId?: string };
-              };
-            }
-          ).event?.context
-        : undefined;
+    const delivery =
+      kind === "event" ? (params as { event?: DomainEvent; events?: DomainEvent[] }) : undefined;
+    const event = delivery?.event?.context ?? delivery?.events?.[0]?.context;
+    if (
+      delivery?.events?.some(
+        ({ context }) =>
+          context.instanceId !== event?.instanceId ||
+          context.organizationId !== event?.organizationId,
+      )
+    ) {
+      throw new Error("Mixed event scopes");
+    }
     const scope: ContextScope = {
+      ...(event?.instanceId ? { instanceId: event.instanceId } : {}),
       organizationId: app?.organizationId ?? admin?.organizationId ?? event?.organizationId,
       projectId: app?.projectId ?? admin?.project?.id ?? undefined,
     };
-    const userId = admin?.user.id ?? event?.userId;
+    const userId = admin?.user.id ?? delivery?.event?.context.userId;
     const base = this.createContext(kind, {
       requestId: call.correlationId ?? event?.correlationId ?? randomUUID(),
       scope,
@@ -575,30 +605,6 @@ function trackLoader(loader: unknown): void {
       session.loaders.add(candidate as { clearAll(): unknown });
     }
   }
-}
-
-interface DurableFields {
-  readonly organizationId?: string;
-  readonly projectId?: string;
-  readonly requestId?: string;
-  readonly userId?: string;
-}
-
-function durableContextOf(input: unknown): DurableFields | undefined {
-  const context = (input as { context?: unknown } | undefined)?.context;
-  if (!context || typeof context !== "object") {
-    return undefined;
-  }
-  const pick = (key: string) => {
-    const value = (context as Record<string, unknown>)[key];
-    return typeof value === "string" && value ? value : undefined;
-  };
-  return {
-    organizationId: pick("organizationId"),
-    projectId: pick("projectId"),
-    requestId: pick("requestId"),
-    userId: pick("userId"),
-  };
 }
 
 /** Creation order within a phase by `dependsOn`; a cycle is a service configuration error. */

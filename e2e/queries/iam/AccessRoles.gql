@@ -1,0 +1,29 @@
+query AccessRoles($id: ID!) {
+  organization(by: { id: $id }) {
+    membership {
+      roles {
+        ...AccessRole
+      }
+    }
+  }
+  currentProject {
+    membership {
+      roles {
+        ...AccessRole
+      }
+    }
+  }
+}
+
+fragment AccessRole on Role {
+  id
+  domain
+  name
+  displayName
+  description
+  isSystem
+  permissions {
+    resource
+    actions
+  }
+}

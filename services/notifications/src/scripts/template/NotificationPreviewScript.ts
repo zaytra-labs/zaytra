@@ -2,6 +2,7 @@ import { loadNotificationProject } from "../../infrastructure/templates/loadNoti
 import { BaseScript } from "../../kernel/BaseScript.js";
 import { adminUserErrors, type AdminUserError } from "../shared/adminScriptSupport.js";
 import type { NotificationPreviewParams, NotificationPreviewView } from "./dto/index.js";
+import { RequireNotificationsAccess } from "../shared/notificationsAccess.js";
 
 export interface NotificationPreviewResult {
   preview?: NotificationPreviewView;
@@ -13,6 +14,7 @@ export class NotificationPreviewScript extends BaseScript<
   NotificationPreviewParams,
   NotificationPreviewResult
 > {
+  @RequireNotificationsAccess("read")
   protected async execute(params: NotificationPreviewParams) {
     const project = await loadNotificationProject(
       this.services.broker,

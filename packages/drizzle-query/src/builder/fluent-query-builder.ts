@@ -677,18 +677,14 @@ export class FluentQueryBuilder<
     }
 
     // Resolve order
-    const order = options?.order
-      ? (options.order as OrderByItem<string>[])
-      : this.config.defaultOrder
-        ? [this.config.defaultOrder as OrderByItem<string>]
-        : undefined;
+    const defaultOrder = this.config.defaultOrder
+      ? [this.config.defaultOrder as OrderByItem<string>]
+      : undefined;
+    const order = (options?.order as OrderByItem<string>[] | undefined) ?? defaultOrder;
 
     // Resolve select with include/exclude
-    let select: string[] | undefined = options?.select
-      ? (options.select as string[])
-      : this.config.defaultSelect
-        ? (this.config.defaultSelect as string[])
-        : undefined;
+    let select: string[] | undefined = (options?.select ?? this.config.defaultSelect) as
+      string[] | undefined;
 
     if (select) {
       // Add included fields

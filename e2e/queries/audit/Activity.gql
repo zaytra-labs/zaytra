@@ -1,0 +1,25 @@
+query Activity($entityId: ID!) {
+  auditActivityLog(entityId: $entityId, first: 20) {
+    edges {
+      node {
+        __typename
+        ... on AuditEntry {
+          id
+          command
+        }
+        ... on AuditComment {
+          id
+          message
+        }
+      }
+      cursor
+    }
+    pageInfo {
+      hasNextPage
+      hasPreviousPage
+      startCursor
+      endCursor
+    }
+    totalCount
+  }
+}

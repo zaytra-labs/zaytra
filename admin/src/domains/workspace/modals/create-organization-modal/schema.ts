@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { editOrganizationSchema } from "../edit-organization-modal/schema";
 
 export const createOrganizationSchema = z.object({
   displayName: z
@@ -6,14 +7,7 @@ export const createOrganizationSchema = z.object({
     .trim()
     .min(1, "admin.workspace.createOrganizationModal.organizationNameIsRequired")
     .min(2, "admin.workspace.createOrganizationModal.nameMustBeAtLeast2Characters"),
-  name: z
-    .string()
-    .min(1, "admin.workspace.createOrganizationModal.slugIsRequired")
-    .min(2, "admin.workspace.createOrganizationModal.slugMustBeAtLeast2Characters")
-    .regex(
-      /^[a-z0-9-]+$/,
-      "admin.workspace.createOrganizationModal.slugCanOnlyContainLowercaseLettersNumbers",
-    ),
+  name: editOrganizationSchema.shape.slug,
 });
 
 export type CreateOrganizationFormValues = z.infer<typeof createOrganizationSchema>;

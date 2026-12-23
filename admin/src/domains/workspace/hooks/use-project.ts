@@ -1,33 +1,32 @@
 "use client";
 
-import { useFragment } from "@apollo/client/react";
+import { gql } from "@apollo/client";
+import { useQuery } from "@apollo/client/react";
 import type { ApiProject } from "@/graphql/types";
 import { usePathParams } from "@/registry";
 import { CURRENT_PROJECT_FRAGMENT } from "../graphql";
 
 type ProjectContext = Pick<
   ApiProject,
-  | "id"
-  | "name"
-  | "displayName"
-  | "status"
-  | "timezone"
-  | "email"
-  | "locales"
-  | "defaultLocale"
-  | "createdAt"
-  | "updatedAt"
-> & { brand: Pick<ApiProject["brand"], "squareLogo"> };
+  "id" | "name" | "displayName" | "status" | "createdAt" | "updatedAt"
+>;
+
+const PROJECT_CONTEXT_QUERY = gql`
+  query ProjectContext {
+    currentProject {
+      ...CurrentProjectFields
+    }
+  }
+  ${CURRENT_PROJECT_FRAGMENT}
+`;
 
 export function useProject(): ProjectContext | null {
   const pathParams = usePathParams();
   const projectName = pathParams.getParam("projectName");
 
-  const projectFragment = useFragment<ProjectContext>({
-    fragment: CURRENT_PROJECT_FRAGMENT,
-    fragmentName: "CurrentProjectFields",
-    from: projectName ? { __typename: "Project", name: projectName } : null,
+  const { data } = useQuery<{ currentProject: ProjectContext | null }>(PROJECT_CONTEXT_QUERY, {
+    skip: !projectName,
+    fetchPolicy: "cache-only",
   });
-
-  return projectFragment.complete ? projectFragment.data : null;
+  return projectName && data?.currentProject?.name === projectName ? data.currentProject : null;
 }

@@ -3,7 +3,7 @@ import { createHash, randomBytes, timingSafeEqual } from "node:crypto";
 /**
  * Compatibility boundary for @better-auth/oauth-provider@1.7.30.
  *
- * With `storeClientSecret: "hashed"`, the plugin stores an unpadded
+ * The provider and IAM use the same unpadded
  * base64url-encoded SHA-256 digest of the plaintext secret. Keeping that
  * contract local prevents a package upgrade from silently changing persisted
  * client authentication data.
@@ -25,6 +25,24 @@ export class OAuthClientSecretCodec {
       throw new Error("OAuth client secret must not be empty");
     }
     return createHash("sha256").update(secret, "utf8").digest("base64url");
+  }
+
+  match(
+    secret: string,
+    record: {
+      clientSecretHash: string | null;
+      previousClientSecretHash: string | null;
+      previousSecretActive: boolean;
+    },
+  ): "current" | "previous" | null {
+    if (record.clientSecretHash && this.verify(secret, record.clientSecretHash)) {
+      return "current";
+    }
+    return record.previousSecretActive &&
+      record.previousClientSecretHash &&
+      this.verify(secret, record.previousClientSecretHash)
+      ? "previous"
+      : null;
   }
 
   verify(secret: string, storedHash: string): boolean {

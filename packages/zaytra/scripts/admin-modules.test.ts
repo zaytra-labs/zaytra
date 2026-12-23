@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { test } from "node:test";
@@ -9,7 +9,7 @@ import {
   resolveAdminModuleFile,
 } from "../src/bin/admin-modules.js";
 
-const modulesDir = mkdtempSync(join(tmpdir(), "zaytra-admin-modules-"));
+const modulesDir = realpathSync(mkdtempSync(join(tmpdir(), "zaytra-admin-modules-")));
 mkdirSync(join(modulesDir, "billing", "static"), { recursive: true });
 writeFileSync(join(modulesDir, "billing", "mf-manifest.json"), "{}");
 writeFileSync(join(modulesDir, "billing", "static", "page.0123abcd.js"), "");

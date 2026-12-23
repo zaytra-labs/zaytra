@@ -1,0 +1,251 @@
+/* Editor.js theme overrides on top of the admin theme variables. */
+/* EditorJS base styles */
+.codex-editor {
+  color: var(--foreground);
+}
+
+.codex-editor * {
+  font-family: inherit !important;
+}
+
+/* Placeholder */
+.ce-paragraph[data-placeholder]:empty::before {
+  color: var(--muted-foreground) !important;
+}
+
+/* Block content */
+.codex-editor .ce-block__content {
+  width: calc(100% - 12px);
+  max-width: calc(100% - 12px);
+  margin: 0 0 0 12px;
+  padding-inline: 0;
+  color: var(--foreground);
+}
+
+/* Headers */
+.ce-header {
+  color: var(--foreground) !important;
+}
+
+.codex-editor .ce-toolbar__plus {
+  display: none !important;
+}
+
+.codex-editor .ce-toolbar__content {
+  max-width: none;
+  margin: 0;
+}
+
+.codex-editor .ce-toolbar__actions {
+  left: -10px;
+  right: auto !important;
+  padding-right: 0;
+}
+
+/* Block settings button */
+.ce-toolbar__settings-btn {
+  width: 16px !important;
+  padding-inline: 0;
+  margin-left: 0;
+  color: var(--muted-foreground) !important;
+  background-color: var(--card) !important;
+
+  svg {
+    width: 16px;
+
+    path {
+      stroke-width: 3.6;
+    }
+
+    path:nth-child(1) {
+      transform: translate(-0.75px, -1.5px);
+    }
+
+    path:nth-child(2) {
+      transform: translate(0.75px, -1.5px);
+    }
+
+    path:nth-child(3) {
+      transform: translateX(-0.75px);
+    }
+
+    path:nth-child(4) {
+      transform: translateX(0.75px);
+    }
+
+    path:nth-child(5) {
+      transform: translate(-0.75px, 1.5px);
+    }
+
+    path:nth-child(6) {
+      transform: translate(0.75px, 1.5px);
+    }
+  }
+
+  &:hover {
+    background-color: var(--muted) !important;
+    color: var(--foreground) !important;
+  }
+}
+
+/* Delimiter */
+.ce-delimiter::before {
+  color: color-mix(in oklab, var(--muted-foreground) 60%, transparent) !important;
+}
+
+/* List */
+.codex-editor .cdx-list {
+  padding-inline: 0;
+}
+
+.cdx-list__item {
+  color: var(--foreground);
+}
+
+/* Links */
+.codex-editor a {
+  color: var(--primary);
+}
+
+/* Block selection highlight */
+.ce-block--selected .ce-block__content {
+  background-color: color-mix(in oklab, var(--primary) 5%, transparent) !important;
+}
+
+/* EditorJS Popover */
+.ce-popover {
+}
+
+.ce-popover__container {
+  background-color: var(--popover) !important;
+  border: none !important;
+}
+
+.ce-popover__items {
+  background-color: var(--popover) !important;
+}
+
+.ce-popover-item {
+  color: var(--foreground) !important;
+
+  &:hover {
+    background-color: var(--muted) !important;
+  }
+}
+
+.ce-popover-item__icon {
+  background-color: var(--accent) !important;
+  color: var(--foreground) !important;
+}
+
+.ce-popover-item__title {
+  color: var(--foreground) !important;
+}
+
+.ce-popover-item__secondary-title {
+  color: var(--muted-foreground) !important;
+}
+
+.ce-popover-item--focused {
+  background-color: var(--accent) !important;
+}
+
+/* Popover search/filter */
+.ce-popover__search,
+.ce-popover-search {
+  background-color: var(--card) !important;
+}
+
+.ce-popover__search input,
+.ce-popover-search__input {
+  background-color: var(--card) !important;
+  color: var(--foreground) !important;
+
+  &::placeholder {
+    color: var(--muted-foreground) !important;
+  }
+}
+
+.ce-popover-search__icon {
+  color: var(--muted-foreground) !important;
+}
+
+/* Popover header */
+.ce-popover-header {
+  background-color: var(--popover) !important;
+}
+
+/* Separators */
+.ce-popover-item-separator .ce-popover-item-separator__line {
+  background-color: var(--border) !important;
+}
+
+/* Inline toolbar */
+.ce-inline-toolbar {
+  background-color: var(--popover) !important;
+  box-shadow:
+    0 10px 15px -3px rgb(0 0 0 / 0.1),
+    0 4px 6px -4px rgb(0 0 0 / 0.1) !important;
+}
+
+.ce-inline-toolbar__dropdown {
+  background-color: var(--popover) !important;
+}
+
+.ce-inline-tool {
+  color: var(--foreground) !important;
+
+  &:hover {
+    background-color: var(--muted) !important;
+  }
+}
+
+.ce-inline-tool--active {
+  color: var(--primary) !important;
+}
+
+.ce-inline-tool-input {
+  background-color: var(--card) !important;
+  color: var(--foreground) !important;
+}
+
+/* Conversion toolbar */
+.ce-conversion-toolbar {
+  background-color: var(--popover) !important;
+  box-shadow:
+    0 10px 15px -3px rgb(0 0 0 / 0.1),
+    0 4px 6px -4px rgb(0 0 0 / 0.1) !important;
+}
+
+.ce-conversion-tool {
+  color: var(--foreground) !important;
+
+  &:hover {
+    background-color: var(--muted) !important;
+  }
+}
+
+.ce-conversion-tool__icon {
+  background-color: var(--accent) !important;
+}
+
+.ce-toolbox__button {
+  color: var(--foreground) !important;
+
+  &:hover {
+    background-color: var(--muted) !important;
+  }
+}
+
+.ce-settings__button,
+.cdx-settings-button {
+  color: var(--foreground) !important;
+
+  &:hover {
+    background-color: var(--muted) !important;
+  }
+}
+
+.cdx-settings-button--active {
+  color: var(--primary) !important;
+}

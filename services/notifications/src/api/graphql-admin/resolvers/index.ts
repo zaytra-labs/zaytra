@@ -1,14 +1,24 @@
-import { MutationResolver } from "../../../resolvers/admin/MutationResolver.js";
-import { bindResolverRegistry } from "@zaytra/graphql-resolver";
+import { ApolloQuery, ApolloMutation, bindResolverRegistry } from "@zaytra/graphql-resolver";
+import { NotificationsQueryResolver } from "../../../resolvers/admin/QueryResolver.js";
+import { NotificationsMutationResolver } from "../../../resolvers/admin/MutationResolver.js";
 import { NotificationsType } from "../../../resolvers/admin/NotificationsType.js";
 import { getResolverRegistry } from "../../../resolvers/admin/ResolverRegistry.js";
-import { QueryResolver } from "../../../resolvers/admin/QueryResolver.js";
 import { typeResolvers } from "./types.js";
 
 bindResolverRegistry(NotificationsType, getResolverRegistry);
 
 export const resolvers = {
-  Query: QueryResolver,
-  Mutation: MutationResolver,
+  Query: ApolloQuery(
+    NotificationsQueryResolver,
+    "notificationDefinitions",
+    "notificationStaffRecipients",
+    "notificationPreview",
+  ),
+  Mutation: ApolloMutation(
+    NotificationsMutationResolver,
+    "notificationConfigurationUpdate",
+    "notificationSendTest",
+  ),
+
   ...typeResolvers,
 };

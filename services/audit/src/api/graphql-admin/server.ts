@@ -9,12 +9,11 @@ type ServerPluginOptions = ServerExtensions<
 >;
 import { ApolloServer } from "@apollo/server";
 import { ApolloServerPluginInlineTraceDisabled } from "@apollo/server/plugin/disabled";
-import { createHttpCallbackSubscriptionPlugin } from "@zaytra/graphql-subscription-transport";
 import { buildSubgraphSchema } from "@apollo/subgraph";
 import fastifyApollo, { fastifyApolloDrainPlugin } from "@as-integrations/fastify";
 import fastify from "fastify";
 import { join } from "node:path";
-import { loadSubgraphTypeDefs } from "@zaytra/graphql-admin-foundation";
+import { assertRootResolvers, loadSubgraphTypeDefs } from "@zaytra/graphql-admin-foundation";
 import { getServiceConfig, isDevelopment } from "@zaytra/service-config";
 import { getServiceAssetsDir } from "@zaytra/service-config/platform";
 import { setContext, ServiceContext } from "../../context/index.js";
@@ -48,18 +47,18 @@ export async function startServer(
   });
   await installServerExtensions(app, extensions.fastify);
   const schemaDirectory = join(getServiceAssetsDir("audit"), "schema");
-  const modules = loadSubgraphTypeDefs(schemaDirectory).map((typeDefs) => ({
+  const documents = loadSubgraphTypeDefs(schemaDirectory);
+  assertRootResolvers(documents, resolvers);
+  const modules = documents.map((typeDefs) => ({
     typeDefs,
     resolvers,
   }));
   const apollo = new ApolloServer<ServiceContext>({
     introspection: true,
-    // @ts-expect-error Apollo resolver typing does not model Type Resolver classes.
-    schema: buildSubgraphSchema(modules),
+    schema: buildSubgraphSchema(modules as Parameters<typeof buildSubgraphSchema>[0]),
     plugins: [
       ...(extensions.graphql ?? []),
       fastifyApolloDrainPlugin(app),
-      createHttpCallbackSubscriptionPlugin(),
       ApolloServerPluginInlineTraceDisabled(),
     ],
   });
@@ -72,11 +71,11 @@ export async function startServer(
       context: async (request) => {
         const loaders = new Loader(
           kernel.repository,
-          request.project.organizationId,
-          request.project.id,
+          request.adminContext?.organizationId ?? "",
+          request.project?.id,
         );
         const context = new ServiceContext({
-          requestId: readHeader(request.headers["x-idempotency-key"]) ?? String(request.id),
+          requestId: String(request.id),
           kernel,
           loaders,
           project: request.project,
@@ -97,9 +96,4 @@ export async function startServer(
   app.get("/healthz", async () => ({ status: "ok", service: "audit" }));
   await app.listen({ port: config.port, host: "0.0.0.0" });
   return app;
-}
-
-function readHeader(value: string | string[] | undefined): string | undefined {
-  const first = Array.isArray(value) ? value[0] : value;
-  return first?.trim() || undefined;
 }

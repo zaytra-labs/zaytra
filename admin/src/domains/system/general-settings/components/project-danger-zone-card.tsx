@@ -1,12 +1,10 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { Typography } from "antd";
 import type { ApiProject } from "@/graphql/types";
 import { useDeleteProject } from "@/domains/workspace";
-import { ConfirmError } from "zaytra/admin";
-import { DangerZone } from "zaytra/admin";
-import { useToast } from "zaytra/admin";
+import { ConfirmError, Text, DangerZone, useToast } from "zaytra/admin";
+import { LuTrash2 } from "react-icons/lu";
 import { useIntl } from "react-intl";
 
 interface ProjectDangerZoneCardProps {
@@ -21,7 +19,7 @@ export const ProjectDangerZoneCard = ({ project }: ProjectDangerZoneCardProps) =
 
   const deleteProject = async () => {
     const result = await deleteMutation.deleteProject(project.id);
-    if (!result.deletedProjectId || result.userErrors.length > 0) {
+    if (!result.projectId || result.userErrors.length > 0) {
       const errorMessage =
         result.userErrors.map(({ message }) => message).join("\n") ||
         deleteMutation.error?.message ||
@@ -30,7 +28,7 @@ export const ProjectDangerZoneCard = ({ project }: ProjectDangerZoneCardProps) =
         });
       throw new ConfirmError(errorMessage);
     }
-    toast.success("admin.system.generalSettings.projectDangerZoneCard.projectDeleted");
+    toast.success("admin.system.generalSettings.projectDangerZoneCard.deletionRequested");
     router.push("/workspace");
   };
 
@@ -44,11 +42,12 @@ export const ProjectDangerZoneCard = ({ project }: ProjectDangerZoneCardProps) =
             id: "admin.system.generalSettings.projectDangerZoneCard.deleteProject",
           }),
           description: adminIntl.formatMessage({
-            id: "admin.system.generalSettings.projectDangerZoneCard.permanentlyDeleteThisProjectAndAllOfItsDat",
+            id: "admin.system.generalSettings.projectDangerZoneCard.recoveryWindow",
           }),
           actionLabel: adminIntl.formatMessage({
             id: "admin.system.generalSettings.projectDangerZoneCard.deleteProject",
           }),
+          icon: <LuTrash2 />,
           testId: "project-delete",
           loading: deleteMutation.loading,
           onAction: deleteProject,
@@ -56,21 +55,17 @@ export const ProjectDangerZoneCard = ({ project }: ProjectDangerZoneCardProps) =
             kind: "typeToConfirm",
             confirmText: project.name,
             title: adminIntl.formatMessage({
-              id: "admin.system.generalSettings.projectDangerZoneCard.deleteProjectPermanently",
+              id: "admin.system.generalSettings.projectDangerZoneCard.requestDeletion",
             }),
             content: (
-              <Typography.Text>
-                {adminIntl.formatMessage({
-                  id: "admin.system.generalSettings.projectDangerZoneCard.thisPermanentlyDeletes",
-                })}
-                {project.name}
-                {adminIntl.formatMessage({
-                  id: "admin.system.generalSettings.projectDangerZoneCard.includingSettingsIntegrationsAndMedia",
-                })}{" "}
-                {adminIntl.formatMessage({
-                  id: "admin.system.generalSettings.projectDangerZoneCard.thereIsNoRecoveryAfterDeletion",
-                })}
-              </Typography.Text>
+              <Text>
+                {adminIntl.formatMessage(
+                  {
+                    id: "admin.system.generalSettings.projectDangerZoneCard.confirmRequest",
+                  },
+                  { name: project.name },
+                )}
+              </Text>
             ),
           },
         },

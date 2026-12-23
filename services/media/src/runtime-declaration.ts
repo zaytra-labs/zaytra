@@ -1,3 +1,4 @@
+import { mediaLimits } from "./limits.js";
 import type { PlatformServiceDeclaration } from "@zaytra/service-config/platform";
 export const runtimeDeclaration: PlatformServiceDeclaration = {
   service: "media",
@@ -39,6 +40,7 @@ export const runtimeDeclaration: PlatformServiceDeclaration = {
     },
     {
       name: "media.fileGarbageCollectorGlobal",
+      serviceAccess: { callers: ["media"], scope: "instance" },
       className: "FileGarbageCollectorGlobalWorkflow",
       group: "maintenance",
       execution: "queued",
@@ -49,6 +51,8 @@ export const runtimeDeclaration: PlatformServiceDeclaration = {
     },
     {
       name: "media.fileHardDelete",
+      authorization: "tenant",
+      serviceAccess: { effect: true, callers: ["media"], scope: "organization" },
       className: "FileHardDeleteWorkflow",
       group: "operations",
       execution: "queued",
@@ -60,6 +64,8 @@ export const runtimeDeclaration: PlatformServiceDeclaration = {
     },
     {
       name: "media.fileDeleteCleanup",
+      authorization: "tenant",
+      serviceAccess: { effect: true, callers: ["media"], scope: "organization" },
       className: "FileDeleteCleanupWorkflow",
       group: "maintenance",
       execution: "queued",
@@ -86,6 +92,7 @@ export const runtimeDeclaration: PlatformServiceDeclaration = {
     },
     {
       name: "media.cdnConfigurationUpdate",
+      commandRecovery: "identity",
       className: "CdnConfigurationUpdateWorkflow",
       group: "mutations",
       execution: "queued",
@@ -118,6 +125,7 @@ export const runtimeDeclaration: PlatformServiceDeclaration = {
     },
     {
       name: "media.fileUpdate",
+      commandRecovery: "identity",
       className: "FileUpdateWorkflow",
       group: "mutations",
       execution: "queued",
@@ -134,6 +142,7 @@ export const runtimeDeclaration: PlatformServiceDeclaration = {
     },
     {
       name: "media.fileDelete",
+      commandRecovery: "identity",
       className: "FileDeleteWorkflow",
       group: "mutations",
       execution: "queued",
@@ -182,14 +191,65 @@ export const runtimeDeclaration: PlatformServiceDeclaration = {
   queues: [],
   dependencies: ["s3", "object-storage"],
   contributions: {
-    auditedEvents: [
-      "bucketCreated",
-      "cdnConfigurationCreated",
-      "cdnConfigurationDeleted",
-      "cdnConfigurationUpdated",
-      "fileCreated",
-      "fileDeleted",
-      "fileUpdated",
+    limits: mediaLimits,
+    auditContracts: [
+      {
+        eventType: "bucketCreated",
+        scope: "PROJECT",
+        commands: ["bucketCreate"],
+        targets: ["Bucket"],
+        visiblePaths: [],
+      },
+      {
+        eventType: "cdnConfigurationCreated",
+        scope: "PROJECT",
+        commands: ["cdnConfigurationCreate"],
+        targets: ["CdnConfiguration", "CdnRoutingRule"],
+        visiblePaths: [],
+      },
+      {
+        eventType: "cdnConfigurationUpdated",
+        scope: "PROJECT",
+        commands: ["cdnConfigurationUpdate"],
+        targets: ["CdnConfiguration", "CdnRoutingRule"],
+        visiblePaths: [],
+      },
+      {
+        eventType: "cdnConfigurationDeleted",
+        scope: "PROJECT",
+        commands: ["cdnConfigurationDelete"],
+        targets: ["CdnConfiguration", "CdnRoutingRule"],
+        visiblePaths: [],
+      },
+      {
+        eventType: "fileCreated",
+        scope: "PROJECT",
+        commands: ["fileUploadFromUrl", "fileCreateExternal"],
+        targets: ["File"],
+        visiblePaths: ["mimeType", "provider", "sizeBytes"],
+      },
+      {
+        eventType: "fileUpdated",
+        scope: "PROJECT",
+        commands: ["fileUpdate"],
+        targets: ["File"],
+        visiblePaths: [],
+      },
+      {
+        eventType: "fileDeleted",
+        scope: "PROJECT",
+        commands: ["fileDelete"],
+        targets: ["File"],
+        visiblePaths: [],
+      },
+      {
+        eventType: "projectFilePurged",
+        scope: "PROJECT",
+        commands: ["fileHardDelete"],
+        targets: ["File"],
+        visiblePaths: [],
+        privateOnly: true,
+      },
     ],
   },
 };

@@ -1,0 +1,13 @@
+mutation InactiveProjectNotifications {
+  notificationSendTest(
+    input: { key: "iam.auth.login_code", channel: EMAIL, email: "inactive@example.invalid" }
+  ) {
+    workflow {
+      accepted
+    }
+    userErrors {
+      code
+      message
+    }
+  }
+}

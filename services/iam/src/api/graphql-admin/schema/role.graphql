@@ -98,10 +98,6 @@ Input for creating a role.
 """
 input RoleCreateInput {
   """
-  Organization ID where the role will be created.
-  """
-  organizationId: ID!
-  """
   Domain scope for role.
   - "org" = organization-level role
   - "project:{uuid}" = project-specific role
@@ -194,34 +190,6 @@ input AuthorizeInput {
 # ============================================================================
 # PAYLOADS
 # ============================================================================
-
-type RoleCreatePayload {
-  role: Role
-  userErrors: [GenericUserError!]!
-}
-
-type RoleUpdatePayload {
-  role: Role
-  operationResults: [RoleOperationResult!]!
-  userErrors: [GenericUserError!]!
-}
-
-enum RoleOperationType {
-  FIELDS
-  PERMISSIONS
-}
-
-type RoleOperationResult {
-  type: RoleOperationType!
-  applied: Boolean!
-  entityId: ID
-  errors: [GenericUserError!]!
-}
-
-type RoleDeletePayload {
-  deletedRoleId: ID
-  userErrors: [GenericUserError!]!
-}
 
 type AuthorizePayload {
   """

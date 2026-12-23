@@ -7,6 +7,7 @@ export const domainScopes = {
   audit: "system",
   media: "media",
   apps: "apps",
+  ops: "ops",
 };
 
 export const prefixMap = Object.fromEntries(

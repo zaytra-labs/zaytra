@@ -17,7 +17,9 @@ export class ReceiverTokenMaintenanceScheduler {
   ) {}
   @Cron("0 0 3 * * *")
   async purgeExpiredTokens() {
-    if (serviceHasRole("apps", "scheduler")) await this.tokens.purgeExpired();
+    if (serviceHasRole("apps", "scheduler")) {
+      await this.tokens.purgeExpired();
+    }
   }
   /**
    * Receiver lease expiry signal. The token state itself is the durable fact (Admin shows it in
@@ -26,7 +28,9 @@ export class ReceiverTokenMaintenanceScheduler {
    */
   @Cron("0 15 * * * *")
   async signalExpiringLeases() {
-    if (!serviceHasRole("apps", "scheduler")) return;
+    if (!serviceHasRole("apps", "scheduler")) {
+      return;
+    }
     for (const token of await this.tokens.retiringBetween(
       LEASE_EXPIRY_NOTICE_MS - SIGNAL_INTERVAL_MS,
       LEASE_EXPIRY_NOTICE_MS,

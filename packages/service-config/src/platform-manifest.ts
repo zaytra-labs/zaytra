@@ -32,6 +32,7 @@ const PlatformUnitSchema = z
     entry: z.string().min(1),
     assets: z.string().min(1),
     migrations: MigrationsSchema.optional(),
+    opsSubgraph: SubgraphSchema.optional(),
     subgraph: SubgraphSchema.optional(),
   })
   .strict();
@@ -55,6 +56,7 @@ export interface PlatformUnit {
   readonly entryUrl: string;
   readonly assets: string;
   readonly migrations?: z.infer<typeof MigrationsSchema>;
+  readonly opsSubgraph?: z.infer<typeof SubgraphSchema>;
   readonly subgraph?: z.infer<typeof SubgraphSchema>;
 }
 
@@ -112,6 +114,14 @@ export function resolveManifestUnits(
           assets: path.resolve(base, unit.assets),
           ...(unit.migrations
             ? { migrations: { ...unit.migrations, dir: path.resolve(base, unit.migrations.dir) } }
+            : {}),
+          ...(unit.opsSubgraph
+            ? {
+                opsSubgraph: {
+                  ...unit.opsSubgraph,
+                  schema: path.resolve(base, unit.opsSubgraph.schema),
+                },
+              }
             : {}),
           ...(unit.subgraph
             ? { subgraph: { ...unit.subgraph, schema: path.resolve(base, unit.subgraph.schema) } }

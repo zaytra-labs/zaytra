@@ -3,29 +3,35 @@ export const ADMIN_REQUEST_ID_HEADER = "x-request-id";
 export function parseAdminRequest(request: Request): {
   readonly accessToken?: string;
   readonly organizationId?: string;
+  readonly projectId?: string;
   readonly projectName?: string;
 } {
-  const authorization = singleHeader(request, "authorization");
+  const authorization = request.headers.get("authorization");
   let accessToken: string | undefined;
-  if (authorization) {
-    const match = /^Bearer ([^\s]+)$/i.exec(authorization);
+  if (authorization !== null) {
+    const match = /^Bearer ([^\s,]+)$/i.exec(authorization);
     if (!match || match[1].length > 16_384) {
-      throw requestError(401, "ADMIN_ACCESS_TOKEN_INVALID", "Invalid admin access token");
+      throw new AdminRequestError(401, "TOKEN_INVALID");
     }
     accessToken = match[1];
   }
 
+  const projectId = singleHeader(request, "x-project-id");
   const projectName = singleHeader(request, "x-project-name");
   if (projectName && (!/^[a-z0-9]+(?:-[a-z0-9]+)*$/.test(projectName) || projectName.length > 63)) {
-    throw requestError(400, "ADMIN_PROJECT_NAME_INVALID", "Invalid admin project name");
+    throw new AdminRequestError(400, "ADMIN_PROJECT_NAME_INVALID");
+  }
+  if (projectId && (!projectName || projectId.length > 255)) {
+    throw new AdminRequestError(400, "ADMIN_PROJECT_ID_INVALID");
   }
   const organizationId = singleHeader(request, "x-organization-id");
   if (organizationId && organizationId.length > 255) {
-    throw requestError(400, "ADMIN_ORGANIZATION_ID_INVALID", "Invalid admin organization ID");
+    throw new AdminRequestError(400, "ADMIN_ORGANIZATION_ID_INVALID");
   }
   return {
     ...(accessToken ? { accessToken } : {}),
     ...(organizationId ? { organizationId } : {}),
+    ...(projectId ? { projectId } : {}),
     ...(projectName ? { projectName } : {}),
   };
 }
@@ -33,7 +39,7 @@ export function parseAdminRequest(request: Request): {
 export function parseAdminRequestId(request: Request): string | undefined {
   const requestId = singleHeader(request, ADMIN_REQUEST_ID_HEADER);
   if (requestId && requestId.length > 255) {
-    throw requestError(400, "ADMIN_REQUEST_ID_INVALID", "Request ID is invalid");
+    throw new AdminRequestError(400, "ADMIN_REQUEST_ID_INVALID");
   }
   return requestId;
 }
@@ -44,11 +50,18 @@ function singleHeader(request: Request, name: string): string | undefined {
     return undefined;
   }
   if (value.includes(",")) {
-    throw requestError(400, "ADMIN_HEADER_INVALID", "Invalid header");
+    throw new AdminRequestError(400, "ADMIN_HEADER_INVALID");
   }
   return value;
 }
 
-export function requestError(status: number, code: string, message: string) {
-  return Object.assign(new Error(message), { status, code });
+export class AdminRequestError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    readonly retryAfter?: string,
+    readonly logCode = code,
+  ) {
+    super(code);
+  }
 }

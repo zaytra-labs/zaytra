@@ -31,8 +31,8 @@ export interface ApplicationAuthLiveStateInvalidationPort {
 /**
  * Local fan-out plus an optional distributed transport.
  *
- * Lost transport events are safe: validation cache entries have a hard
- * 30-second ceiling and are then rebuilt from the database.
+ * Token validation reads PostgreSQL on every request. A lost notification
+ * cannot make a committed revocation appear active.
  */
 export class ApplicationAuthLiveStateInvalidationBus {
   private readonly handlers = new Set<ApplicationAuthLiveStateInvalidationHandler>();
@@ -40,7 +40,8 @@ export class ApplicationAuthLiveStateInvalidationBus {
 
   constructor(
     private readonly port?: ApplicationAuthLiveStateInvalidationPort,
-    private readonly onTransportError: (error: unknown) => void = () => undefined,
+    private readonly onDeliveryError: (error: unknown, stage: "local" | "transport") => void = () =>
+      undefined,
   ) {}
 
   async start(): Promise<void> {
@@ -50,7 +51,7 @@ export class ApplicationAuthLiveStateInvalidationBus {
     try {
       this.unsubscribeExternal = await this.port.subscribe((event) => this.dispatch(event));
     } catch (error) {
-      this.onTransportError(error);
+      this.onDeliveryError(error, "transport");
     }
   }
 
@@ -61,10 +62,31 @@ export class ApplicationAuthLiveStateInvalidationBus {
 
   async publish(event: ApplicationAuthLiveStateInvalidationEvent): Promise<void> {
     await this.dispatch(event);
+    await this.publishExternal(event);
+  }
+
+  /** Notification failures cannot roll back a committed grant or session. */
+  async publishAfterCommit(event: ApplicationAuthLiveStateInvalidationEvent): Promise<void> {
+    if (event.schemaVersion !== 1) {
+      return;
+    }
+    await Promise.all(
+      [...this.handlers].map(async (handler) => {
+        try {
+          await handler(event);
+        } catch (error) {
+          this.onDeliveryError(error, "local");
+        }
+      }),
+    );
+    await this.publishExternal(event);
+  }
+
+  private async publishExternal(event: ApplicationAuthLiveStateInvalidationEvent): Promise<void> {
     try {
       await this.port?.publish(event);
     } catch (error) {
-      this.onTransportError(error);
+      this.onDeliveryError(error, "transport");
     }
   }
 
@@ -81,7 +103,7 @@ export class ApplicationAuthLiveStateInvalidationBus {
     try {
       await this.port.publish(event);
     } catch (error) {
-      this.onTransportError(error);
+      this.onDeliveryError(error, "transport");
       throw error;
     }
   }

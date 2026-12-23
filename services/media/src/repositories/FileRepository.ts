@@ -1,4 +1,4 @@
-import { eq, and, or, isNull, inArray, lt, notExists, sql } from "drizzle-orm";
+import { eq, and, or, isNull, inArray, sql } from "drizzle-orm";
 import { GraphQLError } from "graphql";
 import {
   createQuery,
@@ -9,8 +9,9 @@ import {
 } from "@zaytra/drizzle-query";
 import type { Database } from "../infrastructure/db/database";
 import type { TransactionManager } from "@zaytra/service-runtime";
-import { files, fileBackRefs, assetGroups, type File, type NewFile } from "./models";
-import { encodeGlobalIdByType, decodeGlobalId, GlobalIdEntity } from "@zaytra/graphql-global-id";
+import { files, assetGroups, type File, type NewFile } from "./models";
+import { z } from "zod";
+import { encodeGlobalIdByType, parseGlobalId, GlobalIdEntity } from "@zaytra/graphql-global-id";
 
 import { fileUsageFilter } from "./models/fileUsageFilter";
 export const fileUsageFilterQuery = createQuery(fileUsageFilter);
@@ -19,8 +20,21 @@ const MAX_PAGE_SIZE = 100;
 
 // ---- Relay Query Builder ----
 
+function decodeFileFilterId(value: unknown): string {
+  try {
+    const { typeName, id } = parseGlobalId(String(value));
+    if (typeName === GlobalIdEntity.File) {
+      return z.uuid().parse(id);
+    }
+  } catch {
+    // All invalid file keys have the same public error.
+  }
+  throw new GraphQLError("Invalid File ID", { extensions: { code: "BAD_USER_INPUT" } });
+}
+
 export const fileRelayQuery = createRelayQuery(
   createQuery(files)
+    .mapWhereField("id", decodeFileFilterId)
     .extend({ usage: field(files.id).leftJoin(fileUsageFilterQuery, fileUsageFilter.fileId) })
     .include(["id"])
     .maxLimit(MAX_PAGE_SIZE)
@@ -31,7 +45,7 @@ export const fileRelayQuery = createRelayQuery(
     seekTransforms: {
       id: {
         encode: (uuid) => encodeGlobalIdByType(uuid as string, GlobalIdEntity.File),
-        decode: (globalId) => decodeGlobalId(globalId as string)?.id,
+        decode: decodeFileFilterId,
       },
     },
   },
@@ -39,11 +53,14 @@ export const fileRelayQuery = createRelayQuery(
 
 export type AssetOwnerType = "organization" | "project" | "user_profile";
 
-export type FileRelayInput = InferRelayInput<typeof fileRelayQuery> & {
+type FileRelayInputBase = InferRelayInput<typeof fileRelayQuery>;
+
+export type FileRelayInput = FileRelayInputBase & {
   /** Owner type - defaults to "project" */
   ownerType?: AssetOwnerType;
   /** Owner ID */
   ownerId: string;
+  organizationId?: string;
   /** File lifecycle scope used by Admin library/trash views. */
   state?: FileStateScope;
 };
@@ -54,6 +71,7 @@ export interface FileAccessScope {
   projectId: string;
   organizationId?: string | null;
   userId?: string | null;
+  projectOnly?: boolean;
 }
 
 export interface FileConnectionResult {
@@ -99,7 +117,13 @@ function inferMediaType(data: {
 export interface CreateFileInput {
   id?: string;
   provider: FileProvider;
-  url: string;
+  url: string | null;
+  origin?: File["origin"];
+  access?: File["access"];
+  privateOwner?: string | null;
+  expiresAt?: string | null;
+  evidence?: boolean;
+  autoCollect?: boolean;
   mimeType?: string | null;
   ext?: string | null;
   sizeBytes?: number;
@@ -148,26 +172,6 @@ export class FileRepository {
 
   // ---- Read methods ----
 
-  async findAbandonedPrivateEvidence(limit: number): Promise<string[]> {
-    const rows = await this.connection
-      .select({ id: files.id })
-      .from(files)
-      .where(
-        and(
-          isNull(files.deletedAt),
-          sql`${files.meta}->>'privateEvidence' = 'true'`,
-          lt(files.createdAt, new Date(Date.now() - 86_400_000).toISOString()),
-          notExists(
-            this.connection
-              .select({ id: fileBackRefs.fileId })
-              .from(fileBackRefs)
-              .where(eq(fileBackRefs.fileId, files.id)),
-          ),
-        ),
-      )
-      .limit(limit);
-    return rows.map((row) => row.id);
-  }
   async lockById(fileId: string): Promise<void> {
     await this.connection
       .select({ id: files.id })
@@ -176,26 +180,67 @@ export class FileRepository {
       .for("update")
       .limit(1);
   }
-  async isAbandonedPrivateEvidence(fileId: string): Promise<boolean> {
-    const rows = await this.connection
+  async findLibraryFile(
+    fileId: string,
+    projectId: string,
+    organizationId: string,
+    includeDeleted = false,
+  ) {
+    return this.findAccessibleById(
+      fileId,
+      { projectId, organizationId, projectOnly: true },
+      includeDeleted,
+    );
+  }
+
+  /** Restoring a parent reactivates all its edges. Serialize this with attachment
+   * edits and refuse to point at a target that has moved to trash. */
+  async lockRestoreGraph(projectId: string, id: string) {
+    await this.lockGraph(projectId, []);
+    if (!(await this.findByOwner(id, "project", projectId, true))) {
+      return false;
+    }
+    const rows = (
+      await this.connection.execute<{
+        id: string;
+      }>(sql`SELECT preview_file_id AS id FROM media.files
+      WHERE id=${id} AND preview_file_id IS NOT NULL UNION SELECT source_file_id FROM media.media_sources WHERE media_file_id=${id}`)
+    ).rows;
+    await this.lockGraph(projectId, [id, ...rows.map((row) => row.id)]);
+    for (const child of rows) {
+      if (!(await this.findById(child.id))) {
+        return false;
+      }
+    }
+    return true;
+  }
+
+  /** Serialize changes to edges, then lock endpoints in a consistent order. */
+  async lockGraph(projectId: string, ids: readonly string[]) {
+    await this.connection.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtextextended(${"media.graph:" + projectId},0))`,
+    );
+    if (!ids.length) {
+      return;
+    }
+    await this.connection
       .select({ id: files.id })
       .from(files)
-      .where(
-        and(
-          eq(files.id, fileId),
-          isNull(files.deletedAt),
-          sql`${files.meta}->>'privateEvidence' = 'true'`,
-          lt(files.createdAt, new Date(Date.now() - 86_400_000).toISOString()),
-          notExists(
-            this.connection
-              .select({ id: fileBackRefs.fileId })
-              .from(fileBackRefs)
-              .where(eq(fileBackRefs.fileId, files.id)),
-          ),
-        ),
-      )
-      .limit(1);
-    return rows.length > 0;
+      .where(inArray(files.id, [...ids]))
+      .orderBy(files.id)
+      .for("update");
+  }
+
+  async createsCycle(from: string, to: string, group: string) {
+    const result = await this.connection.execute(sql`
+      WITH RECURSIVE edges(src,dst) AS (
+        SELECT id,preview_file_id FROM media.files WHERE asset_group_id=${group} AND preview_file_id IS NOT NULL
+        UNION ALL SELECT s.media_file_id,s.source_file_id FROM media.media_sources s
+          JOIN media.files f ON f.id=s.media_file_id WHERE f.asset_group_id=${group}
+      ), reachable(id) AS (
+        SELECT ${to}::uuid UNION SELECT dst FROM edges JOIN reachable ON src=id
+      ) SELECT 1 FROM reachable WHERE id=${from} LIMIT 1`);
+    return result.rows.length > 0;
   }
 
   /**
@@ -239,6 +284,7 @@ export class FileRepository {
       eq(files.id, fileId),
       eq(assetGroups.ownerType, ownerType),
       eq(assetGroups.ownerId, ownerId),
+      eq(assetGroups.closing, false),
     ];
     if (!includeDeleted) {
       predicates.push(isNull(files.deletedAt));
@@ -264,8 +310,12 @@ export class FileRepository {
     includeDeleted = false,
   ): Promise<File | null> {
     const ownership = or(
-      and(eq(assetGroups.ownerType, "project"), eq(assetGroups.ownerId, scope.projectId)),
-      scope.organizationId
+      and(
+        eq(assetGroups.ownerType, "project"),
+        eq(assetGroups.ownerId, scope.projectId),
+        scope.organizationId ? eq(assetGroups.organizationId, scope.organizationId) : sql`false`,
+      ),
+      !scope.projectOnly && scope.organizationId
         ? and(
             eq(assetGroups.ownerType, "organization"),
             eq(assetGroups.ownerId, scope.organizationId),
@@ -281,21 +331,36 @@ export class FileRepository {
       .from(files)
       .innerJoin(assetGroups, eq(files.assetGroupId, assetGroups.id))
       .where(
-        and(eq(files.id, fileId), ownership, includeDeleted ? undefined : isNull(files.deletedAt)),
+        and(
+          eq(files.id, fileId),
+          ownership,
+          eq(assetGroups.closing, false),
+          eq(files.access, "PUBLIC"),
+          sql`${files.origin}<>'DERIVED'`,
+          includeDeleted ? undefined : isNull(files.deletedAt),
+        ),
       )
       .limit(1);
 
     return result[0]?.file ?? null;
   }
 
-  async findAccessibleByIds(ids: readonly string[], scope: FileAccessScope): Promise<File[]> {
+  async findAccessibleByIds(
+    ids: readonly string[],
+    scope: FileAccessScope,
+    includeDeleted = false,
+  ): Promise<File[]> {
     if (ids.length === 0) {
       return [];
     }
 
     const ownership = or(
-      and(eq(assetGroups.ownerType, "project"), eq(assetGroups.ownerId, scope.projectId)),
-      scope.organizationId
+      and(
+        eq(assetGroups.ownerType, "project"),
+        eq(assetGroups.ownerId, scope.projectId),
+        scope.organizationId ? eq(assetGroups.organizationId, scope.organizationId) : sql`false`,
+      ),
+      !scope.projectOnly && scope.organizationId
         ? and(
             eq(assetGroups.ownerType, "organization"),
             eq(assetGroups.ownerId, scope.organizationId),
@@ -310,7 +375,16 @@ export class FileRepository {
       .select({ file: files })
       .from(files)
       .innerJoin(assetGroups, eq(files.assetGroupId, assetGroups.id))
-      .where(and(inArray(files.id, [...ids]), ownership, isNull(files.deletedAt)));
+      .where(
+        and(
+          inArray(files.id, [...ids]),
+          ownership,
+          eq(assetGroups.closing, false),
+          eq(files.access, "PUBLIC"),
+          sql`${files.origin}<>'DERIVED'`,
+          includeDeleted ? undefined : isNull(files.deletedAt),
+        ),
+      );
 
     return result.map((row) => row.file);
   }
@@ -342,6 +416,7 @@ export class FileRepository {
    * Create a new file or return existing one if idempotency key matches
    */
   async create(assetGroupId: string, data: CreateFileInput): Promise<File> {
+    // Callers hold the identity and owner locks before registration.
     // Check for existing file by idempotency key
     if (data.idempotencyKey) {
       const existing = await this.findByIdempotencyKey(assetGroupId, data.idempotencyKey);
@@ -366,6 +441,12 @@ export class FileRepository {
       assetGroupId,
       provider: data.provider,
       url: data.url,
+      origin: data.origin ?? (data.provider === "S3" ? "UPLOAD" : "EXTERNAL"),
+      access: data.access ?? "PUBLIC",
+      privateOwner: data.privateOwner,
+      expiresAt: data.expiresAt,
+      evidence: data.evidence,
+      autoCollect: data.autoCollect,
       mimeType: data.mimeType ?? null,
       ext: data.ext ?? null,
       sizeBytes: data.sizeBytes ?? 0,
@@ -384,7 +465,7 @@ export class FileRepository {
       sourceUrl: data.sourceUrl ?? null,
       contentHash: data.contentHash ?? null,
       idempotencyKey: data.idempotencyKey ?? null,
-      isProcessed: processingStatus === "READY",
+
       meta: data.meta ?? null,
     };
 
@@ -411,7 +492,6 @@ export class FileRepository {
       updateData.meta = data.meta;
     }
     if (data.isProcessed !== undefined) {
-      updateData.isProcessed = data.isProcessed;
       updateData.processingStatus = data.isProcessed ? "READY" : "PENDING";
       updateData.processingError = null;
       updateData.processedAt = data.isProcessed ? new Date().toISOString() : null;
@@ -427,7 +507,7 @@ export class FileRepository {
     }
     if (data.processingStatus !== undefined) {
       updateData.processingStatus = data.processingStatus;
-      updateData.isProcessed = data.processingStatus === "READY";
+
       if (data.processedAt === undefined) {
         updateData.processedAt =
           data.processingStatus === "READY" ? new Date().toISOString() : null;
@@ -460,35 +540,6 @@ export class FileRepository {
         deletedAt: sql`COALESCE(${files.deletedAt}, ${deletedAt.toISOString()})`,
       })
       .where(and(eq(files.id, fileId), isNull(files.deletedAt)));
-  }
-
-  /**
-   * Soft delete multiple files (set deletedAt timestamp)
-   * Note: State change to SOFT_DELETED is handled by FileDeletionStateRepository
-   */
-  async softDeleteMany(fileIds: string[], deletedAt: Date = new Date()): Promise<void> {
-    if (fileIds.length === 0) {
-      return;
-    }
-
-    await this.connection
-      .update(files)
-      .set({
-        deletedAt: sql`COALESCE(${files.deletedAt}, ${deletedAt.toISOString()})`,
-      })
-      .where(and(inArray(files.id, fileIds), isNull(files.deletedAt)));
-  }
-
-  /**
-   * Hard delete a file (permanent removal)
-   */
-  async hardDelete(fileId: string): Promise<boolean> {
-    const result = await this.connection
-      .delete(files)
-      .where(eq(files.id, fileId))
-      .returning({ id: files.id });
-
-    return result.length > 0;
   }
 
   /**
@@ -572,22 +623,6 @@ export class FileRepository {
   // ---- Connection methods ----
 
   /**
-   * Resolve asset group ID from owner type and owner ID
-   */
-  private async resolveAssetGroupId(
-    ownerType: AssetOwnerType,
-    ownerId: string,
-  ): Promise<string | null> {
-    const result = await this.connection
-      .select({ id: assetGroups.id })
-      .from(assetGroups)
-      .where(and(eq(assetGroups.ownerType, ownerType), eq(assetGroups.ownerId, ownerId)))
-      .limit(1);
-
-    return result[0]?.id ?? null;
-  }
-
-  /**
    * Get files with Relay-style cursor pagination
    */
   async getConnection(args: FileRelayInput): Promise<FileConnectionResult> {
@@ -596,10 +631,14 @@ export class FileRepository {
       orderBy,
       ownerType = "project",
       ownerId,
+      organizationId,
       state = "ACTIVE",
       ...paginationArgs
     } = args;
 
+    if (ownerType === "project" && !organizationId) {
+      throw new Error("MEDIA_OWNER_MISMATCH");
+    }
     const requestedLimit = paginationArgs.first ?? paginationArgs.last;
     if (requestedLimit !== undefined && requestedLimit !== null && requestedLimit > MAX_PAGE_SIZE) {
       throw new GraphQLError(
@@ -608,47 +647,46 @@ export class FileRepository {
       );
     }
 
-    // Resolve asset group ID from owner type + owner ID
-    const assetGroupId = await this.resolveAssetGroupId(ownerType, ownerId);
-
-    // If no asset group found, return empty result
-    if (!assetGroupId) {
-      return {
-        edges: [],
-        pageInfo: {
-          hasNextPage: false,
-          hasPreviousPage: false,
-          startCursor: null,
-          endCursor: null,
-        },
-        totalCount: 0,
-      };
+    // Resolve ownership in SQL. The same predicates constrain the page and count,
+    // including the empty library of a project with no asset group yet.
+    const groups = createQuery(assetGroups).subquery({
+      select: "id",
+      where: {
+        ownerType: { _eq: ownerType },
+        ownerId: { _eq: ownerId },
+        ...(organizationId ? { organizationId: { _eq: organizationId } } : {}),
+        closing: { _eq: false },
+      },
+    });
+    let stateWhere: FileRelayInput["where"];
+    if (state == null || state === "ACTIVE") {
+      stateWhere = { deletedAt: { _is: null } };
+    } else if (state === "DELETED") {
+      stateWhere = { deletedAt: { _isNot: null } };
     }
 
-    // Merge user-provided where with assetGroupId and deletedAt filters
-    const stateWhere =
-      state === "ACTIVE"
-        ? { deletedAt: { _is: null } }
-        : state === "DELETED"
-          ? { deletedAt: { _isNot: null } }
-          : null;
-
     const queryScope: FileRelayInput["where"] = {
-      _and: [...(stateWhere ? [stateWhere] : []), { assetGroupId: { _eq: assetGroupId } }],
+      ...stateWhere,
+      assetGroupId: { _in: groups },
+      access: { _eq: "PUBLIC" },
+      origin: { _in: ["UPLOAD", "IMPORT", "EXTERNAL", "GENERATED"] },
     };
 
-    const executeInput = {
+    const executeInput: FileRelayInputBase = {
       ...paginationArgs,
+      select: ["id"],
       where,
       scope: queryScope,
-      orderBy:
-        orderBy ??
-        ([
-          { field: "createdAt", direction: "desc" },
-          { field: "id", direction: "desc" },
-        ] as FileRelayInput["orderBy"]),
+      orderBy: orderBy?.length
+        ? orderBy
+        : ([
+            { field: "createdAt", direction: "desc" },
+            { field: "id", direction: "desc" },
+          ] as FileRelayInput["orderBy"]),
     };
 
+    // Reject malformed arguments before starting the count query.
+    fileRelayQuery.getSql(executeInput);
     // Execute paginated query and count with the same filters in parallel
     const [result, totalCount] = await Promise.all([
       fileRelayQuery.execute(this.connection, executeInput),

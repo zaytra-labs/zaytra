@@ -1,128 +1,37 @@
+/**
+ * @e2eScope Projects
+ * @e2e UI-prjs — Rename a project and delete it after its handle is typed
+ * @e2e UI-prjg — Move the project to another handle and guard its deletion
+ * @e2e UI-prje — Load the project settings again after a failure
+ */
 "use client";
 
-import { Tabs } from "antd";
-import { createStyles } from "antd-style";
+import { ItemTabs } from "@/ui-kit/item-tabs";
 import { ErrorState } from "zaytra/admin";
 import { AdminSlot, SlotContribution, useSlotContributions } from "@/domains/apps";
 import { usePathParams } from "@/registry";
-import type { LocaleCode } from "@/graphql/types";
 import { DataLayout } from "@/layouts/data";
-import { useToast } from "zaytra/admin";
-import {
-  ProjectContactDetailsCard,
-  ProjectDefaultsCard,
-  ProjectLanguagesCard,
-  ProjectDangerZoneCard,
-} from "../components";
-import { useGeneralSettings, useLanguageSettingsMutations } from "../hooks";
-import {
-  type ProjectSettingsSection,
-  useAddProjectLanguageModal,
-  useEditProjectDefaultsModal,
-  useEditProjectSettingsModal,
-} from "../modals";
+import { ProjectIdentityCard, ProjectDangerZoneCard } from "../components";
+import { useGeneralSettings } from "../hooks";
+import { useEditProjectSettingsModal } from "../modals";
 import { FormattedMessage, useIntl } from "react-intl";
 
-const useStyles = createStyles(() => ({
-  content: {
-    width: "100%",
-    maxWidth: 820,
-    marginInline: "auto",
-    display: "flex",
-    flexDirection: "column",
-    gap: 16,
-    paddingBottom: 16,
-  },
-  sections: {
-    display: "flex",
-    flexDirection: "column",
-    gap: 16,
-  },
-}));
+const styles = {
+  content: "flex flex-col gap-6",
+  sections: "flex flex-col gap-6",
+};
 
 export default function GeneralSettingsPage() {
   const adminIntl = useIntl();
-  const { styles } = useStyles();
-  const toast = useToast();
   const { project, loading, error, refetch } = useGeneralSettings();
   const editProjectSettingsModal = useEditProjectSettingsModal();
-  const editProjectDefaultsModal = useEditProjectDefaultsModal();
-  const addProjectLanguageModal = useAddProjectLanguageModal();
-  const languageMutations = useLanguageSettingsMutations();
   const extensionTabs = useSlotContributions("project.settings.tabs");
   const pathParams = usePathParams();
 
-  const openEditor = (section: ProjectSettingsSection) => {
-    if (!project) {
-      return;
+  const openEditor = () => {
+    if (project) {
+      editProjectSettingsModal.push({ project, onSaved: refetch });
     }
-    editProjectSettingsModal.push({ section, project, onSaved: refetch });
-  };
-
-  const openDefaultsEditor = () => {
-    if (!project) {
-      return;
-    }
-    editProjectDefaultsModal.push({ project, onSaved: refetch });
-  };
-
-  const openLanguageEditor = () => {
-    if (!project) {
-      return;
-    }
-    addProjectLanguageModal.push({ project, onSaved: refetch });
-  };
-
-  const setDefaultLanguage = async (locale: LocaleCode) => {
-    if (!project) {
-      return;
-    }
-    const result = await languageMutations.setDefaultLanguage(project.id, locale);
-    if (!result.success || result.userErrors.length > 0) {
-      const fallbackKey = "admin.system.generalSettings.page.defaultLanguageChangeFailed";
-      if (!toast.userErrors(result.userErrors, fallbackKey)) {
-        toast.error(fallbackKey);
-      }
-      return;
-    }
-    await refetch();
-    toast.success("admin.system.generalSettings.page.defaultLanguageUpdated");
-  };
-
-  const setLanguageActive = async (code: LocaleCode, isActive: boolean) => {
-    if (!project) {
-      return;
-    }
-    const result = await languageMutations.setLanguageActive(project.id, code, isActive);
-    if (!result.success || result.userErrors.length > 0) {
-      const fallbackKey = "admin.system.generalSettings.page.languageActivationChangeFailed";
-      if (!toast.userErrors(result.userErrors, fallbackKey)) {
-        toast.error(fallbackKey);
-      }
-      return;
-    }
-    await refetch();
-    toast.success(
-      isActive
-        ? "admin.system.generalSettings.page.languageActivated"
-        : "admin.system.generalSettings.page.languageDeactivated",
-    );
-  };
-
-  const deleteLanguage = async (code: LocaleCode) => {
-    if (!project) {
-      return;
-    }
-    const result = await languageMutations.deleteLanguage(project.id, code);
-    if (!result.deletedLocaleCode || result.userErrors.length > 0) {
-      const fallbackKey = "admin.system.generalSettings.page.languageDeleteFailed";
-      if (!toast.userErrors(result.userErrors, fallbackKey)) {
-        toast.error(fallbackKey);
-      }
-      return;
-    }
-    await refetch();
-    toast.success("admin.system.generalSettings.page.languageDeleted");
   };
 
   const slotContext = project
@@ -134,20 +43,7 @@ export default function GeneralSettingsPage() {
     : null;
   const general = project ? (
     <div className={styles.sections}>
-      <ProjectContactDetailsCard onEdit={openEditor} project={project} />
-      <ProjectDefaultsCard onEdit={openDefaultsEditor} project={project} />
-      <ProjectLanguagesCard
-        loading={
-          languageMutations.deleting ||
-          languageMutations.settingDefault ||
-          languageMutations.settingActive
-        }
-        onAdd={openLanguageEditor}
-        onDelete={deleteLanguage}
-        onSetDefault={setDefaultLanguage}
-        onSetActive={setLanguageActive}
-        project={project}
-      />
+      <ProjectIdentityCard onEdit={openEditor} project={project} />
       <ProjectDangerZoneCard project={project} />
       {slotContext ? <AdminSlot slot="project.settings.sections" context={slotContext} /> : null}
     </div>
@@ -155,7 +51,6 @@ export default function GeneralSettingsPage() {
 
   return (
     <DataLayout
-      fullWidth
       loading={loading && !project}
       name="general-settings"
       title={adminIntl.formatMessage({
@@ -176,7 +71,7 @@ export default function GeneralSettingsPage() {
         {project ? (
           <>
             {extensionTabs.length > 0 ? (
-              <Tabs
+              <ItemTabs
                 items={[
                   {
                     key: "general",

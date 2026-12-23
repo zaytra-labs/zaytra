@@ -49,8 +49,9 @@ export class AppInstallationUpdateScript implements AppsWorkflowScript<
         try {
           await this.services.receiverTokens.revokeCompromised(workflow.appInstallationId);
         } catch (error) {
-          if (!(error instanceof Error) || error.message !== "APP_HTTP_SURFACE_NOT_ACTIVE")
+          if (!(error instanceof Error) || error.message !== "APP_HTTP_SURFACE_NOT_ACTIVE") {
             throw error;
+          }
           return {
             result: {
               type: operation.type,
@@ -76,8 +77,9 @@ export class AppInstallationUpdateScript implements AppsWorkflowScript<
             !["APP_RECEIVER_TOKEN_OVERLAP_ACTIVE", "APP_HTTP_SURFACE_NOT_ACTIVE"].includes(
               error.message,
             )
-          )
+          ) {
             throw error;
+          }
           return {
             result: {
               type: operation.type,
@@ -252,12 +254,12 @@ function auditOperation(
   position: number,
 ): AppInstallationAuditOperation {
   const path = operation.type === "SECRET_SET" ? "secrets.*" : operation.fieldPath.join(".");
-  const kind =
-    operation.type === "CAPABILITY_ASSIGN"
-      ? ("ADD" as const)
-      : operation.type === "CAPABILITY_UNASSIGN"
-        ? ("REMOVE" as const)
-        : ("SET" as const);
+  let kind: AppInstallationAuditOperation["changes"][number]["kind"] = "SET";
+  if (operation.type === "CAPABILITY_ASSIGN") {
+    kind = "ADD";
+  } else if (operation.type === "CAPABILITY_UNASSIGN") {
+    kind = "REMOVE";
+  }
   return {
     position,
     type: operation.type,

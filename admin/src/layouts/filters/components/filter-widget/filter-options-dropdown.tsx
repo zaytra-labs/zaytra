@@ -1,11 +1,18 @@
 "use client";
 
 import { useRef, useState, type KeyboardEvent, type ReactNode } from "react";
-import { Checkbox, Dropdown } from "antd";
+import {
+  DropdownMenu,
+  DropdownMenuCheckboxItem,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "zaytra/admin";
 import { LuCheck as CheckOutlined } from "react-icons/lu";
 import { FilterValueTrigger } from "./filter-value-tags";
 import { FILTER_STOP_ATTRIBUTE, focusFilterStop } from "./filter-navigation";
-import { useStyles } from "./styles";
+import { filterStyles as styles } from "./styles";
 
 export interface IFilterDropdownOption {
   key: string;
@@ -43,7 +50,6 @@ export function FilterOptionsDropdown({
   onChange,
   onSubmit,
 }: IFilterOptionsDropdownProps) {
-  const { styles } = useStyles();
   const [open, setOpen] = useState(!!autoFocus);
   const triggerRef = useRef<HTMLSpanElement>(null);
   /** Escape in the menu: item focus disappears with the menu and returns to the value. */
@@ -74,45 +80,12 @@ export function FilterOptionsDropdown({
   };
 
   return (
-    <Dropdown
-      trigger={["click"]}
-      open={open}
-      autoFocus
-      onOpenChange={(next, { source }) => {
-        // Selecting an item in a multiple-choice list does not close the menu.
-        if (source === "trigger" || !isMultiple) {
-          setOpen(next);
-        }
-      }}
-      menu={{
-        className: styles.optionsMenu,
-        selectedKeys: isMultiple ? [] : value,
-        items: [
-          ...options.map((option) => ({
-            key: option.key,
-            icon: isMultiple ? (
-              <Checkbox checked={selected.has(option.key)} tabIndex={-1} />
-            ) : (
-              <CheckOutlined
-                style={{ visibility: selected.has(option.key) ? "visible" : "hidden" }}
-              />
-            ),
-            label: option.label,
-          })),
-          ...extraItems.map((item) => ({ key: item.key, label: item.label })),
-        ],
-        onClick: ({ key }) => select(key),
-        onKeyDown: (event) => {
-          if (event.key === "Escape") {
-            setOpen(false);
-            focusTrigger();
-          }
-        },
-      }}
-    >
-      <span
-        ref={triggerRef}
-        className={styles.optionsTrigger}
+    <DropdownMenu open={open} onOpenChange={setOpen} modal={false}>
+      <DropdownMenuTrigger
+        asChild
+        // The trigger toggles on click (mouse, or Enter/Space re-dispatched as a click by the value).
+        onPointerDown={(event) => event.preventDefault()}
+        onClick={() => setOpen((current) => !current)}
         onKeyDown={(event: KeyboardEvent) => {
           if (event.key === "ArrowDown") {
             event.preventDefault();
@@ -120,8 +93,54 @@ export function FilterOptionsDropdown({
           }
         }}
       >
-        <FilterValueTrigger labels={labels} aria-label={ariaLabel} />
-      </span>
-    </Dropdown>
+        <span ref={triggerRef} className={styles.optionsTrigger}>
+          <FilterValueTrigger labels={labels} aria-label={ariaLabel} />
+        </span>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent
+        align="start"
+        className={styles.optionsMenu}
+        onCloseAutoFocus={(event) => event.preventDefault()}
+        onEscapeKeyDown={() => focusTrigger()}
+      >
+        {options.map((option) =>
+          isMultiple ? (
+            <DropdownMenuCheckboxItem
+              key={option.key}
+              checked={selected.has(option.key)}
+              data-menu-id={option.key}
+              onSelect={(event) => {
+                // Multiple choice keeps the menu open.
+                event.preventDefault();
+                select(option.key);
+              }}
+            >
+              {option.label}
+            </DropdownMenuCheckboxItem>
+          ) : (
+            <DropdownMenuItem
+              key={option.key}
+              data-menu-id={option.key}
+              data-selected={selected.has(option.key) || undefined}
+              className="data-[selected]:bg-accent data-[selected]:font-medium"
+              onSelect={() => select(option.key)}
+            >
+              <CheckOutlined className={selected.has(option.key) ? "visible" : "invisible"} />
+              {option.label}
+            </DropdownMenuItem>
+          ),
+        )}
+        {extraItems.length > 0 ? <DropdownMenuSeparator /> : null}
+        {extraItems.map((item) => (
+          <DropdownMenuItem
+            key={item.key}
+            data-menu-id={item.key}
+            onSelect={() => select(item.key)}
+          >
+            {item.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }

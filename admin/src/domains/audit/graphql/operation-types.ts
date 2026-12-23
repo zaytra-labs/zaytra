@@ -28,7 +28,16 @@ export type AuditTimelineOperation = Pick<ApiAuditOperation, "action" | "positio
 
 export type AuditTimelineEntry = Pick<
   ApiAuditEntry,
-  "action" | "command" | "id" | "occurredAt" | "payload"
+  | "action"
+  | "command"
+  | "id"
+  | "occurredAt"
+  | "commandId"
+  | "groupId"
+  | "eventType"
+  | "scope"
+  | "recordedAt"
+  | "applications"
 > & {
   actor: Pick<ApiAuditActor, "id" | "type"> & {
     user?:
@@ -39,7 +48,7 @@ export type AuditTimelineEntry = Pick<
   };
   aggregate: Pick<ApiAuditTarget, "id" | "type">;
   operations: AuditTimelineOperation[];
-  source: Pick<ApiAuditSource, "service">;
+  source: Pick<ApiAuditSource, "service" | "correlationId">;
 };
 
 export type AuditTimelineComment = Pick<ApiAuditComment, "createdAt" | "id" | "message"> & {
@@ -58,16 +67,15 @@ export type AuditTimelineItem =
   (AuditTimelineEntry & { __typename: "AuditEntry" }) | AuditTimelineComment;
 
 export interface AuditTimelineConnection {
+  canComment?: boolean;
   edges: Array<{ cursor: string; node: AuditTimelineItem }>;
   pageInfo: ApiPageInfo;
   totalCount: number;
 }
 
 export interface AuditTimelineQueryData {
-  auditQuery: {
-    auditEntries?: AuditTimelineConnection;
-    activityLog?: AuditTimelineConnection;
-  };
+  auditEntries?: AuditTimelineConnection;
+  auditActivityLog?: AuditTimelineConnection;
 }
 
 export interface AuditTimelineQueryVariables {
@@ -78,9 +86,7 @@ export interface AuditTimelineQueryVariables {
 }
 
 export interface AuditCommentCreateMutationData {
-  auditMutation: {
-    commentCreate: ApiAuditCommentCreatePayload;
-  };
+  auditCommentCreate: ApiAuditCommentCreatePayload;
 }
 
 export interface AuditCommentCreateMutationVariables {

@@ -6,7 +6,6 @@
 
 import type { ApolloServerOptions } from '@apollo/server';
 import { ApolloServerPlugin } from '@apollo/server';
-import { ApolloServerPluginSubscriptionCallbackOptions } from '@apollo/server/plugin/subscriptionCallback';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { BaseContext } from '@apollo/server';
 import { Client } from 'pg';
@@ -29,6 +28,8 @@ import { FastifyServerOptions } from 'fastify';
 import { Gauge } from 'prom-client';
 import { GaugeConfiguration } from 'prom-client';
 import type { GetColumnData } from 'drizzle-orm';
+import { GraphQLError } from 'graphql';
+import type { GraphQLFieldResolver } from 'graphql';
 import type { GraphQLResolveInfo } from 'graphql';
 import { Histogram } from 'prom-client';
 import { HistogramConfiguration } from 'prom-client';
@@ -95,6 +96,7 @@ export type ActionHandler<TParams = unknown, TResult = unknown> = (params: TPara
 
 // @public (undocumented)
 export interface ActionMetadata {
+    allowCaller?: (context: BrokerCallContext) => boolean;
     readOnly?: boolean;
     // (undocumented)
     retryPolicy?: {
@@ -138,14 +140,21 @@ export const ADMIN_CONTEXT_HEADER = "x-zaytra-admin-context";
 export const ADMIN_CONTEXT_ISSUER = "zaytra-admin-gateway";
 
 // @public (undocumented)
+export const ADMIN_CONTEXT_MAX_GRANTS = 1024;
+
+// @public (undocumented)
+export const ADMIN_CONTEXT_MAX_LENGTH = 16384;
+
+// @public (undocumented)
 export const ADMIN_CONTEXT_TOKEN_TYPE = "zaytra-admin-context+jwt";
+
+// @public (undocumented)
+export const ADMIN_CONTEXT_VERSION: 4;
 
 // @public
 export interface AdminAuthorizationContext {
     // (undocumented)
     readonly isOrganizationOwner: boolean;
-    // (undocumented)
-    readonly isSiteAdmin: boolean;
     // (undocumented)
     readonly organizationId: string | null;
     // (undocumented)
@@ -206,6 +215,22 @@ export const AdminConfigSchema: z.ZodObject<{
         upstream_url: z.ZodString;
     }, z.core.$strict>;
     public_base_url: z.ZodOptional<z.ZodString>;
+    auth: z.ZodOptional<z.ZodObject<{
+        internal_url: z.ZodString;
+        issuer: z.ZodString;
+        client_id: z.ZodLiteral<"zaytra-admin">;
+        resource: z.ZodLiteral<"urn:zaytra:admin">;
+        client_ip_header: z.ZodOptional<z.ZodEnum<{
+            "x-zaytra-client-ip": "x-zaytra-client-ip";
+            "x-forwarded-for": "x-forwarded-for";
+        }>>;
+    }, z.core.$strict>>;
+    ops: z.ZodOptional<z.ZodObject<{
+        public_base_url: z.ZodString;
+        issuer: z.ZodString;
+        client_id: z.ZodDefault<z.ZodLiteral<"zaytra-ops">>;
+        resource: z.ZodDefault<z.ZodLiteral<"urn:zaytra:ops">>;
+    }, z.core.$strict>>;
     asset_origins: z.ZodDefault<z.ZodArray<z.ZodString>>;
     branding: z.ZodPrefault<z.ZodObject<{
         product_name: z.ZodDefault<z.ZodString>;
@@ -221,7 +246,7 @@ export const AdminConfigSchema: z.ZodObject<{
 }, z.core.$strict>;
 
 // @public (undocumented)
-export function adminContextAllows__context(context: Pick<AdminContextClaims, "permissions" | "isSiteAdmin" | "isOrganizationOwner">, input: {
+export function adminContextAllows__context(context: Pick<AdminContextClaims, "permissions" | "isOrganizationOwner">, input: {
     readonly domain: string;
     readonly resource: string;
     readonly action: string;
@@ -251,7 +276,18 @@ export class AdminContextAuthorizer implements Authorizer {
 }
 
 // @public
-export class AdminContextAuthProvider implements AuthProvider {
+export class AdminContextAuthProvider__runtime implements AuthProvider {
+    constructor(context: () => AdminProviderContext, protectedCheck: (params: ProtectedResourceAuthorizeParams) => Promise<BrokerAuthorizeResult>, scope: "project" | "projectTenant" | "projectOrOrganization");
+    // (undocumented)
+    authorize(params: AuthorizeParams__runtime): Promise<boolean>;
+    // (undocumented)
+    authorizeProtectedResource(params: ProtectedResourceAuthorizeParams): Promise<boolean>;
+    // (undocumented)
+    get subject(): string | null;
+}
+
+// @public
+export class AdminContextAuthProvider__service implements AuthProvider {
     constructor(context: () => ServiceContext);
     // (undocumented)
     authorize(params: AuthorizeParams__runtime): Promise<boolean>;
@@ -264,9 +300,17 @@ export class AdminContextAuthProvider implements AuthProvider {
 // @public (undocumented)
 export interface AdminContextCacheArgs {
     // (undocumented)
+    clientId: string;
+    // (undocumented)
+    consentId: string | null;
+    // (undocumented)
+    grantId: string;
+    // (undocumented)
     organizationId: string | null;
     // (undocumented)
     projectName: string | null;
+    // (undocumented)
+    realmId: string;
     // (undocumented)
     sid: string;
     // (undocumented)
@@ -288,7 +332,7 @@ export interface AdminContextClaims extends ResolvedAdminAccessContext {
     // (undocumented)
     readonly jti: string;
     // (undocumented)
-    readonly schemaVersion: 1;
+    readonly schemaVersion: typeof ADMIN_CONTEXT_VERSION;
     // (undocumented)
     readonly sub: string;
     // (undocumented)
@@ -304,7 +348,13 @@ export interface AdminContextMiddlewareOptions {
 }
 
 // @public
-export const adminContextQuery: CachedQuery<AdminContextCacheArgs>;
+export const adminContextQuery: CachedQuery<AdminContextCacheArgs & {
+    fingerprint: string;
+    build: string;
+}>;
+
+// @public
+export function adminContextSubject(userId: string): string;
 
 // @public (undocumented)
 export class AdminContextVerifier {
@@ -314,6 +364,16 @@ export class AdminContextVerifier {
     });
     // (undocumented)
     verify(compactJws: string): AdminContextClaims;
+}
+
+// @public
+export interface AdminGrant {
+    readonly expiresAt: number;
+    readonly expirySource: "token" | "session" | "grant";
+    // (undocumented)
+    readonly id: string;
+    // (undocumented)
+    readonly scopes: readonly string[];
 }
 
 // @public
@@ -342,6 +402,25 @@ export interface AdminGraphqlResolvers {
 
 // @public (undocumented)
 export type AdminPermission = AdminAuthorizationPermission;
+
+// @public (undocumented)
+export interface AdminProviderContext {
+    // (undocumented)
+    readonly adminContext?: AdminAuthorizationContext;
+    // (undocumented)
+    readonly hasProject?: boolean;
+    // (undocumented)
+    readonly hasUser: boolean;
+    // (undocumented)
+    readonly project: {
+        readonly id: string;
+        readonly organizationId: string;
+    };
+    // (undocumented)
+    readonly user: {
+        readonly id: string;
+    };
+}
 
 // @public
 export function adminWritableSecretNames(manifest: AppManifest): ReadonlySet<string>;
@@ -386,9 +465,20 @@ export interface AggregateMutationAudit {
     // (undocumented)
     operations: readonly AggregateMutationAuditOperation[];
     // (undocumented)
-    projectId: string;
+    platform?: {
+        source: "OPERATOR" | "TENANT" | "SYSTEM";
+        role?: string;
+        roleEpoch?: number;
+        organizationId?: string;
+        projectId?: string;
+        tenantVisible?: boolean;
+    };
+    // (undocumented)
+    projectId: string | null;
     // (undocumented)
     schemaVersion: 1;
+    // (undocumented)
+    scope: "PROJECT" | "ORGANIZATION" | "INSTANCE";
 }
 
 // @public
@@ -407,7 +497,13 @@ export interface AggregateMutationAuditChange {
 }
 
 // @public (undocumented)
-export type AggregateMutationAuditInput = Omit<AggregateMutationAudit, "kind" | "schemaVersion">;
+export type AggregateMutationAuditInput = Omit<AggregateMutationAudit, "kind" | "schemaVersion" | "scope" | "projectId"> & ({
+    scope?: "PROJECT";
+    projectId: string;
+} | {
+    scope: "ORGANIZATION" | "INSTANCE";
+    projectId: null;
+});
 
 // @public (undocumented)
 export interface AggregateMutationAuditOperation {
@@ -474,9 +570,11 @@ export function aggregateQueuePartitionKey(service: string, localKey: string): s
 
 // @public
 export abstract class AggregateUpdateWorkflow<TInput extends ContextualWorkflowInput, TOperation, TOperationResult, TChanges, TOutput> extends BrokerWorkflows<TInput, TOutput> {
-    protected abstract applyPlanItem(input: TInput, item: AggregateOperationPlanItem): Promise<ReadonlyMap<number, DurableStepResult<TOperationResult, TChanges>>>;
+    protected abstract applyPlanItem(input: TInput, item: AggregateOperationPlanItem, workflowContext?: WorkflowExecutionContext): Promise<ReadonlyMap<number, DurableStepResult<TOperationResult, TChanges>>>;
     // (undocumented)
     protected executeAggregateUpdate(input: TInput, workflowContext?: WorkflowExecutionContext): Promise<TOutput>;
+    // (undocumented)
+    protected finishPlan(input: TInput, results: readonly TOperationResult[], changes: TChanges, workflowContext?: WorkflowExecutionContext): Promise<TOutput>;
     // (undocumented)
     protected abstract hasActualChanges(changes: TChanges): boolean;
     // (undocumented)
@@ -487,9 +585,9 @@ export abstract class AggregateUpdateWorkflow<TInput extends ContextualWorkflowI
     // (undocumented)
     protected abstract planOperations(operations: readonly AggregateOperationRef<TOperation>[]): readonly AggregateOperationPlanItem[];
     // (undocumented)
-    protected abstract prevalidateAggregate(input: TInput): Promise<AggregatePrevalidation>;
+    protected abstract prevalidateAggregate(input: TInput, workflowContext?: WorkflowExecutionContext): Promise<AggregatePrevalidation>;
     // (undocumented)
-    protected abstract prevalidationFailure(input: TInput, validation: AggregatePrevalidation): TOutput;
+    protected abstract prevalidationFailure(input: TInput, validation: AggregatePrevalidation, workflowContext?: WorkflowExecutionContext): TOutput | Promise<TOutput>;
     // (undocumented)
     protected abstract successResult(input: TInput, results: readonly TOperationResult[], changes: TChanges, workflowContext?: WorkflowExecutionContext): Promise<TOutput>;
 }
@@ -498,13 +596,15 @@ export abstract class AggregateUpdateWorkflow<TInput extends ContextualWorkflowI
 export type AlertHandler = (name: string, message: string, metadata: Record<string, string>) => Promise<void>;
 
 // @public
-export const AllResources: readonly ("org.profile" | "org.members" | "org.roles" | "org.projects" | "org.access" | "org.applications" | "org.application-auth" | "org.application-auth-providers" | "org.application-oauth-clients" | "org.application-users" | "project.profile" | "project.members" | "project.roles" | "project.access" | "project.data" | "project.audit" | "project.apps")[];
+export const AllResources: readonly ("org.profile" | "org.members" | "org.roles" | "org.projects" | "org.access" | "org.applications" | "org.application-auth" | "org.application-auth-providers" | "org.application-oauth-clients" | "org.application-users" | "project.profile" | "project.members" | "project.roles" | "project.access" | "project.data" | "project.apps")[];
 
-// @public
+// @public (undocumented)
 export const ApolloMutation: typeof ApolloQuery;
 
 // @public
-export function ApolloQuery<T extends BaseTypeClass>(Target: T): T;
+export function ApolloQuery<T extends TypeClass, K extends Extract<ResolverKeys<T>, string>>(Type: T & {
+    executor?: Executor<TypeContext<T>>;
+}, ...fields: K[]): Record<K, GraphQLFieldResolver<unknown, TypeContext<T>>>;
 
 // @public
 export const APP_SECRET_NAME_PATTERN: RegExp;
@@ -869,7 +969,6 @@ export interface AppGraphQLHandlerContext {
             readonly resource: string;
             readonly action: string;
         }[];
-        readonly isSiteAdmin: boolean;
         readonly isOrganizationOwner: boolean;
     }>;
     // (undocumented)
@@ -1017,14 +1116,14 @@ export interface AppInstallationContextProvider {
 }
 
 // @public (undocumented)
-export interface AppInstallationCreatedEvent extends DomainEvent<"appInstallationCreated", AuditedPayload & {
+export interface AppInstallationCreatedEvent extends DomainEvent<"appInstallationCreated", {
     projectId: string;
     appInstallationId: string;
 }> {
 }
 
 // @public (undocumented)
-export interface AppInstallationDeletedEvent extends DomainEvent<"appInstallationDeleted", AuditedPayload & {
+export interface AppInstallationDeletedEvent extends DomainEvent<"appInstallationDeleted", {
     projectId: string;
     appInstallationId: string;
 }> {
@@ -1037,7 +1136,7 @@ export type AppInstallationStatus__app_sdk = "PENDING_CONSENT" | "INSTALLING" | 
 export type AppInstallationStatus__broker = "PENDING_CONSENT" | "INSTALLING" | "ACTIVE" | "INSTALL_FAILED" | "SUSPENDING" | "SUSPENDED" | "RESUMING" | "UPDATING" | "UPDATE_FAILED" | "UNINSTALLING" | "UNINSTALLED" | "UNINSTALL_FAILED";
 
 // @public (undocumented)
-export interface AppInstallationUpdatedEvent extends DomainEvent<"appInstallationUpdated", AuditedPayload & {
+export interface AppInstallationUpdatedEvent extends DomainEvent<"appInstallationUpdated", {
     projectId: string;
     appInstallationId: string;
 }> {
@@ -1320,7 +1419,17 @@ export const AppManifestSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
             order: z.ZodDefault<z.ZodNumber>;
             requiredScopes: z.ZodDefault<z.ZodArray<z.ZodString>>;
             providerCodes: z.ZodDefault<z.ZodArray<z.ZodString>>;
+            ownerOnly: z.ZodOptional<z.ZodBoolean>;
+            requiredPermissions: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                resource: z.ZodString;
+                action: z.ZodString;
+            }, z.core.$strict>>>;
+            requiredCapabilities: z.ZodOptional<z.ZodArray<z.ZodString>>;
         }, z.core.$strict>>>;
+        billingRecovery: z.ZodOptional<z.ZodObject<{
+            balance: z.ZodLiteral<"recoveryBalance">;
+            payment: z.ZodLiteral<"recoveryPayment">;
+        }, z.core.$strict>>;
         requiredPermissions: z.ZodDefault<z.ZodArray<z.ZodObject<{
             resource: z.ZodString;
             action: z.ZodString;
@@ -1429,7 +1538,17 @@ export const AppManifestV2Schema: z.ZodObject<{
             order: z.ZodDefault<z.ZodNumber>;
             requiredScopes: z.ZodDefault<z.ZodArray<z.ZodString>>;
             providerCodes: z.ZodDefault<z.ZodArray<z.ZodString>>;
+            ownerOnly: z.ZodOptional<z.ZodBoolean>;
+            requiredPermissions: z.ZodOptional<z.ZodArray<z.ZodObject<{
+                resource: z.ZodString;
+                action: z.ZodString;
+            }, z.core.$strict>>>;
+            requiredCapabilities: z.ZodOptional<z.ZodArray<z.ZodString>>;
         }, z.core.$strict>>>;
+        billingRecovery: z.ZodOptional<z.ZodObject<{
+            balance: z.ZodLiteral<"recoveryBalance">;
+            payment: z.ZodLiteral<"recoveryPayment">;
+        }, z.core.$strict>>;
         requiredPermissions: z.ZodDefault<z.ZodArray<z.ZodObject<{
             resource: z.ZodString;
             action: z.ZodString;
@@ -1704,6 +1823,9 @@ export type ArgsForField<T extends TypeClass, K extends ResolverKeys<T>> = Insta
 export const argsHash: (args: unknown) => string;
 
 // @public (undocumented)
+export function assertAuditContract(eventType: string, audit: AggregateMutationAudit, source?: string): void;
+
+// @public (undocumented)
 export function assertMetricContract(name: string, labelNames: readonly string[]): void;
 
 // @public (undocumented)
@@ -1711,6 +1833,9 @@ export function assertRateLimitRequest(request: RateLimitRequest): void;
 
 // @public
 export function assertWhereLimits(where: unknown, limits?: Partial<WhereLimits>): void;
+
+// @public
+export function assertWorkflowInputScope(input: unknown, input2: WorkflowExecutionContext, declaration: WorkflowDeclaration): void;
 
 // @public
 export type AssetOwnerType = "organization" | "project" | "user_profile";
@@ -1743,37 +1868,30 @@ export interface AssignCapabilityResult {
     assignmentIds: string[];
 }
 
-// @public (undocumented)
-export interface AssignRoleParams {
-    // (undocumented)
-    domain: string;
-    // (undocumented)
-    organizationId: string;
-    // (undocumented)
-    roleName: string;
-    // (undocumented)
-    userId: string;
-}
-
-// @public (undocumented)
-export interface AssignRoleResult {
-    // (undocumented)
-    error?: string;
-    // (undocumented)
-    success: boolean;
-}
-
 // @public
 export function attachServiceBinding(instance: object): ServiceBinding | undefined;
 
 // @public
 export function attachWorkflowObservers(options?: ExecutionObserverOptions): () => void;
 
-// @public
-export interface AuditedPayload {
+// @public (undocumented)
+export interface AuditContract {
     // (undocumented)
-    audit: AggregateMutationAudit;
+    commands?: readonly string[];
+    // (undocumented)
+    privateOnly?: boolean;
+    // (undocumented)
+    scope: "ORGANIZATION" | "PROJECT" | "INSTANCE";
+    // (undocumented)
+    service: string;
+    // (undocumented)
+    targets?: readonly string[];
+    // (undocumented)
+    visiblePaths?: readonly string[];
 }
+
+// @public (undocumented)
+export function auditContract(eventType: string): AuditContract | undefined;
 
 // @public
 export class AuthenticatedCipher {
@@ -1810,6 +1928,21 @@ export const authorizationMiddleware: Middleware;
 export interface AuthorizationMiddlewareOptions {
     name?: string;
 }
+
+// @public (undocumented)
+export type AuthorizationObservation = {
+    kind: "duration";
+    phase: AuthorizationPhase;
+    seconds: number;
+    outcome: "success" | "error";
+} | {
+    kind: "signature";
+    bytes: number;
+    permissions: number;
+};
+
+// @public (undocumented)
+export type AuthorizationPhase = "snapshot" | "evaluator" | "single" | "batch" | "permissions" | "resolve" | "gateway";
 
 // @public
 export function authorizeAdminContext__context(context: AdminContextClaims | undefined, input: AdminContextAuthorizeInput__context): boolean;
@@ -1989,7 +2122,11 @@ export interface BaseServiceContext {
     // (undocumented)
     readonly kind: ContextKind;
     // (undocumented)
+    readonly limits: LimitsService;
+    // (undocumented)
     readonly loaders: Record<string, any>;
+    // (undocumented)
+    readonly operatorContext?: OperatorContext;
     readonly project?: ContextProject;
     // (undocumented)
     readonly requestId: string;
@@ -2042,6 +2179,7 @@ export const BaseServiceSchema: z.ZodObject<{
         dbos_database_url: z.ZodString;
         dbos_pooled_database_url: z.ZodOptional<z.ZodString>;
         app_name: z.ZodString;
+        instance_id: z.ZodString;
         execution_version: z.ZodString;
         admission_secret: z.ZodString;
         drain_timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -2054,6 +2192,8 @@ export const BaseServiceSchema: z.ZodObject<{
         client_database_pool_size: z.ZodDefault<z.ZodNumber>;
         client_database_polling_concurrency: z.ZodDefault<z.ZodNumber>;
         advisory_lock_pool_size: z.ZodDefault<z.ZodNumber>;
+        history_retention_seconds: z.ZodOptional<z.ZodNumber>;
+        history_retention_batch_size: z.ZodOptional<z.ZodNumber>;
         workflow_control_database_pool_size: z.ZodDefault<z.ZodNumber>;
         queue_polling_interval_ms: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodNumber>>;
     }, z.core.$strip>>;
@@ -2066,7 +2206,7 @@ export abstract class BaseType<TProps, TData = TProps, TContext = unknown, TRegi
     get $ctx(): TContext;
     protected get $data(): Promise<TData>;
     protected $get<K extends keyof TData>(key: K): Promise<TData[K]>;
-    protected $preload(): TData | Promise<TData>;
+    protected $preload?(): TData | Promise<TData>;
     // (undocumented)
     get $props(): TProps;
     constructor(props: TProps, ctx?: TContext, constructionToken?: unknown);
@@ -2214,7 +2354,10 @@ export abstract class BrokerActions implements OnModuleInit {
 }
 
 // @public
-export type BrokerAdminContext = AdminAuthorizationContext;
+export type BrokerAdminContext = AdminAuthorizationContext & {
+    readonly sessionId: string;
+    readonly grant: AdminGrant;
+};
 
 // @public (undocumented)
 export interface BrokerAppContext {
@@ -2299,6 +2442,7 @@ export interface BrokerCallContext {
     readonly caller: BrokerCaller;
     // (undocumented)
     readonly correlationId?: string;
+    readonly deadline?: number;
     readonly eventHandler?: true;
     // (undocumented)
     readonly transportContext?: BrokerTransportContext;
@@ -2316,6 +2460,7 @@ export interface BrokerCaller {
 export interface BrokerCallOptions {
     // (undocumented)
     readonly adminContext?: BrokerAdminContext;
+    readonly deadline?: number;
     // (undocumented)
     readonly meta?: Record<string, unknown>;
     // (undocumented)
@@ -2598,6 +2743,8 @@ export interface BrokerWorkflowInvocation {
     // (undocumented)
     readonly idempotency: IdempotencyContext;
     // (undocumented)
+    readonly instanceId: string;
+    // (undocumented)
     readonly operation: string;
     // (undocumented)
     readonly options?: WorkflowStartOptions;
@@ -2608,7 +2755,7 @@ export interface BrokerWorkflowInvocation {
     // (undocumented)
     readonly sourceService: string;
     // (undocumented)
-    readonly workflowContext?: WorkflowExecutionContext;
+    readonly workflowContext?: BrokerWorkflowStartOptions["workflowContext"];
 }
 
 // @public
@@ -2617,15 +2764,25 @@ export abstract class BrokerWorkflows<TInput = unknown, TOutput = unknown> exten
     constructor(broker?: ServiceBroker, configuredInstanceName?: string);
     // (undocumented)
     readonly broker: ServiceBroker;
+    static executionFor(broker: ServiceBroker): WorkflowExecutionContext | undefined;
     protected workflowContext<TContext extends DurableWorkflowContext>(input: TInput & ContextualWorkflowInput<TContext>): TContext;
+    protected get workflowExecution(): WorkflowExecutionContext | undefined;
 }
 
 // @public
 export interface BrokerWorkflowStartOptions extends WorkflowStartOptions {
     // (undocumented)
     readonly adminContext?: BrokerAdminContext;
+    readonly scheduledFor?: string;
     // (undocumented)
-    readonly workflowContext?: WorkflowExecutionContext;
+    readonly workflowContext?: WorkflowExecutionContext | {
+        readonly scope: {
+            readonly kind: "organization";
+            readonly organizationId: string;
+            readonly projectId?: string;
+        };
+        readonly authorization?: never;
+    };
 }
 
 // @public
@@ -2761,6 +2918,8 @@ export const CacheConfigSchema: z.ZodObject<{
 // @public (undocumented)
 export interface CacheContext {
     // (undocumented)
+    instanceId?: string;
+    // (undocumented)
     locale?: string;
     // (undocumented)
     organizationId?: string;
@@ -2784,6 +2943,7 @@ export interface CachedQuery<A> {
     afterLoadMismatch?: "reload" | "return";
     // (undocumented)
     cacheNull?: boolean;
+    compatibleHit?: (args: A, value: unknown, coverage: Readonly<Dependencies>) => boolean;
     // (undocumented)
     l1?: {
         maxBytes: number;
@@ -3039,9 +3199,17 @@ export function clearConfigCache(): void;
 
 // @public
 export interface ClientIdempotencyContext {
+    // (undocumented)
+    actorId?: string;
     apiKeyId: string;
+    // (undocumented)
+    callerService?: string;
     clientKey: string;
-    organizationId: string;
+    // (undocumented)
+    instanceId?: string;
+    organizationId?: string;
+    // (undocumented)
+    projectId?: string;
     requestHash?: string;
     // (undocumented)
     source: "client";
@@ -3128,6 +3296,11 @@ export interface CommandApplicationFact {
 }
 
 // @public (undocumented)
+export interface CommandEffects {
+    run(name: string, work: () => Promise<unknown>): Promise<void>;
+}
+
+// @public (undocumented)
 export type CommandEffectsStatus = {
     readonly status: "complete";
 } | {
@@ -3189,6 +3362,37 @@ export interface CommandRecoveryResult {
 }
 
 // @public
+export class CommandResults {
+    constructor(schema: string, transactions: CommandTransactions);
+    application(subject: {
+        type: string;
+        id: string;
+    }, positions: readonly number[], groupId?: string): Promise<{
+        subject: {
+            type: string;
+            id: string;
+        };
+        positions: readonly number[];
+        groupId: string;
+        applicationSequence: string;
+        appliedAt: string;
+    }>;
+    once<T>(ctx: Pick<WorkflowExecutionContext, "commandId" | "requestHash"> | undefined, operation: string, write: () => Promise<T>, persist?: (value: T) => T): Promise<T>;
+    // (undocumented)
+    read<T>(ctx: Pick<WorkflowExecutionContext, "commandId" | "requestHash"> | undefined, operation: string): Promise<{
+        value: T;
+    } | undefined>;
+}
+
+// @public (undocumented)
+export interface CommandTransactions {
+    // (undocumented)
+    getConnection(): Pick<NodePgDatabase, "execute">;
+    // (undocumented)
+    isInTransaction(): boolean;
+}
+
+// @public
 export function commitWorkflowCompensations(): void;
 
 // @public (undocumented)
@@ -3245,6 +3449,9 @@ export const ConfigSchema: z.ZodObject<{
         }, z.core.$strip>>;
         version_lease_max_tags: z.ZodDefault<z.ZodNumber>;
     }, z.core.$strip>>;
+    integrationAdmission: z.ZodOptional<z.ZodObject<{
+        maxConcurrentMutations: z.ZodNumber;
+    }, z.core.$strict>>;
     observability: z.ZodOptional<z.ZodUnion<readonly [z.ZodObject<{
         enabled: z.ZodOptional<z.ZodLiteral<false>>;
     }, z.core.$strip>, z.ZodObject<{
@@ -3312,6 +3519,22 @@ export const ConfigSchema: z.ZodObject<{
             upstream_url: z.ZodString;
         }, z.core.$strict>;
         public_base_url: z.ZodOptional<z.ZodString>;
+        auth: z.ZodOptional<z.ZodObject<{
+            internal_url: z.ZodString;
+            issuer: z.ZodString;
+            client_id: z.ZodLiteral<"zaytra-admin">;
+            resource: z.ZodLiteral<"urn:zaytra:admin">;
+            client_ip_header: z.ZodOptional<z.ZodEnum<{
+                "x-zaytra-client-ip": "x-zaytra-client-ip";
+                "x-forwarded-for": "x-forwarded-for";
+            }>>;
+        }, z.core.$strict>>;
+        ops: z.ZodOptional<z.ZodObject<{
+            public_base_url: z.ZodString;
+            issuer: z.ZodString;
+            client_id: z.ZodDefault<z.ZodLiteral<"zaytra-ops">>;
+            resource: z.ZodDefault<z.ZodLiteral<"urn:zaytra:ops">>;
+        }, z.core.$strict>>;
         asset_origins: z.ZodDefault<z.ZodArray<z.ZodString>>;
         branding: z.ZodPrefault<z.ZodObject<{
             product_name: z.ZodDefault<z.ZodString>;
@@ -3382,6 +3605,7 @@ export const ConfigSchema: z.ZodObject<{
             dbos_database_url: z.ZodString;
             dbos_pooled_database_url: z.ZodOptional<z.ZodString>;
             app_name: z.ZodString;
+            instance_id: z.ZodString;
             execution_version: z.ZodString;
             admission_secret: z.ZodString;
             drain_timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -3394,6 +3618,8 @@ export const ConfigSchema: z.ZodObject<{
             client_database_pool_size: z.ZodDefault<z.ZodNumber>;
             client_database_polling_concurrency: z.ZodDefault<z.ZodNumber>;
             advisory_lock_pool_size: z.ZodDefault<z.ZodNumber>;
+            history_retention_seconds: z.ZodOptional<z.ZodNumber>;
+            history_retention_batch_size: z.ZodOptional<z.ZodNumber>;
             workflow_control_database_pool_size: z.ZodDefault<z.ZodNumber>;
             queue_polling_interval_ms: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodNumber>>;
         }, z.core.$strip>>;
@@ -3422,6 +3648,7 @@ export const ConfigSchema: z.ZodObject<{
         dbos_database_url: z.ZodString;
         dbos_pooled_database_url: z.ZodOptional<z.ZodString>;
         app_name: z.ZodString;
+        instance_id: z.ZodString;
         execution_version: z.ZodString;
         admission_secret: z.ZodString;
         drain_timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -3434,6 +3661,8 @@ export const ConfigSchema: z.ZodObject<{
         client_database_pool_size: z.ZodDefault<z.ZodNumber>;
         client_database_polling_concurrency: z.ZodDefault<z.ZodNumber>;
         advisory_lock_pool_size: z.ZodDefault<z.ZodNumber>;
+        history_retention_seconds: z.ZodOptional<z.ZodNumber>;
+        history_retention_batch_size: z.ZodOptional<z.ZodNumber>;
         workflow_control_database_pool_size: z.ZodDefault<z.ZodNumber>;
         queue_polling_interval_ms: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodNumber>>;
     }, z.core.$strip>>;
@@ -3470,6 +3699,9 @@ export function configureRuntimeLogger(next: Logger): () => void;
 // @public (undocumented)
 export function configureRuntimeServerExtensions(factory: RuntimeServerFactory, service?: string): () => void;
 
+// @public
+export function configureSecuritySignals(next: NonNullable<typeof sink>): () => void;
+
 // @public (undocumented)
 export type Connection<T> = {
     edges: Edge<T>[];
@@ -3491,11 +3723,19 @@ export function consumeRateLimits(limiter: RateLimiter, requests: readonly RateL
 
 // @public
 export interface ContentIdempotencyContext {
+    // (undocumented)
+    actorId?: string;
+    // (undocumented)
+    callerService?: string;
     content?: unknown;
     contentHash?: string;
+    // (undocumented)
+    instanceId?: string;
     onFailed?: IdempotencyFailurePolicy;
     operation: string;
     organizationId?: string;
+    // (undocumented)
+    projectId?: string;
     resourceId: string;
     // (undocumented)
     source: "content";
@@ -3520,24 +3760,19 @@ export type ContextKind = "graphql" | "action" | "event" | "workflow" | "lifecyc
 // @public
 export interface ContextProject {
     // (undocumented)
-    defaultLocale: string;
-    // (undocumented)
     displayName: string;
     // (undocumented)
-    email: string | null;
-    // (undocumented)
     id: string;
-    locales: readonly string[];
     // (undocumented)
     name: string;
     // (undocumented)
     organizationId: string;
-    // (undocumented)
-    timezone: string;
 }
 
 // @public
 export interface ContextScope {
+    // (undocumented)
+    readonly instanceId?: string;
     // (undocumented)
     readonly organizationId?: string;
     // (undocumented)
@@ -3601,6 +3836,8 @@ export interface CreateAssetGroupParams {
     ownerId: string;
     // (undocumented)
     ownerType: AssetOwnerType;
+    // (undocumented)
+    provisionId?: string;
 }
 
 // @public (undocumented)
@@ -3629,6 +3866,13 @@ export function createBrokerAdapter(options: {
 export function createCachedLoader<K, V, C = K>(definition: CachedQuery<K>, loadMany: LoadMany<K, V>, options?: Pick<DataLoader.Options<K, V, C>, "cache" | "cacheKeyFn"> & {
     wave?: ReadWave;
 }): DataLoader<K, V, C>;
+
+// @public
+export function createCommandEffects<TKernel extends {
+    repository: {
+        commandResults: CommandResults;
+    };
+}>(step: () => MethodDecorator, retry?: typeof retryDurableOperation): new (kernel: TKernel, context: WorkflowExecutionContext | undefined) => CommandEffects;
 
 // @public
 export function createConnectionLoader<Key, Result>(options: {
@@ -3682,9 +3926,6 @@ export function createGraphQLSchema(config: GraphQLSchemaConfig): void;
 export function createHealthHandler(options: ObservabilityServerOptions): RequestListener;
 
 // @public
-export function createHttpCallbackSubscriptionPlugin<TContext extends BaseContext = BaseContext>(options?: HttpCallbackSubscriptionPluginOptions): ApolloServerPlugin<TContext>;
-
-// @public
 export function createInfrastructureReader(url: string, timeoutMs: number): {
     queues(signal: AbortSignal, schema: string, queues: readonly string[]): Promise<{
         queue: string;
@@ -3736,6 +3977,14 @@ export function createMetrics(input: MetricRegistry): {
     workflowQueueOldestAge: Gauge<"queue">;
     workflowStepAttempts: Counter<"service" | "step" | "workflow" | "outcome">;
     workflowStepDuration: Histogram<"service" | "step" | "workflow" | "outcome">;
+    iamAuditAppends: Counter<"phase" | "outcome">;
+    iamUnrecordedRevocations: Counter<string>;
+    eventsHealthTimestamp: Gauge<string>;
+    eventsOldestUnfinished: Gauge<"kind">;
+    eventsStale: Gauge<"state">;
+    eventsFullWindows: Gauge<string>;
+    eventsAuditFailed: Gauge<string>;
+    eventsUnknownOutcomes: Gauge<string>;
     collectorLastSuccess: Gauge<"service" | "operation">;
     collectorErrors: Counter<"service" | "operation" | "error_code">;
 };
@@ -3782,6 +4031,14 @@ export function createObservabilityRuntime(options: {
         workflowQueueOldestAge: Gauge<"queue">;
         workflowStepAttempts: Counter<"service" | "step" | "workflow" | "outcome">;
         workflowStepDuration: Histogram<"service" | "step" | "workflow" | "outcome">;
+        iamAuditAppends: Counter<"phase" | "outcome">;
+        iamUnrecordedRevocations: Counter<string>;
+        eventsHealthTimestamp: Gauge<string>;
+        eventsOldestUnfinished: Gauge<"kind">;
+        eventsStale: Gauge<"state">;
+        eventsFullWindows: Gauge<string>;
+        eventsAuditFailed: Gauge<string>;
+        eventsUnknownOutcomes: Gauge<string>;
         collectorLastSuccess: Gauge<"service" | "operation">;
         collectorErrors: Counter<"service" | "operation" | "error_code">;
     } | undefined;
@@ -3815,30 +4072,13 @@ export function createQuery<T extends View>(view: T): FluentQueryBuilder<T, Infe
 export function createQuery<T extends Selectable, const Fields extends FluentFieldsDef>(table: T, fields: Fields): FluentQueryBuilder<T, Fields, ToFieldsDef<Fields>, T["$inferSelect"]>;
 
 // @public
+export function createRbacCatalog(contributions?: readonly RbacContributionInput[]): RbacCatalog;
+
+// @public
 export function createRelayQuery<T extends Selectable, Fields extends FluentFieldsDef, InferredFields extends FieldsDef = ToFieldsDef<Fields>, Types = T["$inferSelect"]>(queryBuilder: FluentQueryBuilder<T, Fields, InferredFields, Types>, config?: RelayQueryConfig): RelayQueryBuilder<T, Fields, InferredFields, Types>;
 
 // @public
 export function createResolverRegistry<TContext extends object>(): (definitions: ResolverDefinitions<TContext>) => ResolverRegistryAccessor<TContext, ResolverDefinitions<TContext>>;
-
-// @public (undocumented)
-export interface CreateRolesParams {
-    // (undocumented)
-    domain: string;
-    // (undocumented)
-    organizationId: string;
-    // (undocumented)
-    roles: RoleConfig[];
-    // (undocumented)
-    userId: string;
-}
-
-// @public (undocumented)
-export interface CreateRolesResult {
-    // (undocumented)
-    error?: string;
-    // (undocumented)
-    success: boolean;
-}
 
 // @public
 export function createSqlCounterServerExtension(options: {
@@ -4702,6 +4942,8 @@ export interface DeleteAssetGroupParams {
     ownerId: string;
     // (undocumented)
     ownerType: AssetOwnerType;
+    // (undocumented)
+    provisionId?: string;
 }
 
 // @public (undocumented)
@@ -4881,9 +5123,13 @@ export interface DurableStepResult<TResult, TChanges = never> {
 }
 
 // @public
-export interface DurableWorkflowContext extends WorkflowTenantContext {
+export interface DurableWorkflowContext {
     // (undocumented)
     readonly locale: string;
+    // (undocumented)
+    readonly organizationId: string;
+    // (undocumented)
+    readonly projectId?: string;
     // (undocumented)
     readonly requestId: string;
     // (undocumented)
@@ -4937,6 +5183,31 @@ export interface EmailDeliveryInput extends NotificationDeliveryInputBase {
 // @public
 export function emitEvent(broker: EventPublisher, event: EventEmitInput<EventType>, idempotency: IdempotencyContext, options?: BrokerWorkflowStartOptions): Promise<EventEmitResult>;
 
+// @public
+export function encodeAdminContext(context: ResolvedAdminAccessContext): {
+    schemaVersion: 4;
+    mode: "TENANT";
+    catalogFingerprint: string;
+    sub: string;
+    user: {
+        name: string;
+        email: string | undefined;
+    };
+    sessionId: string;
+    grant: AdminGrant;
+    organizationId: string | null;
+    project: {
+        id: string;
+        name: string;
+        displayName: string;
+    } | null;
+    isOrganizationOwner: boolean;
+    permissions: {
+        org: Grants;
+        project: Grants;
+    };
+};
+
 // @public (undocumented)
 export const encodeGlobalId: typeof composeGlobalId;
 
@@ -4960,6 +5231,8 @@ export interface EnqueueNotificationParams {
     organizationId: string;
     // (undocumented)
     projectId: string;
+    // (undocumented)
+    protectedContent?: ProtectedNotificationContent;
     // (undocumented)
     recipients?: readonly NotificationRecipientSnapshot[];
     // (undocumented)
@@ -5103,7 +5376,7 @@ export interface EventAwaitDeliveryInput {
     // (undocumented)
     eventIds: string[];
     // (undocumented)
-    organizationId: string;
+    scope: EventScope;
     // (undocumented)
     timeoutMs: number;
 }
@@ -5130,6 +5403,12 @@ export type EventBatchHandlerResponse<T = void> = {
         retryable: boolean;
     };
     failedEventIds?: string[];
+    outcomes?: Array<{
+        eventId: string;
+        success: true;
+    } | (EventFailure & {
+        success: false;
+    })>;
 };
 
 // @public
@@ -5144,9 +5423,29 @@ export interface EventContext {
     // (undocumented)
     correlationId: string;
     // (undocumented)
-    organizationId: string;
+    instanceId?: string;
+    // (undocumented)
+    organizationId?: string;
     // (undocumented)
     userId?: string;
+}
+
+// @public
+export interface EventDeliveryHealth {
+    // (undocumented)
+    readonly auditFailed: number;
+    // (undocumented)
+    readonly auditOldestPendingSeconds: number;
+    // (undocumented)
+    readonly oldestUnfinishedSeconds: number;
+    // (undocumented)
+    readonly outcomeUnknownDeadLetters: number;
+    // (undocumented)
+    readonly scopesWithFullWindow: number;
+    // (undocumented)
+    readonly staleClaimed: number;
+    // (undocumented)
+    readonly staleDispatching: number;
 }
 
 // @public (undocumented)
@@ -5155,7 +5454,7 @@ export type EventDeliveryStatus = "pending" | "claimed" | "dispatching" | "dispa
 // @public
 export interface EventDispatchInput {
     // (undocumented)
-    organizationId: string;
+    scope: EventScope;
 }
 
 // @public (undocumented)
@@ -5180,6 +5479,7 @@ export interface EventEmitParams<TType extends string = string, TPayload = unkno
         type: "user" | "service" | "system";
         id?: string;
     };
+    audit?: AggregateMutationAudit;
     // (undocumented)
     context: Omit<EventContext, "correlationId"> & {
         correlationId?: string;
@@ -5208,6 +5508,18 @@ export interface EventEmitResult {
     // (undocumented)
     publishedAt: string;
     status: "pending";
+}
+
+// @public (undocumented)
+export interface EventFailure {
+    // (undocumented)
+    code: string;
+    // (undocumented)
+    eventId: string;
+    // (undocumented)
+    message: string;
+    // (undocumented)
+    retryable: boolean;
 }
 
 // @public
@@ -5282,11 +5594,25 @@ export type EventOf<T extends EventType> = PublicEventMap[T];
 // @public (undocumented)
 export type EventPayloadOf<T extends EventType> = EventOf<T>["payload"];
 
+// @public (undocumented)
+export interface EventScope {
+    // (undocumented)
+    scopeId: string;
+    // (undocumented)
+    scopeType: "organization" | "instance";
+}
+
+// @public (undocumented)
+export function eventScope(context: {
+    organizationId?: string;
+    instanceId?: string;
+}): EventScope;
+
 // @public
 export type EventType = keyof PublicEventMap;
 
 // @public
-export function eventWorkflowContext(organizationId: string, parent?: WorkflowExecutionContext): WorkflowExecutionContext;
+export function eventWorkflowContext(organizationId: string | EventScope, parent?: WorkflowExecutionContext): NonNullable<BrokerWorkflowStartOptions["workflowContext"]>;
 
 // @public (undocumented)
 export interface ExecuteCapabilityParams {
@@ -5426,11 +5752,13 @@ export class Executor<TContext = unknown> {
     load<T extends BaseType<unknown, unknown, TContext>>(instance: T, query?: QueryArgs): Promise<InstanceResult<T>>;
     loadMany<T extends BaseType<unknown, unknown, TContext>>(instances: T[], query?: QueryArgs): Promise<InstanceResult<T>[]>;
     resolve(value: unknown, query?: QueryArgs): Promise<unknown>;
+    resolveRoot(owner: object, field: string, args: unknown, ctx: TContext, selection?: QueryArgs): Promise<unknown>;
 }
 
 // @public
 export interface ExecutorOptions<TContext = unknown> {
     ctx?: TContext;
+    graphqlFieldErrors?: boolean;
     middleware?: MiddlewareStack<TContext>;
     onError?: "throw" | "null" | "partial";
 }
@@ -5475,14 +5803,14 @@ export type FieldsDef = {
 };
 
 // @public (undocumented)
-export interface FileCreatedEvent extends DomainEvent<"fileCreated", AuditedPayload & {
+export interface FileCreatedEvent extends DomainEvent<"fileCreated", {
     fileId: string;
     projectId: string;
 }> {
 }
 
 // @public
-export interface FileDeletedEvent extends DomainEvent<"fileDeleted", AuditedPayload & {
+export interface FileDeletedEvent extends DomainEvent<"fileDeleted", {
     fileId: string;
     projectId: string;
 }> {
@@ -5522,6 +5850,7 @@ export interface FileLinkManyResult {
 
 // @public (undocumented)
 export interface FileLinkParams {
+    attachmentId?: string;
     // (undocumented)
     entityRef: EntityRef;
     // (undocumented)
@@ -5572,6 +5901,7 @@ export interface FileUnlinkManyResult {
 
 // @public (undocumented)
 export interface FileUnlinkParams {
+    attachmentId?: string;
     // (undocumented)
     entityRef: EntityRef;
     // (undocumented)
@@ -5593,7 +5923,7 @@ export interface FileUnlinkResult {
 }
 
 // @public (undocumented)
-export interface FileUpdatedEvent extends DomainEvent<"fileUpdated", AuditedPayload & {
+export interface FileUpdatedEvent extends DomainEvent<"fileUpdated", {
     fileId: string;
     projectId: string;
     changedOperationTypes: readonly string[];
@@ -5702,6 +6032,14 @@ export interface FunctionName {
 }
 
 // @public (undocumented)
+export type GateDeclaration = Extract<LimitDeclaration, {
+    kind: "GATE";
+}>;
+
+// @public (undocumented)
+export type GateTerm = z.infer<typeof gate>;
+
+// @public (undocumented)
 export type GatewayConfig = z.infer<typeof GatewayConfigSchema>;
 
 // @public (undocumented)
@@ -5761,6 +6099,34 @@ export function gatewayRuntimeConfig(env: NodeJS.ProcessEnv): {
     };
     host: string;
 };
+
+// @public (undocumented)
+export type GaugeDeclaration = Extract<LimitDeclaration, {
+    kind: "GAUGE";
+}>;
+
+// @public (undocumented)
+export function gauges(): {
+    kind: "GAUGE";
+    countedAs: string;
+    modes: readonly ("HARD" | "UNLIMITED")[];
+    unit: "count" | "bytes";
+    min: number;
+    max: number;
+    key: string;
+    scope: "instance" | "organization" | "project";
+    checkedAt: string;
+    capabilityStatus: "AVAILABLE" | "UNAVAILABLE";
+    default?: {
+        kind: "GAUGE";
+        unit: "count" | "bytes";
+        mode: "HARD" | "UNLIMITED";
+        value: number | null;
+    } | undefined;
+}[];
+
+// @public (undocumented)
+export type GaugeTerm = z.infer<typeof gauge>;
 
 // @public
 export function generateBaseFilterTypes(): string;
@@ -5866,14 +6232,6 @@ export function getCommandContinuation<TResult, TChanges>(application: CommandAp
 export function getConfig(): Config;
 
 // @public (undocumented)
-export interface GetCurrentProjectResult {
-    // (undocumented)
-    project: ContextProject | null;
-    // (undocumented)
-    userErrors: UserError__context[];
-}
-
-// @public (undocumented)
 export interface GetCurrentUserParams {
     // (undocumented)
     accessToken: string;
@@ -5922,6 +6280,8 @@ export interface GetNotificationDefinitionParams {
     // (undocumented)
     key: NotificationDefinitionKey;
     // (undocumented)
+    organizationId: string;
+    // (undocumented)
     projectId: string;
 }
 
@@ -5929,6 +6289,8 @@ export interface GetNotificationDefinitionParams {
 export interface GetNotificationDeliveryParams {
     // (undocumented)
     deliveryId: string;
+    // (undocumented)
+    organizationId: string;
     // (undocumented)
     projectId: string;
 }
@@ -5942,22 +6304,13 @@ export interface GetNotificationTemplateParams {
     // (undocumented)
     locale: string;
     // (undocumented)
+    organizationId: string;
+    // (undocumented)
     projectId: string;
 }
 
 // @public
 export function getPolicyDeclarations(target: object, propertyKey: string | symbol): readonly (WorkflowPolicyDeclaration | null)[];
-
-// @public (undocumented)
-export interface GetProjectProfileParams {
-    // (undocumented)
-    projectId: string;
-}
-
-// @public (undocumented)
-export interface GetProjectProfileResult {
-    profile: ProjectProfile | null;
-}
 
 // @public (undocumented)
 export function getProviderExtensionsToken(dependency: string): symbol;
@@ -6115,12 +6468,6 @@ export enum GlobalIdEntity {
     // (undocumented)
     CdnRoutingRule = "CdnRoutingRule",
     // (undocumented)
-    DbosApplication = "DbosApplication",
-    // (undocumented)
-    DbosExecutor = "DbosExecutor",
-    // (undocumented)
-    DbosWorkflow = "DbosWorkflow",
-    // (undocumented)
     File = "File",
     // (undocumented)
     FileUploadFromUrlJob = "FileUploadFromUrlJob",
@@ -6132,8 +6479,6 @@ export enum GlobalIdEntity {
     Organization = "Organization",
     // (undocumented)
     Project = "Project",
-    // (undocumented)
-    ProjectLocale = "ProjectLocale",
     // (undocumented)
     Role = "Role",
     // (undocumented)
@@ -6223,6 +6568,9 @@ export interface HandlerInvocationResult {
 }
 
 // @public
+export function hasAdminContextDependencies(result: ResolvedAdminAccessContext, versions: readonly [string, string][]): boolean;
+
+// @public
 export function hashContent(payload: unknown): string;
 
 // @public
@@ -6282,21 +6630,13 @@ export type HostResolver = (hostname: string) => Promise<readonly ResolvedAddres
 export const HTTP_DURATION_BUCKETS: readonly number[];
 
 // @public (undocumented)
-export type HttpCallbackSubscriptionPluginOptions = ApolloServerPluginSubscriptionCallbackOptions;
-
-// @public (undocumented)
 export namespace IAM {
     export {
         Permission,
-        RoleConfig,
-        CreateRolesParams,
-        CreateRolesResult,
-        AssignRoleParams,
-        AssignRoleResult,
-        ProvisionProjectAccessParams,
-        ProvisionProjectAccessResult,
-        RemoveProjectAccessParams,
-        RemoveProjectAccessResult,
+        ProjectIdentity,
+        GetProjectByNameParams,
+        GetProjectByIdParams,
+        ProjectLookupResult,
         AllocateApplicationIdParams,
         AllocateApplicationIdResult,
         ServiceLinkedOwnerInput,
@@ -6337,7 +6677,19 @@ export namespace IAM {
         BatchAuthorizeParams,
         BatchAuthorizeResult,
         GetCurrentUserParams,
-        GetCurrentUserResult
+        GetCurrentUserResult,
+        ClearHoldParams,
+        SetHoldParams,
+        HoldResult,
+        ListOrganizationStatesParams,
+        OrganizationState,
+        ListOrganizationStatesResult,
+        GetOrganizationOwnerContactParams,
+        GetOrganizationOwnerContactResult,
+        RecoveryRequest,
+        RecoveryAuthorization,
+        OutstandingBalance,
+        PaymentSession
     }
 }
 
@@ -6356,7 +6708,7 @@ export namespace IAMEvents {
 }
 
 // @public (undocumented)
-export const iamTags: Record<"user" | "session" | "org", (id: string) => string>;
+export const iamTags: Record<"project" | "user" | "realm" | "client" | "grant" | "consent" | "session" | "org" | "projectName" | "organizationProjects" | "instance", (id: string) => string>;
 
 // @public
 export type IdempotencyContext = ClientIdempotencyContext | WorkflowIdempotencyContext | ContentIdempotencyContext | TimeWindowIdempotencyContext;
@@ -6771,6 +7123,179 @@ export interface LifecycleHook {
 }
 
 // @public (undocumented)
+export function limitCatalog(): readonly ({
+    kind: "GAUGE";
+    countedAs: string;
+    modes: readonly ("HARD" | "UNLIMITED")[];
+    unit: "count" | "bytes";
+    min: number;
+    max: number;
+    key: string;
+    scope: "instance" | "organization" | "project";
+    checkedAt: string;
+    capabilityStatus: "AVAILABLE" | "UNAVAILABLE";
+    default?: {
+        kind: "GAUGE";
+        unit: "count" | "bytes";
+        mode: "HARD" | "UNLIMITED";
+        value: number | null;
+    } | undefined;
+} | {
+    kind: "MAX";
+    modes: readonly ["HARD"];
+    unit: "count" | "bytes";
+    min: number;
+    max: number;
+    key: string;
+    scope: "instance" | "organization" | "project";
+    checkedAt: string;
+    capabilityStatus: "AVAILABLE" | "UNAVAILABLE";
+    default?: {
+        kind: "MAX";
+        unit: "count" | "bytes";
+        mode: "HARD";
+        value: number;
+    } | undefined;
+    defaultCeiling?: number | undefined;
+} | {
+    kind: "GATE";
+    key: string;
+    scope: "instance" | "organization" | "project";
+    checkedAt: string;
+    capabilityStatus: "AVAILABLE" | "UNAVAILABLE";
+    default?: {
+        kind: "GATE";
+        value: boolean;
+    } | undefined;
+})[];
+
+// @public (undocumented)
+export type LimitDeclaration = z.infer<typeof declarations>;
+
+// @public (undocumented)
+export const limitSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
+    kind: z.ZodLiteral<"GAUGE">;
+    countedAs: z.ZodString;
+    modes: z.ZodReadonly<z.ZodArray<z.ZodEnum<{
+        HARD: "HARD";
+        UNLIMITED: "UNLIMITED";
+    }>>>;
+    default: z.ZodOptional<z.ZodObject<{
+        kind: z.ZodLiteral<"GAUGE">;
+        unit: z.ZodEnum<{
+            count: "count";
+            bytes: "bytes";
+        }>;
+        mode: z.ZodEnum<{
+            HARD: "HARD";
+            UNLIMITED: "UNLIMITED";
+        }>;
+        value: z.ZodNullable<z.ZodNumber>;
+    }, z.core.$strict>>;
+    unit: z.ZodEnum<{
+        count: "count";
+        bytes: "bytes";
+    }>;
+    min: z.ZodNumber;
+    max: z.ZodNumber;
+    key: z.ZodString;
+    scope: z.ZodEnum<{
+        instance: "instance";
+        organization: "organization";
+        project: "project";
+    }>;
+    checkedAt: z.ZodString;
+    capabilityStatus: z.ZodEnum<{
+        AVAILABLE: "AVAILABLE";
+        UNAVAILABLE: "UNAVAILABLE";
+    }>;
+}, z.core.$strict>, z.ZodObject<{
+    kind: z.ZodLiteral<"MAX">;
+    modes: z.ZodReadonly<z.ZodTuple<[z.ZodLiteral<"HARD">], null>>;
+    default: z.ZodOptional<z.ZodObject<{
+        kind: z.ZodLiteral<"MAX">;
+        unit: z.ZodEnum<{
+            count: "count";
+            bytes: "bytes";
+        }>;
+        mode: z.ZodLiteral<"HARD">;
+        value: z.ZodNumber;
+    }, z.core.$strict>>;
+    defaultCeiling: z.ZodOptional<z.ZodNumber>;
+    unit: z.ZodEnum<{
+        count: "count";
+        bytes: "bytes";
+    }>;
+    min: z.ZodNumber;
+    max: z.ZodNumber;
+    key: z.ZodString;
+    scope: z.ZodEnum<{
+        instance: "instance";
+        organization: "organization";
+        project: "project";
+    }>;
+    checkedAt: z.ZodString;
+    capabilityStatus: z.ZodEnum<{
+        AVAILABLE: "AVAILABLE";
+        UNAVAILABLE: "UNAVAILABLE";
+    }>;
+}, z.core.$strict>, z.ZodObject<{
+    kind: z.ZodLiteral<"GATE">;
+    default: z.ZodOptional<z.ZodObject<{
+        kind: z.ZodLiteral<"GATE">;
+        value: z.ZodBoolean;
+    }, z.core.$strict>>;
+    key: z.ZodString;
+    scope: z.ZodEnum<{
+        instance: "instance";
+        organization: "organization";
+        project: "project";
+    }>;
+    checkedAt: z.ZodString;
+    capabilityStatus: z.ZodEnum<{
+        AVAILABLE: "AVAILABLE";
+        UNAVAILABLE: "UNAVAILABLE";
+    }>;
+}, z.core.$strict>], "kind">;
+
+// @public (undocumented)
+export class LimitsService {
+    constructor(service: string, declarations?: readonly LimitDeclaration[]);
+    // (undocumented)
+    admission(snapshot: Snapshot | undefined, key: string, current: number, delta?: number, projectId?: string): "POLICY_UNAVAILABLE" | "LIMIT_EXCEEDED" | null;
+    // (undocumented)
+    readonly declarations: readonly LimitDeclaration[];
+    // (undocumented)
+    evaluate(snapshot: Snapshot | undefined, key: string, projectId?: string, now?: number): {
+        kind: "GAUGE";
+        unit: "count" | "bytes";
+        mode: "HARD" | "UNLIMITED";
+        value: number | null;
+    } | {
+        kind: "MAX";
+        unit: "count" | "bytes";
+        mode: "HARD";
+        value: number;
+    } | {
+        kind: "GATE";
+        value: boolean;
+    } | null;
+    // (undocumented)
+    gate(snapshot: Snapshot | undefined, key: string, projectId?: string): "POLICY_UNAVAILABLE" | "FEATURE_DISABLED" | null;
+    // (undocumented)
+    install(previous: Snapshot | undefined, next: Snapshot, scope: Snapshot["scope"], target: string): Snapshot;
+    // (undocumented)
+    maximum(snapshot: Snapshot | undefined, key: string, size: number, projectId?: string): "POLICY_UNAVAILABLE" | "LIMIT_EXCEEDED" | null;
+    // (undocumented)
+    readonly service: string;
+    // (undocumented)
+    unavailable(snapshot: Snapshot, now?: number): string[];
+}
+
+// @public (undocumented)
+export type LimitTerm = z.infer<typeof termSchema>;
+
+// @public (undocumented)
 export interface LinkedOwnerRef extends ProtectedResourceRef {
     // (undocumented)
     linkedOwnerId: string;
@@ -6819,6 +7344,8 @@ export interface ListItem {
 export interface ListNotificationDeliveryAttemptsParams {
     // (undocumented)
     deliveryId: string;
+    // (undocumented)
+    organizationId: string;
     // (undocumented)
     projectId: string;
 }
@@ -7039,7 +7566,8 @@ export function makeEmitIdentity(params: {
 
 // @public (undocumented)
 export function makeEventId(params: {
-    organizationId: string;
+    organizationId?: string;
+    instanceId?: string;
     emitIdentity: string;
 }): string;
 
@@ -7066,8 +7594,16 @@ export function mapJsonSection<T, R>(section: JsonSection<T>, map: (value: T) =>
 // @public
 export function maskSecrets(text: string): string;
 
+// @public (undocumented)
+export function matchesContextSelection(args: AdminContextCacheArgs, value: ResolvedAdminAccessContext): boolean;
+
 // @public
 export const MAX_CACHE_DEPS = 256;
+
+// @public (undocumented)
+export type MaxDeclaration = Extract<LimitDeclaration, {
+    kind: "MAX";
+}>;
 
 // @public
 export class MaxLimitExceededError extends Error {
@@ -7075,7 +7611,13 @@ export class MaxLimitExceededError extends Error {
 }
 
 // @public (undocumented)
+export type MaxTerm = z.infer<typeof maximum>;
+
+// @public (undocumented)
 export function maxVersion(a: string, b: string | undefined): string;
+
+// @public (undocumented)
+export function measureAuthorization<T>(phase: AuthorizationPhase, work: () => Promise<T>): Promise<T>;
 
 // @public (undocumented)
 export namespace Media {
@@ -7117,7 +7659,9 @@ export namespace Media {
         UploadGeneratedFileParams,
         UploadGeneratedFileResult,
         DeleteOwnedFilesParams,
-        DeleteOwnedFilesResult
+        DeleteOwnedFilesResult,
+        LogoAttachmentParams,
+        LogoAttachmentResult
     }
 }
 
@@ -7272,11 +7816,33 @@ export function normalizeBrokerTransportContext(value: unknown): BrokerTransport
 // @public (undocumented)
 export function normalizeError(value: unknown): Record<string, unknown>;
 
+// @public
+export function normalizeReadDomain(domain: string): ValidatedAuthorizeInput["domain"] | null;
+
+// @public
+export function normalizeWorkflowExecutionContext(value: WorkflowExecutionContext, instanceId: string): WorkflowExecutionContext;
+
 // @public (undocumented)
 export type NotificationAudience = "USER" | "STAFF";
 
 // @public (undocumented)
 export type NotificationChannel = "EMAIL" | "SMS";
+
+// @public (undocumented)
+export interface NotificationContentBinding extends ProtectedNotificationContent {
+    // (undocumented)
+    channel: NotificationChannel;
+    // (undocumented)
+    deliveryId: string;
+    // (undocumented)
+    notificationKey: string;
+    // (undocumented)
+    organizationId: string;
+    // (undocumented)
+    projectId: string;
+    // (undocumented)
+    recipient: string;
+}
 
 // @public
 export interface NotificationDefinitionDeclaration<TEvent extends string = EventType> {
@@ -7338,6 +7904,7 @@ export interface NotificationDeliveryInputBase {
     idempotencyKey: string;
     // (undocumented)
     metadata: {
+        protectedContent?: ProtectedNotificationContent;
         eventId?: string;
         templateRevision?: number;
         locale?: string;
@@ -7411,7 +7978,10 @@ export namespace Notifications {
         GetNotificationDefinitionParams,
         GetNotificationTemplateParams,
         GetNotificationDeliveryParams,
-        ListNotificationDeliveryAttemptsParams
+        ListNotificationDeliveryAttemptsParams,
+        ProtectedNotificationContent,
+        NotificationContentBinding,
+        SealNotificationContent
     }
 }
 
@@ -7564,12 +8134,31 @@ export interface ObservabilityServerOptions {
     port: number;
 }
 
+// @public (undocumented)
+export interface Observation {
+    // (undocumented)
+    key: string;
+    // (undocumented)
+    observedAt: string;
+    // (undocumented)
+    reserved: number;
+    // (undocumented)
+    revision: number;
+    // (undocumented)
+    target: string;
+    // (undocumented)
+    value: number;
+}
+
 // @public
 export function observeAsyncClient<T extends object>(client: T, descriptor: {
     service: string;
     dependency: string;
     operations: readonly (keyof T & string)[];
 }): T;
+
+// @public (undocumented)
+export function observeAuthorization(event: AuthorizationObservation): void;
 
 // @public
 export function observePoolErrors(pool: Pool, onError: (error: Error) => void): void;
@@ -7614,7 +8203,46 @@ export interface OperationResult<T = unknown> {
 }
 
 // @public (undocumented)
+export namespace Operations {
+    export {
+        Override,
+        ApplyEntitlementsParams,
+        ApplyEntitlementsResult,
+        GetEntitlementStateParams,
+        GetEntitlementStateResult
+    }
+}
+
+// @public (undocumented)
 export function operationService(operation: string): string;
+
+// @public (undocumented)
+export const OPERATOR_CONTEXT_HEADER = "x-zaytra-operator-context";
+
+// @public (undocumented)
+export type OperatorContext = Extract<WorkflowAuthorizationContext, {
+    kind: "operator";
+}> & {
+    readonly aud: "urn:zaytra:ops";
+    readonly instanceId: string;
+    readonly service: string;
+    readonly role: string;
+    readonly capabilities: readonly string[];
+    readonly requestHash: string;
+    readonly freshSignIn?: boolean;
+    readonly expiresAt: number;
+};
+
+// @public (undocumented)
+export interface OperatorContribution {
+    // (undocumented)
+    readonly capabilities: readonly string[];
+    // (undocumented)
+    readonly roleGrants: Readonly<Record<string, readonly string[]>>;
+}
+
+// @public (undocumented)
+export function opsRequestHash(body: unknown): string;
 
 // @public
 export type OrderByItem<F extends string = string> = {
@@ -7624,8 +8252,8 @@ export type OrderByItem<F extends string = string> = {
 };
 
 // @public (undocumented)
-export interface OrganizationUpdatedEvent extends DomainEvent<"organizationUpdated", AuditedPayload & {
-    projectId: string;
+export interface OrganizationUpdatedEvent extends DomainEvent<"organizationUpdated", {
+    affectedUserIds: readonly string[];
     organizationId: string;
 }> {
 }
@@ -7658,6 +8286,9 @@ export type PageInfo = {
     startCursor: string | null;
     endCursor: string | null;
 };
+
+// @public (undocumented)
+export function parseAdminGrant(value: unknown): AdminGrant;
 
 // @public (undocumented)
 export function parseCacheEnvelope<T>(value: unknown): CacheEnvelope<T>;
@@ -7714,6 +8345,26 @@ export function Policy<TParams>(options: AuthorizeOptions<TParams>): PolicyDecor
 
 // @public (undocumented)
 export function Policy<TParams, TSelf extends object>(options: AuthorizeOptions<TParams, TSelf>): PolicyDecorator;
+
+// @public (undocumented)
+export function policyAt(snapshot: Snapshot, now?: number): Snapshot;
+
+// @public
+export class PolicyStore {
+    constructor(tx: Pick<NodePgDatabase, "execute">, limits: LimitsService, schema?: string);
+    // (undocumented)
+    install(next: Snapshot, scope: Snapshot["scope"], target: string): Promise<Snapshot>;
+    // (undocumented)
+    lock(scope: Snapshot["scope"], target: string): Promise<Snapshot | undefined>;
+}
+
+// @public (undocumented)
+export interface PolicyValues {
+    // (undocumented)
+    limits: Terms;
+    // (undocumented)
+    projects?: Record<string, Terms>;
+}
 
 // @public
 export interface PollingOptions {
@@ -7809,6 +8460,8 @@ export interface PreviewNotificationParams {
     // (undocumented)
     locale?: string;
     // (undocumented)
+    organizationId: string;
+    // (undocumented)
     plainTextTemplate?: string;
     // (undocumented)
     projectId: string;
@@ -7837,30 +8490,16 @@ export interface PreviewNotificationResult {
 }
 
 // @public (undocumented)
-export namespace Project {
-    export {
-        ProjectProfileActions,
-        GetProjectProfileParams,
-        ProjectProfile,
-        ProjectProfileAddress,
-        ProjectProfileBrand,
-        GetProjectProfileResult
-    }
-}
-
-// @public (undocumented)
-export interface ProjectCreatedEvent extends DomainEvent<"projectCreated", AuditedPayload & {
+export interface ProjectCreatedEvent extends DomainEvent<"projectCreated", {
     projectId: string;
     organizationId: string;
     name: string;
     displayName: string;
-    defaultLocale: string;
-    locales: readonly string[];
 }> {
 }
 
 // @public (undocumented)
-export interface ProjectDeletedEvent extends DomainEvent<"projectDeleted", AuditedPayload & {
+export interface ProjectDeletedEvent extends DomainEvent<"projectDeleted", {
     projectId: string;
     organizationId: string;
 }> {
@@ -7872,8 +8511,6 @@ export type ProjectDomain = `project:${string}`;
 // @public (undocumented)
 export namespace ProjectEvents {
     export interface ProjectCreated {
-        // (undocumented)
-        defaultLocale: string;
         // (undocumented)
         displayName: string;
         // (undocumented)
@@ -7910,86 +8547,29 @@ export const projectionUpdatesQueue: Readonly<{
 }>;
 
 // @public
-export interface ProjectLocalesUpdatedEvent extends DomainEvent<"projectLocalesUpdated", {
-    projectId: string;
-    locales: ReadonlyArray<{
-        code: string;
-        isActive: boolean;
-    }>;
-    defaultLocale: string;
-}> {
-}
-
-// @public
-export interface ProjectProfile {
-    // (undocumented)
-    address: ProjectProfileAddress | null;
-    // (undocumented)
-    brand: ProjectProfileBrand;
-    // (undocumented)
-    defaultLocale: string;
-    // (undocumented)
-    displayName: string;
-    // (undocumented)
-    email: string | null;
-    // (undocumented)
-    id: string;
-    locales: readonly string[];
-    // (undocumented)
-    organizationId: string;
-    phoneNumbers: readonly string[];
-    timezone: string;
-}
-
-// @public
-export const ProjectProfileActions: {
-    readonly getProjectProfile: "project.getProjectProfile";
-};
-
-// @public (undocumented)
-export interface ProjectProfileAddress {
-    // (undocumented)
-    addressLine1: string | null;
-    // (undocumented)
-    addressLine2: string | null;
-    // (undocumented)
-    administrativeArea: string | null;
-    // (undocumented)
-    city: string | null;
-    // (undocumented)
-    companyName: string | null;
-    countryCode: string;
-    // (undocumented)
-    postalCode: string | null;
-}
-
-// @public (undocumented)
-export interface ProjectProfileBrand {
-    primaryColor: string;
-    secondaryColor: string;
-    // (undocumented)
-    shortDescription: string | null;
-    // (undocumented)
-    slogan: string | null;
-    socialLinks: ReadonlyArray<{
-        platform: string;
-        url: string;
-    }>;
-}
-
-// @public
 export const ProjectResources: Array<keyof typeof Resources.project>;
 
 // @public (undocumented)
 export type ProjectRoleName = "viewer" | "manager" | "admin";
 
 // @public (undocumented)
-export const projectTags: Record<"project" | "projectName", (id: string) => string>;
-
-// @public (undocumented)
-export interface ProjectUpdatedEvent extends DomainEvent<"projectUpdated", AuditedPayload & {
+export interface ProjectUpdatedEvent extends DomainEvent<"projectUpdated", {
     projectId: string;
 }> {
+}
+
+// @public
+export interface ProtectedNotificationContent {
+    // (undocumented)
+    applicationId: string;
+    // (undocumented)
+    expiresAt: string;
+    // (undocumented)
+    purpose: "verify" | "change" | "recovery" | "email_otp" | "phone_otp";
+    // (undocumented)
+    realmId: string;
+    // (undocumented)
+    reference: string;
 }
 
 // @public
@@ -8059,14 +8639,85 @@ export interface ProvisionProjectAssetGroupParams {
     // (undocumented)
     projectId: string;
     // (undocumented)
+    provisionId?: string;
+    // (undocumented)
     userId: string;
 }
 
 // @public (undocumented)
 export type ProvisionProjectAssetGroupResult = CreateAssetGroupResult;
 
+// @public (undocumented)
+export function publicationIdentity(input: {
+    parentWorkflowId: string;
+    eventType: string;
+    emitKey: string;
+    organizationId?: string;
+    instanceId?: string;
+}): {
+    emitIdentity: string;
+    eventId: string;
+};
+
 // @public
 export interface PublicEventMap {
+    // (undocumented)
+    "operations.entitlementsApplied": DomainEvent<"operations.entitlementsApplied", {
+        organizationId: string;
+        commandKey: string;
+        profileCode: string;
+        profileVersion: string;
+        externalRef: string | null;
+        effectiveAt: string;
+    }>;
+    // (undocumented)
+    "organization.activated": DomainEvent<"organization.activated", {
+        organizationId: string;
+        handle: string;
+        ownerUserId: string;
+        activatedAt: string;
+        initialProfileCode: string;
+    }>;
+    // (undocumented)
+    "organization.deletionRequested": DomainEvent<"organization.deletionRequested", {
+        organizationId: string;
+        requestId: string;
+        ownerUserId: string;
+        cutoffAt: string;
+        purgeDeadlineAt: string;
+        lifecycleGeneration: number;
+    }>;
+    // (undocumented)
+    "organization.holdChanged": DomainEvent<"organization.holdChanged", {
+        organizationId: string;
+        source: "OPERATOR" | "BILLING";
+        active: boolean;
+        effectiveSuspended: boolean;
+        reason: string;
+        generation: number;
+        changedAt: string;
+    }>;
+    // (undocumented)
+    "organization.ownerChanged": DomainEvent<"organization.ownerChanged", {
+        organizationId: string;
+        previousOwnerUserId: string;
+        newOwnerUserId: string;
+        changedAt: string;
+    }>;
+    // (undocumented)
+    "organization.purged": DomainEvent<"organization.purged", {
+        organizationId: string;
+        requestId: string;
+        purgedAt: string;
+        lifecycleGeneration: number;
+    }>;
+    // (undocumented)
+    "organization.restored": DomainEvent<"organization.restored", {
+        organizationId: string;
+        requestId: string;
+        restoredAt: string;
+        lifecycleGeneration: number;
+    }>;
     // (undocumented)
     appInstallationCreated: AppInstallationCreatedEvent;
     // (undocumented)
@@ -8095,8 +8746,6 @@ export interface PublicEventMap {
     projectCreated: ProjectCreatedEvent;
     // (undocumented)
     projectDeleted: ProjectDeletedEvent;
-    // (undocumented)
-    projectLocalesUpdated: ProjectLocalesUpdatedEvent;
     // (undocumented)
     projectUpdated: ProjectUpdatedEvent;
 }
@@ -8331,11 +8980,6 @@ export const RBAC: {
                 readonly displayName: "Data";
                 readonly description: "Project data management";
             };
-            readonly "project.audit": {
-                readonly actions: readonly ["read", "write", "admin"];
-                readonly displayName: "Audit";
-                readonly description: "Project audit trail";
-            };
             readonly "project.apps": {
                 readonly actions: readonly ["read", "write", "admin"];
                 readonly displayName: "Apps";
@@ -8407,9 +9051,6 @@ export const RBAC: {
             }, {
                 readonly resource: "project.data";
                 readonly action: "write";
-            }, {
-                readonly resource: "project.audit";
-                readonly action: "read";
             }];
             readonly admin: [{
                 readonly resource: "project.profile";
@@ -8425,9 +9066,6 @@ export const RBAC: {
                 readonly action: "admin";
             }, {
                 readonly resource: "project.data";
-                readonly action: "admin";
-            }, {
-                readonly resource: "project.audit";
                 readonly action: "admin";
             }, {
                 readonly resource: "project.apps";
@@ -8464,7 +9102,27 @@ export const RBAC: {
 };
 
 // @public (undocumented)
+export interface RbacCatalog {
+    // (undocumented)
+    findResource(resource: string): RbacResourceDefinition | undefined;
+    readonly fingerprint: string;
+    // (undocumented)
+    grants(kind: RoleKind, name: string): readonly RbacGrant[] | undefined;
+    // (undocumented)
+    operatorCapabilities(role: string): readonly string[] | undefined;
+    // (undocumented)
+    resources(domain: RbacDomainKind): readonly ResourceEntry[];
+    // (undocumented)
+    roleNames(kind: RoleKind): readonly string[];
+}
+
+// @public (undocumented)
 export interface RbacContribution {
+    // (undocumented)
+    readonly operator?: {
+        readonly capabilities: readonly string[];
+        readonly roleGrants: Readonly<Record<string, readonly string[]>>;
+    };
     readonly resources?: Readonly<Record<string, RbacResourceDeclaration>>;
     readonly roleGrants?: Readonly<Partial<Record<"organization" | "project", Readonly<Record<string, readonly {
         resource: string;
@@ -8474,6 +9132,8 @@ export interface RbacContribution {
 
 // @public
 export interface RbacContributionInput {
+    // (undocumented)
+    readonly operator?: OperatorContribution;
     // (undocumented)
     readonly resources?: Readonly<Record<string, {
         readonly displayName: string;
@@ -8558,6 +9218,9 @@ export function registerAppReadiness(host: AppHostContext, manifest: AppManifest
 // @public
 export function registerAppWorkflows(broker: AppBroker, manifest: Pick<AppManifest, "workflows">, workflows: Readonly<Record<string, AppWorkflow>>): void;
 
+// @public (undocumented)
+export function registerAuditContract(eventType: string, contract: AuditContract): void;
+
 // @public
 export function registerAuditedEventTypes(eventTypes: Iterable<string>): void;
 
@@ -8569,6 +9232,12 @@ export function registerEventHandlerMethods(instance: object, broker: ServiceBro
 
 // @public
 export function registerGlobalIdTypes(types: Readonly<Record<string, number>>): void;
+
+// @public (undocumented)
+export function registerLimits(entries: readonly {
+    service: string;
+    value: readonly LimitDeclaration[];
+}[]): void;
 
 // @public
 export function registerRbacContribution(service: string, input: RbacContributionInput): void;
@@ -8648,6 +9317,8 @@ export interface RemoveProjectAssetGroupParams {
     // (undocumented)
     projectId: string;
     // (undocumented)
+    provisionId?: string;
+    // (undocumented)
     userId: string;
 }
 
@@ -8661,6 +9332,9 @@ export function renderGraphQLFilters(definitions: readonly GraphQLFilterDefiniti
 export function renderRichText(input: unknown): RichTextResult;
 
 // @public (undocumented)
+export function reportSecuritySignal(signal: SecuritySignal): void;
+
+// @public (undocumented)
 export const REQUEST_TIMESTAMP_HEADER = "x-zaytra-request-timestamp";
 
 // @public
@@ -8671,6 +9345,12 @@ export function requireAppSqlPool(host: Pick<AppHostContext, "databaseClient">):
 
 // @public (undocumented)
 export function requireAppTransactionDataSource(host: Pick<AppHostContext, "transactionDataSource">): DrizzleDataSource__runtime<AppTransactionDatabase>;
+
+// @public
+export function requireOperatorContext(token: unknown, service: string, body: unknown, verify: (input: {
+    token: string;
+    requestHash: string;
+}) => Promise<OperatorContext | null>): Promise<Readonly<OperatorContext>>;
 
 // @public (undocumented)
 export function resolveCacheOptions(input?: CacheOptionsInput): CacheOptions;
@@ -8689,9 +9369,9 @@ export interface ResolvedAddress {
 // @public (undocumented)
 export interface ResolvedAdminAccessContext {
     // (undocumented)
-    readonly isOrganizationOwner: boolean;
+    readonly grant: AdminGrant;
     // (undocumented)
-    readonly isSiteAdmin: boolean;
+    readonly isOrganizationOwner: boolean;
     // (undocumented)
     readonly organizationId: string | null;
     // (undocumented)
@@ -8722,6 +9402,12 @@ export interface ResolvedServiceRuntime {
 
 // @public
 export function resolveEventHandlerTypes(metadata: EventHandlerMetadata): string[] | null;
+
+// @public
+export function resolveIamHttpPort(ports?: {
+    iam_http?: number;
+    admin_graphql?: number;
+}): number | undefined;
 
 // @public
 export function resolveOperation(name: string | null | undefined, document: DocumentNode): {
@@ -8784,6 +9470,9 @@ export function resolveSafeTarget(rawUrl: string, policy?: SafeUrlPolicy, resolv
 // @public (undocumented)
 export function resolveServiceRuntime(config: Config, serviceName: string): ResolvedServiceRuntime;
 
+// @public
+export function resolveWorkflowAdmissionSecret(workflows: NonNullable<Config["workflows"]>, environment?: NodeJS.ProcessEnv): string;
+
 // @public (undocumented)
 export function resolveWorkflowApplications(config: Config, declarations: readonly ServiceDeclaration<string>[]): Record<string, string>;
 
@@ -8791,7 +9480,6 @@ export function resolveWorkflowApplications(config: Config, declarations: readon
 export function resolveWorkflowControlConfig(config: Config, environment?: NodeJS.ProcessEnv): {
     url: string;
     conductorKey: string;
-    operatorApiKey: string;
 };
 
 // @public (undocumented)
@@ -8900,11 +9588,6 @@ export const Resources: {
             readonly actions: readonly ["read", "write", "admin"];
             readonly displayName: "Data";
             readonly description: "Project data management";
-        };
-        readonly "project.audit": {
-            readonly actions: readonly ["read", "write", "admin"];
-            readonly displayName: "Audit";
-            readonly description: "Project audit trail";
         };
         readonly "project.apps": {
             readonly actions: readonly ["read", "write", "admin"];
@@ -9038,22 +9721,10 @@ export interface RichTextResult {
 }
 
 // @public (undocumented)
-export interface RoleConfig {
-    // (undocumented)
-    description: string;
-    // (undocumented)
-    displayName: string;
-    // (undocumented)
-    name: string;
-    // (undocumented)
-    permissions: Permission__broker[];
-}
-
-// @public (undocumented)
 export type RoleFilter = "all" | readonly RuntimeRole__config[];
 
-// @public
-export function roleGrants(kind: "organization" | "project"): ReadonlyMap<string, readonly RbacGrant[]>;
+// @public (undocumented)
+export function roleGrants(kind: RoleKind): ReadonlyMap<string, readonly RbacGrant[]>;
 
 // @public (undocumented)
 export type RoleMeta = {
@@ -9126,9 +9797,6 @@ export const Roles: {
         }, {
             readonly resource: "project.data";
             readonly action: "write";
-        }, {
-            readonly resource: "project.audit";
-            readonly action: "read";
         }];
         readonly admin: [{
             readonly resource: "project.profile";
@@ -9144,9 +9812,6 @@ export const Roles: {
             readonly action: "admin";
         }, {
             readonly resource: "project.data";
-            readonly action: "admin";
-        }, {
-            readonly resource: "project.audit";
             readonly action: "admin";
         }, {
             readonly resource: "project.apps";
@@ -9544,6 +10209,15 @@ export interface ScheduleOptions__service {
     readonly reentrant?: boolean;
 }
 
+// @public (undocumented)
+export function scopeContext(scope: EventScope): {
+    instanceId: string;
+    organizationId?: undefined;
+} | {
+    organizationId: string;
+    instanceId?: undefined;
+};
+
 // @public
 export interface ScriptContext {
     // (undocumented)
@@ -9570,11 +10244,36 @@ export interface ScriptResult<TData = any> {
     }>;
 }
 
+// @public
+export interface SealNotificationContent extends NotificationContentBinding {
+    // (undocumented)
+    installationId: string;
+    // (undocumented)
+    publicKey: {
+        kty: "EC";
+        crv: "P-256";
+        x: string;
+        y: string;
+    };
+}
+
 // @public (undocumented)
 export type SecretsConfig = z.infer<typeof SecretsConfigSchema>;
 
 // @public (undocumented)
 export const SecretsConfigSchema: z.ZodRecord<z.ZodString, z.ZodString>;
+
+// @public
+export type SecuritySignal = {
+    kind: "iam_audit_append";
+    phase: string;
+    outcome: "success" | "system_error";
+} | {
+    kind: "iam_unrecorded_revocation";
+} | {
+    kind: "event_delivery_health";
+    health: EventDeliveryHealth;
+};
 
 // @public
 export type SeekTransform = {
@@ -9769,6 +10468,7 @@ export const ServiceConfigSchema: z.ZodObject<{
         dbos_database_url: z.ZodString;
         dbos_pooled_database_url: z.ZodOptional<z.ZodString>;
         app_name: z.ZodString;
+        instance_id: z.ZodString;
         execution_version: z.ZodString;
         admission_secret: z.ZodString;
         drain_timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -9781,6 +10481,8 @@ export const ServiceConfigSchema: z.ZodObject<{
         client_database_pool_size: z.ZodDefault<z.ZodNumber>;
         client_database_polling_concurrency: z.ZodDefault<z.ZodNumber>;
         advisory_lock_pool_size: z.ZodDefault<z.ZodNumber>;
+        history_retention_seconds: z.ZodOptional<z.ZodNumber>;
+        history_retention_batch_size: z.ZodOptional<z.ZodNumber>;
         workflow_control_database_pool_size: z.ZodDefault<z.ZodNumber>;
         queue_polling_interval_ms: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodNumber>>;
     }, z.core.$strip>>;
@@ -9794,8 +10496,18 @@ export type ServiceContext = BaseServiceContext & Record<string, any>;
 export interface ServiceContributions<TEvent extends string = EventType> {
     readonly adminUi?: readonly AdminUiContributionInput[];
     readonly appCapabilities?: readonly AppCapabilityContractDeclaration[];
+    readonly auditContracts?: readonly {
+        eventType: TEvent;
+        privateOnly?: boolean;
+        scope: "PROJECT" | "ORGANIZATION" | "INSTANCE";
+        commands?: readonly string[];
+        targets?: readonly string[];
+        visiblePaths?: readonly string[];
+    }[];
     readonly auditedEvents?: readonly TEvent[];
     readonly globalIdTypes?: Readonly<Record<string, number>>;
+    readonly instanceEvents?: readonly TEvent[];
+    readonly limits?: readonly LimitDeclaration[];
     readonly notificationDefinitions?: readonly NotificationDefinitionDeclaration<TEvent>[];
     readonly rbac?: RbacContribution;
 }
@@ -9842,6 +10554,7 @@ export interface ServiceDefinition {
     // (undocumented)
     readonly graphql?: {
         readonly admin?: AdminGraphqlResolvers;
+        readonly ops?: AdminGraphqlResolvers;
     };
     // (undocumented)
     readonly handlers?: readonly RuntimeClass[];
@@ -10004,6 +10717,9 @@ export interface ServiceOptions {
     // (undocumented)
     readonly graphql?: {
         readonly admin?: AdminGraphqlOptions;
+        readonly ops?: {
+            readonly capabilities: Readonly<Record<string, string>>;
+        };
     };
     // (undocumented)
     readonly groups?: readonly string[];
@@ -10125,6 +10841,9 @@ export abstract class ServiceWorkflow<TInput = unknown, TOutput = unknown> exten
     protected useCase<TUseCaseInput, TResult>(UseCaseClass: UseCaseClass<TUseCaseInput, TResult>, input: TUseCaseInput): Promise<TResult>;
 }
 
+// @public (undocumented)
+export function setAuthorizationMetricSink(next: ((event: AuthorizationObservation) => void) | undefined): void;
+
 // @public
 export function setCacheInstance(cache: Cache_2): Cache_2;
 
@@ -10226,6 +10945,24 @@ export interface SmsDeliveryInput extends NotificationDeliveryInputBase {
     // (undocumented)
     to: string;
 }
+
+// @public (undocumented)
+export interface Snapshot extends PolicyValues {
+    // (undocumented)
+    revision: number;
+    schedule?: Array<PolicyValues & {
+        effectiveAt: string;
+    }>;
+    // (undocumented)
+    scope: "instance" | "organization";
+    // (undocumented)
+    service: string;
+    // (undocumented)
+    target: string;
+}
+
+// @public (undocumented)
+export function snapshotRbacCatalog(): RbacCatalog;
 
 // @public (undocumented)
 export const SQL_COUNT_HEADER = "x-zaytra-sql-count";
@@ -10468,16 +11205,50 @@ export type TagChangeWriter = (tx: unknown, input: TagChangeInput) => Promise<{
 }>;
 
 // @public (undocumented)
+export type Terms = Record<string, LimitTerm>;
+
+// @public (undocumented)
+export const termSchema: z.ZodDiscriminatedUnion<[z.ZodObject<{
+    kind: z.ZodLiteral<"GAUGE">;
+    unit: z.ZodEnum<{
+        count: "count";
+        bytes: "bytes";
+    }>;
+    mode: z.ZodEnum<{
+        HARD: "HARD";
+        UNLIMITED: "UNLIMITED";
+    }>;
+    value: z.ZodNullable<z.ZodNumber>;
+}, z.core.$strict>, z.ZodObject<{
+    kind: z.ZodLiteral<"MAX">;
+    unit: z.ZodEnum<{
+        count: "count";
+        bytes: "bytes";
+    }>;
+    mode: z.ZodLiteral<"HARD">;
+    value: z.ZodNumber;
+}, z.core.$strict>, z.ZodObject<{
+    kind: z.ZodLiteral<"GATE">;
+    value: z.ZodBoolean;
+}, z.core.$strict>], "kind">;
+
+// @public (undocumented)
 export function throwIfBrokerAuthorizeDenied(result: BrokerAuthorizeResult): void;
 
 // @public
 export interface TimeWindowIdempotencyContext {
     actorId?: string;
+    // (undocumented)
+    callerService?: string;
     content?: unknown;
     contentHash?: string;
+    // (undocumented)
+    instanceId?: string;
     onFailed?: IdempotencyFailurePolicy;
     operation: string;
     organizationId?: string;
+    // (undocumented)
+    projectId?: string;
     requestTimestamp: number;
     resourceId: string;
     // (undocumented)
@@ -10597,7 +11368,7 @@ export class TypeAuthorizationConfigurationError extends Error {
 }
 
 // @public
-export class TypeAuthorizationError extends Error {
+export class TypeAuthorizationError extends GraphQLError {
     constructor(resource: string, action: string);
     // (undocumented)
     readonly action: string;
@@ -10743,6 +11514,8 @@ export class UpstashValueStore implements ValueStore {
     // (undocumented)
     isAvailable(): boolean;
     // (undocumented)
+    ping(): Promise<boolean>;
+    // (undocumented)
     read(key: string): Promise<CacheEntry | null>;
     // (undocumented)
     write(key: string, entry: CacheEntry): Promise<void>;
@@ -10810,13 +11583,13 @@ export interface UserError__runtime {
     message: string;
 }
 
-// @public
-export function validateAuthorizeInput(input: AuthorizeInput): ValidationResult<ValidatedAuthorizeInput>;
+// @public (undocumented)
+export function validateAuthorizeInput(input: AuthorizeInput, catalog?: RbacCatalog): ValidationResult<ValidatedAuthorizeInput>;
 
 // @public
 export interface ValidatedAuthorizeInput {
     // (undocumented)
-    action: string;
+    action: Action__rbac;
     // (undocumented)
     domain: "org" | `project:${string}`;
     // (undocumented)
@@ -10834,6 +11607,9 @@ export function validateRuntimeTopology(config: Config): RuntimeTopology;
 
 // @public (undocumented)
 export function validateServiceDeclarations(config: Config, declarations: readonly ServiceDeclaration<string>[]): void;
+
+// @public (undocumented)
+export function validateTerm(d: LimitDeclaration, input: unknown): LimitTerm;
 
 // @public
 export class ValidationError extends Error {
@@ -10857,6 +11633,8 @@ export type ValidationResult<T> = {
 export interface ValueStore {
     // (undocumented)
     isAvailable?(): boolean;
+    // (undocumented)
+    ping?(): Promise<boolean>;
     // (undocumented)
     read(key: string): Promise<CacheEntry | null>;
     // (undocumented)
@@ -11008,19 +11786,31 @@ export const WORKFLOW_EXECUTION_SCOPE: unique symbol;
 export const WORKFLOW_REGISTRY: unique symbol;
 
 // @public
-export interface WorkflowAdminAuthorizationContext {
-    // (undocumented)
-    readonly kind: "admin";
-    // (undocumented)
-    readonly organizationId: string;
-    // (undocumented)
-    readonly projectId?: string;
-    // (undocumented)
-    readonly subject: string;
-}
+export function workflowApplicationName(config: Config, runtime: string): string;
 
 // @public
-export function workflowApplicationName(config: Config, runtime: string): string;
+export type WorkflowAuthorizationContext = {
+    readonly subject: string;
+    readonly sessionId: string;
+    readonly admittedAt: number;
+    readonly grant: AdminGrant;
+} & ({
+    readonly kind: "account";
+    readonly mode: "TENANT";
+} | {
+    readonly kind: "tenant";
+    readonly mode: "TENANT";
+    readonly organizationId: string;
+    readonly projectId?: string;
+} | {
+    readonly kind: "operator";
+    readonly mode: "OPERATOR";
+    readonly roleEpoch: number;
+    readonly target?: {
+        readonly organizationId: string;
+        readonly projectId?: string;
+    };
+});
 
 // @public (undocumented)
 export interface WorkflowCallOptions extends BrokerWorkflowStartOptions {
@@ -11062,7 +11852,7 @@ export interface WorkflowConfig {
 // @public (undocumented)
 export interface WorkflowContextSource {
     // (undocumented)
-    readonly execution?: WorkflowExecutionContext;
+    readonly execution: WorkflowExecutionContext;
     // (undocumented)
     readonly input: unknown;
     // (undocumented)
@@ -11086,6 +11876,8 @@ export type WorkflowDeclaration = WorkflowDeclarationBase & ({
 // @public
 export interface WorkflowDeclarationOptions {
     // (undocumented)
+    authorization?: "account" | "tenant";
+    // (undocumented)
     configName?: string;
     // (undocumented)
     execution?: "direct" | "queued";
@@ -11097,6 +11889,8 @@ export interface WorkflowDeclarationOptions {
     partitionDiscriminatorPath?: string;
     // (undocumented)
     queue?: string;
+    // (undocumented)
+    serviceAccess?: WorkflowDeclaration["serviceAccess"];
     // (undocumented)
     waitsFor?: readonly string[];
 }
@@ -11125,11 +11919,15 @@ export interface WorkflowEntry {
 // @public
 export interface WorkflowExecutionContext {
     // (undocumented)
-    readonly authorization?: WorkflowAdminAuthorizationContext;
-    readonly service?: {
-        readonly organizationId: string;
-        readonly projectId?: string;
-    };
+    readonly authorization?: WorkflowAuthorizationContext;
+    // (undocumented)
+    readonly callerService: string;
+    // (undocumented)
+    readonly commandId?: string;
+    // (undocumented)
+    readonly requestHash?: string;
+    // (undocumented)
+    readonly scope: WorkflowServiceScope;
 }
 
 // @public
@@ -11218,6 +12016,11 @@ export interface WorkflowModuleConfig {
     executorId: string;
     // (undocumented)
     readonly extensions?: ExecutionObserverOptions;
+    instanceId: string;
+    // (undocumented)
+    integrationAdmission?: {
+        maxConcurrentMutations: number;
+    };
     // (undocumented)
     listenQueues: readonly string[];
     // (undocumented)
@@ -11244,7 +12047,7 @@ export interface WorkflowModuleConfig {
 }
 
 // @public (undocumented)
-export type WorkflowPartitionScope = "global" | "organization" | "project";
+export type WorkflowPartitionScope = "event" | "global" | "organization" | "project";
 
 // @public (undocumented)
 export interface WorkflowPolicyDeclaration {
@@ -11390,6 +12193,24 @@ export interface WorkflowRegistrar {
 // @public (undocumented)
 export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
     constructor(config: WorkflowModuleConfig);
+    acceptedCommand(workflow: string, commandId: string, source: string, confirmReservation?: (binding: {
+        instanceId: string;
+        organizationId?: string;
+        projectId?: string;
+        actorId: string;
+        resourceId: string;
+        commandId: string;
+        inputHash: string;
+    }) => Promise<boolean>): Promise<{
+        execution: WorkflowExecutionContext;
+        actorId: string;
+        resourceId: string;
+        commandId: string;
+        inputHash: string;
+        projectId?: string | undefined;
+        organizationId?: string | undefined;
+        instanceId: string;
+    }>;
     deregister(qualifiedName: string): void;
     // @deprecated
     get<T>(name: string): T;
@@ -11402,6 +12223,10 @@ export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
     hasActiveQueueWork(names: readonly string[]): Promise<boolean>;
     // (undocumented)
     initializeQueues(): Promise<void>;
+    // (undocumented)
+    get instanceId(): string;
+    // (undocumented)
+    readonly integrationAdmission: IntegrationAdmission;
     list(): string[];
     // (undocumented)
     onModuleDestroy(): Promise<void>;
@@ -11412,7 +12237,7 @@ export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
     retrieve<TResult>(workflowId: string): WorkflowHandle__runtime<TResult>;
     run<TParams, TResult>(qualifiedName: string, params: TParams, idempotencyCtx: IdempotencyContext, options?: WorkflowStartOptions, context?: WorkflowExecutionContext): Promise<TResult>;
     get scheduledTasks(): ScheduledTaskRuns;
-    start<TParams, TResult>(qualifiedName: string, params: TParams, idempotencyCtx: IdempotencyContext, options?: WorkflowStartOptions, context?: WorkflowExecutionContext): Promise<WorkflowHandle__runtime<TResult>>;
+    start<TParams, TResult>(qualifiedName: string, params: TParams, idempotencyCtx: IdempotencyContext, options?: WorkflowStartOptions, context?: WorkflowExecutionContext, authorizeNew?: () => Promise<void>): Promise<WorkflowHandle__runtime<TResult>>;
     // (undocumented)
     wakeQueue(name: string): Promise<QueueControlState>;
 }
@@ -11491,6 +12316,7 @@ export const WorkflowsConfigSchema: z.ZodObject<{
     dbos_database_url: z.ZodString;
     dbos_pooled_database_url: z.ZodOptional<z.ZodString>;
     app_name: z.ZodString;
+    instance_id: z.ZodString;
     execution_version: z.ZodString;
     admission_secret: z.ZodString;
     drain_timeout_ms: z.ZodDefault<z.ZodNumber>;
@@ -11503,9 +12329,22 @@ export const WorkflowsConfigSchema: z.ZodObject<{
     client_database_pool_size: z.ZodDefault<z.ZodNumber>;
     client_database_polling_concurrency: z.ZodDefault<z.ZodNumber>;
     advisory_lock_pool_size: z.ZodDefault<z.ZodNumber>;
+    history_retention_seconds: z.ZodOptional<z.ZodNumber>;
+    history_retention_batch_size: z.ZodOptional<z.ZodNumber>;
     workflow_control_database_pool_size: z.ZodDefault<z.ZodNumber>;
     queue_polling_interval_ms: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodNumber>>;
 }, z.core.$strip>;
+
+// @public
+export type WorkflowServiceScope = {
+    readonly kind: "instance";
+    readonly instanceId: string;
+} | {
+    readonly kind: "organization";
+    readonly instanceId: string;
+    readonly organizationId: string;
+    readonly projectId?: string;
+};
 
 // @public (undocumented)
 export interface WorkflowStartOptions {

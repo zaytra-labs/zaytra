@@ -1,3 +1,5 @@
+import { alias } from "drizzle-orm/pg-core";
+import type { Media } from "@zaytra/broker-contracts";
 import { and, asc, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
 import type { Database } from "../infrastructure/db/database";
 import type { TransactionManager } from "@zaytra/service-runtime";
@@ -10,6 +12,7 @@ export interface FileBackRefEntityRef {
 }
 
 export interface FileBackRefKey extends FileBackRefEntityRef {
+  attachmentId?: string;
   fileId: string;
   role: string;
 }
@@ -43,6 +46,124 @@ export class FileBackRefRepository {
     _db: Database,
     private readonly txManager: TransactionManager<Database>,
   ) {}
+  // Serializes owner closure with new preparations, including files with no previous use.
+  private async lockOwner(id: string) {
+    await this.connection.execute(
+      sql`SELECT pg_advisory_xact_lock(hashtextextended('media.logo:' || ${id}::text,0))`,
+    );
+  }
+
+  /** The caller holds the target file lock through its state transition. */
+  async activeUsage(fileId: string) {
+    const { rows } = await this.connection.execute<{ kind: string; count: number }>(sql`
+      SELECT kind,count(*)::int AS count FROM (
+        SELECT DISTINCT entity_type AS kind, service || ':' || entity_id AS ref FROM media.file_back_refs WHERE file_id=${fileId}
+        UNION ALL SELECT 'preview',id::text FROM media.files WHERE preview_file_id=${fileId} AND deleted_at IS NULL
+        UNION ALL SELECT 'source',s.media_file_id::text FROM media.media_sources s JOIN media.files f ON f.id=s.media_file_id
+          WHERE s.source_file_id=${fileId} AND f.deleted_at IS NULL
+        UNION ALL SELECT DISTINCT 'logo',a.organization_id::text FROM media.logo_attachment a WHERE a.file_id=${fileId} AND released_by IS NULL
+          AND NOT EXISTS (SELECT FROM media.file_back_refs WHERE file_id=a.file_id AND role='logo')
+      ) refs GROUP BY kind ORDER BY kind`);
+    return rows;
+  }
+
+  async hasActiveLogo(fileId: string) {
+    const refs = await this.connection.execute(
+      sql`SELECT 1 FROM media.logo_attachment WHERE file_id=${fileId} AND released_by IS NULL LIMIT 1`,
+    );
+    return !!refs.rows.length;
+  }
+
+  async closeLogoOwner(id: string) {
+    await this.lockOwner(id);
+    await this.connection.execute(
+      sql`INSERT INTO media.closed_logo_owner(organization_id) VALUES (${id}) ON CONFLICT DO NOTHING`,
+    );
+    await this.connection
+      .execute(sql`UPDATE media.logo_attachment SET released_by='closed:'||attachment_id
+      WHERE organization_id=${id} AND released_by IS NULL`);
+    await this.connection
+      .execute(sql`DELETE FROM media.file_back_refs WHERE service='iam' AND entity_type='organization'
+      AND entity_id=${id} AND role='logo'`);
+  }
+
+  async logoAttachment(input: Media.LogoAttachmentParams): Promise<Media.LogoAttachmentResult> {
+    const { organizationId: id, fileId, attachmentId, operation } = input;
+    const db = this.connection;
+    const ref = { service: "iam", entityType: "organization", entityId: id, fileId, role: "logo" };
+    await this.lockOwner(id);
+    await db.select({ id: files.id }).from(files).where(eq(files.id, fileId)).for("update");
+    const [existing] = (
+      await db.execute<{
+        file_id: string;
+        organization_id: string;
+        released_by: string | null;
+      }>(sql`
+      SELECT * FROM media.logo_attachment WHERE attachment_id=${attachmentId} FOR UPDATE`)
+    ).rows;
+    if (existing) {
+      if (existing.file_id !== fileId || existing.organization_id !== id) {
+        throw new Error("IDEMPOTENCY_CONFLICT");
+      }
+      if (existing.released_by) {
+        if (
+          input.operation === "release" &&
+          !existing.released_by.startsWith("closed:") &&
+          existing.released_by !== input.effectId
+        ) {
+          throw new Error("IDEMPOTENCY_CONFLICT");
+        }
+        return { code: "RELEASED", attachmentId };
+      }
+      if (input.operation !== "release") {
+        return { code: "LINKED", attachmentId };
+      }
+      if (!input.effectId) {
+        throw new Error("Missing release identity");
+      }
+      await db.execute(
+        sql`UPDATE media.logo_attachment SET released_by=${input.effectId} WHERE attachment_id=${attachmentId}`,
+      );
+      const remaining = await db.execute(
+        sql`SELECT 1 FROM media.logo_attachment WHERE organization_id=${id} AND file_id=${fileId} AND released_by IS NULL LIMIT 1`,
+      );
+      if (!remaining.rows.length) {
+        await this.deleteReference(ref);
+      }
+      return { code: "RELEASED", attachmentId };
+    }
+    // A cancellation can arrive before an in-flight prepare. Fence exactly that identity.
+    if (input.operation === "release" && input.fenceIfAbsent) {
+      await db.execute(sql`INSERT INTO media.logo_attachment(organization_id,file_id,attachment_id,released_by)
+        VALUES (${id},${fileId},${attachmentId},${input.effectId})`);
+      return { code: "RELEASED", attachmentId };
+    }
+    if (operation !== "prepare") {
+      throw new Error("Unknown logo attachment");
+    }
+    const closed = await db.execute(
+      sql`SELECT 1 FROM media.closed_logo_owner WHERE organization_id=${id}`,
+    );
+    if (closed.rows.length) {
+      return { code: "FILE_INACTIVE", attachmentId };
+    }
+    const link = await this.insertReference({ ...ref, ownerType: "organization", ownerId: id });
+    if (link.code === "LINKED") {
+      if (!link.inserted) {
+        const owners = await db.execute(
+          sql`SELECT 1 FROM media.logo_attachment WHERE organization_id=${id} AND file_id=${fileId} AND released_by IS NULL LIMIT 1`,
+        );
+        if (!owners.rows.length) {
+          throw new Error("Unmanaged organization logo");
+        }
+      }
+      await db.execute(
+        sql`INSERT INTO media.logo_attachment(organization_id,file_id,attachment_id) VALUES (${id},${fileId},${attachmentId})`,
+      );
+    }
+    return { code: link.code, attachmentId };
+  }
+
   private get connection(): Database {
     return this.txManager.getConnection() as Database;
   }
@@ -52,18 +173,35 @@ export class FileBackRefRepository {
    * media owner.
    */
   async link(params: FileLinkKey): Promise<LinkResult> {
+    guardLogo(params, [params]);
+    return this.txManager.run(() => this.insertReference(params));
+  }
+
+  async linkPrivate(params: FileLinkKey) {
+    return this.insertReference(params, true);
+  }
+
+  private async insertReference(params: FileLinkKey, privateLink = false): Promise<LinkResult> {
     const { fileId, service, entityType, entityId, ownerType, ownerId, role } = params;
 
+    const target = alias(files, "target");
     const [file] = await this.connection
       .select({
-        id: files.id,
-        deletedAt: files.deletedAt,
+        id: target.id,
+        deletedAt: target.deletedAt,
         ownerType: assetGroups.ownerType,
         ownerId: assetGroups.ownerId,
       })
-      .from(files)
-      .innerJoin(assetGroups, eq(files.assetGroupId, assetGroups.id))
-      .where(eq(files.id, fileId))
+      .from(target)
+      .innerJoin(assetGroups, eq(target.assetGroupId, assetGroups.id))
+      .where(
+        and(
+          eq(target.id, fileId),
+          eq(assetGroups.closing, false),
+          eq(target.access, privateLink ? "PRIVATE" : "PUBLIC"),
+        ),
+      )
+      .for("update", { of: target })
       .limit(1);
 
     if (!file) {
@@ -85,6 +223,7 @@ export class FileBackRefRepository {
         entityType,
         entityId,
         role,
+        attachmentId: params.attachmentId ?? "",
       })
       .onConflictDoNothing()
       .returning({ fileId: fileBackRefs.fileId });
@@ -104,8 +243,15 @@ export class FileBackRefRepository {
     ownerType: "organization" | "project" | "user_profile";
     ownerId: string;
   }): Promise<LinkManyResult> {
+    return this.txManager.run(() => this.insertMany(params));
+  }
+
+  private async insertMany(
+    params: Parameters<FileBackRefRepository["linkMany"]>[0],
+  ): Promise<LinkManyResult> {
     const { items, service, entityType, entityId, ownerType, ownerId } = params;
 
+    guardLogo(params, items);
     if (items.length === 0) {
       return { linkedCount: 0 };
     }
@@ -116,15 +262,25 @@ export class FileBackRefRepository {
     );
 
     const fileIds = uniqueItems.map((item) => item.fileId);
+    const target = alias(files, "target");
     const activeFiles = await this.connection
       .select({
-        id: files.id,
+        id: target.id,
         ownerType: assetGroups.ownerType,
         ownerId: assetGroups.ownerId,
       })
-      .from(files)
-      .innerJoin(assetGroups, eq(files.assetGroupId, assetGroups.id))
-      .where(and(inArray(files.id, fileIds), isNull(files.deletedAt)));
+      .from(target)
+      .innerJoin(assetGroups, eq(target.assetGroupId, assetGroups.id))
+      .where(
+        and(
+          inArray(target.id, fileIds),
+          isNull(target.deletedAt),
+          eq(target.access, "PUBLIC"),
+          eq(assetGroups.closing, false),
+        ),
+      )
+      .orderBy(target.id)
+      .for("update", { of: target });
 
     const activeIds = new Set(
       activeFiles
@@ -159,6 +315,10 @@ export class FileBackRefRepository {
    * Unlink a file from an entity.
    */
   async unlink(params: FileBackRefKey): Promise<void> {
+    guardLogo(params, [params]);
+    await this.deleteReference(params);
+  }
+  private async deleteReference(params: FileBackRefKey) {
     const { fileId, service, entityType, entityId, role } = params;
 
     await this.connection
@@ -170,6 +330,7 @@ export class FileBackRefRepository {
           eq(fileBackRefs.entityType, entityType),
           eq(fileBackRefs.entityId, entityId),
           eq(fileBackRefs.role, role),
+          eq(fileBackRefs.attachmentId, params.attachmentId ?? ""),
         ),
       );
   }
@@ -187,6 +348,9 @@ export class FileBackRefRepository {
           eq(fileBackRefs.service, service),
           eq(fileBackRefs.entityType, entityType),
           eq(fileBackRefs.entityId, entityId),
+          service === "iam" && entityType === "organization"
+            ? sql`${fileBackRefs.role} <> 'logo'`
+            : undefined,
         ),
       )
       .returning({ fileId: fileBackRefs.fileId });
@@ -205,6 +369,7 @@ export class FileBackRefRepository {
   }): Promise<number> {
     const { items, service, entityType, entityId } = params;
 
+    guardLogo(params, items);
     if (items.length === 0) {
       return 0;
     }
@@ -226,6 +391,7 @@ export class FileBackRefRepository {
             eq(fileBackRefs.entityType, entityType),
             eq(fileBackRefs.entityId, entityId),
             eq(fileBackRefs.role, item.role),
+            eq(fileBackRefs.attachmentId, ""),
           ),
         )
         .returning({ fileId: fileBackRefs.fileId });
@@ -295,6 +461,9 @@ export class FileBackRefRepository {
           eq(fileBackRefs.entityType, key.entityType),
           eq(fileBackRefs.entityId, key.entityId),
           eq(fileBackRefs.role, key.role),
+          key.attachmentId === undefined
+            ? undefined
+            : eq(fileBackRefs.attachmentId, key.attachmentId),
         ),
       )
       .limit(1);
@@ -345,5 +514,15 @@ export class FileBackRefRepository {
     }
 
     return map;
+  }
+}
+
+function guardLogo(ref: FileBackRefEntityRef, items: readonly FileBackRefItem[]) {
+  if (
+    ref.service === "iam" &&
+    ref.entityType === "organization" &&
+    items.some((item) => item.role === "logo")
+  ) {
+    throw new Error("Organization logos require a managed attachment");
   }
 }

@@ -2,18 +2,29 @@
 id: "25r9"
 type: feature
 title: Workflow `dispatch`
-status: draft
 service: events
 owners:
   - events
 parent: "[[specs/canonical/services/events/index]]"
 implementation:
+  - services/events/src/repositories/models/deadLetterQueue.ts
+  - services/events/src/repositories/models/eventDeliveryOutcomes.ts
+  - services/events/src/workflows/EventSnapshot.ts
+  - services/events/src/workflows/EventDispatchPolicy.ts
+  - services/events/src/workflows/EventDispatchCoordinator.ts
+  - services/events/src/scripts/DispatchScripts.ts
+  - packages/workflow-runtime/src/registry/WorkflowRegistry.ts
+  - packages/workflow-runtime/src/core/executionContext.ts
   - services/events/src/workflows/EventDispatchWorkflow.ts
   - services/events/src/workflows/EventDispatchPageWorkflow.ts
+  - services/events/src/workflows/EventDispatchFollowUpWorkflow.ts
   - services/events/src/workflows/EventSettlePageWorkflow.ts
   - services/events/src/workflows/EventDeliveryWorkflow.ts
   - services/events/src/repositories/Repository.ts
   - services/events/src/DispatchScheduler.ts
+  - services/events/src/observability/EventDispatchMetrics.ts
+  - packages/service-runtime/src/extensions/security-signals.ts
+  - services/bootstrap/src/securitySignals.ts
   - packages/service-runtime/src/decorators/EventHandler.ts
   - packages/service-runtime/src/broker/EventHandlers.ts
 includes:
@@ -22,27 +33,36 @@ includes:
 tags:
   - workflow
   - dbos
+related:
+  - "[[specs/canonical/services/audit/contract-security-history]]"
+  - "[[specs/canonical/services/iam/contract-tenant-lifecycle]]"
+  - "[[specs/canonical/services/events/contract-public-events]]"
 ---
 
 ## Requirements
 
-### BR-k3v8 — Delivery is isolated by organization scope
+### BR-k3v8 — Delivery is isolated by scope pair
 
-The `events.dispatch` workflow must accept only `organizationId` and pick up events only of that
-organization. An event of another organization must not be selected, changed, or delivered, even if
-its `eventId`, type, or subject match. Each batch handler call must contain events of one
-organization.
+A hold or deletion request must not suppress a previously admitted delivery or restart completed
+subscriptions. A handler starting ordinary tenant work must still pass live admission.
 
-#### SC-q7m2 — Picking up events of one's own organization
+The `events.dispatch` workflow must accept only `scopeType + scopeId` and pick up events only of
+that scope pair. An event of another scope pair must not be selected, changed, or delivered, even if
+its `eventId`, type, or subject match. Each batch handler call must contain events of one scope
+pair.
 
-An organization has pending events. The coordinator of this organization claims them in pages and
-passes to handlers only events with the same `organizationId`.
+#### SC-q7m2 — Picking up events of one's own scope pair
 
-#### SC-b5x8 — Events of another organization are not affected
+A scope pair has pending events. The coordinator of this scope pair claims them in pages and passes
+to handlers only events with the same `scopeType + scopeId`.
 
-Two organizations have pending events of the same type and subject with identical identifiers. The
-coordinator of the first organization does not select, change, or deliver the events of the second;
-its events are picked up by its own coordinator.
+#### SC-b5x8 — Events of another scope pair are not affected
+
+Two scope pairs have pending events of the same type and subject with identical identifiers. The
+coordinator of the first scope pair does not select, change, or deliver the events of the second;
+its events are picked up by its own coordinator. A dispatch page with references for one scope and a
+different page scope is rejected before enqueueing. Only delivery workflows take their scope from
+the reference list.
 
 ### BR-d8n4 — A page is brought to its outcome by the workflow that claimed it
 
@@ -64,8 +84,8 @@ the same groups and delivery identities. No other workflow takes over the page.
 
 #### SC-w9c1 — Terminal events are not picked up again
 
-The organization's events are already in `dispatched` or `failed`. New coordinators do not select
-them and do not call the handlers again.
+The scope's events are already in `dispatched` or `failed`. New coordinators do not select them and
+do not call the handlers again.
 
 #### SC-ssr1 — Recovering the start of the page outcome
 
@@ -86,8 +106,8 @@ and does not call the handlers again. The outcome contains each event of the pag
 
 ### BR-r6p3 — The coordinator picks up accumulated events in pages
 
-The organization coordinator must start pages sequentially as direct child workflows. A page must
-select at most 500 `pending` rows of its organization in `dispatch_position` order, skipping rows
+The scope pair coordinator must start pages sequentially as direct child workflows. A page must
+select at most 500 `pending` rows of its scope pair in `dispatch_position` order, skipping rows
 locked by other transactions. No cursor is used: the next page looks up rows by status, so a
 late-committed row with a smaller position is not lost. The coordinator waits for the page result
 for no longer than 60 seconds; the page returns its result after the deliveries are enqueued, not
@@ -97,9 +117,9 @@ timeout, or after 100 pages. Continued pickup is ensured by the next coordinator
 
 #### SC-h4e7 — Accumulated events are claimed in pages
 
-An organization has accumulated 1201 pending events. The coordinator claims pages of 500, 500, and
-201 events in `dispatch_position` order, then gets an empty selection and finishes. The caller does
-not start individual pages.
+A scope pair has accumulated 1201 pending events. The coordinator claims pages of 500, 500, and 201
+events in `dispatch_position` order, then gets an empty selection and finishes. The caller does not
+start individual pages.
 
 #### SC-r8b2 — A slow page does not hold the coordinator
 
@@ -110,8 +130,8 @@ events to an outcome.
 #### SC-v2b9 — Pickup continues after the page limit
 
 The coordinator has claimed 100 pages, and pending events still remain. It finishes, and the next
-coordinator, enqueued by a publication, a page outcome, or the scheduler, continues with the
-remaining events.
+coordinator, enqueued by a publication, a page outcome, the follow-up of the finished coordinator,
+or the scheduler, continues with the remaining events.
 
 #### SC-m8b4 — Events stored while the coordinator is running
 
@@ -119,14 +139,54 @@ While the coordinator is claiming pages, new events are published. They are clai
 coordinator before an empty selection, or by the next coordinator if the current one has already
 gotten an empty selection.
 
+### BR-g4p2 — A finished coordinator leaves no claimable events behind
+
+An event stored after the last selection of a coordinator and before the end of its run must be
+picked up by a next coordinator without waiting for the scheduler. A page outcome recorded in the
+same interval must not lose its wake-up either.
+
+As its last step, a coordinator that finishes without an error must start `events.dispatchFollowUp`
+with an identity derived from its own. The follow-up must wait until the coordinator no longer runs
+and only then read the event log. If the scope pair has `pending` rows, has no `claimed` rows, and
+its window is not full, the follow-up must enqueue the next coordinator with the scope's
+deduplication identifier; otherwise it must finish without enqueueing. The follow-up must not occupy
+an `event_dispatch` slot and must not claim events itself. A repeat of any of its steps after a
+crash must not create a second next coordinator. A coordinator that finished with an error does not
+start a follow-up: its next attempt is made by the scheduler's coordinator.
+
+#### SC-g4p1 — An event stored between the empty selection and the end of the coordinator
+
+The coordinator has gotten an empty selection, and its run has not ended yet. A new event is
+published, and its publication joins this coordinator. After the coordinator ends, its follow-up
+finds the pending event and enqueues the next coordinator. The event is delivered within a few
+seconds, before the next scheduler pass is needed.
+
+#### SC-g4p3 — A window freed while the coordinator is ending
+
+The coordinator has stopped on a full window, and its run has not ended yet. A page outcome frees
+the window, and its enqueue joins this coordinator. After the coordinator ends, the follow-up
+enqueues the next one, and it claims the remaining events.
+
+#### SC-g4p4 — Nothing to claim after the coordinator
+
+After the coordinator ends, the scope pair has no `pending` rows, or has `claimed` rows of an
+unfinished page, or its window is full. The follow-up finishes without enqueueing a coordinator. A
+page in the way enqueues the next coordinator through its own outcome.
+
+#### SC-g4p5 — The process stops between the end of the coordinator and the next one
+
+The process stops after the coordinator ends, before or after its follow-up enqueues the next
+coordinator. DBOS recovers the follow-up, and it enqueues the next coordinator or joins the one
+already enqueued with the same identity.
+
 ### BR-f2u9 — An empty selection finishes without side effects
 
-If the organization has no pending events, the page must not claim rows, create deliveries, or call
+If the scope pair has no pending events, the page must not claim rows, create deliveries, or call
 handlers, and the coordinator must finish.
 
 #### SC-n7g4 — No events to deliver
 
-The coordinator is started for an organization without pending events. The page returns an empty
+The coordinator is started for a scope pair without pending events. The page returns an empty
 result, the coordinator finishes, and the event log does not change.
 
 ### BR-y5a2 — Subscriptions are declared with exact event types
@@ -223,41 +283,41 @@ delays of 1 and 2 seconds between completed failed calls.
 The action declared its own maxAttempts, intervalSeconds, and backoffRate. The accepted delivery
 uses these values, including after a process restart.
 
-### BR-c9f4 — One organization coordinator is managed by DBOS queues
+### BR-c9f4 — One scope pair coordinator is managed by DBOS queues
 
-At most one `events.dispatch` coordinator must run per organization: it is enqueued into the
-unpartitioned `event_dispatch` queue with the organization's deduplication identifier, and
-re-enqueueing while the coordinator is waiting in the queue or running must return the same
-coordinator. The coordinator is enqueued by an event publication with a delay of about one second to
-accumulate a batch, by a page outcome after its result is recorded, and, as a safeguard against a
-lost wake-up, by the Events scheduler every 30 seconds for organizations with `claimed` rows or with
-`pending` rows when the window is not full. While the organization has `claimed` rows, the next page
-is not claimed.
+At most one `events.dispatch` coordinator must run per scope pair: it is enqueued into the
+unpartitioned `event_dispatch` queue with the scope's deduplication identifier, and re-enqueueing
+while the coordinator is waiting in the queue or running must return the same coordinator. The
+coordinator is enqueued by an event publication with a delay of about one second to accumulate a
+batch, by a page outcome after its result is recorded, by the follow-up of a finished coordinator
+when claimable events remain, and, as a safeguard against a lost wake-up, by the Events scheduler
+every 30 seconds for scope pairs with `claimed` rows or with `pending` rows when the window is not
+full. While the scope pair has `claimed` rows, the next page is not claimed.
 
 A page enqueues deliveries into the `event_delivery` queue with deterministic identities: deliveries
 of one ordering key sequentially in page order, independent keys up to 16 at a time. Deliveries run
 in the `event_delivery` queue, and handler retries in the `event_handler_attempts` queue; both are
-partitioned by organization and ordering key. Each of the three queues has a global and a per-worker
+partitioned by scope pair and ordering key. Each of the three queues has a global and a per-worker
 limit of 32, and the concurrency of each delivery partition is one. The coordinator must not hold an
 `event_dispatch` slot while waiting for the window to free up or for another page's work. Jobs,
 leases, retry timers, and attempt counters in the service table are not allowed; `locked_by` is a
 reference to a DBOS workflow, not a lease with an expiry.
 
-Delivery must not block a nested publication of an event of the same organization: the handler waits
+Delivery must not block a nested publication of an event of the same scope pair: the handler waits
 only for the nested event to be stored and then finishes without waiting for delivery.
 
-#### SC-x5t8 — Two enqueues of the coordinator of one organization
+#### SC-x5t8 — Two enqueues of the coordinator of one scope pair
 
-A publication and the scheduler enqueue the coordinator of one organization at the same time. DBOS
-returns the same workflow to both; each event is delivered once. Coordinators of different
-organizations run in parallel and do not constrain each other's order.
+A publication and the scheduler enqueue the coordinator of one scope pair at the same time. DBOS
+returns the same workflow to both; each event is delivered once. Coordinators of different scope
+pairs run in parallel and do not constrain each other's order.
 
 #### SC-n3d1 — Scheduler without events
 
-The log has no `pending` or `claimed` rows. The Events scheduler looks for organizations at most
-twice a minute and does not enqueue coordinators. A file change publishes events, the publication
-itself enqueues the coordinator, and the events move to `dispatched` without waiting for the next
-scheduler pass.
+The log has no `pending` or `claimed` rows. The Events scheduler looks for scope pairs at most twice
+a minute and does not enqueue coordinators. A file change publishes events, the publication itself
+enqueues the coordinator, and the events move to `dispatched` without waiting for the next scheduler
+pass.
 
 #### SC-r3y1 — Process recovery
 
@@ -265,9 +325,9 @@ An executor stops. DBOS recovers the coordinator, the page, the page outcome, an
 deliveries by their stored identities. Events does not wait for its own lease to expire and does not
 create repeated jobs in the service table.
 
-#### SC-ev02 — Nested publication of the same organization
+#### SC-ev02 — Nested publication of the same scope pair
 
-All 32 delivery slots are taken by handlers. Each publishes a new event of its organization with the
+All 32 delivery slots are taken by handlers. Each publishes a new event of its scope pair with the
 same type and subject, waits for the event to be stored, and finishes. After the slots are freed,
 the nested events are picked up and delivered. The queue limit and key serialization do not create a
 mutual wait between parents and child events.
@@ -278,29 +338,29 @@ Several events of one type relate to different files. Their single deliveries ha
 ordering keys and may run in parallel. Two events of one type for one file and handler start
 sequentially.
 
-### BR-m7s3 — The unfinished delivery window is limited per organization
+### BR-m7s3 — The unfinished delivery window is limited per scope pair
 
-An organization must have at most 8000 events in the `claimed` and `dispatching` states at the same
+A scope pair must have at most 8000 events in the `claimed` and `dispatching` states at the same
 time. The limit is checked against the log every time a page is claimed, so it applies across
 coordinators: a new coordinator does not get a new window. A page claims no more events than remain
 in the window; when the window is full, the coordinator finishes without occupying a queue slot, and
 the next coordinator is enqueued by the page outcome that freed the window. The scheduler does not
-enqueue the coordinator of an organization whose window is full and that has no `claimed` rows.
-Events with an unknown delivery outcome do not occupy the window. Fair distribution of shared queue
-slots between organizations is not guaranteed.
+enqueue the coordinator of a scope pair whose window is full and that has no `claimed` rows. Events
+with an unknown delivery outcome do not occupy the window. Fair distribution of shared queue slots
+between scope pairs is not guaranteed.
 
 #### SC-g12m — Slow delivery and several coordinators
 
 A handler holds deliveries while publications continue. Coordinators successively finish on the page
-limit or on a full window and are enqueued again. The organization's number of events in `claimed`
-and `dispatching` does not exceed 8000; when the window is full, the organization has no coordinator
-in `event_dispatch`; new pages are claimed as outcomes arrive, through the coordinator enqueued by
-the page outcome.
+limit or on a full window and are enqueued again. The scope's number of events in `claimed` and
+`dispatching` does not exceed 8000; when the window is full, the scope pair has no coordinator in
+`event_dispatch`; new pages are claimed as outcomes arrive, through the coordinator enqueued by the
+page outcome.
 
-#### SC-p2h6 — Full windows of some organizations do not stop others
+#### SC-p2h6 — Full windows of some scope pairs do not stop others
 
-33 organizations have their windows filled by slow deliveries. The 34th organization publishes
-events, its coordinator gets an `event_dispatch` slot and claims pages.
+33 scope pairs have their windows filled by slow deliveries. The 34th scope pair publishes events,
+its coordinator gets an `event_dispatch` slot and claims pages.
 
 ### BR-e1px — A subject's events start being delivered to one action in order
 
@@ -342,9 +402,9 @@ current attempt number, the maximum number of attempts, and a stable `idempotenc
 A job is received for the second attempt. The handler receives the unchanged event, `attempt: 2`,
 the declared `maxAttempts`, and the same `idempotencyKey` that was passed in the first attempt.
 
-### BR-s8e2 — A batch contains events of one organization, type, and source
+### BR-s8e2 — A batch contains events of one scope pair, type, and source
 
-A batch call must contain at most 500 events of one organization, one `eventType`, and one `source`
+A batch call must contain at most 500 events of one scope pair, one `eventType`, and one `source`
 for one handler action. The handler must receive position-aligned arrays of full events, their
 payloads, and delivery objects. Events from different sources must be delivered in separate batch
 calls of the same action in page order. A source change among the events of one action must start a
@@ -480,7 +540,9 @@ a step; waiting for event delivery is still rejected with `EVENT_DELIVERY_WAIT_F
 Events must not consider a call finished because of a JavaScript timeout, release its admission, or
 start a new attempt while the previous call may still be running. Continuing requires a received
 result or a quiescence proven by the owner. An unknown outcome does not turn into a final failure
-and does not allow the effect to be written again.
+and does not allow the effect to be written again. A lost connection to a remote handler is a
+retryable network error (BR-h7k3): the retry carries the same `idempotencyKey`, so the handler does
+not write the effect again.
 
 #### SC-p7u3 — Slow handler
 
@@ -492,10 +554,9 @@ not started, and the event is not declared finally completed.
 A non-retryable error or the last allowed failed attempt completes the delivery workflow with a
 durable negative result. A regular replay does not restart the delivery. After all deliveries of the
 page complete, `events.settlePage` stores a diagnostic DLQ record for each finally failed
-eventId/action pair. This record does not schedule a delivery or retries. The DLQ contains the
-organization, the correlation, the handler, the code, the message, and the attempt count; recording
-the same pair again does not create a duplicate. Diagnostics are kept for 30 days from the first
-failure.
+eventId/action pair. This record does not schedule a delivery or retries. The DLQ contains the scope
+pair, the correlation, the handler, the code, the message, and the attempt count; recording the same
+pair again does not create a duplicate. Diagnostics are kept for 30 days from the first failure.
 
 #### SC-a6n2 — Non-retryable business error
 
@@ -513,7 +574,8 @@ the original number of completed attempts.
 Every five minutes, the Events scheduler must read the number of DLQ records with the code
 `EVENT_DELIVERY_OUTCOME_UNKNOWN` into the delivery metrics snapshot and log an error, with the
 current number and the increase, when this number has grown since the previous measurement. A number
-unchanged since the previous measurement is not logged again.
+unchanged since the previous measurement is not logged again. The scheduler must take the first
+snapshot at startup, so a restart does not look like a lost snapshot.
 
 #### SC-z4d2 — A record with an unknown outcome appeared
 
@@ -522,12 +584,31 @@ A delivery completed without a recorded outcome, and the page outcome stored a D
 number, and the log contains an error with an increase of one record; subsequent measurements
 without new records do not repeat the error.
 
+#### SC-z4d3 — The scheduler starts
+
+A process with the scheduler role starts. The snapshot metrics appear at once and not after the
+first five minutes, and the alert about a missing snapshot does not fire.
+
 #### SC-edq1 — Mass final failure
 
 Several handlers finally reject the page's events. The terminal statuses and the diagnostics of all
 failed pairs are committed in one transaction. A diagnostics write error rolls back both the
 statuses and the new diagnostic records. Recording again updates the error and the attempt count of
 each pair without duplicates and without extending the retention period from the first failure.
+
+### BR-ze9h — The delay of delivery is published
+
+With each measurement of the event log the scheduler must publish the age of the oldest unfinished
+event and of the oldest unfinished Audit fact, the numbers of stale events, full scopes, failed
+Audit facts and unknown outcomes, and the time of the measurement. The values must contain no
+organization, subject or event identifiers. The time must make an old measurement distinguishable
+from a healthy log.
+
+#### SC-ze9h — Subscribers fall behind
+
+A subscriber stops answering, and an Audit fact waits for twenty minutes. The published ages grow
+with each measurement and the alert fires. When the scheduler stops too, the time of the last
+measurement gets old and a separate alert reports that the delay is unknown.
 
 ### BR-u9x5 — The event status reflects the page outcome
 
@@ -577,8 +658,8 @@ their own outcome, and the page outcome completes successfully.
 The workflow of one delivery of the page has exhausted its recovery attempts and is in the
 `MAX_RECOVERY_ATTEMPTS_EXCEEDED` state. Its events get `failed` and DLQ records with the code
 `EVENT_DELIVERY_OUTCOME_UNKNOWN`; successful deliveries of the other events keep their outcome. The
-page outcome completes, the events free the organization's window, and the coordinator can claim the
-next page. Events does not resume the delivery that exhausted recovery and does not call its handler
+page outcome completes, the events free the scope's window, and the coordinator can claim the next
+page. Events does not resume the delivery that exhausted recovery and does not call its handler
 again.
 
 #### SC-hg01 — Delivery outcome after its history is deleted
@@ -615,15 +696,15 @@ and `events.settlePage` records the outcome only for the events that have delive
 
 ### BR-m6t1 — A final failure does not block subsequent events
 
-A final handler failure must not block the organization's subsequent pages and subsequent events of
-the same subject: the event goes to `failed` and the DLQ, and the key queue continues working.
+A final handler failure must not block the scope's subsequent pages and subsequent events of the
+same subject: the event goes to `failed` and the DLQ, and the key queue continues working.
 Publication does not acknowledge delivery, and no publishing party waits for handlers to complete. A
 delivery error must not change the already committed result of the command that published the event.
 
 #### SC-s7k4 — A failure of one event does not stop the others
 
 A handler finally rejects an event. It gets `failed` and a DLQ record, and subsequent events of the
-same subject and subsequent pages of the organization are delivered.
+same subject and subsequent pages of the scope pair are delivered.
 
 #### SC-ev03 — Repeated enqueue with the same identity
 
@@ -632,22 +713,22 @@ identity joins the existing delivery: the handler is called once.
 
 ### BR-pe6a — A mechanism step failure is retried without moving to ERROR
 
-Steps of the `events.dispatchPage` and `events.settlePage` workflows, as well as the outcome
-recording step of `events.deliver`, must be retried on error without limit, with a durable pause
-from 25 ms to 30 seconds. Such a failure is an infrastructure failure or an Events defect, not a
-handler failure: the event must not go to the DLQ, and the workflow must not move to `ERROR`. A
-retry of a mechanism step must not call the handler again. A transient error passes without operator
-intervention; a code or data defect is retried until it is fixed, and after the fix the organization
-continues working without intervention. `claimed` rows older than 5 minutes, the number of step
-retries by error code, DLQ records with `EVENT_DELIVERY_OUTCOME_UNKNOWN`, and coordinator
-completions with `EVENT_DISPATCH_PAGE_FAILED` must be observable.
+Steps of the `events.dispatchPage`, `events.settlePage` and `events.dispatchFollowUp` workflows, as
+well as the outcome recording step of `events.deliver`, must be retried on error without limit, with
+a durable pause from 25 ms to 30 seconds. Such a failure is an infrastructure failure or an Events
+defect, not a handler failure: the event must not go to the DLQ, and the workflow must not move to
+`ERROR`. A retry of a mechanism step must not call the handler again. A transient error passes
+without operator intervention; a code or data defect is retried until it is fixed, and after the fix
+the scope pair continues working without intervention. `claimed` rows older than 5 minutes, the
+number of step retries by error code, DLQ records with `EVENT_DELIVERY_OUTCOME_UNKNOWN`, and
+coordinator completions with `EVENT_DISPATCH_PAGE_FAILED` must be observable.
 
 #### SC-i7ph — Defect in a page step
 
 Page group planning throws an exception. The page remains `PENDING` and retries the step, the
 coordinator finishes when the wait times out, the next coordinators see a running owner and finish
 immediately, the rows remain `claimed`, and the alert for `claimed` rows older than 5 minutes fires.
-After the code is fixed, the next retry passes, the page completes, and the organization continues
+After the code is fixed, the next retry passes, the page completes, and the scope pair continues
 working.
 
 #### SC-x4qq — Events database temporarily unavailable
@@ -659,7 +740,7 @@ to the DLQ exactly once.
 
 ### BR-j613 — The coordinator recovers the owner of an unfinished page
 
-If, when claiming a page, the organization has `claimed` rows of another page, the coordinator must
+If, when claiming a page, the scope pair has `claimed` rows of another page, the coordinator must
 read the owner's status. The DBOS status answers only whether the owner is running now; a missing
 record means that it is not running. Whether the owner has finished the page is determined by the
 coordinator from the event log: a page leaves `claimed` before it completes, so an owner without
@@ -673,21 +754,19 @@ repeated failure of the resumed owner finishes the coordinator with the error
 `EVENT_DISPATCH_PAGE_FAILED`, and the next attempt is made by the scheduler's coordinator. An owner
 in `ERROR`, as well as an owner without a DBOS record that still holds `claimed` rows, finishes the
 coordinator with the error `EVENT_DISPATCH_PAGE_FAILED` without resumption. An owner cancelled by an
-operator is not resumed automatically: the organization is stalled until it is resumed through
-workflow-control. A resumed page uses its stored composition, subscription snapshot, and delivery
-identities.
+operator is not resumed automatically: the scope pair is stalled until it is resumed in DBOS. A
+resumed page uses its stored composition, subscription snapshot, and delivery identities.
 
 #### SC-nq7p — Recovery without new events
 
 After claiming, a page exceeded the number of recovery attempts, and there are no new events. The
-scheduler finds the organization by its `claimed` rows, the coordinator resumes the original page,
-and the deliveries pass without duplicates.
+scheduler finds the scope pair by its `claimed` rows, the coordinator resumes the original page, and
+the deliveries pass without duplicates.
 
 #### SC-k155 — A cancelled page is not resumed
 
 An operator cancelled a page with claimed events. The rows remain `claimed`, the coordinators finish
-without resumption, and the organization is stalled until the page is resumed through
-workflow-control.
+without resumption, and the scope pair is stalled until the page is resumed in DBOS.
 
 #### SC-t2ed — Page in ERROR
 
@@ -705,8 +784,8 @@ and they trigger the alert for `claimed` rows older than 5 minutes.
 
 ### BR-o62i — Waiting for delivery is available only to an external party
 
-The `events.awaitDelivery` action must accept an organization, a list of events, and a wait limit,
-and return the current status of each event and a flag indicating that all of them have reached
+The `events.awaitDelivery` action must accept a scope pair, a list of events, and a wait limit, and
+return the current status of each event and a flag indicating that all of them have reached
 `dispatched` or `failed`. A call from an event handler or from an action nested in it, including in
 another runtime, must be rejected with `EVENT_DELIVERY_WAIT_FORBIDDEN` before waiting. Synchronously
 starting a delivery workflow and requesting its result through the broker from a handler are also
@@ -728,7 +807,7 @@ flag.
 
 The internal `events.dispatchPage`, `events.settlePage`, and `events.deliver` allow only the trusted
 Events caller. The broker fills in the caller's service itself; a passed callerService field does
-not grant the right to spoof the source. Batch events must belong to one organization and producer,
+not grant the right to spoof the source. Batch events must belong to one scope pair and producer,
 and their identifiers must not repeat.
 
 #### SC-ev01 — Spoofing the internal source
@@ -739,10 +818,10 @@ the workflow is rejected before the handler is called.
 ### BR-esr1 — Delivery restores an immutable snapshot by a verifiable reference
 
 The claimed page and the delivery and attempt arguments must store references to events with the
-organization, routing metadata, and fingerprints of the payload and of the full snapshot. The full
+scope pair, routing metadata, and fingerprints of the payload and of the full snapshot. The full
 snapshot is stored in the event log. Before calling the handler, the service must read the snapshots
-within the organization scope, restore the order of the references, and verify both fingerprints and
-the metadata. The mutable delivery status, position, and page owner are not part of the snapshot
+within the scope pair, restore the order of the references, and verify both fingerprints and the
+metadata. The mutable delivery status, position, and page owner are not part of the snapshot
 fingerprint. An unavailable, missing, or modified snapshot must abort the attempt before the handler
 is called.
 
@@ -776,3 +855,30 @@ stored result.
 The handler returns a successful response with a large data field. The attempt stores only the
 success flag, the delivery stores the identifiers and the attempt count, and the page outcome stores
 the event statuses. The data field does not appear in their stored results.
+
+### BR-v9a3 — Private delivery has per-event outcomes
+
+Events must route `auditFactRecorded` exclusively to the required Audit batch action and retain
+failed snapshots for recovery. Track the number of failed facts and the oldest pending age. Record
+terminal error codes and attempt counts per event. A complete success or an identical replay
+acknowledges the fact.
+
+Requeuing a failed audit fact must mark its dead letter retried in the same transaction. Only the
+current page can mark it resolved on success or failed again on failure. The unknown-outcome count
+includes retained diagnostics even after recovery. The failed fact count reflects current failures.
+
+#### SC-q8h1 — Mixed permanent and transient outcomes
+
+A batch contains a successful fact, a rejected fact and a transient failure. Only the transient
+failure is retried. The rejected fact keeps its original outcome and attempt count.
+
+### BR-s9q2 — Recovery preserves scope
+
+The scheduler, claims, ordering keys, retries, outcomes, diagnostics and recovery must use both
+scope fields. Redelivery must match the failed private fact before advancing its generation.
+
+#### SC-s9q2 — Parallel recovery
+
+Two scopes with equal IDs receive independent pages. Retrying one leaves the other page and window
+unchanged. An incorrect type cannot requeue the failed fact. Cleanup preserves it until Audit
+acknowledges persistence.

@@ -13,7 +13,6 @@
 # Local business DB from the project's docker-compose.yml.
 # For an external DB, replace the address, credentials and TLS parameters.
 PGHOST=127.0.0.1
-PGDATABASE=portal
 PGUSER=postgres
 PGPASSWORD=postgres
 PGSSLMODE=disable
@@ -25,9 +24,9 @@ S3_ACCESS_KEY=minioadmin
 S3_SECRET_KEY=minioadmin
 S3_REGION=us-east-1
 
-# Separate DBOS and Workflow Control system DB, created by Docker Compose.
-# For an external DB use a direct connection, not a transaction pooler.
-DBOS_DATABASE_URL=postgresql://postgres:postgres@127.0.0.1:5432/zaytra_dbos
+# DBOS and Workflow Control share the local business database by default.
+# To separate them, create another database and set its direct connection URL here.
+# DBOS_DATABASE_URL=
 
 # Local Redis REST API from Docker Compose; required for the Apps HTTP ingress.
 UPSTASH_REDIS_REST_URL=http://127.0.0.1:8079
@@ -55,3 +54,29 @@ APPS_SECRET_MASTER_KEY=zaytra-development-apps-secret-key
 
 # Public base URL of the Apps HTTP ingress (for external callbacks, specify the tunnel's HTTPS URL).
 APPS_PUBLIC_BASE_URL=http://localhost:10096
+
+# Required by IAM and Admin. zaytra create generates the shared secret once.
+# For manual setup, put the same secret in .env and .env.admin.
+# ADMIN_AUTH_CLIENT_SECRET=<base64url-encoded-32-byte-secret>
+# The next two keys belong only in .env.admin.
+# ADMIN_AUTH_ACTIVE_COOKIE_KID=local-cookie-v1
+# ADMIN_AUTH_COOKIE_KEYS='{"local-cookie-v1":"<base64-encoded-32-byte-secret>"}'
+ADMIN_AUTH_CALLBACK_URLS='["http://localhost:8080/api/auth/callback"]'
+# Operator console (admin.ops in zaytra.yml). IAM and the Admin server need the client secret and
+# the gateway token; the cookie keys belong only in .env.admin. All of them differ from Admin's.
+# OPS_AUTH_CLIENT_SECRET=<base64url-encoded-32-byte-secret>
+# OPS_GATEWAY_TOKEN=<base64url-encoded-32-byte-secret>
+# OPS_AUTH_CALLBACK_URLS='["http://127.0.0.1:8080/api/auth/callback"]'
+# OPS_AUTH_ACTIVE_COOKIE_KID=local-ops-cookie-v1
+# OPS_AUTH_COOKIE_KEYS='{"local-ops-cookie-v1":"<base64-encoded-32-byte-secret>"}'
+IAM_REQUIRE_EMAIL_VERIFICATION=false
+# System email verification, sign-in codes and password reset. Optional unless verification is required.
+# IAM_PLATFORM_EMAIL_NAME=Zaytra
+# Use Mailpit only in the local sandbox, with its published loopback port.
+# Uncomment all three settings together. Use TLS and omit IAM_LOCAL_MAILPIT outside local development.
+# IAM_PLATFORM_SMTP_URL=smtp://127.0.0.1:1025
+# IAM_PLATFORM_EMAIL_FROM=accounts@example.test
+# IAM_LOCAL_MAILPIT=true
+
+# For deployments, set a system sender and the SMTP URL in the deployment environment.
+# IAM_PLATFORM_SMTP_URL=smtps://user:password@smtp.example.test:465

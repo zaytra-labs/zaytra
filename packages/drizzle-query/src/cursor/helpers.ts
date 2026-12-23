@@ -126,7 +126,7 @@ function normalizeValue(value: unknown, active = new Set<object>()): unknown {
     return Object.fromEntries(
       Object.entries(value)
         .filter(([, item]) => item !== undefined)
-        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .sort(([a], [b]) => Number(a > b) - Number(a < b))
         .map(([key, item]) => [key, normalizeValue(item, active)]),
     );
   } finally {

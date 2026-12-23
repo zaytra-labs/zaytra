@@ -1,7 +1,7 @@
 import { parseChangeset, parseReleases, sections } from "./releases/notes.mjs";
 // Checks that changes to the published packages come with a Changeset: every change to the sources
-// of `zaytra` or `@zaytra/cli` needs a patch or minor entry in `.changeset/*.md` that names the
-// package and describes the change for its users.
+// of `zaytra`, `@zaytra/cli` or `@zaytra/auth` needs a patch or minor entry in `.changeset/*.md`
+// that names the package and describes the change for its users.
 //
 // Usage:
 //   node scripts/validate-changesets.mjs --mode pr --base <ref>       pull request against <ref>
@@ -16,7 +16,7 @@ const FORBIDDEN_SUMMARY = /\b(todo|tbd|wip|placeholder)\b/i;
 const CHANGESET_FILE = /^\.changeset\/[^/]+\.md$/;
 // Files that only `changeset version` writes: a push with them is the merged "Version packages"
 // pull request. In pre mode its changesets stay in `.changeset/` and are listed in `pre.json`.
-const VERSION_FILE = /^(\.changeset\/pre\.json|packages\/(zaytra|cli)\/CHANGELOG\.md)$/;
+const VERSION_FILE = /^(\.changeset\/pre\.json|packages\/(zaytra|cli|auth)\/CHANGELOG\.md)$/;
 
 /**
  * Files that never reach a package tarball: tests and their fixtures, documentation, lint, format,
@@ -42,6 +42,8 @@ const NOT_PACKED =
  *   `specs/docs/AGENTS.md`, `specs/schema/`, `specs/canonical/` and the documents of `specs/docs/`
  *   with `distribution: public` (public before or after the change).
  * - An internal package that the CLI bundles is in both tarballs and needs both packages.
+ * - `@zaytra/auth`: `dist/` built from `packages/auth`, its `README.md` and `package.json`. The admin
+ *   shell of `zaytra` bundles it, so a change to its sources needs `zaytra` too.
  * - Either package: the root `LICENSE`, and `packages/zaytra/scripts/release.ts`, which builds and
  *   packs both tarballs.
  *
@@ -52,9 +54,12 @@ const NOT_PACKED =
 const CLI = ["@zaytra/cli"];
 const ZAYTRA = ["zaytra"];
 const BOTH = [...ZAYTRA, ...CLI];
+const AUTH = ["@zaytra/auth"];
+const ALL = [...BOTH, ...AUTH];
 const CLI_BUNDLED_DIRS = cliBundledPackageDirs();
 const PACKAGE_SOURCES = [
   { packages: CLI, pattern: /^packages\/cli\/(templates\/|README\.md$)/ },
+  { packages: AUTH, pattern: /^packages\/auth\/README\.md$/ },
   { packages: ZAYTRA, pattern: /^packages\/zaytra\/README\.md$/ },
   { packages: ZAYTRA, pattern: /^packages\/zaytra\/api\/[^/]+\.api\.md$/ },
   { packages: CLI, pattern: /^deploy\/framework\/OBSERVABILITY\.md$/ },
@@ -64,9 +69,10 @@ const PACKAGE_SOURCES = [
   },
   { packages: ZAYTRA, pattern: { test: (file) => isDeliveredDocument(file) } },
   { packages: [], pattern: NOT_PACKED },
-  { packages: BOTH, any: true, pattern: /^packages\/zaytra\/scripts\/release\.ts$/ },
+  { packages: ALL, any: true, pattern: /^packages\/zaytra\/scripts\/release\.ts$/ },
   { packages: [], pattern: /^packages\/zaytra\/scripts\/smoke\.ts$/ },
   { packages: CLI, pattern: /^packages\/cli\// },
+  { packages: [...ZAYTRA, ...AUTH], pattern: /^packages\/auth\// },
   { packages: CLI, pattern: /^deploy\/framework\// },
   { packages: ZAYTRA, pattern: /^packages\/zaytra\// },
   {
@@ -74,7 +80,7 @@ const PACKAGE_SOURCES = [
     pattern: { test: (file) => CLI_BUNDLED_DIRS.some((dir) => file.startsWith(`${dir}/`)) },
   },
   { packages: ZAYTRA, pattern: /^(services|apps|packages|admin|infra\/federation)\// },
-  { packages: BOTH, any: true, pattern: /^LICENSE$/ },
+  { packages: ALL, any: true, pattern: /^LICENSE$/ },
 ];
 
 const args = parseArguments(process.argv.slice(2));
@@ -288,6 +294,11 @@ function validateChangeset(path, contents, publicPackages) {
     return [];
   }
 
+  const names = releases.map((release) => release.name);
+  if (names.includes("@zaytra/auth") && !names.includes("zaytra")) {
+    // The admin shell of `zaytra` bundles `@zaytra/auth`; releases are named by the `zaytra` version.
+    fail("A Changeset for @zaytra/auth must also name zaytra.", path);
+  }
   for (const release of releases) {
     if (!publicPackages.has(release.name)) {
       fail(`Unknown or private package in Changeset: ${release.name}.`, path);
@@ -330,7 +341,7 @@ function findChangesetFiles() {
 /** Packages that are published: `zaytra` and `@zaytra/cli`; all other workspaces are private. */
 function findPublicPackages() {
   return new Set(
-    ["packages/zaytra", "packages/cli"]
+    ["packages/zaytra", "packages/cli", "packages/auth"]
       .map((dir) => JSON.parse(readFileSync(`${dir}/package.json`, "utf8")))
       .filter((manifest) => manifest.private !== true)
       .map((manifest) => manifest.name),

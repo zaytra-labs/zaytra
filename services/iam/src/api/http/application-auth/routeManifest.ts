@@ -5,20 +5,17 @@ import {
   type ApplicationAuthRouteManifestEntry,
   type EffectiveApplicationAuthRouteManifest,
 } from "../../../auth/applicationAuthRouteManifest.js";
-import {
-  APPLICATION_AUTH_PROVIDER_ID_MAX_LENGTH,
-  APPLICATION_AUTH_PROVIDER_ID_PATTERN,
-  type ApplicationAuthProviderName,
-} from "../../../auth/applicationSocialProviders.js";
+import { type ApplicationAuthProviderName } from "../../../auth/applicationSocialProviders.js";
 
 const UNRESERVED = /^[A-Za-z0-9\-._~]$/;
 const HEX_BYTE = /^[0-9A-Fa-f]{2}$/;
 /** 256-bit opaque transaction id, unpadded base64url. */
 const HEADLESS_TRANSACTION_ID = /^[A-Za-z0-9_-]{43}$/u;
 const HEADLESS_TRANSACTION_STEP =
-  /^\/headless\/v1\/transactions\/([^/]+)\/((?:password\/(?:sign-in|sign-up|forgot))|(?:(?:email|phone)-otp\/(?:send|verify))|(?:email-verification\/resend)|(?:social\/start))$/u;
+  /^\/headless\/v1\/transactions\/([^/]+)\/((?:two-factor\/verify)|(?:password\/(?:sign-in|sign-up|forgot))|(?:(?:email|phone)-otp\/(?:send|verify))|(?:email-verification\/resend)|(?:social\/start))$/u;
 
 export type HeadlessTransactionStep =
+  | "two-factor/verify"
   | "password/sign-in"
   | "password/sign-up"
   | "password/forgot"
@@ -132,34 +129,6 @@ export function assertApplicationAuthPreflightMethod(
   return isApplicationAuthRouteAllowed(manifest, method, normalizedPath) ? method : null;
 }
 
-export function routeRequiresForcedRevisionCheck(normalizedPath: string): boolean {
-  if (
-    normalizedPath === "/oauth2/token" ||
-    normalizedPath === `${HEADLESS_BASE_PATH}/transactions`
-  ) {
-    return true;
-  }
-  const headlessStep = parseHeadlessTransactionPath(normalizedPath);
-  if (
-    headlessStep &&
-    !headlessStep.step.endsWith("/send") &&
-    headlessStep.step !== "social/start" &&
-    headlessStep.step !== "password/forgot" &&
-    headlessStep.step !== "email-verification/resend"
-  ) {
-    return true;
-  }
-  const callback = /^\/callback\/([^/]+)$/u.exec(normalizedPath);
-  if (!callback) {
-    return false;
-  }
-  const provider = callback[1]!;
-  return (
-    provider.length <= APPLICATION_AUTH_PROVIDER_ID_MAX_LENGTH &&
-    APPLICATION_AUTH_PROVIDER_ID_PATTERN.test(provider)
-  );
-}
-
 export function resolveAllowedSocialCallbackProvider(input: {
   method: string;
   normalizedPath: string;
@@ -196,14 +165,5 @@ function routeEntryMatches(
         normalizedPath.replace(`/${parsed.transactionId}/`, `/${HEADLESS_TRANSACTION_PLACEHOLDER}/`)
     );
   }
-  if (entry.pathKind !== "reset-token") {
-    return entry.path === normalizedPath;
-  }
-
-  const prefix = "/reset-password/";
-  if (!normalizedPath.startsWith(prefix)) {
-    return false;
-  }
-  const token = normalizedPath.slice(prefix.length);
-  return token.length > 0 && token.length <= 1024 && !token.includes("/");
+  return entry.path === normalizedPath;
 }

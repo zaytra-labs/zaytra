@@ -1,0 +1,24 @@
+query NotificationSettings($key: String!) {
+  notificationDefinitions(key: $key) {
+    key
+    channelSettings {
+      definitionKey
+      channel
+      enabled
+    }
+    email: template(channel: EMAIL, locale: en) {
+      key
+      channel
+      locale
+      revisionId
+      bodyTemplate
+    }
+    sms: template(channel: SMS, locale: en) {
+      key
+      channel
+      locale
+      revisionId
+      bodyTemplate
+    }
+  }
+}

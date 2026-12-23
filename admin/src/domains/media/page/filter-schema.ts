@@ -11,6 +11,7 @@ import type { IFilterSchema } from "@/layouts/filters/core/types";
 export const filterSchema: IFilterSchema[] = [
   {
     key: "width",
+    label: "admin.media.page.filterSchema.label.width",
     description: "admin.media.page.filterSchema.explain.width",
     type: FilterType.Integer,
     operators: numberOperators,
@@ -18,6 +19,7 @@ export const filterSchema: IFilterSchema[] = [
   },
   {
     key: "height",
+    label: "admin.media.page.filterSchema.label.height",
     description: "admin.media.page.filterSchema.explain.height",
     type: FilterType.Integer,
     operators: numberOperators,
@@ -25,6 +27,7 @@ export const filterSchema: IFilterSchema[] = [
   },
   {
     key: "usage",
+    label: "admin.media.page.filterSchema.label.usage",
     description: "admin.media.page.filterSchema.explain.usage",
     type: FilterType.Integer,
     operators: numberOperators,
@@ -32,6 +35,7 @@ export const filterSchema: IFilterSchema[] = [
   },
   {
     key: "media_type",
+    label: "admin.media.page.filterSchema.label.mediaType",
     description: "admin.media.page.filterSchema.explain.media_type",
     type: FilterType.String,
     operators: stringOperators,
@@ -39,6 +43,7 @@ export const filterSchema: IFilterSchema[] = [
   },
   {
     key: "processing_status",
+    label: "admin.media.page.filterSchema.label.processingStatus",
     description: "admin.media.page.filterSchema.explain.processing_status",
     type: FilterType.String,
     operators: stringOperators,
@@ -47,6 +52,7 @@ export const filterSchema: IFilterSchema[] = [
 
   {
     key: "provider",
+    label: "admin.media.page.filterSchema.label.provider",
     description: "admin.media.page.filterSchema.filterByStorageProvider",
     type: FilterType.Enum,
     operators: enumOperators,
@@ -76,6 +82,7 @@ export const filterSchema: IFilterSchema[] = [
   },
   {
     key: "file_type",
+    label: "admin.media.page.filterSchema.label.fileType",
     description: "admin.media.page.filterSchema.filterByFileType",
     type: FilterType.Enum,
     operators: enumOperators,
@@ -117,6 +124,7 @@ export const filterSchema: IFilterSchema[] = [
   },
   {
     key: "size",
+    label: "admin.media.page.filterSchema.label.size",
     description: "admin.media.page.filterSchema.filterByFileSizeInBytes",
     type: FilterType.Number,
     operators: numberOperators,
@@ -124,6 +132,7 @@ export const filterSchema: IFilterSchema[] = [
   },
   {
     key: "date_created",
+    label: "admin.media.page.filterSchema.label.dateCreated",
     description: "admin.media.page.filterSchema.filterByCreationDate",
     type: FilterType.Date,
     operators: dateOperators,

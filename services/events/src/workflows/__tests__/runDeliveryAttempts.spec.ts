@@ -31,6 +31,21 @@ function runner(first: Attempt, retry: Retry = jest.fn<Retry>()) {
 }
 
 describe("runDeliveryAttempts", () => {
+  it("SC-q8h1 retries only transient failures in a mixed batch", async () => {
+    const rejected = { eventId: "bad", code: "REJECTED", message: "rejected", retryable: false };
+    const attempts = runner(
+      async () => ({
+        ...retryable,
+        failedEventIds: ["bad", "busy"],
+        failures: [rejected, { eventId: "busy", code: "BUSY", ...retryable.error }],
+      }),
+      async () => ({ success: true }),
+    );
+    const result = await runDeliveryAttempts(plan(["ok", "bad", "busy"]), attempts);
+    expect(attempts.retry.mock.calls).toEqual([[[{ eventId: "busy" }], 2]]);
+    expect(result.succeededEventIds).toEqual(["ok", "busy"]);
+    expect(result.failures).toEqual([{ ...rejected, attempts: 1 }]);
+  });
   it("SC-a3c5: a successful first attempt starts no child workflow", async () => {
     const attempts = runner(async () => ({ success: true }));
 
@@ -70,7 +85,8 @@ describe("runDeliveryAttempts", () => {
       succeededEventIds: [],
       failedEventIds: ["e1"],
       attempts: 3,
-      error: retryable.error,
+      failures: [{ eventId: "e1", attempts: 3, ...retryable.error, code: "DELIVERY_FAILED" }],
+      error: { ...retryable.error, code: "DELIVERY_FAILED" },
     });
     expect(attempts.retry.mock.calls.map(([, attempt]) => attempt)).toEqual([2, 3]);
     expect(attempts.sleep.mock.calls).toEqual([[2000], [6000]]);
@@ -84,6 +100,7 @@ describe("runDeliveryAttempts", () => {
       succeededEventIds: [],
       failedEventIds: ["e1"],
       attempts: 1,
+      failures: [{ eventId: "e1", attempts: 1, ...error }],
       error,
     });
     expect(attempts.retry).not.toHaveBeenCalled();

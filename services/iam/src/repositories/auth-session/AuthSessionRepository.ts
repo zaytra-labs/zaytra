@@ -1,28 +1,29 @@
-import { InvalidationScope, iamTags } from "@zaytra/cache";
-import type { TransactionManager } from "@zaytra/service-runtime";
-import { ReadOnly, Transactional } from "@zaytra/service-runtime";
-import { and, eq, gt, isNull, ne, or } from "drizzle-orm";
-import { assertApplicationId, type AuthAdapterScope } from "../../auth/AuthScope.js";
+import { and, eq, getViewSelectedFields, gt, isNull, sql } from "drizzle-orm";
+import {
+  applicationRealmId,
+  platformRealmId,
+  session,
+  user,
+  type Session,
+  type User,
+} from "../models/auth.js";
+import { readyOrganization } from "../organization/organizationReadiness.js";
+import { ReadOnly, type TransactionManager } from "@zaytra/service-runtime";
+import { assertApplicationId, type RealmLocator } from "../../auth/AuthScope.js";
 import type { Database } from "../../infrastructure/db/database.js";
 import { BaseRepository } from "../BaseRepository.js";
 import {
-  applicationSession,
-  applicationOauthAccessToken,
-  applicationOauthRefreshToken,
   applicationAuthConfiguration,
   applicationUser,
-  type ApplicationSession,
   type ApplicationUser,
 } from "../models/application-auth.js";
-import { session, user, type Session, type User } from "../models/auth.js";
 import { application, organization } from "../models/authorization.js";
 
-export type AuthSession = Session | ApplicationSession;
 export type ValidatedAuthSession =
   | { kind: "platform"; session: Session; user: User }
   | {
       kind: "application";
-      session: ApplicationSession;
+      session: Session;
       user: ApplicationUser;
     };
 
@@ -36,18 +37,8 @@ export class AuthSessionRepositoryFactory {
     private readonly txManager: TransactionManager<Database>,
   ) {}
 
-  forPlatform(): AuthSessionRepository {
-    return new AuthSessionRepository(this.db, this.txManager, {
-      kind: "platform",
-    });
-  }
-
-  forApplication(applicationId: string): AuthSessionRepository {
-    assertApplicationId(applicationId);
-    return new AuthSessionRepository(this.db, this.txManager, {
-      kind: "application",
-      applicationId,
-    });
+  forRealm(realm: RealmLocator): AuthSessionRepository {
+    return new AuthSessionRepository(this.db, this.txManager, realm);
   }
 }
 
@@ -55,33 +46,12 @@ export class AuthSessionRepository extends BaseRepository {
   constructor(
     db: Database,
     txManager: TransactionManager<Database>,
-    private readonly scope: AuthAdapterScope,
+    private readonly scope: RealmLocator,
   ) {
     super(db, txManager);
     if (scope.kind === "application") {
       assertApplicationId(scope.applicationId);
     }
-  }
-
-  @ReadOnly()
-  async getUserSessions(userId: string): Promise<AuthSession[]> {
-    if (this.scope.kind === "application") {
-      return this.connection
-        .select()
-        .from(applicationSession)
-        .where(
-          and(
-            eq(applicationSession.applicationId, this.scope.applicationId),
-            eq(applicationSession.userId, userId),
-            gt(applicationSession.expiresAt, new Date()),
-          ),
-        );
-    }
-
-    return this.connection
-      .select()
-      .from(session)
-      .where(and(eq(session.userId, userId), gt(session.expiresAt, new Date())));
   }
 
   /**
@@ -93,16 +63,13 @@ export class AuthSessionRepository extends BaseRepository {
   async validate(userId: string, sessionId: string): Promise<ValidatedAuthSession | null> {
     if (this.scope.kind === "application") {
       const [result] = await this.connection
-        .select({ session: applicationSession, user: applicationUser })
-        .from(applicationSession)
+        .select({ session, user: getViewSelectedFields(applicationUser) })
+        .from(session)
         .innerJoin(
           applicationUser,
-          and(
-            eq(applicationUser.applicationId, applicationSession.applicationId),
-            eq(applicationUser.id, applicationSession.userId),
-          ),
+          and(eq(applicationUser.realmId, session.realmId), eq(applicationUser.id, session.userId)),
         )
-        .innerJoin(application, eq(application.id, applicationSession.applicationId))
+        .innerJoin(application, eq(application.id, applicationUser.applicationId))
         .innerJoin(organization, eq(organization.id, application.organizationId))
         .innerJoin(
           applicationAuthConfiguration,
@@ -110,14 +77,15 @@ export class AuthSessionRepository extends BaseRepository {
         )
         .where(
           and(
-            eq(applicationSession.applicationId, this.scope.applicationId),
-            eq(applicationSession.id, sessionId),
-            eq(applicationSession.userId, userId),
-            gt(applicationSession.expiresAt, new Date()),
+            eq(session.realmId, applicationRealmId(this.scope.applicationId)),
+            eq(session.id, sessionId),
+            eq(session.userId, userId),
+            gt(session.expiresAt, new Date()),
+            gt(session.expiresAt, sql`statement_timestamp()`),
             eq(applicationUser.status, "active"),
             eq(applicationAuthConfiguration.realmEnabled, true),
             isNull(application.deletedAt),
-            isNull(organization.deletedAt),
+            readyOrganization,
           ),
         )
         .limit(1);
@@ -126,156 +94,21 @@ export class AuthSessionRepository extends BaseRepository {
     }
 
     const [result] = await this.connection
-      .select({ session, user })
+      .select({ session, user: getViewSelectedFields(user) })
       .from(session)
-      .innerJoin(user, eq(user.id, session.userId))
+      .innerJoin(user, and(eq(user.id, session.userId), eq(user.realmId, session.realmId)))
       .where(
         and(
+          eq(session.realmId, platformRealmId),
+          eq(user.status, "active"),
           eq(session.id, sessionId),
           eq(session.userId, userId),
-          or(gt(session.expiresAt, new Date()), isNull(session.expiresAt)),
+          gt(session.expiresAt, new Date()),
+          gt(session.expiresAt, sql`statement_timestamp()`),
         ),
       )
       .limit(1);
 
     return result ? { kind: "platform", session: result.session, user: result.user } : null;
-  }
-
-  @Transactional()
-  async revokeSession(userId: string, sessionId: string): Promise<boolean> {
-    if (this.scope.kind === "application") {
-      const revokedAt = new Date();
-      await this.connection
-        .delete(applicationOauthAccessToken)
-        .where(
-          and(
-            eq(applicationOauthAccessToken.applicationId, this.scope.applicationId),
-            eq(applicationOauthAccessToken.userId, userId),
-            eq(applicationOauthAccessToken.sessionId, sessionId),
-          ),
-        );
-      await this.connection
-        .update(applicationOauthRefreshToken)
-        .set({ revoked: revokedAt, sessionId: null })
-        .where(
-          and(
-            eq(applicationOauthRefreshToken.applicationId, this.scope.applicationId),
-            eq(applicationOauthRefreshToken.userId, userId),
-            eq(applicationOauthRefreshToken.sessionId, sessionId),
-          ),
-        );
-      const rows = await this.connection
-        .delete(applicationSession)
-        .where(
-          and(
-            eq(applicationSession.applicationId, this.scope.applicationId),
-            eq(applicationSession.id, sessionId),
-            eq(applicationSession.userId, userId),
-          ),
-        )
-        .returning({ id: applicationSession.id });
-
-      return rows.length > 0;
-    }
-
-    if (!InvalidationScope.active()) throw new Error("CACHE_INVALIDATION_OUTSIDE_TRANSACTION");
-    const rows = await this.connection
-      .delete(session)
-      .where(and(eq(session.id, sessionId), eq(session.userId, userId)))
-      .returning({ id: session.id });
-
-    InvalidationScope.touch(...rows.map((row) => iamTags.session(row.id)));
-    return rows.length > 0;
-  }
-
-  @Transactional()
-  async revokeAllSessions(userId: string): Promise<number> {
-    if (this.scope.kind === "application") {
-      const revokedAt = new Date();
-      await this.connection
-        .delete(applicationOauthAccessToken)
-        .where(
-          and(
-            eq(applicationOauthAccessToken.applicationId, this.scope.applicationId),
-            eq(applicationOauthAccessToken.userId, userId),
-          ),
-        );
-      await this.connection
-        .update(applicationOauthRefreshToken)
-        .set({ revoked: revokedAt, sessionId: null })
-        .where(
-          and(
-            eq(applicationOauthRefreshToken.applicationId, this.scope.applicationId),
-            eq(applicationOauthRefreshToken.userId, userId),
-          ),
-        );
-      const rows = await this.connection
-        .delete(applicationSession)
-        .where(
-          and(
-            eq(applicationSession.applicationId, this.scope.applicationId),
-            eq(applicationSession.userId, userId),
-          ),
-        )
-        .returning({ id: applicationSession.id });
-
-      return rows.length;
-    }
-
-    if (!InvalidationScope.active()) throw new Error("CACHE_INVALIDATION_OUTSIDE_TRANSACTION");
-    const rows = await this.connection
-      .delete(session)
-      .where(eq(session.userId, userId))
-      .returning({ id: session.id });
-
-    InvalidationScope.touch(...rows.map((row) => iamTags.session(row.id)));
-    return rows.length;
-  }
-
-  @Transactional()
-  async revokeOtherSessions(userId: string, currentSessionId: string): Promise<number> {
-    if (this.scope.kind === "application") {
-      const revokedAt = new Date();
-      await this.connection
-        .delete(applicationOauthAccessToken)
-        .where(
-          and(
-            eq(applicationOauthAccessToken.applicationId, this.scope.applicationId),
-            eq(applicationOauthAccessToken.userId, userId),
-            ne(applicationOauthAccessToken.sessionId, currentSessionId),
-          ),
-        );
-      await this.connection
-        .update(applicationOauthRefreshToken)
-        .set({ revoked: revokedAt, sessionId: null })
-        .where(
-          and(
-            eq(applicationOauthRefreshToken.applicationId, this.scope.applicationId),
-            eq(applicationOauthRefreshToken.userId, userId),
-            ne(applicationOauthRefreshToken.sessionId, currentSessionId),
-          ),
-        );
-      const rows = await this.connection
-        .delete(applicationSession)
-        .where(
-          and(
-            eq(applicationSession.applicationId, this.scope.applicationId),
-            eq(applicationSession.userId, userId),
-            ne(applicationSession.id, currentSessionId),
-          ),
-        )
-        .returning({ id: applicationSession.id });
-
-      return rows.length;
-    }
-
-    if (!InvalidationScope.active()) throw new Error("CACHE_INVALIDATION_OUTSIDE_TRANSACTION");
-    const rows = await this.connection
-      .delete(session)
-      .where(and(eq(session.userId, userId), ne(session.id, currentSessionId)))
-      .returning({ id: session.id });
-
-    InvalidationScope.touch(...rows.map((row) => iamTags.session(row.id)));
-    return rows.length;
   }
 }

@@ -5,6 +5,7 @@ import {
   mkdirSync,
   mkdtempSync,
   readFileSync,
+  readdirSync,
   rmSync,
   statSync,
   writeFileSync,
@@ -12,9 +13,17 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, it } from "node:test";
-import { collectPlaceholders, parseConfigYaml } from "@zaytra/service-config";
+import { parseEnv } from "node:util";
+import {
+  clearConfigCache,
+  collectPlaceholders,
+  getConfig,
+  parseConfigYaml,
+} from "@zaytra/service-config";
 import { parse } from "yaml";
+import { discoverAdminModules } from "../admin/discovery.js";
 import { activateGitHooks } from "../commands/setup.js";
+import { validateSpecs } from "../specs/canonical.js";
 import { createProject } from "./create.js";
 import { addDependencies, versionOf } from "./dependencies.js";
 import { renderDotenv } from "./env.js";
@@ -38,7 +47,7 @@ after(() => {
 });
 
 const PLATFORM: TakenNames = {
-  services: new Set(["iam", "project", "apps"]),
+  services: new Set(["iam", "media", "apps", "billing"]),
   apps: new Set(["zaytra-smtp"]),
 };
 
@@ -54,6 +63,7 @@ function readConfig(root: string) {
     runtimes: Record<string, { services: string[] }>;
     services: Record<string, { ports?: { admin_graphql?: number }; db?: { database?: string } }> & {
       apps: { applications: Record<string, { enabled: boolean }> };
+      iam: { application_auth_http: { external_paths: string[] } };
     };
   };
 }
@@ -71,7 +81,7 @@ describe("names", () => {
   });
 
   it("rejects names that cannot be a directory, service and URL segment at once", () => {
-    for (const name of ["Billing", "crm_sync", "1st", "crm-", "-crm", "crm--sync"]) {
+    for (const name of ["Reports", "crm_sync", "1st", "crm-", "-crm", "crm--sync"]) {
       assert.throws(() => assertUnitName("service", name), /kebab-case/);
     }
   });
@@ -147,7 +157,7 @@ describe("dependencies", () => {
 });
 
 describe("zaytra create", () => {
-  it("writes the project structure, package.json and .env with local secrets", async () => {
+  it("SC-pj8a: writes the project structure, package.json and .env with local secrets", async () => {
     const root = await minimalProject();
     for (const file of [
       "zaytra.yml",
@@ -159,7 +169,6 @@ describe("zaytra create", () => {
       "tsconfig.json",
       "eslint.config.js",
       "deploy/stage.yml",
-      "docker/postgres/init.sql",
     ]) {
       assert.ok(existsSync(join(root, file)), file);
     }
@@ -167,11 +176,196 @@ describe("zaytra create", () => {
     assert.equal(manifest.name, "demo");
     assert.equal(manifest.dependencies.zaytra, versionOf("zaytra"));
     assert.equal(manifest.dependencies["@zaytra/cli"], versionOf("@zaytra/cli"));
+    assert.equal(versionOf("zaytra"), versionOf("@zaytra/cli"));
+    const { runtimes } = readConfig(root);
+    const assigned = Object.values(runtimes).flatMap(({ services }) => services);
+    assert.equal(assigned.filter((name) => name === "iam").length, 1);
+    assert.ok(!assigned.includes("project"));
     assert.ok(manifest.dependencies["@nestjs/core"], "required peers are declared");
     const env = readFileSync(join(root, ".env"), "utf8");
     assert.match(env, /^ADMIN_CONTEXT_PRIVATE_KEY="-----BEGIN PRIVATE KEY-----\\n/m);
     assert.match(env, /^SMTP_CREDENTIAL_MASTER_KEY='base64:/m);
+    assert.match(env, /^IAM_APPLICATION_AUTH_ROOT_KEYS=./m);
+    const local = parseEnv(env);
+    assert.equal(local.IAM_REQUIRE_EMAIL_VERIFICATION, "false");
+    assert.equal(local.IAM_PLATFORM_SMTP_URL, undefined);
+    assert.equal(local.IAM_PLATFORM_EMAIL_FROM, undefined);
+    assert.equal(local.IAM_LOCAL_MAILPIT, undefined);
+    const example = readFileSync(join(root, ".env.example"), "utf8");
+    assert.ok(example.includes("# IAM_PLATFORM_SMTP_URL=smtp://127.0.0.1:1025"));
+    assert.ok(example.includes("# IAM_PLATFORM_EMAIL_FROM=accounts@example.test"));
+    assert.ok(example.includes("# IAM_LOCAL_MAILPIT=true"));
     assert.match(readFileSync(join(root, "deploy/stage.yml"), "utf8"), /ghcr\.io\/your-org\/demo/);
+  });
+
+  it("SC-pjzz publishes authentication routes and only platform discovery", async () => {
+    const root = await minimalProject();
+    const config = readConfig(root);
+    assert.deepEqual(config.services.iam.application_auth_http.external_paths, [
+      "/auth/platform/*",
+      "/.well-known/oauth-authorization-server/auth/platform",
+      "/auth/applications/:applicationId/*",
+    ]);
+    const profile = parse(readFileSync(join(root, "deploy/stage.yml"), "utf8")) as {
+      routes: { service: string; port: number; pathPrefix: string }[];
+    };
+    const prefixes = profile.routes
+      .filter((route) => route.service === "runtime-monolith" && route.port === 10010)
+      .map((route) => route.pathPrefix);
+    assert.deepEqual(prefixes.toSorted(), [
+      "/.well-known/oauth-authorization-server/auth/platform",
+      "/auth/applications/",
+      "/auth/platform/",
+    ]);
+  });
+
+  it("SC-7zrh: generates stable independent Admin credentials without logging them", async () => {
+    const root = join(temporary("zaytra-private-"), "demo");
+    const logs: string[] = [];
+    const create = () =>
+      createProject(root, {
+        template: "minimal",
+        install: false,
+        packageManager: "npm",
+        log: (entry) => logs.push(entry),
+      });
+    await create();
+    const read = (name: string) => parseEnv(readFileSync(join(root, name), "utf8"));
+    const env = read(".env");
+    const admin = read(".env.admin");
+    const config = parse(readFileSync(join(root, "zaytra.yml"), "utf8"));
+    assert.equal(config.admin.auth.client_ip_header, undefined);
+    const kid = admin.ADMIN_AUTH_ACTIVE_COOKIE_KID!;
+    const key = JSON.parse(admin.ADMIN_AUTH_COOKIE_KEYS!)[kid] as string;
+    const secret = env.ADMIN_AUTH_CLIENT_SECRET!;
+    assert.ok(secret === admin.ADMIN_AUTH_CLIENT_SECRET);
+    assert.ok(!Buffer.from(key, "base64").equals(Buffer.from(secret, "base64url")));
+    assert.equal(Buffer.from(secret, "base64url").length, 32);
+    assert.equal(Buffer.from(key, "base64").length, 32);
+    assert.equal(env.ADMIN_AUTH_COOKIE_KEYS, undefined);
+    assert.equal(env.ADMIN_AUTH_ACTIVE_COOKIE_KID, undefined);
+    for (const file of [".env", ".env.admin"]) {
+      if (process.platform !== "win32") {
+        assert.equal(statSync(join(root, file)).mode & 0o777, 0o600);
+      }
+      execFileSync("git", ["check-ignore", "--quiet", file], { cwd: root });
+    }
+    await assert.rejects(create);
+    assert.ok(read(".env").ADMIN_AUTH_CLIENT_SECRET === secret);
+    assert.ok(read(".env.admin").ADMIN_AUTH_COOKIE_KEYS === admin.ADMIN_AUTH_COOKIE_KEYS);
+    assert.ok(logs.every((line) => !line.includes(secret) && !line.includes(key)));
+  });
+
+  it("SC-pj8m: starts one local database and keeps storage traffic inside Compose", async () => {
+    const root = await minimalProject();
+    const env = readFileSync(join(root, ".env"), "utf8");
+    const { services } = parse(readFileSync(join(root, "docker-compose.yml"), "utf8"));
+    assert.equal(existsSync(join(root, "docker/postgres/init.sql")), false);
+    assert.equal(services.postgres.volumes, undefined);
+    assert.equal(services.postgres.environment.POSTGRES_DB, "${PGDATABASE:-}");
+    assert.doesNotMatch(env, /^PGDATABASE=/m);
+    assert.doesNotMatch(env, /^DBOS_DATABASE_URL=/m);
+    assert.ok(!collectPlaceholders(readConfig(root)).includes("DBOS_DATABASE_URL"));
+    assert.doesNotMatch(
+      readFileSync(join(root, "deploy/stage.yml"), "utf8"),
+      /^  DBOS_DATABASE_URL:/m,
+    );
+    assert.deepEqual(services.s3.ports, ["9000:9000"]);
+    assert.deepEqual(services.s3.healthcheck.test.slice(0, 4), ["CMD", "wget", "-Y", "off"]);
+    assert.equal(services["s3-init"].environment.NO_PROXY, "s3");
+    assert.equal(services["s3-init"].environment.no_proxy, "s3");
+    assert.match(
+      readFileSync(join(root, "README.md"), "utf8"),
+      /npx zaytra build\n.*ZAYTRA_MODE=edge/s,
+    );
+  });
+
+  it("SC-pj8m: uses postgres for an absent or empty database override", async () => {
+    const root = await minimalProject();
+    const env = parseEnv(readFileSync(join(root, ".env"), "utf8"));
+    const previous = process.env;
+    try {
+      process.env = { ...env, CONFIG_FILE: join(root, "zaytra.yml") };
+      for (const override of [undefined, ""]) {
+        if (override === undefined) {
+          delete process.env.PGDATABASE;
+        } else {
+          process.env.PGDATABASE = override;
+        }
+        clearConfigCache();
+        const config = getConfig();
+        assert.equal(config.services.apps.db?.database, "postgres");
+        assert.equal(new URL(config.workflows!.dbos_database_url).pathname, "/postgres");
+      }
+    } finally {
+      process.env = previous;
+      clearConfigCache();
+    }
+  });
+
+  it("SC-pj8r: inherits the project connection without inheriting the service schema", async () => {
+    const root = await minimalProject();
+    const env = parseEnv(readFileSync(join(root, ".env"), "utf8"));
+    const previous = process.env;
+    try {
+      process.env = {
+        ...env,
+        CONFIG_FILE: join(root, "zaytra.yml"),
+        PGDATABASE: "myapp",
+        PGPASSWORD: "p@ss/$&",
+      };
+      clearConfigCache();
+      const config = getConfig();
+      assert.equal(config.services.apps.db?.database, "myapp");
+      const url = new URL(config.workflows!.dbos_database_url);
+      assert.equal(url.pathname, "/myapp");
+      assert.equal(decodeURIComponent(url.password), "p@ss/$&");
+      assert.equal(url.searchParams.get("sslmode"), "disable");
+      assert.equal(url.searchParams.get("channel_binding"), "disable");
+      assert.ok(!url.searchParams.has("schema"));
+    } finally {
+      process.env = previous;
+      clearConfigCache();
+    }
+  });
+
+  it("SC-pj8s: a direct workflow URL only overrides the system database", async () => {
+    const root = await minimalProject();
+    const env = parseEnv(readFileSync(join(root, ".env"), "utf8"));
+    const previous = process.env;
+    const direct = "postgresql://db.example.org:5433/workflows?sslmode=require";
+    try {
+      process.env = {
+        ...env,
+        CONFIG_FILE: join(root, "zaytra.yml"),
+        PGDATABASE: "myapp",
+        DBOS_DATABASE_URL: direct,
+      };
+      clearConfigCache();
+      const config = getConfig();
+      assert.equal(config.services.apps.db?.database, "myapp");
+      assert.equal(config.workflows?.dbos_database_url, direct);
+
+      const file = join(root, "zaytra.yml");
+      const source = readFileSync(file, "utf8");
+      for (const [field, expected] of [
+        ["", direct],
+        ["  dbos_database_url:", direct],
+        ['  dbos_database_url: ""', direct],
+        ["  dbos_database_url: postgresql://db/explicit", "postgresql://db/explicit"],
+      ] as const) {
+        writeFileSync(file, source.replace(/^  dbos_database_url:.*$/m, field));
+        clearConfigCache();
+        assert.equal(getConfig().workflows?.dbos_database_url, expected);
+      }
+      delete process.env.DBOS_DATABASE_URL;
+      writeFileSync(file, source.replace(/^  dbos_database_url:.*$/m, "  dbos_database_url:"));
+      clearConfigCache();
+      assert.equal(new URL(getConfig().workflows!.dbos_database_url).pathname, "/myapp");
+    } finally {
+      process.env = previous;
+      clearConfigCache();
+    }
   });
 
   it("SC-pj9a: sets up specs, agent instructions, the spec hook and the CI workflow", async () => {
@@ -189,15 +383,17 @@ describe("zaytra create", () => {
     const agents = readFileSync(join(root, "AGENTS.md"), "utf8");
     assert.match(agents, /^@specs\/AGENTS\.md$/m);
     assert.match(agents, /^@specs\/docs\/AGENTS\.md$/m);
-    assert.ok(statSync(join(root, ".githooks/pre-commit")).mode & 0o100, "the hook is executable");
-    assert.match(
-      readFileSync(join(root, ".githooks/pre-commit"), "utf8"),
-      /specs validate\n.*specs check-changes --staged/s,
-    );
+    for (const [hook, command] of [
+      ["pre-commit", /specs validate\n/],
+      ["commit-msg", /specs check-changes --staged --message "\$1" /],
+    ] as const) {
+      const path = join(root, ".githooks", hook);
+      assert.ok(statSync(path).mode & 0o100, `${hook} is executable`);
+      assert.match(readFileSync(path, "utf8"), command);
+    }
     const workflow = readFileSync(join(root, ".github/workflows/validate.yml"), "utf8");
     assert.match(workflow, /run: npm ci/);
     assert.match(workflow, /zaytra validate --base "origin\/\$\{\{ github\.base_ref \}\}"/);
-    assert.match(workflow, /no-spec-change/);
     // SC-sx2j: specs/system/ is not committed, so CI writes it before validating.
     assert.ok(
       workflow.indexOf("zaytra specs sync") > 0 &&
@@ -263,13 +459,15 @@ describe("zaytra create", () => {
     );
   });
 
-  it("refuses a non-empty directory", async () => {
+  it("SC-pj8b: refuses a non-empty directory", async () => {
     const root = temporary("zaytra-create-");
     writeFileSync(join(root, "README.md"), "");
     await assert.rejects(
       createProject(root, { template: "minimal", install: false, packageManager: "npm" }),
       /is not empty/,
     );
+    assert.deepEqual(readdirSync(root), ["README.md"]);
+    assert.equal(readFileSync(join(root, "README.md"), "utf8"), "");
   });
 
   it("keeps .env.example values and appends only missing secrets", () => {
@@ -282,40 +480,54 @@ describe("zaytra create", () => {
 });
 
 describe("zaytra add", () => {
-  it("registers a service with the next free port, the db anchor and the runtime", async () => {
+  it("SC-pj8c SC-pj9b: registers a service with the next free port, the db anchor and the runtime", async () => {
     const root = await minimalProject();
-    const first = scaffoldService(root, "billing", PLATFORM);
+    const comments = readFileSync(join(root, "zaytra.yml"), "utf8").match(/^ *#.*$/gm) ?? [];
+    const first = scaffoldService(root, "reports", PLATFORM);
     const second = scaffoldService(root, "crm-sync", PLATFORM);
     const config = readConfig(root);
-    assert.equal(config.services.billing!.ports!.admin_graphql, 10100);
+    assert.equal(config.services.reports!.ports!.admin_graphql, 10100);
     assert.equal(config.services["crm-sync"]!.ports!.admin_graphql, 10101);
-    assert.ok(config.services.billing!.db?.database, "db merges the shared anchor");
-    assert.ok(config.runtimes[config.global.runtime]!.services.includes("crm-sync"));
+    assert.ok(config.services.reports!.db?.database, "db merges the shared anchor");
+    assert.deepEqual(config.services["crm-sync"]!.db, config.services.reports!.db);
+    for (const name of ["reports", "crm-sync"]) {
+      assert.ok(config.runtimes[config.global.runtime]!.services.includes(name));
+    }
+    const updated = readFileSync(join(root, "zaytra.yml"), "utf8");
+    assert.ok(comments.length > 0 && comments.every((comment) => updated.includes(comment)));
     assert.match(readFileSync(join(root, "zaytra.yml"), "utf8"), /<<: \*db_default/);
-    assert.ok(first.files.includes(join("services", "billing", "src", "service.ts")));
-    assert.ok(first.files.includes("specs/canonical/services/billing/index.md"));
-    assert.match(
-      readFileSync(join(root, "specs/canonical/services/billing/index.md"), "utf8"),
-      /^type: service\nstatus: draft|status: draft[\s\S]*implementation:\n {2}- services\/billing\/src\/service\.ts/m,
+    assert.ok(first.files.includes(join("services", "reports", "src", "service.ts")));
+    assert.ok(first.files.includes("specs/canonical/services/reports/index.md"));
+    const reportsSpec = readFileSync(
+      join(root, "specs/canonical/services/reports/index.md"),
+      "utf8",
     );
+    assert.match(
+      reportsSpec,
+      /^type: service[\s\S]*implementation:\n {2}- services\/reports\/src\/service\.ts/m,
+    );
+    assert.doesNotMatch(reportsSpec, /^status:/m);
+    // `zaytra setup` writes the delivered rules on install.
+    writeFileSync(join(root, "specs/AGENTS.md"), "# Rules\n");
+    assert.doesNotThrow(() => validateSpecs(root));
     assert.ok(second.addedDependencies.length === 0, "dependencies are added once");
     assert.match(
-      readFileSync(join(root, "services/billing/src/service.ts"), "utf8"),
+      readFileSync(join(root, "services/reports/src/service.ts"), "utf8"),
       /defineServiceOptions/,
     );
     const servicePackage = JSON.parse(
-      readFileSync(join(root, "services/billing/package.json"), "utf8"),
+      readFileSync(join(root, "services/reports/package.json"), "utf8"),
     );
     assert.equal(servicePackage.imports["#service"], "./src/generated/service.ts");
     for (const obsolete of [
       "runtime.ts",
       "runtime-declaration.ts",
-      "billing.module.ts",
-      "billing.service.ts",
+      "reports.module.ts",
+      "reports.service.ts",
       "api/graphql-admin/server.ts",
       "db/database.ts",
     ]) {
-      assert.equal(existsSync(join(root, "services/billing/src", obsolete)), false, obsolete);
+      assert.equal(existsSync(join(root, "services/reports/src", obsolete)), false, obsolete);
     }
     assert.ok(!first.addedDependencies.includes("@apollo/server"));
     assert.match(
@@ -326,16 +538,29 @@ describe("zaytra add", () => {
     assert.ok(manifest.dependencies["@nestjs/common"]);
   });
 
-  it("rejects names of platform and existing project units", async () => {
+  it("SC-pj8d: rejects a name that is not kebab-case and creates nothing", async () => {
     const root = await minimalProject();
-    assert.throws(() => scaffoldService(root, "iam", PLATFORM), /already used/);
-    assert.throws(() => scaffoldApp(root, "zaytra-smtp", PLATFORM), /already used/);
-    scaffoldService(root, "billing", PLATFORM);
-    assert.throws(() => registerService(root, "billing", { adminGraphql: true }), /already exists/);
-    assert.throws(() => scaffoldService(root, "billing", PLATFORM), /already exists/);
+    const before = readdirSync(root, { recursive: true }).sort();
+    const config = readFileSync(join(root, "zaytra.yml"), "utf8");
+    assert.throws(() => scaffoldService(root, "Reports", PLATFORM), /kebab-case/);
+    assert.deepEqual(readdirSync(root, { recursive: true }).sort(), before);
+    assert.equal(readFileSync(join(root, "zaytra.yml"), "utf8"), config);
   });
 
-  it("enables an App and adds UI to the App or to a service", async () => {
+  it("SC-pj8e: rejects names of platform and existing project units", async () => {
+    const root = await minimalProject();
+    const config = readFileSync(join(root, "zaytra.yml"), "utf8");
+    assert.throws(() => scaffoldService(root, "iam", PLATFORM), /already used/);
+    assert.equal(existsSync(join(root, "services/iam")), false);
+    assert.equal(readFileSync(join(root, "zaytra.yml"), "utf8"), config);
+    assert.throws(() => scaffoldService(root, "billing", PLATFORM), /already used/);
+    assert.throws(() => scaffoldApp(root, "zaytra-smtp", PLATFORM), /already used/);
+    scaffoldService(root, "reports", PLATFORM);
+    assert.throws(() => registerService(root, "reports", { adminGraphql: true }), /already exists/);
+    assert.throws(() => scaffoldService(root, "reports", PLATFORM), /already exists/);
+  });
+
+  it("SC-pj8f SC-pj8g SC-pj8k: enables an App and adds UI to the App or to a service", async () => {
     const root = await minimalProject();
     scaffoldApp(root, "crm", PLATFORM);
     assert.equal(readConfig(root).services.apps.applications.crm!.enabled, true);
@@ -344,10 +569,10 @@ describe("zaytra add", () => {
 
     const appUi = scaffoldAdmin(root, "crm", { kind: "app", name: "crm" }, PLATFORM);
     assert.equal(appUi.directory, join("apps", "crm", "admin"));
-    // SC-pj8k: every library the shell shares with modules is installed for typecheck.
+    // Every library the shell shares with modules is installed for typecheck.
     const devDependencies = JSON.parse(readFileSync(join(root, "package.json"), "utf8"))
       .devDependencies as Record<string, string>;
-    for (const name of ["react-hook-form", "ag-grid-community", "ag-grid-react", "antd-style"]) {
+    for (const name of ["react-hook-form", "ag-grid-community", "ag-grid-react", "react-intl"]) {
       assert.ok(devDependencies[name], `${name} is added`);
     }
     assert.doesNotMatch(
@@ -355,11 +580,11 @@ describe("zaytra add", () => {
       /service:/,
     );
 
-    const known = { ...PLATFORM, services: new Set([...PLATFORM.services, "billing"]) };
-    scaffoldAdmin(root, "billing", { kind: "service", name: "billing" }, known);
+    const known = { ...PLATFORM, services: new Set([...PLATFORM.services, "reports"]) };
+    scaffoldAdmin(root, "reports", { kind: "service", name: "reports" }, known);
     assert.match(
-      readFileSync(join(root, "admin/billing/extension.ts"), "utf8"),
-      /service: "billing"/,
+      readFileSync(join(root, "admin/reports/extension.ts"), "utf8"),
+      /service: "reports"/,
     );
     assert.throws(
       () => scaffoldAdmin(root, "other", { kind: "service", name: "missing" }, known),
@@ -369,13 +594,23 @@ describe("zaytra add", () => {
       () => scaffoldAdmin(root, "other", { kind: "app", name: "missing" }, known),
       /is not found/,
     );
+    assert.equal(existsSync(join(root, "admin/other")), false);
+    assert.equal(existsSync(join(root, "apps/missing")), false);
+    // `zaytra admin build` takes the module of the App by its directory.
+    assert.deepEqual(
+      discoverAdminModules({ root, framework: false }).map(({ module, kind }) => [module, kind]),
+      [
+        ["reports", "service"],
+        ["crm", "app"],
+      ],
+    );
   });
 
   it("keeps comments of zaytra.yml", async () => {
     const root = await minimalProject();
     const before = readFileSync(join(root, "zaytra.yml"), "utf8");
     const comments = before.split("\n").filter((line) => line.trimStart().startsWith("#"));
-    scaffoldService(root, "billing", PLATFORM);
+    scaffoldService(root, "reports", PLATFORM);
     const afterText = readFileSync(join(root, "zaytra.yml"), "utf8");
     for (const comment of comments) {
       assert.ok(afterText.includes(comment.trim()), comment);

@@ -6,6 +6,7 @@
 export * from "./core";
 
 export {
+  AddFilterButton,
   FilterWidget,
   FilterValueControl,
   FilterValueSeparator,
@@ -17,6 +18,7 @@ export {
 } from "./components";
 export type { RelationControls } from "./components";
 export type {
+  IFilterWidgetHandle,
   IFilterWidgetProps,
   IFilterWidgetSearchProps,
 } from "./components/filter-widget/filter-widget";

@@ -2,7 +2,6 @@
 id: "f7n2"
 type: shared
 title: Composite runtime lifecycle contract
-status: draft
 owners:
   - bootstrap
 depends_on:

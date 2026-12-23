@@ -144,7 +144,7 @@ test("optional configuration validates only enabled adapters and safe gateway po
       false,
     );
   }
-  for (const rate of [0, 1, "0.25"])
+  for (const rate of [0, 1, "0.25"]) {
     assert.equal(
       ObservabilityConfigSchema.safeParse({
         enabled: true,
@@ -156,6 +156,7 @@ test("optional configuration validates only enabled adapters and safe gateway po
       }).success,
       true,
     );
+  }
   assert.equal(
     ObservabilityConfigSchema.safeParse({
       enabled: true,
@@ -192,6 +193,20 @@ test("operations are labelled by root schema field, not by client-chosen names",
     ).operation,
     "Query.ping",
   );
+  assert.equal(
+    resolveOperation(
+      "Upload",
+      parse(
+        "mutation Upload { primary: fileCreate ...More } fragment More on Mutation { another: fileCreate }",
+      ),
+    ).operation,
+    "Mutation.fileCreate",
+  );
+  assert.equal(
+    resolveOperation(undefined, parse("mutation { first: fileCreate second: fileDelete }"))
+      .operation,
+    "Mutation.*",
+  );
   assert.equal(resolveOperation(undefined, parse("{ ping other }")).operation, "Query.*");
   assert.equal(resolveOperation(undefined, parse("{ __typename }")).operation, "Query.__typename");
   assert.equal(resolveOperation("Missing", parse("query Known { ping }")).operation, "unknown");
@@ -225,7 +240,9 @@ test("Apollo success, failure and random operation names have bounded exposition
         errors: index % 2 ? [{ extensions: { code: "UNTRUSTED_DYNAMIC_ERROR" } }] : undefined,
       };
       await listener.didResolveOperation?.(context as any);
-      if (context.errors) await listener.didEncounterErrors?.(context as any);
+      if (context.errors) {
+        await listener.didEncounterErrors?.(context as any);
+      }
       await listener.willSendResponse?.(context as any);
     }
     const text = (await runtime.exposition())!.body;
@@ -387,8 +404,9 @@ test("JSON logger projects metadata, redacts messages/errors and preserves isola
       "runtime",
       "version",
       "request_id",
-    ])
+    ]) {
       assert.ok(key in log);
+    }
     assert.equal(log.duration_ms, 4);
   }
   assert.deepEqual(lines.map((line) => JSON.parse(line).request_id).sort(), [
@@ -435,7 +453,9 @@ test("gateway no-config attaches only health lifecycle and does not initialize m
     await gateway.dispose();
     await gateway.dispose();
   } finally {
-    if (previous !== undefined) process.env.ZAYTRA_OBSERVABILITY_ENABLED = previous;
+    if (previous !== undefined) {
+      process.env.ZAYTRA_OBSERVABILITY_ENABLED = previous;
+    }
   }
 });
 

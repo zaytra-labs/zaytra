@@ -8,6 +8,7 @@ export interface FileUploadFromUrlItemInput {
   readonly context: RunScriptContext;
 }
 export interface UrlUploadItemStateInput {
+  readonly workerId: string;
   readonly jobId: string;
   readonly position: number;
   readonly status: "PROCESSING" | "SUCCEEDED" | "FAILED";
@@ -34,6 +35,7 @@ export interface UrlUploadImageCommitInput {
   readonly width?: number;
   readonly height?: number;
   readonly originalName: string;
+  readonly attemptId: string;
   readonly objectKey: string;
   readonly etag?: string;
 }

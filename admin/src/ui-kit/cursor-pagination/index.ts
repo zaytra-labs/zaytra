@@ -5,3 +5,4 @@ export type {
   RelayCursorPaginationVariables,
   UseRelayCursorPaginationReturn,
 } from "./use-relay-cursor-pagination";
+export { LoadMore, type LoadMoreProps } from "./load-more";

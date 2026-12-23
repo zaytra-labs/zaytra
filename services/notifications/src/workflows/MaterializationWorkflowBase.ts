@@ -51,7 +51,12 @@ export abstract class MaterializationWorkflowBase extends BrokerWorkflows {
   }): Promise<{ project: ProjectEnvelope } | { unavailable: string }> {
     try {
       return {
-        project: await loadNotificationProject(this.broker, input.projectId, input.organizationId),
+        project: await loadNotificationProject(
+          this.broker,
+          input.projectId,
+          input.organizationId,
+          true,
+        ),
       };
     } catch (error) {
       if (error instanceof NotificationProjectUnavailableError) {
@@ -69,8 +74,10 @@ export abstract class MaterializationWorkflowBase extends BrokerWorkflows {
     return this.kernel.runScript(MaterializeNotificationScript, input.params, input.context);
   }
 
-  protected async startDelivery(input: DeliveryWorkflowInput): Promise<string> {
-    const workflowId = DBOS.workflowID;
+  protected async startDelivery(
+    input: DeliveryWorkflowInput,
+    workflowId = DBOS.workflowID,
+  ): Promise<string> {
     const idempotency: IdempotencyContext = workflowId
       ? {
           source: "workflow",
@@ -86,7 +93,15 @@ export abstract class MaterializationWorkflowBase extends BrokerWorkflows {
           operation: "notifications.deliver",
           content: input,
         };
-    const started = await this.broker.startWorkflow("notifications.deliver", input, idempotency);
+    const started = await this.broker.startWorkflow("notifications.deliver", input, idempotency, {
+      workflowContext: {
+        scope: {
+          kind: "organization",
+          organizationId: input.organizationId,
+          projectId: input.projectId,
+        },
+      },
+    });
     return started.workflowId;
   }
 }

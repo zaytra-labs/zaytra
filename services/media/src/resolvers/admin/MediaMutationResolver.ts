@@ -11,31 +11,14 @@ import {
 } from "@zaytra/graphql-global-id";
 import { TypePolicy } from "@zaytra/graphql-resolver";
 import { MediaType } from "./MediaType.js";
-import { FileResolver } from "./FileResolver.js";
-import { BucketResolver } from "./BucketResolver.js";
-import { CdnConfigurationResolver } from "./CdnConfigurationResolver.js";
-import { CdnRoutingRuleResolver } from "./CdnRoutingRuleResolver.js";
-import { CdnDeliveryPreviewResolver } from "./CdnDeliveryPreviewResolver.js";
-import { MediaSourceResolver } from "./MediaSourceResolver.js";
-import type { ImageTransformOptions } from "../../infrastructure/cdn/index.js";
-import { CdnConfigurationTestScript } from "../../scripts/index.js";
-import type {
-  BucketCreateWorkflowInput,
-  BucketCreateWorkflowResult,
-} from "../../workflows/bucket-create/dto/index.js";
 import type {
   FileCreateExternalWorkflowInput,
   FileCreateExternalWorkflowResult,
 } from "../../workflows/file-create-external/dto/index.js";
 import type {
-  CdnConfigurationCreateWorkflowInput,
-  CdnConfigurationCreateWorkflowResult,
-} from "../../workflows/cdn-configuration-create/dto/index.js";
-import type {
-  MediaMutationCdnConfigurationDeleteArgs,
-  MediaMutationCdnConfigurationUpdateArgs,
-  MediaMutationFileDeleteArgs,
-  MediaMutationFileUpdateArgs,
+  MutationFileCreateArgs,
+  MutationFileDeleteArgs,
+  MutationFileUpdateArgs,
 } from "../../api/graphql-admin/generated/types.js";
 import type {
   FileOperationResult,
@@ -52,37 +35,12 @@ import {
   buildMediaAggregateQueuePartitionKey,
   MEDIA_AGGREGATE_MUTATIONS_QUEUE,
 } from "../../workflows/mediaAggregateMutationQueue.js";
-import type {
-  CdnConfigurationUpdateOperation,
-  CdnConfigurationUpdateWorkflowInput,
-  CdnConfigurationUpdateWorkflowResult,
-} from "../../workflows/cdn-configuration-update/dto/index.js";
-import type {
-  CdnConfigurationDeleteWorkflowInput,
-  CdnConfigurationDeleteWorkflowResult,
-} from "../../workflows/cdn-configuration-delete/dto/index.js";
 import { FileUploadScript } from "../../scripts/file/index.js";
-import type { FileUpload } from "graphql-upload-minimal";
 
 interface UserError {
   readonly message: string;
   readonly field?: readonly string[];
   readonly code?: string;
-}
-
-interface CdnConfigurationMutationInput {
-  name?: string;
-  provider?: string;
-  baseUrl?: string;
-  pathPrefix?: string;
-  enabled?: boolean;
-  isDefault?: boolean;
-  signingMode?: string;
-  secretRef?: string | null;
-  transformStrategy?: string;
-  urlTemplate?: string | null;
-  providerConfig?: Record<string, unknown>;
-  transformConfig?: Record<string, unknown>;
 }
 
 @TypePolicy<MediaMutationResolver>({
@@ -94,13 +52,16 @@ interface CdnConfigurationMutationInput {
 export class MediaMutationResolver extends MediaType<Record<string, never>> {
   async fileUploadFromUrl({ input }: { input: { requestKey: string; urls: string[] } }) {
     const { urls, userErrors } = validateUploadUrls(input.urls);
-    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(input.requestKey))
+    if (!/^[a-zA-Z0-9_-]{1,128}$/.test(input.requestKey)) {
       userErrors.push({
         code: "INVALID_REQUEST_KEY",
         message: "Invalid request key",
         field: ["input", "requestKey"],
       });
-    if (userErrors.length) return { job: null, userErrors };
+    }
+    if (userErrors.length) {
+      return { job: null, userErrors };
+    }
     const context = this.mutationWorkflowContext();
     const result = await this.$ctx.kernel
       .getServices()
@@ -127,203 +88,40 @@ export class MediaMutationResolver extends MediaType<Record<string, never>> {
     };
   }
 
-  async fileUpload({ input }: { input: { file: Promise<FileUpload>; altText?: string } }) {
-    const result = await this.$ctx.kernel.runScript(FileUploadScript, input);
-    return {
-      file: result.file ? this.resolvers.file(result.file.id) : null,
-      userErrors: result.userErrors,
-    };
-  }
-  async fileUploadPrivateEvidence({
-    input,
-  }: {
-    input: { file: Promise<FileUpload>; altText?: string };
-  }) {
-    const result = await this.$ctx.kernel.runScript(FileUploadScript, {
-      ...input,
-      privateEvidence: true,
-    });
-    return {
-      fileId: result.file ? encodeGlobalIdByType(result.file.id, GlobalIdEntity.File) : null,
-      userErrors: result.userErrors,
-    };
-  }
-
-  async bucketCreate({
-    input,
-  }: {
-    input: {
-      bucketName: string;
-      region?: string;
-      status?: string;
-      priority?: number;
-      endpointUrl?: string;
-    };
-  }) {
-    const workflowInput: BucketCreateWorkflowInput = {
-      params: input,
-      context: this.mutationWorkflowContext(),
-    };
-    const result = (await this.runCreateWorkflow(
-      "media.bucketCreate",
-      "bucketCreate",
-      workflowInput,
-      workflowInput.params,
-    )) as BucketCreateWorkflowResult;
-    return {
-      bucket: result.bucket ? this.resolvers.bucket(result.bucket.id) : null,
-      userErrors: result.userErrors,
-    };
-  }
-
-  async cdnConfigurationCreate({
-    input,
-  }: {
-    input: CdnConfigurationMutationInput & { name: string; provider: string; baseUrl: string };
-  }) {
-    const workflowInput: CdnConfigurationCreateWorkflowInput = {
-      params: input,
-      context: this.mutationWorkflowContext(),
-    };
-    const result = (await this.$ctx.kernel.getServices().broker.runWorkflow(
-      "media.cdnConfigurationCreate",
-      workflowInput,
-      {
-        source: "time-window",
-        organizationId: workflowInput.context.organizationId,
-        resourceId: workflowInput.context.projectId,
-        operation: "cdnConfigurationCreate",
-        content: workflowInput.params,
-        requestTimestamp: this.$ctx.requestTimestamp,
-        windowMs: 5_000,
-      },
-      { adminContext: this.$ctx.adminContext },
-    )) as CdnConfigurationCreateWorkflowResult;
-    return {
-      configuration: result.configuration
-        ? this.resolvers.cdnConfiguration(result.configuration.id)
-        : null,
-      userErrors: result.userErrors,
-    };
-  }
-
-  async cdnConfigurationUpdate(args: MediaMutationCdnConfigurationUpdateArgs) {
-    const id = safeDecodeGlobalId(args.cdnConfigurationId, GlobalIdEntity.CdnConfiguration);
-    if (!id) {
+  async fileCreate({ input }: MutationFileCreateArgs) {
+    const { upload, external } = input;
+    if (Object.keys(input).length !== 1 || (!upload && !external)) {
       return {
-        configuration: null,
-        operationResults: [],
-        userErrors: [invalidIdError("cdnConfigurationId")],
+        file: null,
+        userErrors: [invalidOperationError(["input"], "Choose exactly one file source")],
       };
     }
-    const mapped = mapCdnConfigurationOperations(args.operations);
-    if (mapped.userErrors.length || mapped.operations.length === 0) {
+
+    if (upload) {
+      const result = await this.$ctx.kernel.runScript(FileUploadScript, {
+        file: upload.file,
+        altText: upload.altText ?? undefined,
+      });
       return {
-        configuration: null,
-        operationResults: [],
-        userErrors: mapped.userErrors.length
-          ? mapped.userErrors
-          : [emptyOperationsError("CDN configuration")],
+        file: result.file ? this.resolvers.file(result.file.id) : null,
+        userErrors: result.userErrors.map((error) => sourceError("upload", error)),
       };
     }
-    const input: CdnConfigurationUpdateWorkflowInput = {
-      cdnConfigurationId: id,
-      operations: mapped.operations,
-      context: this.mutationWorkflowContext(),
-    };
-    const result = (await this.runAggregateWorkflow(
-      "media.cdnConfigurationUpdate",
-      "cdnConfigurationUpdate",
-      "cdnConfiguration",
-      id,
-      input,
-      input.operations,
-    )) as CdnConfigurationUpdateWorkflowResult;
-    return {
-      configuration: result.configuration
-        ? this.resolvers.cdnConfiguration(result.configuration.id)
-        : null,
-      operationResults: result.operationResults.map((operation) => ({
-        ...operation,
-        type: operation.type.toUpperCase(),
-        entityId: operation.entityId
-          ? encodeGlobalIdByType(operation.entityId, GlobalIdEntity.CdnRoutingRule)
-          : null,
-        routingRule: operation.routingRule
-          ? this.resolvers.cdnRoutingRule(operation.routingRule.id)
-          : null,
-      })),
-      userErrors: result.userErrors,
-    };
-  }
 
-  async cdnConfigurationDelete(args: MediaMutationCdnConfigurationDeleteArgs) {
-    const id = safeDecodeGlobalId(args.cdnConfigurationId, GlobalIdEntity.CdnConfiguration);
-    if (!id) {
-      return { deletedConfigurationId: null, userErrors: [invalidIdError("cdnConfigurationId")] };
-    }
-    const input: CdnConfigurationDeleteWorkflowInput = {
-      cdnConfigurationId: id,
-      context: this.mutationWorkflowContext(),
-    };
-    const result = (await this.runAggregateWorkflow(
-      "media.cdnConfigurationDelete",
-      "cdnConfigurationDelete",
-      "cdnConfiguration",
-      id,
-      input,
-      {},
-    )) as CdnConfigurationDeleteWorkflowResult;
-    return {
-      deletedConfigurationId: result.deletedConfigurationId
-        ? encodeGlobalIdByType(result.deletedConfigurationId, GlobalIdEntity.CdnConfiguration)
-        : null,
-      userErrors: result.userErrors,
-    };
-  }
-
-  async cdnConfigurationTest({
-    input,
-  }: {
-    input: {
-      configuration: CdnConfigurationMutationInput & {
-        name: string;
-        provider: string;
-        baseUrl: string;
-      };
-      objectPath: string;
-      transform?: ImageTransformOptions | null;
-    };
-  }) {
-    const result = await this.$ctx.kernel.runScript(CdnConfigurationTestScript, {
-      ...input.configuration,
-      objectPath: input.objectPath,
-      transform: input.transform,
-    });
-    return {
-      preview: result.preview ? this.resolvers.cdnDeliveryPreview(result.preview) : null,
-      userErrors: result.userErrors,
-    };
-  }
-
-  async fileCreateExternal({
-    input,
-  }: {
-    input: {
-      provider: string;
-      externalId: string;
-      url: string;
-      thumbnailUrl?: string;
-      originalName?: string;
-      width?: number;
-      height?: number;
-      durationMs?: number;
-      altText?: string;
-      providerMeta?: Record<string, unknown>;
-    };
-  }) {
+    const { provider, externalId, url, ...optional } = external!;
     const workflowInput: FileCreateExternalWorkflowInput = {
-      params: input,
+      params: {
+        provider,
+        externalId,
+        url,
+        thumbnailUrl: optional.thumbnailUrl ?? undefined,
+        originalName: optional.originalName ?? undefined,
+        width: optional.width ?? undefined,
+        height: optional.height ?? undefined,
+        durationMs: optional.durationMs ?? undefined,
+        altText: optional.altText ?? undefined,
+        providerMeta: optional.providerMeta ?? undefined,
+      },
       context: this.mutationWorkflowContext(),
     };
     const result = (await this.runCreateWorkflow(
@@ -334,11 +132,11 @@ export class MediaMutationResolver extends MediaType<Record<string, never>> {
     )) as FileCreateExternalWorkflowResult;
     return {
       file: result.file ? this.resolvers.file(result.file.id) : null,
-      userErrors: result.userErrors,
+      userErrors: result.userErrors.map((error) => sourceError("external", error)),
     };
   }
 
-  async fileUpdate(args: MediaMutationFileUpdateArgs) {
+  async fileUpdate(args: MutationFileUpdateArgs) {
     const fileId = safeDecodeGlobalId(args.fileId, GlobalIdEntity.File);
     if (!fileId) {
       return { file: null, operationResults: [], userErrors: [invalidIdError("fileId")] };
@@ -364,8 +162,20 @@ export class MediaMutationResolver extends MediaType<Record<string, never>> {
       input,
       input.operations,
     )) as FileUpdateWorkflowResult;
+    this.$ctx.loaders.invalidate();
+    const row =
+      result.file &&
+      (await this.$ctx.kernel.repository.file.findLibraryFile(
+        result.file.id,
+        this.$ctx.project.id,
+        this.$ctx.project.organizationId,
+        args.operations.lifecycle?.action === "CLEAR_ERROR",
+      ));
+    if (row) {
+      this.$ctx.loaders.fileAny.prime(row.id, row);
+    }
     return {
-      file: result.file ? this.resolvers.file(result.file.id) : null,
+      file: row ? this.resolvers.fileAny(row.id) : null,
       operationResults: result.operationResults.map((operation) =>
         this.mapFileOperationResult(operation),
       ),
@@ -373,7 +183,7 @@ export class MediaMutationResolver extends MediaType<Record<string, never>> {
     };
   }
 
-  async fileDelete(args: MediaMutationFileDeleteArgs) {
+  async fileDelete(args: MutationFileDeleteArgs) {
     const fileId = safeDecodeGlobalId(args.fileId, GlobalIdEntity.File);
     if (!fileId) {
       return { deletedFileId: null, userErrors: [invalidIdError("fileId")] };
@@ -391,7 +201,9 @@ export class MediaMutationResolver extends MediaType<Record<string, never>> {
       input,
       { permanent: input.permanent },
     )) as FileDeleteWorkflowResult;
+    this.$ctx.loaders.invalidate();
     return {
+      usage: result.usage ? { ...result.usage, fileActive: true } : null,
       deletedFileId: result.deletedFileId
         ? encodeGlobalIdByType(result.deletedFileId, GlobalIdEntity.File)
         : null,
@@ -405,7 +217,7 @@ export class MediaMutationResolver extends MediaType<Record<string, never>> {
       organizationId: this.$ctx.project.organizationId,
       userId: this.$ctx.hasUser ? this.$ctx.user.id : undefined,
       requestId: this.$ctx.requestId,
-      locale: this.$ctx.locale ?? this.$ctx.project.defaultLocale,
+      locale: this.$ctx.locale ?? "en",
     };
   }
 
@@ -475,7 +287,7 @@ export class MediaMutationResolver extends MediaType<Record<string, never>> {
   }
 }
 
-function mapFileUpdateOperations(input: MediaMutationFileUpdateArgs["operations"]): {
+function mapFileUpdateOperations(input: MutationFileUpdateArgs["operations"]): {
   operations: FileUpdateOperation[];
   userErrors: UserError[];
 } {
@@ -561,80 +373,11 @@ function mapFileUpdateOperations(input: MediaMutationFileUpdateArgs["operations"
   return { operations, userErrors };
 }
 
-function mapCdnConfigurationOperations(
-  input: MediaMutationCdnConfigurationUpdateArgs["operations"],
-): { operations: CdnConfigurationUpdateOperation[]; userErrors: UserError[] } {
-  const operations: CdnConfigurationUpdateOperation[] = [];
-  const userErrors: UserError[] = [];
-  if (input.fields) {
-    const params = compactObject(input.fields);
-    if (Object.keys(params).length === 0) {
-      userErrors.push(invalidOperationError(["operations", "fields"], "fields cannot be empty"));
-    } else {
-      operations.push({
-        type: "fields",
-        params,
-        meta: { fieldPrefix: ["operations", "fields"] },
-      });
-    }
-  }
-  if (input.lifecycle) {
-    operations.push({
-      type: "lifecycle",
-      action: "setDefault",
-      meta: { fieldPrefix: ["operations", "lifecycle"] },
-    });
-  }
-  for (const [index, rule] of (input.routingRules ?? []).entries()) {
-    const prefix = ["operations", "routingRules", String(index)];
-    const routingRuleId = rule.routingRuleId
-      ? safeDecodeGlobalId(rule.routingRuleId, GlobalIdEntity.CdnRoutingRule)
-      : null;
-    if (rule.routingRuleId && !routingRuleId) {
-      userErrors.push(invalidIdError(...prefix, "routingRuleId"));
-      continue;
-    }
-    if (rule.action === "CREATE" && !rule.create) {
-      userErrors.push(invalidOperationError(prefix, "CREATE requires create values"));
-      continue;
-    }
-    if (rule.action !== "CREATE" && !routingRuleId) {
-      userErrors.push(invalidOperationError(prefix, `${rule.action} requires routingRuleId`));
-      continue;
-    }
-    const params = compactObject(rule.action === "CREATE" ? rule.create! : (rule.update ?? {}));
-    if (params.targetCdnConfigurationId) {
-      const targetId = safeDecodeGlobalId(
-        params.targetCdnConfigurationId as string,
-        GlobalIdEntity.CdnConfiguration,
-      );
-      if (!targetId) {
-        userErrors.push(invalidIdError(...prefix, "update", "targetCdnConfigurationId"));
-        continue;
-      }
-      params.cdnConfigurationId = targetId;
-      delete params.targetCdnConfigurationId;
-    }
-    operations.push({
-      type:
-        rule.action === "CREATE"
-          ? "routingRuleCreate"
-          : rule.action === "UPDATE"
-            ? "routingRuleUpdate"
-            : "routingRuleDelete",
-      routingRuleId: routingRuleId ?? undefined,
-      params,
-      meta: { fieldPrefix: prefix },
-    });
-  }
-  if (input.routingRules && input.routingRules.length === 0) {
-    userErrors.push({
-      message: "routingRules cannot be empty",
-      field: ["operations", "routingRules"],
-      code: "EMPTY_OPERATION_LIST",
-    });
-  }
-  return { operations, userErrors };
+function sourceError(
+  source: "upload" | "external",
+  error: { message: string; field?: readonly string[] | null; code?: string | null },
+) {
+  return { ...error, field: ["input", source, ...(error.field ?? [])] };
 }
 
 function compactObject(value: object): Record<string, unknown> {

@@ -1,0 +1,52 @@
+import { ServiceWorkflow, runtimeOf, TransactionalStep } from "@zaytra/service-framework";
+import { Workflow } from "@zaytra/service-runtime";
+import { SideEffectStep } from "@zaytra/workflow-runtime";
+import { local, store } from "../context.js";
+import { checkoutPlan, type Session } from "../domain.js";
+
+type Input = { organizationId: string; scope: string; price: string; checkoutKey: string };
+export class EmbeddedCheckout extends ServiceWorkflow<Input, Session> {
+  @Workflow("embeddedCheckout", {
+    execution: "queued",
+    queue: "background_operations",
+    partition: "organization",
+    group: "operations",
+    serviceAccess: { callers: ["billing"], scope: "organization" },
+  })
+  async run(input: Input) {
+    const { session, customer } = await this.create(input);
+    await this.link(input, customer, session.transactionId);
+    return session;
+  }
+
+  @SideEffectStep()
+  private async create(input: Input) {
+    const runtime = runtimeOf(this);
+    const b = local(runtime, input.scope);
+    const account = await store(runtime).account(input.organizationId);
+    const plan = checkoutPlan(b.config, input.price);
+    if (!account?.customer || !plan || b.provider.checkoutMode !== "embedded") {
+      throw Error("Checkout unavailable");
+    }
+    const attempt = await store(runtime).checkouts.claim(
+      input.organizationId,
+      account.customer,
+      input.checkoutKey,
+      input.price,
+    );
+    const session = await b.provider.checkout(account.customer, plan, input.checkoutKey, attempt);
+    return { session, customer: account.customer };
+  }
+
+  @TransactionalStep()
+  private async link(input: Input, customer: string, transactionId: string) {
+    const runtime = runtimeOf(this);
+    local(runtime, input.scope);
+    await store(runtime).checkouts.link(
+      input.organizationId,
+      customer,
+      input.checkoutKey,
+      transactionId,
+    );
+  }
+}

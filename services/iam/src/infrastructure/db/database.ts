@@ -1,5 +1,5 @@
+import { TransactionManager, type DatabaseClient } from "@zaytra/service-runtime";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import type { DatabaseClient } from "@zaytra/service-runtime";
 import * as schema from "../../repositories/models/index.js";
 
 type DrizzleDatabase = NodePgDatabase<typeof schema>;
@@ -18,4 +18,15 @@ export function getDatabase(): Database {
     throw new Error("Database not initialized. Call createDatabase() first.");
   }
   return database;
+}
+
+// The kernel, DBOS steps and Better Auth must see the same transaction storage.
+const managers = new WeakMap<Database, TransactionManager<Database>>();
+export function iamTransactions(db: Database) {
+  let manager = managers.get(db);
+  if (!manager) {
+    manager = TransactionManager.forService("iam", db);
+    managers.set(db, manager);
+  }
+  return manager;
 }

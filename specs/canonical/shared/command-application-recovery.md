@@ -2,12 +2,17 @@
 id: "cmr1"
 type: shared
 title: Command application result and recovery of mandatory effects
-status: draft
 owners:
   - service-runtime
   - dbos
 related:
+  - "[[specs/canonical/services/iam/contract-deletion-recovery]]"
   - "[[specs/canonical/shared/durable-workflow]]"
+implementation:
+  - packages/workflow-runtime/src/registry/CommandResults.ts
+  - packages/workflow-runtime/src/registry/CommandEffects.ts
+  - packages/workflow-runtime/src/registry/CommandWindow.ts
+  - packages/workflow-runtime/src/registry/WorkflowRegistry.ts
 ---
 
 ## Requirements
@@ -15,11 +20,10 @@ related:
 ### BR-cm01 — The fact of application is stored together with the change
 
 The owner of a mutating command must store an immutable result of each atomic group in the same
-transaction as the domain changes. The result contains the organization, the project, the original
-command, the group, the original operation positions, the created identifiers, the original author,
-and the actual changes. An applied group must not be executed again after a lost response. A
-completed operation that did not change data must have `changed: false` and also must not be
-executed again.
+transaction as the domain changes. The result identifies the instance, any applicable organization
+and project, the original command, group, operation positions, created identifiers, author and
+actual changes. An applied group must not be executed again after a lost response. A completed
+operation that did not change data must have `changed: false` and also must not be executed again.
 
 #### SC-cm01 — The response is lost after commit
 
@@ -47,11 +51,19 @@ unknown outcome, the artifacts are preserved, and no new write command is sent.
 
 ### BR-cm03 — Recovery completes the effects of the original write
 
+Holds and a deletion cutoff must preserve mandatory effects of committed commands. Purge must
+wait for completion before replacing receipts with minimal terminal outcomes. A matching retry
+must not recreate the target or republish a completed effect.
+
 An error after commit must not turn an applied group into a non-applied one. A separate registered
 owner process must complete only the mandatory effects of stored groups, using the original event
 and consumer identities. Re-reading the result is not considered recovery by itself. Delivery
 remains the responsibility of DBOS; the results table must not serve as a queue, store delivery
 jobs, or manage retries.
+
+A command admitted under a stable client key must retain a recoverable binding to its original actor
+and scope. Losing the response after one of several publications must not acknowledge the entire
+group. Retrying must use the recorded application time and original recipients.
 
 #### SC-cm04 — Terminal publishing failure
 
@@ -91,12 +103,12 @@ deleted the document, the late creation event of A does not restore the deleted 
 
 ### BR-cm06 — Recovery is authorized separately from the original command
 
-Reading the result and recovery must check the tenant, the link between the command and the action,
-and the current permissions of the initiator. Another active administrator of the same project with
-the required permissions may recover the effects of an author who was deleted or lost permissions.
-The original author, the command input, and the effect identities are immutable. A recovery request
-stores its own initiator and result. Permission to recover does not permit new domain writes on
-behalf of the former author.
+Result reads and recovery must check the instance, any applicable tenant, the command's binding to
+the action and actor, and the initiator's current permissions. Another active administrator of the
+same project with the required permissions may recover the effects of an author who was deleted or
+lost permissions. The original author, the command input, and the effect identities are immutable. A
+recovery request stores its own initiator and result. Permission to recover does not permit new
+domain writes on behalf of the former author.
 
 #### SC-cm08 — Recovery by another administrator
 
@@ -108,6 +120,12 @@ contains B.
 
 An initiator from another project or without write permissions requests the result or recovery. The
 request gets `FORBIDDEN`, the original job is not changed, and no effects are started.
+
+#### SC-m0c1 — Recovery of an instance command
+
+An account command commits before its mandatory effect is acknowledged. A retry in the same instance
+reuses the original result, author and effect identities and completes only outstanding work. A
+different instance or an unrelated actor cannot use that receipt.
 
 ### BR-cm07 — Concurrent recovery does not duplicate effects
 

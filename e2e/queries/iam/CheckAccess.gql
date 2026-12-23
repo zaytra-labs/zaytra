@@ -1,0 +1,6 @@
+query CheckAccess($input: AuthorizeInput!) {
+  check: authorizationCheck(input: $input) {
+    allowed
+    deniedReason
+  }
+}

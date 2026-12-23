@@ -1,76 +1,55 @@
-import { ApolloQuery } from "@zaytra/graphql-resolver";
+import { ZodResolver } from "@zaytra/graphql-resolver";
+import { GraphQLError } from "graphql";
+import { notificationsAccessErrors } from "../../scripts/shared/notificationsAccess.js";
+import { NotificationPreviewScript } from "../../scripts/index.js";
+import { NotificationPreviewInputSchema } from "../../api/graphql-admin/generated/schemas.js";
 import type {
-  NotificationsQueryChannelSettingsArgs,
-  NotificationsQueryTemplateArgs,
+  QueryNotificationDefinitionsArgs,
+  QueryNotificationPreviewArgs,
 } from "../../api/graphql-admin/generated/types.js";
-import { toDefinitionKey, toDomainChannel } from "./mappers.js";
+import { optional, toDefinitionKey, toDomainChannel } from "./mappers.js";
 import { NotificationsType } from "./NotificationsType.js";
 
-@ApolloQuery
-export class QueryResolver extends NotificationsType<Record<string, never>> {
-  notificationsQuery() {
-    return this.resolvers.notificationsQuery({});
-  }
-}
-
 export class NotificationsQueryResolver extends NotificationsType<Record<string, never>> {
-  async definitions() {
-    const definitions = this.$ctx.kernel.definitions.list();
-    const [settings, channels] = await Promise.all([
-      this.$ctx.kernel.repository.settings.listDefinitionSettings(),
-      this.$ctx.kernel.repository.settings.listChannelSettings(),
-    ]);
-    const settingByKey = new Map(settings.map((setting) => [setting.definitionKey, setting]));
-    for (const setting of settings) {
-      this.$ctx.loaders.definitionSetting.prime(toDefinitionKey(setting.definitionKey), setting);
+  private async requireRead() {
+    const denied = await notificationsAccessErrors(this.authProvider, this.$ctx, "read");
+    if (denied) {
+      const [error] = denied;
+      throw new GraphQLError(error.message, { extensions: { code: error.code } });
     }
-    for (const channel of channels) {
-      this.$ctx.loaders.channelSetting.prime(
-        {
-          key: toDefinitionKey(channel.definitionKey),
-          channel: channel.channel,
-        },
-        channel,
-      );
+  }
+
+  async notificationDefinitions({ key }: QueryNotificationDefinitionsArgs = {}) {
+    await this.requireRead();
+    const registry = this.$ctx.kernel.definitions;
+    if (key != null && !registry.has(key)) {
+      throw new GraphQLError("Unknown notification definition", {
+        extensions: { code: "NOT_FOUND" },
+      });
     }
-    const channelsByKey = new Map(
-      definitions.map((definition) => [
-        definition.key,
-        channels.filter((channel) => channel.definitionKey === definition.key),
-      ]),
-    );
-
-    return Promise.all(
-      definitions.map((definition) =>
-        this.resolvers.notificationDefinition({
-          definition,
-          setting: settingByKey.get(definition.key) ?? null,
-          channels: channelsByKey.get(definition.key) ?? [],
-        }),
-      ),
-    );
+    const selected = key == null ? registry.list() : [registry.get(toDefinitionKey(key))];
+    return selected.map((definition) => this.resolvers.notificationDefinition(definition));
   }
 
-  async channelSettings(args: NotificationsQueryChannelSettingsArgs) {
-    const key = toDefinitionKey(args.key);
-    const definition = this.$ctx.kernel.definitions.get(key);
-    return Promise.all(
-      definition.allowedChannels.map((channel) =>
-        this.resolvers.notificationChannelSetting({ key, channel }),
-      ),
-    );
-  }
-
-  async template(args: NotificationsQueryTemplateArgs) {
-    return this.resolvers.notificationEffectiveTemplate({
-      key: toDefinitionKey(args.key),
-      channel: toDomainChannel(args.channel),
-      locale: args.locale,
-    });
-  }
-
-  async staffRecipients() {
+  async notificationStaffRecipients() {
+    await this.requireRead();
     const recipients = await this.$ctx.kernel.repository.staff.list();
-    return Promise.all(recipients.map((recipient) => this.resolvers.staffRecipient(recipient)));
+    return recipients.map((recipient) => this.resolvers.staffRecipient(recipient));
+  }
+
+  @ZodResolver(NotificationPreviewInputSchema())
+  async notificationPreview(args: QueryNotificationPreviewArgs) {
+    const result = await this.$ctx.kernel.runScript(NotificationPreviewScript, {
+      key: toDefinitionKey(args.input.key),
+      channel: toDomainChannel(args.input.channel),
+      locale: optional(args.input.locale),
+      subjectTemplate: optional(args.input.subjectTemplate),
+      bodyTemplate: optional(args.input.bodyTemplate),
+      plainTextTemplate: optional(args.input.plainTextTemplate),
+    });
+    return {
+      preview: result.preview ?? null,
+      userErrors: result.userErrors,
+    };
   }
 }

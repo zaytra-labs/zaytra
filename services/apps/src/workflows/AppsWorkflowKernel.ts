@@ -14,6 +14,10 @@ import { AppCapabilityContracts } from "../runtime/AppCapabilityContracts.js";
 import { runWithContext, ServiceContext } from "../context/index.js";
 import { Loader } from "../loaders/Loader.js";
 
+export interface AppsWorkflowContext extends DurableWorkflowContext {
+  readonly projectId: string;
+}
+
 export interface AppsWorkflowServices {
   readonly receiverTokens: AppInstallationReceiverTokenStore;
   readonly repository: Repository;
@@ -25,7 +29,7 @@ export interface AppsWorkflowServices {
 }
 
 export interface AppsWorkflowScript<TParams, TResult> {
-  run(params: TParams, context: DurableWorkflowContext): Promise<TResult>;
+  run(params: TParams, context: AppsWorkflowContext): Promise<TResult>;
 }
 
 type AppsWorkflowScriptConstructor<TParams, TResult> = new (
@@ -60,13 +64,13 @@ export class AppsWorkflowKernel {
   runScript<TParams, TResult>(
     Script: AppsWorkflowScriptConstructor<TParams, TResult>,
     params: TParams,
-    context: DurableWorkflowContext,
+    context: AppsWorkflowContext,
   ): Promise<TResult> {
     const script = new Script(this.services);
     return runWithContext(this.buildServiceContext(context), () => script.run(params, context));
   }
 
-  private buildServiceContext(context: DurableWorkflowContext): ServiceContext {
+  private buildServiceContext(context: AppsWorkflowContext): ServiceContext {
     return new ServiceContext({
       requestId: context.requestId,
       requestTimestamp: 0,
@@ -81,10 +85,6 @@ export class AppsWorkflowKernel {
         name: context.projectId,
         displayName: context.projectId,
         organizationId: context.organizationId,
-        timezone: "UTC",
-        email: null,
-        defaultLocale: context.locale,
-        locales: [context.locale],
       },
       user: context.userId ? { id: context.userId, name: "workflow-user" } : undefined,
     });

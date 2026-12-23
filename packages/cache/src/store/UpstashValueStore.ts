@@ -30,6 +30,9 @@ export class UpstashValueStore implements ValueStore {
       signal: () => AbortSignal.timeout(options.request_timeout_ms),
     });
   }
+  async ping() {
+    return (await this.request("ping", 1, () => this.redis.ping())) === "PONG";
+  }
   isAvailable(): boolean {
     return Date.now() >= this.openUntil;
   }

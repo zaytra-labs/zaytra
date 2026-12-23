@@ -34,7 +34,9 @@ const retryAfter = (ttlMs: number) => Math.max(1, Math.ceil(ttlMs / 1000));
  */
 function routeKind(request: FastifyRequest): AppHttpRouteKind {
   const declared = request.routeOptions.config?.appHttpRoute;
-  if (declared === "callback" || declared === "launch") return declared;
+  if (declared === "callback" || declared === "launch") {
+    return declared;
+  }
   return request.method === "GET" || request.method === "HEAD" ? "launch" : "callback";
 }
 const logger = new Logger("AppsHttpIngress");
@@ -46,8 +48,11 @@ function logHandlerFailure(error: unknown, request: FastifyRequest, status: numb
     route: request.routeOptions.url,
     status_code: status,
   };
-  if (status >= 500) logger.error(fields, "HTTP handler failed");
-  else logger.warn(fields, "HTTP handler failed");
+  if (status >= 500) {
+    logger.error(fields, "HTTP handler failed");
+  } else {
+    logger.warn(fields, "HTTP handler failed");
+  }
 }
 @Injectable()
 export class AppsHttpIngress {
@@ -72,14 +77,20 @@ export class AppsHttpIngress {
     runner: AppContextRunner,
     app: ZaytraApp,
   ): Promise<void> {
-    if (this.started)
+    if (this.started) {
       throw new KernelError("APP_HTTP_INGRESS_ALREADY_STARTED", "APP_HTTP_INGRESS_ALREADY_STARTED");
-    if (!definition.http) return;
-    if ((definition.http.plugin as unknown as Record<symbol, unknown>)[Symbol.for("skip-override")])
+    }
+    if (!definition.http) {
+      return;
+    }
+    if (
+      (definition.http.plugin as unknown as Record<symbol, unknown>)[Symbol.for("skip-override")]
+    ) {
       throw new KernelError(
         "APP_HTTP_PLUGIN_ENCAPSULATION_REQUIRED",
         "APP_HTTP_PLUGIN_ENCAPSULATION_REQUIRED",
       );
+    }
     const config = appsHttpConfiguration();
     const ips = createClientIpResolver(config.trusted_proxy_cidrs);
     const extensions = runtimeServerExtensions({ service: "apps", surface: "public" });
@@ -174,7 +185,9 @@ export class AppsHttpIngress {
             } catch (error) {
               // Only a missing or non-serving installation is a 404; a database or broker failure
               // is temporary and the provider must retry.
-              if (!(error instanceof AppInstallationUnavailableError)) throw error;
+              if (!(error instanceof AppInstallationUnavailableError)) {
+                throw error;
+              }
               reply.code(404).send();
               return;
             }
@@ -187,26 +200,21 @@ export class AppsHttpIngress {
         // Route-aware budgets after the installation is known: provider callbacks and user launch
         // pages have separate buckets per client, so users opening pages never consume the
         // callback budget of the provider, and no single installation-wide bucket exists.
-        scope.addHook("onRequest", (request, reply, done) => {
+        scope.addHook("onRequest", async (request, reply) => {
           const kind = routeKind(request);
           const budget = config.rate_limit.per_route_client[kind];
           const { installationId } = request.params as { installationId: string };
-          consumeRateLimit(
+          const usage = await consumeRateLimit(
             "route",
             `${installationId.toLowerCase()}:${kind}:${ips.resolve(request.raw)}`,
             budget.time_window_ms,
-          ).then(
-            (usage) => {
-              if (usage.current > budget.max) {
-                reply.header("retry-after", retryAfter(usage.ttl)).code(429).send();
-                return;
-              }
-              done();
-            },
-            () => {
-              reply.header("retry-after", 60).code(503).send();
-            },
-          );
+          ).catch(() => null);
+          if (!usage) {
+            return reply.header("retry-after", 60).code(503).send();
+          }
+          if (usage.current > budget.max) {
+            return reply.header("retry-after", retryAfter(usage.ttl)).code(429).send();
+          }
         });
         scope.addHook("onRequest", (_request, reply, done) => {
           if (this.runtimes.get(definition.manifest.code)?.status !== "READY") {
@@ -218,8 +226,9 @@ export class AppsHttpIngress {
         // Body parsing may resume on a socket resource created outside the ALS scope.
         scope.addHook("preValidation", (request, _reply, done) => {
           const context = contexts.get(request);
-          if (!context)
+          if (!context) {
             return done(new KernelError("APP_HTTP_CONTEXT_MISSING", "APP_HTTP_CONTEXT_MISSING"));
+          }
           runner.run(context, done);
         });
         scope.addHook("preHandler", (request, reply, done) => {
@@ -263,8 +272,9 @@ export class AppsHttpIngress {
     );
   }
   async start(): Promise<void> {
-    if (this.started)
+    if (this.started) {
       throw new KernelError("APP_HTTP_INGRESS_ALREADY_STARTED", "APP_HTTP_INGRESS_ALREADY_STARTED");
+    }
     this.started = true;
     this.lag.enable();
     this.lagTimer = setInterval(() => {
@@ -294,8 +304,12 @@ export class AppsHttpIngress {
       }),
     );
     const respond = (reply: ServerResponse, code: number, retryAfter?: number) => {
-      if (reply.headersSent) return;
-      if (retryAfter) reply.setHeader("Retry-After", retryAfter);
+      if (reply.headersSent) {
+        return;
+      }
+      if (retryAfter) {
+        reply.setHeader("Retry-After", retryAfter);
+      }
       reply.writeHead(code);
       reply.end();
     };
@@ -345,7 +359,9 @@ export class AppsHttpIngress {
             appCode: match[1]!,
           });
         } catch (error) {
-          if (!(error instanceof AppInstallationUnavailableError)) throw error;
+          if (!(error instanceof AppInstallationUnavailableError)) {
+            throw error;
+          }
           respond(reply, 404);
           return;
         }
@@ -432,8 +448,9 @@ export class AppsHttpIngress {
       socket.once("close", () => this.sockets.delete(socket));
     });
     this.server.on("clientError", (_error, socket) => {
-      if (socket.writable)
+      if (socket.writable) {
         socket.end("HTTP/1.1 431 Request Header Fields Too Large\r\nConnection: close\r\n\r\n");
+      }
     });
     await new Promise<void>((resolve, reject) => {
       this.server!.once("error", reject);
@@ -441,15 +458,21 @@ export class AppsHttpIngress {
     });
   }
   async stop(): Promise<void> {
-    if (this.lagTimer) clearInterval(this.lagTimer);
+    if (this.lagTimer) {
+      clearInterval(this.lagTimer);
+    }
     this.lag.disable();
     const server = this.server;
     this.server = null;
-    if (server)
+    if (server) {
       await new Promise<void>((resolve) => {
         const timer = setTimeout(() => {
-          for (const handler of this.handlers) handler.abort();
-          for (const socket of this.sockets) socket.destroy();
+          for (const handler of this.handlers) {
+            handler.abort();
+          }
+          for (const socket of this.sockets) {
+            socket.destroy();
+          }
           resolve();
         }, appsHttpConfiguration().shutdown_timeout_ms);
         server.close(() => {
@@ -458,6 +481,7 @@ export class AppsHttpIngress {
         });
         server.closeIdleConnections();
       });
+    }
     await Promise.allSettled([...this.mounts.values()].map((entry) => entry.instance.close()));
     await this.gateway?.close();
     this.gateway = null;

@@ -2,7 +2,6 @@
 id: "2nrq"
 type: service
 title: Events service specification
-status: draft
 service: events
 owners:
   - events

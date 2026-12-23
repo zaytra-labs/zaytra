@@ -8,6 +8,7 @@ import type { EntityRef, UserError, AssetOwnerType } from "../shared.js";
 // ============================================================================
 
 export interface CreateAssetGroupParams {
+  provisionId?: string;
   ownerType: AssetOwnerType;
   ownerId: string;
 }
@@ -22,6 +23,7 @@ export interface CreateAssetGroupResult {
 }
 
 export interface DeleteAssetGroupParams {
+  provisionId?: string;
   ownerType: AssetOwnerType;
   ownerId: string;
 }
@@ -33,6 +35,7 @@ export interface DeleteAssetGroupResult {
 
 /** Trusted Project command for provisioning a project-owned asset group. */
 export interface ProvisionProjectAssetGroupParams {
+  provisionId?: string;
   projectId: string;
   organizationId: string;
   userId: string;
@@ -42,6 +45,7 @@ export type ProvisionProjectAssetGroupResult = CreateAssetGroupResult;
 
 /** Idempotent compensation for ProvisionProjectAssetGroupParams. */
 export interface RemoveProjectAssetGroupParams {
+  provisionId?: string;
   projectId: string;
   organizationId: string;
   userId: string;
@@ -73,6 +77,8 @@ export interface FileOwnerRef {
 }
 
 export interface FileLinkParams {
+  /** Identifies one attachment across retries and subsequent reuse of the same file. */
+  attachmentId?: string;
   fileId: string;
   entityRef: EntityRef;
   owner: FileOwnerRef;
@@ -126,6 +132,8 @@ export interface ClaimPrivateEvidenceResult {
 }
 
 export interface FileUnlinkParams {
+  /** Identifies one attachment across retries and subsequent reuse of the same file. */
+  attachmentId?: string;
   fileId: string;
   entityRef: EntityRef;
   role: string;
@@ -238,3 +246,16 @@ export interface DeleteOwnedFilesResult {
   acceptedIds: string[];
   errors: Array<{ fileId: string; code: string }>;
 }
+
+export type LogoAttachmentParams = {
+  organizationId: string;
+  fileId: string;
+  attachmentId: string;
+} & (
+  | { operation: "prepare" | "inspect" }
+  | { operation: "release"; effectId: string; fenceIfAbsent: boolean }
+);
+export type LogoAttachmentResult = {
+  code: "LINKED" | "RELEASED" | "FILE_NOT_FOUND" | "FILE_INACTIVE" | "OWNER_MISMATCH";
+  attachmentId: string;
+};

@@ -35,13 +35,20 @@ cdnAdapterRegistry.registerTransform("bunny-v1", bunnyTransformAdapter);
     MediaBrokerActions,
     {
       provide: Kernel,
-      inject: [getBrokerToken("media"), WORKFLOW_REGISTRY, DATABASE_CLIENT, DBOS_DATASOURCE],
+      inject: [
+        getBrokerToken("media"),
+        WORKFLOW_REGISTRY,
+        DATABASE_CLIENT,
+        DBOS_DATASOURCE,
+        S3_CLIENT,
+      ],
       useFactory: (
         broker: ServiceBroker,
         workflow: WorkflowRegistry,
         dbClient: DatabaseClient,
         dataSource: DrizzleDataSource,
-      ) => Kernel.create(broker, workflow, dbClient, dataSource),
+        storage: S3Client,
+      ) => Kernel.create(broker, workflow, dbClient, dataSource, storage),
     },
     MediaNestService,
     FileGarbageCollectorScheduler,
@@ -50,7 +57,7 @@ cdnAdapterRegistry.registerTransform("bunny-v1", bunnyTransformAdapter);
       provide: S3_CLIENT,
       create: () => new S3Client(),
       descriptor: { service: "media", dependency: "object-storage" },
-      operations: ["deleteObject"],
+      operations: ["deleteObject", "putObject", "getObject", "sign", "preparePrivate"],
     }),
   ],
 })

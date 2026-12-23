@@ -1,6 +1,34 @@
-import type { TransactionManager } from "@zaytra/service-runtime";
-import { ReadOnly, Transactional } from "@zaytra/service-runtime";
-import { and, count, eq, isNull, sql } from "drizzle-orm";
+import type { InstancePolicy } from "@zaytra/service-config/platform";
+import { prepareRealmClosure } from "./auth-session/lockSessions.js";
+import { formatEnvelope, parseEnvelope } from "better-auth/crypto";
+import { alias } from "drizzle-orm/pg-core";
+import { ApplicationAuthSecretService } from "../services/ApplicationAuthSecretService.js";
+import type { AuthRealm, RealmLocator } from "../auth/AuthScope.js";
+import { platformBinding } from "../auth/platformBootstrap.js";
+import {
+  authConfiguration,
+  authDelivery,
+  authRealm,
+  applicationOauthClient as client,
+  applicationOauthClientResource as binding,
+  applicationOauthResource as resource,
+} from "./models/index.js";
+import { and, count, eq, getTableColumns, getViewSelectedFields, isNull, sql } from "drizzle-orm";
+import {
+  account,
+  twoFactor,
+  applicationRealmId,
+  owningApplication,
+  session as applicationSession,
+  jwks as applicationJwks,
+  verification as applicationVerification,
+} from "./models/auth.js";
+import { provisionApplicationRealm, updateApplicationPolicy } from "./realmPolicy.js";
+import {
+  provisionedOrganization,
+  readyOrganization,
+} from "./organization/organizationReadiness.js";
+import { ReadOnly, Transactional, type TransactionManager } from "@zaytra/service-runtime";
 import { z } from "zod";
 import type { Database } from "../infrastructure/db/database.js";
 import {
@@ -26,7 +54,7 @@ import {
   type ApplicationAuthProviderName,
 } from "../auth/applicationSocialProviders.js";
 import { assertApplicationId } from "../auth/AuthScope.js";
-import { ApplicationAuthKeyring } from "../services/ApplicationAuthKeyring.js";
+import { ApplicationAuthKeyring, authPayloadContext } from "../services/ApplicationAuthKeyring.js";
 import {
   createApplicationAuthLiveStateInvalidationEvent,
   type ApplicationAuthLiveStateInvalidationBus,
@@ -39,11 +67,6 @@ import {
   applicationAuthOrigin,
   applicationAuthProvider,
   applicationAuthorizationContext,
-  applicationJwks,
-  applicationOauthAccessToken,
-  applicationOauthRefreshToken,
-  applicationSession,
-  applicationVerification,
   organization,
   type Application,
   type ApplicationAuthConfigurationRecord,
@@ -90,19 +113,15 @@ export interface ApplicationAuthProviderSummary {
   updatedBy: string;
 }
 
-export interface ApplicationAuthProviderCredentials extends ApplicationAuthProviderSummary {
-  enabled: true;
-  clientId: string;
-  clientSecret: string;
+export interface ActiveRealmConfiguration {
+  realm: AuthRealm;
+  configuration: typeof authConfiguration.$inferSelect;
+  revision: number;
+  clientRevision: number;
+  callbacks?: string[] | null;
+  socialSignIn?: boolean;
+  requireMfa?: boolean;
 }
-
-export type ApplicationAuthConfiguredProvider =
-  | ApplicationAuthProviderCredentials
-  | (ApplicationAuthProviderSummary & {
-      enabled: false;
-      clientId?: never;
-      clientSecret?: never;
-    });
 
 export class ApplicationAuthConfigurationRepository extends BaseRepository {
   constructor(
@@ -120,16 +139,14 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
     const configuration = applicationAuthMutableConfigurationSchema.parse({
       ...DEFAULT_APPLICATION_AUTH_CONFIGURATION,
       ...value.configuration,
-      brandingJson: {
-        ...DEFAULT_APPLICATION_AUTH_CONFIGURATION.brandingJson,
-        ...value.configuration?.brandingJson,
-      },
     });
     const [activeOrganization] = await this.connection
       .select({ id: organization.id })
       .from(organization)
-      .where(and(eq(organization.id, value.organizationId), isNull(organization.deletedAt)))
-      .limit(1);
+      .where(and(eq(organization.id, value.organizationId), readyOrganization))
+      .limit(1)
+      // Keep the organization ready until its new application and realm commit.
+      .for("share");
     if (!activeOrganization) {
       throw new Error("Active organization does not exist");
     }
@@ -148,15 +165,16 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
       throw new Error("Application could not be provisioned");
     }
 
-    const [createdConfiguration] = await this.connection
-      .insert(applicationAuthConfiguration)
-      .values({
-        applicationId,
+    const [createdConfiguration] = await provisionApplicationRealm(
+      this.connection,
+      applicationId,
+      false,
+      {
         resource: createApplicationResource(applicationId),
         secretKeyVersion: this.keyring.activeVersion,
         ...configuration,
-      })
-      .returning();
+      },
+    );
     if (!createdConfiguration) {
       throw new Error("Application auth configuration could not be provisioned");
     }
@@ -165,65 +183,6 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
       application: createdApplication,
       configuration: createdConfiguration,
     };
-  }
-
-  /** Idempotent runtime companion to the migration backfill. */
-  @Transactional()
-  async backfillMissingConfigurations(): Promise<number> {
-    this.keyring.assertVersionsAvailable([this.keyring.activeVersion]);
-    const result = (
-      await this.connection.execute(sql`
-      INSERT INTO iam.application_auth_configuration (
-        application_id,
-        revision,
-        realm_enabled,
-        resource,
-        registration_mode,
-        password_sign_up_enabled,
-        password_sign_in_enabled,
-        password_reset_enabled,
-        email_verification_required,
-        email_otp_sign_in_enabled,
-        email_otp_sign_up_enabled,
-        phone_otp_sign_in_enabled,
-        phone_otp_sign_up_enabled,
-        consent_mode,
-        access_token_ttl_seconds,
-        id_token_ttl_seconds,
-        refresh_token_ttl_seconds,
-        session_ttl_seconds,
-        secret_key_version,
-        branding_json,
-        default_locale
-      )
-      SELECT
-        id,
-        1,
-        false,
-        'urn:zaytra:application:' || id::text,
-        'disabled',
-        false,
-        false,
-        false,
-        true,
-        false,
-        false,
-        false,
-        false,
-        'explicit',
-        900,
-        3600,
-        2592000,
-        2592000,
-        ${this.keyring.activeVersion},
-        '{}'::jsonb,
-        'en'
-      FROM iam.application
-      ON CONFLICT (application_id) DO NOTHING
-      RETURNING application_id
-    `)
-    ).rows;
-    return result.length;
   }
 
   @ReadOnly()
@@ -237,15 +196,21 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
     return record ?? null;
   }
 
-  @ReadOnly()
-  async findActive(
+  private async activeApplication(
     applicationId: string,
-  ): Promise<(ApplicationAuthConfigurationRecord & { organizationId: string }) | null> {
+    tokenManagement: boolean,
+  ): Promise<ActiveRealmConfiguration | null> {
     assertApplicationId(applicationId);
     const [record] = await this.connection
       .select({
-        configuration: applicationAuthConfiguration,
+        configuration: getViewSelectedFields(applicationAuthConfiguration),
         organizationId: application.organizationId,
+        // Clients are soft-deleted. Every create, update and archive increases this sum.
+        // Read it in the same snapshot as the realm's revision on every replica.
+        clientRevision: sql<number>`(select coalesce(sum(${client.revision}),0)
+          from ${client} where ${client.realmId}=${applicationAuthConfiguration.realmId})`.mapWith(
+          Number,
+        ),
       })
       .from(applicationAuthConfiguration)
       .innerJoin(application, eq(application.id, applicationAuthConfiguration.applicationId))
@@ -255,11 +220,119 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
           eq(applicationAuthConfiguration.applicationId, applicationId),
           eq(applicationAuthConfiguration.realmEnabled, true),
           isNull(application.deletedAt),
-          isNull(organization.deletedAt),
+          tokenManagement ? provisionedOrganization : readyOrganization,
         ),
       )
       .limit(1);
-    return record ? { ...record.configuration, organizationId: record.organizationId } : null;
+    if (!record || record.configuration.applicationId !== applicationId) {
+      return null;
+    }
+    const {
+      applicationId: _,
+      revision,
+      realmEnabled: _enabled,
+      ...configuration
+    } = record.configuration;
+    return {
+      realm: {
+        kind: "application",
+        id: configuration.realmId,
+        applicationId,
+        organizationId: record.organizationId,
+      },
+      configuration,
+      revision,
+      clientRevision: record.clientRevision,
+    };
+  }
+
+  @ReadOnly()
+  async findActiveRealm(
+    locator: RealmLocator,
+    tokenManagement = false,
+  ): Promise<ActiveRealmConfiguration | null> {
+    if (locator.kind === "application") {
+      return this.activeApplication(locator.applicationId, tokenManagement);
+    }
+    if (locator.kind !== "platform") {
+      return null;
+    }
+    const [row] = await this.connection
+      .select({
+        configuration: authConfiguration,
+        revision: authRealm.revision,
+        clientRevision: client.revision,
+        callbacks: client.redirectUris,
+        policy: sql<InstancePolicy | null>`(SELECT settings FROM iam.instance_settings)`,
+      })
+      .from(authRealm)
+      .innerJoin(authConfiguration, eq(authConfiguration.realmId, authRealm.id))
+      .innerJoin(
+        client,
+        and(
+          eq(client.realmId, authRealm.id),
+          eq(client.clientId, platformBinding(locator).clientId),
+        ),
+      )
+      .innerJoin(
+        binding,
+        and(
+          eq(binding.realmId, authRealm.id),
+          eq(binding.clientId, client.clientId),
+          eq(binding.resourceId, platformBinding(locator).resource),
+        ),
+      )
+      .innerJoin(
+        resource,
+        and(eq(resource.realmId, authRealm.id), eq(resource.identifier, binding.resourceId)),
+      )
+      .where(
+        and(
+          eq(authRealm.kind, "platform"),
+          eq(authRealm.enabled, true),
+          eq(client.resourceAudience, platformBinding(locator).resource),
+          eq(client.disabled, false),
+          isNull(client.deletedAt),
+          eq(client.public, false),
+          eq(client.requirePKCE, true),
+          eq(client.skipConsent, true),
+          eq(client.tokenEndpointAuthMethod, "client_secret_basic"),
+          eq(resource.disabled, false),
+        ),
+      );
+    if (!row) {
+      return null;
+    }
+    const { policy, ...base } = row;
+    const settings = locator.mode === "OPERATOR" ? null : policy;
+    return {
+      ...base,
+      configuration: {
+        ...row.configuration,
+        resource: platformBinding(locator).resource,
+        ...(settings
+          ? {
+              passwordSignInEnabled: settings.passwordSignIn,
+              passwordSignUpEnabled: settings.passwordSignIn,
+              passwordResetEnabled: settings.passwordSignIn,
+              emailOtpSignInEnabled: settings.emailOtpSignIn,
+              sessionTtlSeconds: settings.sessionTtlSeconds,
+              refreshTokenTtlSeconds: settings.refreshTtlSeconds,
+            }
+          : {}),
+      },
+      requireMfa: policy?.requireMfa === true,
+      ...(settings ? { socialSignIn: settings.socialSignIn } : {}),
+      realm: { ...locator, id: row.configuration.realmId },
+    };
+  }
+
+  @ReadOnly()
+  async realmOrigins(realmId: string) {
+    return this.connection
+      .select({ origin: applicationAuthOrigin.origin })
+      .from(applicationAuthOrigin)
+      .where(eq(applicationAuthOrigin.realmId, realmId));
   }
 
   @Transactional()
@@ -280,25 +353,17 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
       emailOtpSignUpEnabled: current.emailOtpSignUpEnabled,
       phoneOtpSignInEnabled: current.phoneOtpSignInEnabled,
       phoneOtpSignUpEnabled: current.phoneOtpSignUpEnabled,
-      consentMode: current.consentMode,
       accessTokenTtlSeconds: current.accessTokenTtlSeconds,
       idTokenTtlSeconds: current.idTokenTtlSeconds,
       refreshTokenTtlSeconds: current.refreshTokenTtlSeconds,
       sessionTtlSeconds: current.sessionTtlSeconds,
-      brandingJson: current.brandingJson,
       defaultLocale: current.defaultLocale,
       ...parsedPatch,
     });
 
-    const [updated] = await this.connection
-      .update(applicationAuthConfiguration)
-      .set({
-        ...mutable,
-        revision: sql`${applicationAuthConfiguration.revision} + 1`,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(applicationAuthConfiguration.applicationId, applicationId)))
-      .returning();
+    const [updated] = await updateApplicationPolicy(this.connection, applicationId, {
+      ...mutable,
+    });
     if (!updated) {
       throw new Error("Application auth configuration does not exist");
     }
@@ -309,15 +374,9 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
   async enableRealm(applicationId: string): Promise<ApplicationAuthConfigurationRecord> {
     await this.requireConfiguration(applicationId);
     this.keyring.assertVersionsAvailable(await this.listUsedKeyVersions(applicationId));
-    const [updated] = await this.connection
-      .update(applicationAuthConfiguration)
-      .set({
-        realmEnabled: true,
-        revision: sql`${applicationAuthConfiguration.revision} + 1`,
-        updatedAt: new Date(),
-      })
-      .where(and(eq(applicationAuthConfiguration.applicationId, applicationId)))
-      .returning();
+    const [updated] = await updateApplicationPolicy(this.connection, applicationId, {
+      realmEnabled: true,
+    });
     if (!updated) {
       throw new Error("Application auth configuration does not exist");
     }
@@ -327,15 +386,9 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
   async emergencyDisable(applicationId: string): Promise<ApplicationAuthConfigurationRecord> {
     assertApplicationId(applicationId);
     const updated = await this.txManager.run(async () => {
-      const [record] = await this.connection
-        .update(applicationAuthConfiguration)
-        .set({
-          realmEnabled: false,
-          revision: sql`${applicationAuthConfiguration.revision} + 1`,
-          updatedAt: new Date(),
-        })
-        .where(eq(applicationAuthConfiguration.applicationId, applicationId))
-        .returning();
+      const [record] = await updateApplicationPolicy(this.connection, applicationId, {
+        realmEnabled: false,
+      });
       return record ?? null;
     });
     if (!updated) {
@@ -350,48 +403,56 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
     return updated;
   }
 
+  // Platform rotation is explicit. Preserve live platform sessions and signing keys.
+  @Transactional()
+  async rotatePlatformSecret(targetKeyVersion: number) {
+    this.keyring.assertVersionsAvailable([targetKeyVersion]);
+    const [realm] = await this.connection
+      .select({ id: authRealm.id })
+      .from(authRealm)
+      .where(eq(authRealm.kind, "platform"))
+      .for("update");
+    if (!realm) {
+      throw new Error("Missing platform realm");
+    }
+    const [updated] = await this.connection
+      .update(authConfiguration)
+      .set({ secretKeyVersion: targetKeyVersion, updatedAt: new Date() })
+      .where(eq(authConfiguration.realmId, realm.id))
+      .returning();
+    if (!updated) {
+      throw new Error("Missing platform policy");
+    }
+    await this.connection
+      .update(authRealm)
+      .set({ revision: sql`${authRealm.revision} + 1` })
+      .where(eq(authRealm.id, realm.id));
+    return updated;
+  }
+
   @Transactional()
   async rotateRealmSecret(
     applicationId: string,
-
     targetKeyVersion: number,
   ): Promise<ApplicationAuthConfigurationRecord> {
     this.keyring.assertVersionsAvailable([targetKeyVersion]);
-    const now = new Date();
-    const [updated] = await this.connection
-      .update(applicationAuthConfiguration)
-      .set({
-        secretKeyVersion: targetKeyVersion,
-        revision: sql`${applicationAuthConfiguration.revision} + 1`,
-        updatedAt: now,
-      })
-      .where(and(eq(applicationAuthConfiguration.applicationId, applicationId)))
-      .returning();
+    const [updated] = await updateApplicationPolicy(this.connection, applicationId, {
+      secretKeyVersion: targetKeyVersion,
+    });
     if (!updated) {
       throw new Error("Application auth configuration does not exist");
     }
 
     await this.connection
       .delete(applicationAuthorizationContext)
-      .where(eq(applicationAuthorizationContext.applicationId, applicationId));
+      .where(eq(applicationAuthorizationContext.realmId, applicationRealmId(applicationId)));
     await this.connection
       .delete(applicationVerification)
-      .where(eq(applicationVerification.applicationId, applicationId));
-    await this.connection
-      .update(applicationOauthRefreshToken)
-      .set({ revoked: now, sessionId: null })
-      .where(
-        and(
-          eq(applicationOauthRefreshToken.applicationId, applicationId),
-          isNull(applicationOauthRefreshToken.revoked),
-        ),
-      );
-    await this.connection
-      .delete(applicationOauthAccessToken)
-      .where(eq(applicationOauthAccessToken.applicationId, applicationId));
+      .where(eq(applicationVerification.realmId, applicationRealmId(applicationId)));
+    await prepareRealmClosure(this.connection, updated.realmId);
     await this.connection
       .delete(applicationSession)
-      .where(eq(applicationSession.applicationId, applicationId));
+      .where(eq(applicationSession.realmId, applicationRealmId(applicationId)));
     return updated;
   }
 
@@ -405,8 +466,11 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
     const normalizedOrigin = normalizeApplicationAuthOrigin(origin, options);
     const [created] = await this.connection
       .insert(applicationAuthOrigin)
-      .values({ applicationId, origin: normalizedOrigin })
-      .returning();
+      .values({ realmId: applicationRealmId(applicationId), origin: normalizedOrigin })
+      .returning({
+        ...getTableColumns(applicationAuthOrigin),
+        applicationId: owningApplication(applicationAuthOrigin.realmId),
+      });
     if (!created) {
       throw new Error("Application auth origin could not be created");
     }
@@ -418,9 +482,12 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
   async listOrigins(applicationId: string): Promise<ApplicationAuthOrigin[]> {
     assertApplicationId(applicationId);
     return this.connection
-      .select()
+      .select({
+        ...getTableColumns(applicationAuthOrigin),
+        applicationId: owningApplication(applicationAuthOrigin.realmId),
+      })
       .from(applicationAuthOrigin)
-      .where(eq(applicationAuthOrigin.applicationId, applicationId));
+      .where(eq(applicationAuthOrigin.realmId, applicationRealmId(applicationId)));
   }
 
   @Transactional()
@@ -430,7 +497,7 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
       .delete(applicationAuthOrigin)
       .where(
         and(
-          eq(applicationAuthOrigin.applicationId, applicationId),
+          eq(applicationAuthOrigin.realmId, applicationRealmId(applicationId)),
           eq(applicationAuthOrigin.id, originId),
         ),
       )
@@ -449,14 +516,15 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
     assertApplicationId(applicationId);
     const value = applicationAuthProviderCredentialsSchema.parse(input);
     const keyVersion = this.keyring.activeVersion;
+    const { realmId } = await this.requireConfiguration(applicationId);
     const encryptedClientId = this.keyring.encrypt(value.clientId, {
-      applicationId,
+      realmId,
       model: "provider",
       provider: value.provider,
       field: "clientId",
     });
     const encryptedClientSecret = this.keyring.encrypt(value.clientSecret, {
-      applicationId,
+      realmId,
       model: "provider",
       provider: value.provider,
       field: "clientSecret",
@@ -465,7 +533,7 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
     const [record] = await this.connection
       .insert(applicationAuthProvider)
       .values({
-        applicationId,
+        realmId: applicationRealmId(applicationId),
         provider: value.provider,
         enabled: value.enabled,
         encryptedClientId,
@@ -475,7 +543,7 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
         updatedBy: value.updatedBy,
       })
       .onConflictDoUpdate({
-        target: [applicationAuthProvider.applicationId, applicationAuthProvider.provider],
+        target: [applicationAuthProvider.realmId, applicationAuthProvider.provider],
         set: {
           enabled: value.enabled,
           encryptedClientId,
@@ -486,7 +554,10 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
           updatedBy: value.updatedBy,
         },
       })
-      .returning();
+      .returning({
+        ...getTableColumns(applicationAuthProvider),
+        applicationId: owningApplication(applicationAuthProvider.realmId),
+      });
     if (!record) {
       throw new Error("Application auth provider could not be saved");
     }
@@ -495,20 +566,16 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
   }
 
   @ReadOnly()
-  async listConfiguredProviders(
-    applicationId: string,
-  ): Promise<ApplicationAuthConfiguredProvider[]> {
-    assertApplicationId(applicationId);
+  async listConfiguredProviders(realmId: string) {
     const records = await this.connection
       .select()
       .from(applicationAuthProvider)
-      .where(eq(applicationAuthProvider.applicationId, applicationId));
+      .where(eq(applicationAuthProvider.realmId, realmId));
     return records
       .map((record) => {
-        if (record.applicationId !== applicationId) {
-          throw new Error("Application auth provider scope mismatch");
-        }
-        const summary = providerSummary(record);
+        const provider = parseApplicationAuthProviderName(record.provider);
+        const scopes = applicationAuthProviderScopesSchema.parse(record.scopesJson);
+        assertApplicationSocialProviderScopes(provider, scopes);
         this.keyring.assertVersionsAvailable([record.secretKeyVersion]);
         if (
           this.keyring.getEnvelopeKeyVersion(record.encryptedClientId) !==
@@ -518,32 +585,32 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
         ) {
           throw new Error("Application auth provider key version mismatch");
         }
-        if (!summary.enabled) {
-          return { ...summary, enabled: false as const };
+        if (!record.enabled) {
+          return { provider, enabled: false as const };
         }
 
         const clientId = this.keyring.decrypt(record.encryptedClientId, {
-          applicationId,
+          realmId,
           model: "provider",
-          provider: summary.provider,
+          provider,
           field: "clientId",
         });
         const clientSecret = this.keyring.decrypt(record.encryptedClientSecret, {
-          applicationId,
+          realmId,
           model: "provider",
-          provider: summary.provider,
+          provider,
           field: "clientSecret",
         });
         const validated = applicationAuthProviderCredentialsSchema.parse({
-          provider: summary.provider,
+          provider,
           enabled: true,
           clientId,
           clientSecret,
-          scopes: summary.scopes,
-          updatedBy: summary.updatedBy,
+          scopes,
+          updatedBy: record.updatedBy,
         });
         return {
-          ...summary,
+          provider,
           enabled: true as const,
           clientId: validated.clientId,
           clientSecret: validated.clientSecret,
@@ -568,7 +635,7 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
       .delete(applicationAuthProvider)
       .where(
         and(
-          eq(applicationAuthProvider.applicationId, applicationId),
+          eq(applicationAuthProvider.realmId, applicationRealmId(applicationId)),
           eq(applicationAuthProvider.provider, validProvider),
           eq(applicationAuthProvider.enabled, false),
         ),
@@ -588,11 +655,14 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
     assertApplicationId(applicationId);
     const value = applicationAuthProviderStateSchema.parse(input);
     const [current] = await this.connection
-      .select()
+      .select({
+        ...getTableColumns(applicationAuthProvider),
+        applicationId: owningApplication(applicationAuthProvider.realmId),
+      })
       .from(applicationAuthProvider)
       .where(
         and(
-          eq(applicationAuthProvider.applicationId, applicationId),
+          eq(applicationAuthProvider.realmId, applicationRealmId(applicationId)),
           eq(applicationAuthProvider.provider, value.provider),
         ),
       )
@@ -613,13 +683,13 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
         provider: summary.provider,
         enabled: true,
         clientId: this.keyring.decrypt(current.encryptedClientId, {
-          applicationId,
+          realmId: current.realmId,
           model: "provider",
           provider: summary.provider,
           field: "clientId",
         }),
         clientSecret: this.keyring.decrypt(current.encryptedClientSecret, {
-          applicationId,
+          realmId: current.realmId,
           model: "provider",
           provider: summary.provider,
           field: "clientSecret",
@@ -638,11 +708,14 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
       .where(
         and(
           eq(applicationAuthProvider.id, current.id),
-          eq(applicationAuthProvider.applicationId, applicationId),
+          eq(applicationAuthProvider.realmId, applicationRealmId(applicationId)),
           eq(applicationAuthProvider.provider, value.provider),
         ),
       )
-      .returning();
+      .returning({
+        ...getTableColumns(applicationAuthProvider),
+        applicationId: owningApplication(applicationAuthProvider.realmId),
+      });
     if (!updated) {
       throw new Error("Application auth provider could not be updated");
     }
@@ -659,12 +732,15 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
     const value = applicationAuthDeliveryProfileSchema.parse(input);
     const [record] = await this.connection
       .insert(applicationAuthDeliveryProfile)
-      .values({ applicationId, ...value })
+      .values({ realmId: applicationRealmId(applicationId), ...value })
       .onConflictDoUpdate({
-        target: applicationAuthDeliveryProfile.applicationId,
+        target: applicationAuthDeliveryProfile.realmId,
         set: { ...value, updatedAt: new Date() },
       })
-      .returning();
+      .returning({
+        ...getTableColumns(applicationAuthDeliveryProfile),
+        applicationId: owningApplication(applicationAuthDeliveryProfile.realmId),
+      });
     if (!record) {
       throw new Error("Application auth delivery profile could not be saved");
     }
@@ -676,9 +752,12 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
   async findDeliveryProfile(applicationId: string): Promise<ApplicationAuthDeliveryProfile | null> {
     assertApplicationId(applicationId);
     const [record] = await this.connection
-      .select()
+      .select({
+        ...getTableColumns(applicationAuthDeliveryProfile),
+        applicationId: owningApplication(applicationAuthDeliveryProfile.realmId),
+      })
       .from(applicationAuthDeliveryProfile)
-      .where(eq(applicationAuthDeliveryProfile.applicationId, applicationId))
+      .where(eq(applicationAuthDeliveryProfile.realmId, applicationRealmId(applicationId)))
       .limit(1);
     return record ?? null;
   }
@@ -686,21 +765,110 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
   @ReadOnly()
   async listUsedKeyVersions(applicationId?: string): Promise<number[]> {
     const configurationRows = await this.connection
-      .select({ version: applicationAuthConfiguration.secretKeyVersion })
-      .from(applicationAuthConfiguration)
+      .select({ version: authConfiguration.secretKeyVersion })
+      .from(authConfiguration)
       .where(
-        applicationId ? eq(applicationAuthConfiguration.applicationId, applicationId) : undefined,
+        applicationId
+          ? eq(authConfiguration.realmId, applicationRealmId(applicationId))
+          : undefined,
       );
     const providerRows = await this.connection
       .select({ version: applicationAuthProvider.secretKeyVersion })
       .from(applicationAuthProvider)
-      .where(applicationId ? eq(applicationAuthProvider.applicationId, applicationId) : undefined);
+      .where(
+        applicationId
+          ? eq(applicationAuthProvider.realmId, applicationRealmId(applicationId))
+          : undefined,
+      );
+    const deliveryRows = await this.connection
+      .selectDistinct({ version: authDelivery.keyVersion })
+      .from(authDelivery)
+      .where(
+        applicationId ? eq(authDelivery.realmId, applicationRealmId(applicationId)) : undefined,
+      );
+    const phoneRows = await this.connection
+      .selectDistinct({
+        version: sql<string>`split_part(${applicationVerification.value},'.',3)`.mapWith(Number),
+      })
+      .from(applicationVerification)
+      .where(
+        and(
+          applicationId
+            ? eq(applicationVerification.realmId, applicationRealmId(applicationId))
+            : undefined,
+          sql`${applicationVerification.purpose} = 'phone_otp' AND ${applicationVerification.value} LIKE 'iam-auth-keyring.v1.%'`,
+        ),
+      );
     const jwksRows = await this.connection
       .select({ version: applicationJwks.privateKeyKeyVersion })
       .from(applicationJwks)
-      .where(applicationId ? eq(applicationJwks.applicationId, applicationId) : undefined);
+      .where(
+        applicationId ? eq(applicationJwks.realmId, applicationRealmId(applicationId)) : undefined,
+      );
+    // Better Auth 1.7 stores versioned $ba$<version>$ envelopes on social accounts.
+    // Read distinct versions only. These tokens never leave the rotation transaction.
+    // An unexpected stored format must fail readiness explicitly. Ignoring the row
+    // would allow an operator to retire a key without accounting for its users.
+    const tokenVersion = (
+      column:
+        | typeof account.accessToken
+        | typeof account.refreshToken
+        | typeof twoFactor.secret
+        | typeof twoFactor.backupCodes,
+    ) =>
+      sql<string | null>`CASE WHEN ${column} IS NULL OR ${column} = '' THEN NULL
+        WHEN ${column} ~ '^[$]ba[$][1-9][0-9]*[$].+$' THEN split_part(${column}, '$', 3)
+        ELSE 'invalid' END`;
+    const tokenVersions = await this.connection
+      .selectDistinct({
+        access: tokenVersion(account.accessToken),
+        refresh: tokenVersion(account.refreshToken),
+      })
+      .from(account)
+      .where(
+        and(
+          applicationId ? eq(account.realmId, applicationRealmId(applicationId)) : undefined,
+          sql`(${account.accessToken} IS NOT NULL OR ${account.refreshToken} IS NOT NULL)`,
+        ),
+      );
+    const factorVersions = applicationId
+      ? []
+      : await this.connection
+          .selectDistinct({
+            access: tokenVersion(twoFactor.secret),
+            refresh: tokenVersion(twoFactor.backupCodes),
+          })
+          .from(twoFactor);
+    const readVersion = (value: string | null, kind: string) => {
+      const version = Number(value);
+      if (!Number.isSafeInteger(version) || version < 1) {
+        throw new Error("Invalid encrypted " + kind + " version");
+      }
+      return { version };
+    };
+    const accountRows = tokenVersions.flatMap(({ access, refresh }) =>
+      [access, refresh].flatMap((value) =>
+        value === null ? [] : [readVersion(value, "OAuth account token")],
+      ),
+    );
+    const factorRows = factorVersions.flatMap(({ access, refresh }) => [
+      readVersion(access, "authenticator secret"),
+      readVersion(refresh, "backup codes"),
+    ]);
     return [
-      ...new Set([...configurationRows, ...providerRows, ...jwksRows].map((row) => row.version)),
+      ...new Set(
+        [
+          ...configurationRows,
+          ...providerRows,
+          ...jwksRows,
+          ...accountRows,
+          ...factorRows,
+          ...deliveryRows,
+          ...phoneRows,
+        ]
+          .map((row) => row.version)
+          .filter((version): version is number => version !== null),
+      ),
     ].sort((left, right) => left - right);
   }
 
@@ -725,27 +893,42 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
     sourceVersion: number,
     targetVersion: number,
     batchSize = 100,
-  ): Promise<{ providers: number; signingKeys: number; remaining: number }> {
+  ): Promise<{
+    providers: number;
+    signingKeys: number;
+    accounts: number;
+    factors: number;
+    phoneOtps: number;
+    deliveries: number;
+    remaining: number;
+  }> {
     if (!Number.isSafeInteger(batchSize) || batchSize < 1 || batchSize > 500) {
       throw new Error("Application auth re-encryption batch size is invalid");
     }
+    if (sourceVersion === targetVersion) {
+      throw new Error("Rotation requires distinct key versions");
+    }
     this.keyring.assertVersionsAvailable([sourceVersion, targetVersion]);
     const providers = await this.connection
-      .select()
+      .select({
+        ...getTableColumns(applicationAuthProvider),
+        applicationId: owningApplication(applicationAuthProvider.realmId),
+      })
       .from(applicationAuthProvider)
       .where(eq(applicationAuthProvider.secretKeyVersion, sourceVersion))
-      .limit(batchSize);
+      .limit(batchSize)
+      .for("update", { skipLocked: true });
     let providerCount = 0;
     for (const provider of providers) {
       const providerName = providerSummary(provider).provider;
       const clientIdContext = {
-        applicationId: provider.applicationId,
+        realmId: provider.realmId,
         model: "provider" as const,
         provider: providerName,
         field: "clientId" as const,
       };
       const clientSecretContext = {
-        applicationId: provider.applicationId,
+        realmId: provider.realmId,
         model: "provider" as const,
         provider: providerName,
         field: "clientSecret" as const,
@@ -771,7 +954,7 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
         .where(
           and(
             eq(applicationAuthProvider.id, provider.id),
-            eq(applicationAuthProvider.applicationId, provider.applicationId),
+            eq(applicationAuthProvider.realmId, provider.realmId),
           ),
         )
         .returning({ id: applicationAuthProvider.id });
@@ -782,30 +965,36 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
     }
 
     const remainingCapacity = batchSize - providerCount;
+    // PostgreSQL requires an unqualified name after FOR UPDATE OF. Lock only the key,
+    // leaving the realm available to concurrent sign-ins and policy changes.
+    const keyRow = alias(applicationJwks, "signing_key");
     const signingKeys =
       remainingCapacity > 0
         ? await this.connection
-            .select()
-            .from(applicationJwks)
-            .where(eq(applicationJwks.privateKeyKeyVersion, sourceVersion))
+            .select({ ...getTableColumns(keyRow), kind: authRealm.kind })
+            .from(keyRow)
+            .innerJoin(authRealm, eq(authRealm.id, keyRow.realmId))
+            .where(eq(keyRow.privateKeyKeyVersion, sourceVersion))
             .limit(remainingCapacity)
+            .for("update", { of: keyRow, skipLocked: true })
         : [];
     let signingKeyCount = 0;
+    const secrets = new ApplicationAuthSecretService(this.keyring);
     for (const signingKey of signingKeys) {
-      const context = {
-        applicationId: signingKey.applicationId,
-        model: "jwks" as const,
-        rowId: signingKey.id,
-        field: "privateKey" as const,
-      };
-      const privateKey = this.keyring.reencrypt(signingKey.privateKey, context, targetVersion);
+      const privateKey = await secrets.reencryptSigningKey(
+        { kind: signingKey.kind, id: signingKey.realmId },
+        signingKey.id,
+        signingKey.privateKey,
+        targetVersion,
+      );
       const rows = await this.connection
         .update(applicationJwks)
         .set({ privateKey, privateKeyKeyVersion: targetVersion })
         .where(
           and(
-            eq(applicationJwks.applicationId, signingKey.applicationId),
+            eq(applicationJwks.realmId, signingKey.realmId),
             eq(applicationJwks.id, signingKey.id),
+            eq(applicationJwks.privateKeyKeyVersion, sourceVersion),
           ),
         )
         .returning({ id: applicationJwks.id });
@@ -815,21 +1004,179 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
       signingKeyCount += 1;
     }
 
-    const [providerRemaining, signingKeyRemaining] = await Promise.all([
-      this.connection
-        .select({ value: count() })
-        .from(applicationAuthProvider)
-        .where(eq(applicationAuthProvider.secretKeyVersion, sourceVersion)),
-      this.connection
-        .select({ value: count() })
-        .from(applicationJwks)
-        .where(eq(applicationJwks.privateKeyKeyVersion, sourceVersion)),
-    ]);
+    const prefix = formatEnvelope(sourceVersion, "");
+    const social = alias(account, "social_account");
+    const usesSource = sql`(starts_with(${social.accessToken}, ${prefix}) OR starts_with(${social.refreshToken}, ${prefix}))`;
+    const capacity = remainingCapacity - signingKeyCount;
+    const rows =
+      capacity > 0
+        ? await this.connection
+            .select({
+              id: social.id,
+              realmId: social.realmId,
+              kind: authRealm.kind,
+              accessToken: social.accessToken,
+              refreshToken: social.refreshToken,
+            })
+            .from(social)
+            .innerJoin(authRealm, eq(social.realmId, authRealm.id))
+            .where(usesSource)
+            .limit(capacity)
+            .for("update", { of: social, skipLocked: true })
+        : [];
+    for (const row of rows) {
+      const rotate = (value: string | null) =>
+        value && parseEnvelope(value)?.version === sourceVersion
+          ? secrets.reencryptProviderValue(
+              { id: row.realmId, kind: row.kind },
+              value,
+              targetVersion,
+            )
+          : value;
+      await this.connection
+        .update(account)
+        .set({
+          accessToken: await rotate(row.accessToken),
+          refreshToken: await rotate(row.refreshToken),
+        })
+        .where(and(eq(account.realmId, row.realmId), eq(account.id, row.id)));
+    }
+    const factorSource = sql`(starts_with(${twoFactor.secret}, ${prefix}) OR starts_with(${twoFactor.backupCodes}, ${prefix}))`;
+    const factorCapacity = capacity - rows.length;
+    const factors =
+      factorCapacity > 0
+        ? await this.connection
+            .select()
+            .from(twoFactor)
+            .where(factorSource)
+            .orderBy(twoFactor.id)
+            .limit(factorCapacity)
+            .for("update", { skipLocked: true })
+        : [];
+    for (const factor of factors) {
+      const rotate = (value: string) =>
+        parseEnvelope(value)?.version === sourceVersion
+          ? secrets.reencryptProviderValue(
+              { id: factor.realmId, kind: "platform" },
+              value,
+              targetVersion,
+            )
+          : value;
+      await this.connection
+        .update(twoFactor)
+        .set({
+          secret: await rotate(factor.secret),
+          backupCodes: await rotate(factor.backupCodes),
+        })
+        .where(and(eq(twoFactor.id, factor.id), eq(twoFactor.realmId, factor.realmId)));
+    }
+    const [factorRemaining] = await this.connection
+      .select({ value: count() })
+      .from(twoFactor)
+      .where(factorSource);
+    // Lock proofs before their dependent outbox rows. Count skipped locks as remaining work.
+    const phoneSource = sql`${applicationVerification.purpose} = 'phone_otp'
+      AND starts_with(${applicationVerification.value}, ${"iam-auth-keyring.v1." + sourceVersion + "."})`;
+    const phoneCapacity = factorCapacity - factors.length;
+    const phoneRows =
+      phoneCapacity > 0
+        ? await this.connection
+            .select({
+              id: applicationVerification.id,
+              realmId: applicationVerification.realmId,
+              value: applicationVerification.value,
+              expired: sql<boolean>`${applicationVerification.expiresAt} <= clock_timestamp()`,
+            })
+            .from(applicationVerification)
+            .where(phoneSource)
+            .orderBy(applicationVerification.id)
+            .limit(phoneCapacity)
+            .for("update", { skipLocked: true })
+        : [];
+    for (const phone of phoneRows) {
+      const match = and(
+        eq(applicationVerification.realmId, phone.realmId),
+        eq(applicationVerification.id, phone.id),
+      );
+      if (phone.expired) {
+        await this.connection.delete(applicationVerification).where(match);
+        continue;
+      }
+      const value = this.keyring.reencrypt(
+        phone.value,
+        authPayloadContext("phone-otp", phone.realmId, phone.id),
+        targetVersion,
+      );
+      await this.connection.update(applicationVerification).set({ value }).where(match);
+    }
+    const deliveryCapacity = phoneCapacity - phoneRows.length;
+    const deliverySource = eq(authDelivery.keyVersion, sourceVersion);
+    const deliveries =
+      deliveryCapacity > 0
+        ? await this.connection
+            .select({
+              id: authDelivery.id,
+              realmId: authDelivery.realmId,
+              envelope: authDelivery.envelope,
+              expired: sql<boolean>`${authDelivery.expiresAt} <= clock_timestamp()`,
+            })
+            .from(authDelivery)
+            .where(deliverySource)
+            .orderBy(authDelivery.id)
+            .limit(deliveryCapacity)
+            .for("update", { skipLocked: true })
+        : [];
+    for (const row of deliveries) {
+      const match = and(eq(authDelivery.realmId, row.realmId), eq(authDelivery.id, row.id));
+      if (row.expired) {
+        // The regular proof expiry pass also clears pending addresses after a successful send.
+        await this.connection.delete(authDelivery).where(match);
+        continue;
+      }
+      const envelope = this.keyring.reencrypt(
+        row.envelope,
+        authPayloadContext("delivery", row.realmId, row.id),
+        targetVersion,
+      );
+      await this.connection
+        .update(authDelivery)
+        .set({ envelope, keyVersion: targetVersion })
+        .where(match);
+    }
+    const [phoneRemaining] = await this.connection
+      .select({ value: count() })
+      .from(applicationVerification)
+      .where(phoneSource);
+    const [deliveryRemaining] = await this.connection
+      .select({ value: count() })
+      .from(authDelivery)
+      .where(deliverySource);
+    const [accountRemaining] = await this.connection
+      .select({ value: count() })
+      .from(social)
+      .where(usesSource);
+    const providerRemaining = await this.connection
+      .select({ value: count() })
+      .from(applicationAuthProvider)
+      .where(eq(applicationAuthProvider.secretKeyVersion, sourceVersion));
+    const signingKeyRemaining = await this.connection
+      .select({ value: count() })
+      .from(applicationJwks)
+      .where(eq(applicationJwks.privateKeyKeyVersion, sourceVersion));
     return {
       providers: providerCount,
       signingKeys: signingKeyCount,
+      accounts: rows.length,
+      factors: factors.length,
+      phoneOtps: phoneRows.length,
+      deliveries: deliveries.length,
       remaining:
-        Number(providerRemaining[0]?.value ?? 0) + Number(signingKeyRemaining[0]?.value ?? 0),
+        Number(factorRemaining?.value ?? 0) +
+        Number(phoneRemaining?.value ?? 0) +
+        Number(deliveryRemaining?.value ?? 0) +
+        Number(accountRemaining?.value ?? 0) +
+        Number(providerRemaining[0]?.value ?? 0) +
+        Number(signingKeyRemaining[0]?.value ?? 0),
     };
   }
 
@@ -844,14 +1191,7 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
   }
 
   private async bumpRevision(applicationId: string): Promise<void> {
-    const rows = await this.connection
-      .update(applicationAuthConfiguration)
-      .set({
-        revision: sql`${applicationAuthConfiguration.revision} + 1`,
-        updatedAt: new Date(),
-      })
-      .where(eq(applicationAuthConfiguration.applicationId, applicationId))
-      .returning({ applicationId: applicationAuthConfiguration.applicationId });
+    const rows = await updateApplicationPolicy(this.connection, applicationId, {});
     if (rows.length !== 1) {
       throw new Error("Application auth configuration does not exist");
     }
@@ -859,7 +1199,7 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
 }
 
 function providerSummary(
-  record: typeof applicationAuthProvider.$inferSelect,
+  record: typeof applicationAuthProvider.$inferSelect & { applicationId: string },
 ): ApplicationAuthProviderSummary {
   const provider = parseApplicationAuthProviderName(record.provider);
   const scopes = applicationAuthProviderScopesSchema.parse(record.scopesJson);

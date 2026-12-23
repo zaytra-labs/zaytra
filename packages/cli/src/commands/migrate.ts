@@ -15,11 +15,8 @@ export async function migrateCommand(options: MigrateOptions) {
     return;
   }
 
-  const target = options.app
-    ? { kind: "app" as const, name: options.app }
-    : options.service
-      ? { kind: "service" as const, name: options.service }
-      : undefined;
+  const service = options.service ? { kind: "service" as const, name: options.service } : undefined;
+  const target = options.app ? { kind: "app" as const, name: options.app } : service;
   if (!(await runMigrations(target))) {
     process.exitCode = 1;
   }

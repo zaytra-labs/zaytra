@@ -3,7 +3,6 @@ import { KernelError } from "@zaytra/service-runtime";
 import { z, ZodError } from "zod";
 import { v7 as uuidv7 } from "uuid";
 import {
-  applicationAuthBrandingSchema,
   normalizeApplicationAuthOrigin,
   type ApplicationAuthMutableConfiguration,
 } from "../auth/applicationAuthConfiguration.js";
@@ -154,21 +153,6 @@ const updateApplicationSchema = scopeSchema
     { message: "At least one application field must be changed" },
   );
 const revisionedScopeSchema = scopeSchema.extend({}).strict();
-const authBrandingPatchSchema = z
-  .object({
-    displayName: z.string().trim().min(1).max(80).nullable().optional(),
-    headline: z.string().trim().min(1).max(160).nullable().optional(),
-    logoUrl: z
-      .string()
-      .url()
-      .max(2048)
-      .refine((value) => new URL(value).protocol === "https:")
-      .nullable()
-      .optional(),
-    primaryColor: z.enum(["blue", "indigo", "violet", "emerald"]).nullable().optional(),
-    backgroundColor: z.enum(["white", "slate"]).nullable().optional(),
-  })
-  .strict();
 const emailDeliverySchema = z
   .object({
     transportProfile: z.string().trim().min(1).max(128),
@@ -200,7 +184,6 @@ const authUpdateSchema = scopeSchema
     idTokenTtlSeconds: z.number().int().min(300).max(3600).optional(),
     refreshTokenTtlSeconds: z.number().int().min(86400).max(2592000).optional(),
     sessionTtlSeconds: z.number().int().min(86400).max(2592000).optional(),
-    branding: authBrandingPatchSchema.optional(),
     defaultLocale: z.literal("en").optional(),
     trustedOrigins: z.array(z.string().min(1).max(2048)).max(100).optional(),
     emailDelivery: emailDeliverySchema.optional(),
@@ -214,7 +197,6 @@ const authUpdateSchema = scopeSchema
       value.idTokenTtlSeconds !== undefined ||
       value.refreshTokenTtlSeconds !== undefined ||
       value.sessionTtlSeconds !== undefined ||
-      value.branding !== undefined ||
       value.defaultLocale !== undefined ||
       value.trustedOrigins !== undefined ||
       value.emailDelivery !== undefined,
@@ -378,7 +360,7 @@ export class ApplicationAuthAdminManagementService {
       applicationAuth?: {
         origin: string;
         redirectUri: string;
-        postLogoutRedirectUri: string;
+        accountScopes?: readonly import("../auth/applicationOAuthPolicy.js").AccountScope[];
         defaultLocale: "en";
         emailVerificationRequired: boolean;
       };
@@ -449,7 +431,7 @@ export class ApplicationAuthAdminManagementService {
       return result;
     } catch (error) {
       const normalized = normalizeManagementError(error);
-      if (adminAuditEnabled) {
+      if (adminAuditEnabled && normalized.code !== "ADMIN_AUDIT_UNAVAILABLE") {
         await this.appendFailureAudit({
           actor: trustedActor,
           organizationId: value.organizationId,
@@ -591,9 +573,6 @@ export class ApplicationAuthAdminManagementService {
         ...(value.trustedOrigins ? { trustedOriginCount: value.trustedOrigins.length } : {}),
       },
       execute: async (scope, currentActor) => {
-        const branding = value.branding
-          ? mergeBranding(scope.configuration.brandingJson, value.branding)
-          : undefined;
         const trustedOrigins = value.trustedOrigins
           ? normalizeOrigins(value.trustedOrigins)
           : undefined;
@@ -628,7 +607,6 @@ export class ApplicationAuthAdminManagementService {
           ...(value.sessionTtlSeconds !== undefined
             ? { sessionTtlSeconds: value.sessionTtlSeconds }
             : {}),
-          ...(branding !== undefined ? { brandingJson: branding } : {}),
           ...(value.defaultLocale !== undefined ? { defaultLocale: value.defaultLocale } : {}),
         };
         const updated = await this.repository.updateAuth({
@@ -1045,47 +1023,60 @@ export class ApplicationAuthAdminManagementService {
       actor,
       { action: "provider_validate", targetType: "provider" },
     );
-    const checkedAt = this.now();
-    return this.executeExisting({
+    const audit = {
       actor: trustedActor,
       organizationId: value.organizationId,
       applicationId: value.applicationId,
-      resource: PROVIDERS_RESOURCE,
-      permission: "admin",
-      auditAction: "provider_validate",
+      action: "provider_validate",
       targetType: "provider",
       targetId: value.provider,
-      failureSafeDiff: { provider: value.provider },
-      execute: async (scope) => {
-        const prepared = await this.repository.prepareProviderValidation({
+      safeDiff: { provider: value.provider },
+    } as const;
+    const checkedAt = this.now();
+    try {
+      // Only the authorized snapshot requires a transaction. The provider can
+      // take seconds to reply, and its result refers to that exact revision.
+      const prepared = await this.transactions.run(async () => {
+        await this.assertAuthorized(
+          value.organizationId,
+          trustedActor,
+          PROVIDERS_RESOURCE,
+          "admin",
+        );
+        const scope = await this.requireScope(value.organizationId, value.applicationId);
+        return this.repository.prepareProviderValidation({
           applicationId: scope.applicationId,
           provider: value.provider,
         });
-        if (prepared.status === "not_configured") {
-          throw providerNotConfigured();
-        }
-        const validation =
-          prepared.status === "invalid"
-            ? prepared
-            : await this.providerValidation.validate({
-                provider: value.provider,
-                clientId: prepared.clientId,
-                clientSecret: prepared.clientSecret,
-                scopes: prepared.scopes,
-              });
-        return {
-          result: {
-            provider: parseApplicationAuthProviderName(value.provider),
-            status: validation.status,
-            reasonCode: validation.status === "valid" ? null : validation.reasonCode,
-            revision: prepared.revision,
-            checkedAt,
-          },
-          targetId: value.provider,
-          safeDiff: { provider: value.provider },
-        };
-      },
-    });
+      });
+      if (prepared.status === "not_configured") {
+        throw providerNotConfigured();
+      }
+      const validation =
+        prepared.status === "invalid"
+          ? prepared
+          : await this.providerValidation.validate({
+              provider: value.provider,
+              clientId: prepared.clientId,
+              clientSecret: prepared.clientSecret,
+              scopes: prepared.scopes,
+            });
+      const result = {
+        provider: parseApplicationAuthProviderName(value.provider),
+        status: validation.status,
+        reasonCode: validation.status === "valid" ? null : validation.reasonCode,
+        revision: prepared.revision,
+        checkedAt,
+      };
+      await this.appendAudit({ ...audit, outcome: "success", reasonCategory: "success" });
+      return result;
+    } catch (error) {
+      const normalized = normalizeManagementError(error);
+      if (normalized.code !== "ADMIN_AUDIT_UNAVAILABLE") {
+        await this.appendFailureAudit({ ...audit, reasonCategory: auditReason(normalized) });
+      }
+      throw normalized;
+    }
   }
 
   async setUserStatus(
@@ -1324,6 +1315,9 @@ export class ApplicationAuthAdminManagementService {
       return execution.result;
     } catch (error) {
       const normalized = normalizeManagementError(error);
+      if (normalized.code === "ADMIN_AUDIT_UNAVAILABLE") {
+        throw normalized;
+      }
       await this.appendFailureAudit({
         actor: input.actor,
         organizationId: input.organizationId,
@@ -1500,18 +1494,6 @@ export class ApplicationAuthAdminManagementService {
   }
 }
 
-function mergeBranding(current: object, patch: z.infer<typeof authBrandingPatchSchema>) {
-  const result: Record<string, unknown> = { ...current };
-  for (const [key, value] of Object.entries(patch)) {
-    if (value === null) {
-      delete result[key];
-    } else if (value !== undefined) {
-      result[key] = value;
-    }
-  }
-  return applicationAuthBrandingSchema.parse(result);
-}
-
 function normalizeOrigins(values: readonly string[]): string[] {
   try {
     return [
@@ -1541,16 +1523,16 @@ function safeTargetId(
   input: Record<string, unknown>,
   targetType: ApplicationAuthAdminAuditTargetType,
 ): string | undefined {
-  const candidate =
-    targetType === "provider"
-      ? input.provider
-      : targetType === "auth_method"
-        ? input.methodId
-        : targetType === "linked_account"
-          ? input.accountId
-          : targetType === "application_user"
-            ? input.userId
-            : input.applicationId;
+  const field = {
+    provider: "provider",
+    auth_method: "methodId",
+    linked_account: "accountId",
+    application_user: "userId",
+    application: "applicationId",
+    auth_configuration: "applicationId",
+    oauth_client: "applicationId",
+  }[targetType];
+  const candidate = input[field];
   if (typeof candidate !== "string" || candidate.length > 512) {
     return undefined;
   }
@@ -1586,7 +1568,6 @@ function authChangedFields(input: Record<string, unknown>): ApplicationRealmChan
     "idTokenTtlSeconds",
     "refreshTokenTtlSeconds",
     "sessionTtlSeconds",
-    "branding",
     "defaultLocale",
     "trustedOrigins",
     "emailDelivery",

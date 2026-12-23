@@ -1,12 +1,8 @@
 import type { Config } from "@zaytra/service-config";
-import type {
-  IdempotencyContext,
-  WorkflowExecutionContext,
-  WorkflowStartOptions,
-} from "@zaytra/workflow-runtime";
+import type { IdempotencyContext, WorkflowStartOptions } from "@zaytra/workflow-runtime";
 import type { ActionMetadata } from "./ActionRegistry.js";
 import type { BrokerCallContext } from "./BrokerCallContext.js";
-import type { BrokerAdminContext } from "./WorkflowAuthorization.js";
+import type { BrokerAdminContext, BrokerWorkflowStartOptions } from "./WorkflowAuthorization.js";
 
 export const BROKER_PROTOCOL_VERSION = 1 as const;
 export const BROKER_ACTION_PATH = "/internal/broker/v1/actions/call";
@@ -40,13 +36,14 @@ export interface BrokerActionInvocation {
 }
 
 export interface BrokerWorkflowInvocation {
+  readonly instanceId: string;
   readonly operation: string;
   readonly params: unknown;
   readonly sourceService: string;
   readonly idempotency: IdempotencyContext;
   readonly options?: WorkflowStartOptions;
   readonly adminContext?: BrokerAdminContext;
-  readonly workflowContext?: WorkflowExecutionContext;
+  readonly workflowContext?: BrokerWorkflowStartOptions["workflowContext"];
   readonly requestId: string;
   readonly deadline: number;
 }

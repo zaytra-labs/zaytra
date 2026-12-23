@@ -1,12 +1,13 @@
+import type { OrganizationProvisioningParams } from "../dto/index.js";
 import { BaseScript, Transactional } from "../../../kernel/BaseScript.js";
 
 export class OrganizationCreateCompensateScript extends BaseScript<
-  { readonly organizationId: string },
+  OrganizationProvisioningParams,
   void
 > {
   @Transactional()
-  protected async execute(input: { readonly organizationId: string }): Promise<void> {
-    await this.repository.organization.delete(input.organizationId);
+  protected async execute(input: OrganizationProvisioningParams): Promise<void> {
+    await this.repository.organization.cancelProvisioning(input.organizationId);
   }
 
   protected handleError(error: unknown): never {

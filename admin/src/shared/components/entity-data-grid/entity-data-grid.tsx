@@ -1,14 +1,12 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from "react";
-import { Button, Dropdown } from "antd";
 import { AgGridReact, type AgGridReactProps, type CustomCellRendererProps } from "ag-grid-react";
 import type { ColDef, RowSelectionOptions } from "ag-grid-community";
 import { LuEllipsis, LuTrash2 } from "react-icons/lu";
 import { useIntl } from "react-intl";
-import { useConfirm } from "zaytra/admin";
+import { useConfirm, Button, useToast, ActionMenu } from "zaytra/admin";
 import { FloatingPanelStack } from "@/ui-kit/floating-panel-stack";
-import { useToast } from "zaytra/admin";
 
 const ACTIONS_COLUMN = "entity-actions";
 const SELECTION_COLUMN = "ag-Grid-SelectionColumn";
@@ -21,6 +19,8 @@ interface EntityDataGridProps<T> extends AgGridReactProps<T> {
   onRemoved: () => unknown | Promise<unknown>;
   actionsDisabled?: boolean;
   externalSelectionPanel?: boolean;
+  /** Checkboxes are always visible, so the row menu has no "Select" item. */
+  persistentCheckboxes?: boolean;
   disableCellInteractionOnSelection?: boolean;
   getEntityLabel?: (row: T) => string;
   getAdditionalActions?: (row: T) => Array<{ key: string; label: string; onClick: () => void }>;
@@ -36,6 +36,7 @@ export function EntityDataGrid<T>({
   onRemoved,
   actionsDisabled = false,
   externalSelectionPanel = false,
+  persistentCheckboxes = false,
   disableCellInteractionOnSelection = false,
   getEntityLabel,
   getAdditionalActions,
@@ -116,16 +117,17 @@ export function EntityDataGrid<T>({
     () => ({
       ...(typeof originalRowSelection === "object" ? originalRowSelection : {}),
       mode: "multiRow",
-      checkboxes: selectionEnabled,
-      headerCheckbox: selectionEnabled,
+      checkboxes: persistentCheckboxes || selectionEnabled,
+      headerCheckbox: persistentCheckboxes || selectionEnabled,
       enableClickSelection: false,
+      // A running removal must not make rows unselectable: the grid would drop the selection, and
+      // the rows that were not removed stay selected.
       isRowSelectable: (node) =>
-        !disabled &&
-        (typeof originalRowSelection !== "object" ||
-          !originalRowSelection.isRowSelectable ||
-          originalRowSelection.isRowSelectable(node)),
+        typeof originalRowSelection !== "object" ||
+        !originalRowSelection.isRowSelectable ||
+        originalRowSelection.isRowSelectable(node),
     }),
-    [disabled, originalRowSelection, selectionEnabled],
+    [originalRowSelection, persistentCheckboxes, selectionEnabled],
   );
   const columns = useMemo(
     () => [
@@ -151,52 +153,56 @@ export function EntityDataGrid<T>({
               onClick={(event) => event.stopPropagation()}
               onDoubleClick={(event) => event.stopPropagation()}
             >
-              <Dropdown
-                trigger={["click"]}
-                placement="bottomRight"
+              <ActionMenu
+                items={[
+                  ...(getAdditionalActions?.(data) ?? []),
+                  ...(persistentCheckboxes
+                    ? []
+                    : [
+                        {
+                          key: "select",
+                          label: intl.formatMessage({
+                            id: "admin.core.entityGrid.select",
+                            defaultMessage: "Select",
+                          }),
+                          onClick: () => {
+                            if (latest.current.disabled) {
+                              return;
+                            }
+                            if (disableCellInteractionOnSelection) {
+                              gridRef.current?.api.stopEditing(true);
+                              gridRef.current?.api.clearFocusedCell();
+                            }
+                            setSelectionEnabled(true);
+                            node.setSelected(true);
+                          },
+                        },
+                      ]),
+                  {
+                    key: "remove",
+                    label: removeLabel,
+                    icon: <LuTrash2 />,
+                    danger: true,
+                    onClick: () => confirmRemove([data]),
+                  },
+                ]}
+                align="end"
                 disabled={disabled}
-                menu={{
-                  items: [
-                    ...(getAdditionalActions?.(data) ?? []),
-                    {
-                      key: "select",
-                      label: intl.formatMessage({
-                        id: "admin.core.entityGrid.select",
-                        defaultMessage: "Select",
-                      }),
-                      onClick: () => {
-                        if (latest.current.disabled) {
-                          return;
-                        }
-                        if (disableCellInteractionOnSelection) {
-                          gridRef.current?.api.stopEditing(true);
-                          gridRef.current?.api.clearFocusedCell();
-                        }
-                        setSelectionEnabled(true);
-                        node.setSelected(true);
-                      },
-                    },
-                    {
-                      key: "remove",
-                      label: removeLabel,
-                      danger: true,
-                      onClick: () => confirmRemove([data]),
-                    },
-                  ],
-                }}
               >
                 <Button
-                  type="text"
-                  size="small"
-                  icon={<LuEllipsis />}
+                  variant="ghost"
+                  size="icon-sm"
+                  type="button"
                   disabled={disabled}
                   aria-label={intl.formatMessage({
                     id: "admin.core.entityGrid.actions",
                     defaultMessage: "Actions",
                   })}
                   data-testid={`entity-actions-${node.id}`}
-                />
-              </Dropdown>
+                >
+                  <LuEllipsis />
+                </Button>
+              </ActionMenu>
             </div>
           ) : null,
       } satisfies ColDef<T>,
@@ -209,6 +215,7 @@ export function EntityDataGrid<T>({
       getAdditionalActions,
       gridRef,
       intl,
+      persistentCheckboxes,
       removeLabel,
     ],
   );
@@ -231,6 +238,9 @@ export function EntityDataGrid<T>({
           setSelectedCount(count);
           if (!count) {
             setSelectionEnabled(false);
+          } else if (persistentCheckboxes) {
+            // While rows are selected, a row click changes the selection instead of opening the row.
+            setSelectionEnabled(true);
           }
           onSelectionChanged?.(event);
         }}

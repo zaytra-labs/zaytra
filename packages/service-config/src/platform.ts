@@ -9,9 +9,15 @@ import type { PlatformEventType } from "@zaytra/event-contracts/platform";
 import type { ServiceDeclaration } from "@zaytra/service-config";
 
 export * from "./platform-manifest.js";
+export {
+  databaseConnectionUrl,
+  substituteEnvVars,
+  withWorkflowDatabase,
+} from "./project-config.js";
 export * from "./unit-registry.js";
 export * from "./admin-extensions.js";
 export * from "./admin-dev.js";
+export * from "./instance-policy.js";
 
 /** Declaration of a platform service: its contributions may also name its own internal events. */
 export type PlatformServiceDeclaration = ServiceDeclaration<PlatformEventType>;

@@ -5,11 +5,13 @@ import type {
   UrlUploadAdmissionResult,
 } from "../dto/index.js";
 export class UrlUploadJobCreateScript extends BaseScript<UrlUploadJobCreateInput, boolean> {
-  protected execute(input: UrlUploadJobCreateInput) {
+  protected async execute(input: UrlUploadJobCreateInput) {
+    await this.getOrCreateProjectAssetGroup();
     return this.repository.urlUploadJob.create(
       { organizationId: this.context.project.organizationId, projectId: this.projectId },
       input.jobId,
       input.urls,
+      input.workflowId,
     );
   }
   protected handleError(error: unknown): never {

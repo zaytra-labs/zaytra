@@ -1,0 +1,17 @@
+query ProjectProfile {
+  currentProject {
+    id
+    name
+    displayName
+    status
+    createdAt
+    updatedAt
+    organization {
+      id
+      name
+    }
+    membership {
+      domain
+    }
+  }
+}

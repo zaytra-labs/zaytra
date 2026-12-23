@@ -18,7 +18,6 @@ export interface ConductorWebSocketConnection {
   readonly conductorKey: string;
   readonly request: IncomingMessage;
   readonly socket: WebSocket;
-  readonly connectedAt: Date;
   send<TType extends ConductorMessageType>(command: ConductorCommand<TType>): void;
   close(code?: number, reason?: string): void;
 }
@@ -81,7 +80,9 @@ export function registerConductorWebSocketApi(
 
   const upgrade = (request: IncomingMessage, socket: Duplex, head: Buffer) => {
     const parameters = parseConnectionPath(request.url);
-    if (!parameters) return;
+    if (!parameters) {
+      return;
+    }
 
     void authorizeAndUpgrade(server, handlers, request, socket, head, parameters).catch((error) => {
       rejectUpgrade(socket, 500, "Internal Server Error");
@@ -93,10 +94,14 @@ export function registerConductorWebSocketApi(
 
   return {
     async close(): Promise<void> {
-      if (closed) return;
+      if (closed) {
+        return;
+      }
       closed = true;
       app.server.off("upgrade", upgrade);
-      for (const socket of server.clients) socket.terminate();
+      for (const socket of server.clients) {
+        socket.terminate();
+      }
       await new Promise<void>((resolve, reject) => {
         server.close((error) => (error ? reject(error) : resolve()));
       });
@@ -142,7 +147,6 @@ function attachConnection(
     ...parameters,
     request,
     socket,
-    connectedAt: new Date(),
     send: (command) => {
       if (socket.readyState !== WebSocket.OPEN) {
         throw new Error("Cannot send a Conductor command over a closed WebSocket");
@@ -172,7 +176,9 @@ async function dispatchMessage(
 ): Promise<void> {
   let payload: unknown;
   try {
-    if (isBinary) throw new Error("Expected a UTF-8 JSON text frame");
+    if (isBinary) {
+      throw new Error("Expected a UTF-8 JSON text frame");
+    }
     payload = JSON.parse(rawDataToString(data));
     validateResponse(payload);
     if (!isResponseEnvelope(payload)) {
@@ -203,7 +209,9 @@ function dispatchResponse<TType extends ConductorMessageType>(
 }
 
 function isResponseEnvelope(value: unknown): value is ExecutorResponse {
-  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  if (!value || typeof value !== "object" || Array.isArray(value)) {
+    return false;
+  }
   const envelope = value as { type?: unknown; request_id?: unknown };
   return isConductorMessageType(envelope.type) && typeof envelope.request_id === "string";
 }
@@ -211,13 +219,17 @@ function isResponseEnvelope(value: unknown): value is ExecutorResponse {
 function parseConnectionPath(
   requestUrl: string | undefined,
 ): { appName: string; conductorKey: string } | null {
-  if (!requestUrl) return null;
+  if (!requestUrl) {
+    return null;
+  }
   const pathname = new URL(requestUrl, "http://localhost").pathname;
   const pattern = conductorWebSocketPath
     .replace("{appName}", "([^/]+)")
     .replace("{conductorKey}", "([^/]+)");
   const match = new RegExp(`^${pattern}$`).exec(pathname);
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
   try {
     return { appName: decodeURIComponent(match[1]), conductorKey: decodeURIComponent(match[2]) };
   } catch {
@@ -226,13 +238,19 @@ function parseConnectionPath(
 }
 
 function rawDataToString(data: RawData): string {
-  if (Array.isArray(data)) return Buffer.concat(data).toString("utf8");
-  if (data instanceof ArrayBuffer) return Buffer.from(data).toString("utf8");
+  if (Array.isArray(data)) {
+    return Buffer.concat(data).toString("utf8");
+  }
+  if (data instanceof ArrayBuffer) {
+    return Buffer.from(data).toString("utf8");
+  }
   return data.toString("utf8");
 }
 
 function rejectUpgrade(socket: Duplex, status: number, message: string): void {
-  if (socket.destroyed) return;
+  if (socket.destroyed) {
+    return;
+  }
   socket.end(`HTTP/1.1 ${status} ${message}\r\nConnection: close\r\nContent-Length: 0\r\n\r\n`);
 }
 

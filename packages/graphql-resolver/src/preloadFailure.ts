@@ -23,7 +23,7 @@ function asObject(error: unknown): object {
   return new NonErrorPreloadFailure(error);
 }
 
-/** Marks a failure as originating from the lazy $preload() promise. */
+/** Marks a failure as originating from the $preload() promise. */
 export function markPreloadFailure(error: unknown): unknown {
   const failure = asObject(error);
 

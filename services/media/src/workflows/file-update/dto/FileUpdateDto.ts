@@ -4,8 +4,8 @@ import type { MediaProcessingStatus, MediaType } from "../../../repositories/Fil
 
 export const fileUpdateSchema = z.object({
   id: z.string().trim().min(1, "id is required"),
-  altText: z.string().trim().max(1024).nullable().optional(),
-  originalName: z.string().trim().max(1024).nullable().optional(),
+  altText: z.string().trim().max(255).nullable().optional(),
+  originalName: z.string().trim().max(255).nullable().optional(),
   meta: z.record(z.string(), z.unknown()).nullable().optional(),
   mediaType: z.enum(["IMAGE", "VIDEO", "EXTERNAL_VIDEO", "MODEL_3D", "GENERIC_FILE"]).optional(),
   previewFileId: z.string().trim().min(1).nullable().optional(),

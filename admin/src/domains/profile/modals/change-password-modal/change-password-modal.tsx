@@ -1,55 +1,47 @@
 "use client";
 
 import { FormStack } from "@/ui-kit/form-stack";
-import { Input } from "antd";
-import { createStyles } from "antd-style";
+import { useMemo } from "react";
 import { useIntl } from "react-intl";
 import { useWatch } from "react-hook-form";
 import { LuCheck as CheckOutlined, LuX as CloseOutlined } from "react-icons/lu";
-import { ModalFrame, useModalForm } from "@/layouts/modals";
+import { asAuthError } from "@/domains/auth/client";
+import { describeAuthError } from "@/domains/auth/components/auth-issue";
+import type { IChangePasswordModalPayload } from "../../modals";
+import { ModalFrame, useModalForm, useModalStackContext } from "@/layouts/modals";
 import { FormErrorBanner } from "@/ui-kit/form-error-banner";
 import { RhfField } from "@/ui-kit/rhf-field";
-import { Section } from "zaytra/admin";
+import { Section, cn, PasswordInput } from "zaytra/admin";
+import { PLATFORM_PASSWORD_POLICY } from "@/domains/auth/password-policy";
 import { useUpdatePassword } from "../../hooks";
-import {
-  changePasswordSchema,
-  hasDigit,
-  hasMinLength,
-  hasMixedCase,
-  type ChangePasswordFormValues,
-} from "./schema";
+import { createPasswordSchema, type PasswordFormValues } from "./schema";
 
-const useStyles = createStyles(({ token }) => ({
-  requirements: {
-    marginTop: token.marginSM,
-  },
-  requirement: {
-    display: "flex",
-    alignItems: "center",
-    gap: token.marginXS,
-    fontSize: token.fontSizeSM,
-    marginBottom: 4,
-  },
-  requirementMet: {
-    color: token.colorSuccess,
-  },
-  requirementNotMet: {
-    color: token.colorTextSecondary,
-  },
-}));
+const styles = {
+  requirements: "mt-3",
+  requirement: "flex items-center gap-2 text-xs mb-1",
+  requirementMet: "text-success",
+  requirementNotMet: "text-muted-foreground",
+};
 
 export const ChangePasswordModal = () => {
   const intl = useIntl();
-  const { styles, cx } = useStyles();
-  const { updatePassword } = useUpdatePassword();
+  const { action, onChange } = useModalStackContext().payload as IChangePasswordModalPayload;
+  const { updatePassword, setPassword } = useUpdatePassword();
+  const schema = useMemo(() => createPasswordSchema(action), [action]);
 
-  const { form, errors, frameProps } = useModalForm<ChangePasswordFormValues>({
-    schema: changePasswordSchema,
+  const { form, errors, frameProps } = useModalForm<PasswordFormValues>({
+    schema,
     defaultValues: { currentPassword: "", newPassword: "", confirmPassword: "" },
     successMessage: "admin.profile.changePasswordModal.passwordUpdatedSuccessfully",
     onSubmit: async (values) => {
-      const { userErrors } = await updatePassword(values.currentPassword, values.newPassword);
-      return { userErrors };
+      try {
+        await (action === "set"
+          ? setPassword(values.newPassword)
+          : updatePassword(values.currentPassword, values.newPassword));
+        onChange?.();
+      } catch (error) {
+        return { userErrors: [{ message: describeAuthError(intl, asAuthError(error)) }] };
+      }
     },
   });
 
@@ -57,49 +49,48 @@ export const ChangePasswordModal = () => {
 
   const requirements = [
     {
-      label: intl.formatMessage({ id: "admin.profile.changePasswordModal.atLeast8Characters" }),
-      met: hasMinLength(newPassword),
-    },
-    {
-      label: intl.formatMessage({
-        id: "admin.profile.changePasswordModal.containsUppercaseAndLowercase",
-      }),
-      met: hasMixedCase(newPassword),
-    },
-    {
-      label: intl.formatMessage({ id: "admin.profile.changePasswordModal.containsANumber" }),
-      met: hasDigit(newPassword),
+      label: intl.formatMessage(
+        { id: "admin.profile.changePasswordModal.passwordLength" },
+        PLATFORM_PASSWORD_POLICY,
+      ),
+      met:
+        newPassword.length >= PLATFORM_PASSWORD_POLICY.minLength &&
+        newPassword.length <= PLATFORM_PASSWORD_POLICY.maxLength,
     },
   ];
   const allRequirementsMet = requirements.every((requirement) => requirement.met);
 
   return (
     <ModalFrame
-      title={intl.formatMessage({ id: "admin.profile.changePasswordModal.changePassword" })}
+      title={intl.formatMessage({ id: `admin.profile.changePasswordModal.${action}Password` })}
       {...frameProps}
       submit={{ ...frameProps.submit, disabled: !allRequirementsMet }}
     >
       <FormErrorBanner transport={errors.transport} global={errors.global} />
-      <Section title={intl.formatMessage({ id: "admin.profile.changePasswordModal.password" })}>
+      <Section>
         <FormStack>
-          <RhfField
-            control={form.control}
-            name="currentPassword"
-            required
-            label={intl.formatMessage({ id: "admin.profile.changePasswordModal.currentPassword" })}
-          >
-            {({ field, status }) => (
-              <Input.Password
-                autoComplete="current-password"
-                {...field}
-                autoFocus
-                status={status}
-                placeholder={intl.formatMessage({
-                  id: "admin.profile.changePasswordModal.enterCurrentPassword",
-                })}
-              />
-            )}
-          </RhfField>
+          {action === "change" && (
+            <RhfField
+              control={form.control}
+              name="currentPassword"
+              required
+              label={intl.formatMessage({
+                id: "admin.profile.changePasswordModal.currentPassword",
+              })}
+            >
+              {({ field, status }) => (
+                <PasswordInput
+                  aria-invalid={status === "error" || undefined}
+                  autoComplete="current-password"
+                  {...field}
+                  autoFocus
+                  placeholder={intl.formatMessage({
+                    id: "admin.profile.changePasswordModal.enterCurrentPassword",
+                  })}
+                />
+              )}
+            </RhfField>
+          )}
 
           <RhfField
             control={form.control}
@@ -108,10 +99,12 @@ export const ChangePasswordModal = () => {
             label={intl.formatMessage({ id: "admin.profile.changePasswordModal.newPassword" })}
           >
             {({ field, status }) => (
-              <Input.Password
+              <PasswordInput
+                aria-invalid={status === "error" || undefined}
+                minLength={PLATFORM_PASSWORD_POLICY.minLength}
+                maxLength={PLATFORM_PASSWORD_POLICY.maxLength}
                 autoComplete="new-password"
                 {...field}
-                status={status}
                 placeholder={intl.formatMessage({
                   id: "admin.profile.changePasswordModal.enterNewPassword",
                 })}
@@ -122,7 +115,7 @@ export const ChangePasswordModal = () => {
             {requirements.map((requirement) => (
               <div
                 key={requirement.label}
-                className={cx(
+                className={cn(
                   styles.requirement,
                   requirement.met ? styles.requirementMet : styles.requirementNotMet,
                 )}
@@ -142,10 +135,12 @@ export const ChangePasswordModal = () => {
             })}
           >
             {({ field, status }) => (
-              <Input.Password
+              <PasswordInput
+                aria-invalid={status === "error" || undefined}
+                minLength={PLATFORM_PASSWORD_POLICY.minLength}
+                maxLength={PLATFORM_PASSWORD_POLICY.maxLength}
                 autoComplete="new-password"
                 {...field}
-                status={status}
                 placeholder={intl.formatMessage({
                   id: "admin.profile.changePasswordModal.confirmNewPassword.placeholder",
                 })}

@@ -27,21 +27,17 @@ export type SmtpProviderPreset = Pick<
 >;
 
 export interface SmtpConnectionsQueryData {
-  smtpAppQuery: {
-    smtpConfigurations: {
-      edges: Array<{ node: SmtpConnection }>;
-    };
-    smtpProviderPresets: SmtpProviderPreset[];
+  smtpConfigurations: {
+    edges: Array<{ node: SmtpConnection }>;
   };
+  smtpProviderPresets: SmtpProviderPreset[];
 }
 
 export type SmtpConnectionsQueryVariables = Record<string, never>;
 
 export interface SmtpConnectionQueryData {
-  smtpAppQuery: {
-    smtpConfiguration: SmtpConnection | null;
-    smtpProviderPresets: SmtpProviderPreset[];
-  };
+  smtpConfiguration: SmtpConnection | null;
+  smtpProviderPresets: SmtpProviderPreset[];
 }
 
 export interface SmtpConnectionQueryVariables {
@@ -54,9 +50,7 @@ interface SmtpConnectionPayload {
 }
 
 export interface SmtpConnectionCreateMutationData {
-  smtpAppMutation: {
-    smtpConfigurationCreate: SmtpConnectionPayload;
-  };
+  smtpConfigurationCreate: SmtpConnectionPayload;
 }
 
 export interface SmtpConnectionCreateMutationVariables {
@@ -64,9 +58,7 @@ export interface SmtpConnectionCreateMutationVariables {
 }
 
 export interface SmtpConnectionUpdateMutationData {
-  smtpAppMutation: {
-    smtpConfigurationUpdate: SmtpConnectionPayload;
-  };
+  smtpConfigurationUpdate: SmtpConnectionPayload;
 }
 
 export interface SmtpConnectionUpdateMutationVariables {
@@ -75,12 +67,10 @@ export interface SmtpConnectionUpdateMutationVariables {
 }
 
 export interface SmtpConnectionActionMutationData {
-  smtpAppMutation: {
-    smtpConfigurationUpdate?: SmtpConnectionPayload;
-    smtpConfigurationDelete?: {
-      deletedSmtpConfigurationId: string | null;
-      userErrors: ApiGenericUserError[];
-    };
+  smtpConfigurationUpdate?: SmtpConnectionPayload;
+  smtpConfigurationDelete?: {
+    deletedSmtpConfigurationId: string | null;
+    userErrors: ApiGenericUserError[];
   };
 }
 

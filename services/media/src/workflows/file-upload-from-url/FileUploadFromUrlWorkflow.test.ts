@@ -44,7 +44,10 @@ const runtime = vi.hoisted(() => {
   };
 });
 
-vi.mock("@dbos-inc/dbos-sdk", () => ({ DBOS: runtime.DBOS }));
+vi.mock("@dbos-inc/dbos-sdk", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@dbos-inc/dbos-sdk")>()),
+  DBOS: runtime.DBOS,
+}));
 vi.mock("@zaytra/service-runtime", async () => ({
   ...(await import("../../../../../packages/workflow-runtime/src/step/retryOperation")),
   DBOS: runtime.DBOS,
@@ -70,7 +73,9 @@ vi.mock("@zaytra/service-runtime", async () => ({
       return runtime.DBOS.runStep(() => original.apply(this, args), { name: `effect:${key}` });
     };
   },
-  eventWorkflowContext: (organizationId: string) => ({ service: { organizationId } }),
+  eventWorkflowContext: (organizationId: string) => ({
+    scope: { kind: "organization", organizationId },
+  }),
   ...(await import("../../../../../packages/service-runtime/src/broker/emitEvent")),
   KernelError: class extends Error {
     constructor(
@@ -81,7 +86,11 @@ vi.mock("@zaytra/service-runtime", async () => ({
     }
   },
 }));
-vi.mock("@nestjs/common", () => ({ Inject: () => () => {}, Injectable: () => () => {} }));
+vi.mock("@nestjs/common", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("@nestjs/common")>()),
+  Inject: () => () => {},
+  Injectable: () => () => {},
+}));
 vi.mock("../../kernel/BaseScript", () => ({ BaseScript: class {} }));
 vi.mock("../../kernel/Kernel", () => ({ Kernel: class {} }));
 vi.mock("../MediaTransactionalStep", () => ({
@@ -100,20 +109,38 @@ import {
 import { FileUploadFromUrlWorkflow } from "./FileUploadFromUrlWorkflow";
 
 const media = vi.hoisted(() => ({ fetch: vi.fn(), analyze: vi.fn(), put: vi.fn() }));
-vi.mock("../../infrastructure/media/remoteImageFetch", () => ({ fetchRemoteImage: media.fetch }));
+vi.mock("../../infrastructure/media/remoteImageFetch", () => ({
+  fetchRemoteImage: media.fetch,
+  REMOTE_IMAGE_MAX_BYTES: 25 * 1024 * 1024,
+}));
 vi.mock("../../infrastructure/media/index", () => ({
   analyzeMedia: media.analyze,
   ALLOWED_IMAGE_UPLOAD_MIME_TYPES: new Set(["image/png"]),
 }));
-vi.mock("../../infrastructure/s3/index", () => ({
-  getBucketName: () => "media",
-  getS3Client: () => ({ putObject: media.put }),
+vi.mock("../../repositories/ManagedUpload", () => ({
+  ManagedUpload: class {
+    async abandonWorkflow() {}
+    withStream(_owner: unknown, _cap: number, work: (stream: unknown) => Promise<unknown>) {
+      return work({});
+    }
+    async store() {
+      return {
+        ...(await media.put()),
+        attemptId: "attempt",
+        objectKey: "unique",
+        contentHash: "hash",
+        sizeBytes: 5,
+      };
+    }
+  },
 }));
 import { FileUploadFromUrlItemWorkflow } from "../file-upload-from-url-item/FileUploadFromUrlItemWorkflow";
-import { registerAuditedEventTypes } from "@zaytra/event-contracts";
+import { registerAuditContract } from "@zaytra/event-contracts";
 import { runtimeDeclaration } from "../../runtime-declaration";
 
-registerAuditedEventTypes(runtimeDeclaration.contributions?.auditedEvents ?? []);
+for (const { eventType, ...policy } of runtimeDeclaration.contributions?.auditContracts ?? []) {
+  registerAuditContract(eventType, { service: runtimeDeclaration.service, ...policy });
+}
 
 beforeEach(() => {
   runtime.reset();
@@ -248,6 +275,17 @@ function itemStates(runScript: ReturnType<typeof vi.fn>) {
 
 function itemKernel(runScript: ReturnType<typeof vi.fn>) {
   return {
+    repository: {
+      commandResults: {
+        application: async (subject: unknown, positions: number[], groupId = "aggregate") => ({
+          subject,
+          positions,
+          groupId,
+          applicationSequence: "1",
+          appliedAt: "2026-01-01T00:00:00.000Z",
+        }),
+      },
+    },
     runScript,
     runWithWorkflowContext: (_context: unknown, work: () => unknown) => work(),
   };
@@ -330,15 +368,13 @@ describe("URL image ingest creation and audit", () => {
       actor: { type: "user", id: "actor" },
       subject: { type: "File", id: "file" },
       emitKey: "file:file",
-      payload: {
-        audit: {
-          kind: "aggregate-mutation",
-          action: "CREATE",
-          command: "fileUploadFromUrl",
-          operations: [
-            { changes: [{ path: "mimeType", after: { state: "VISIBLE", value: "image/png" } }] },
-          ],
-        },
+      audit: {
+        kind: "aggregate-mutation",
+        action: "CREATE",
+        command: "fileUploadFromUrl",
+        operations: [
+          { changes: [{ path: "mimeType", after: { state: "VISIBLE", value: "image/png" } }] },
+        ],
       },
     });
     expect(identity).toMatchObject({
@@ -371,13 +407,15 @@ describe("URL image ingest creation and audit", () => {
   });
   it("does not publish when a concurrent commit has already created the File", async () => {
     const { workflow, broker, runScript } = setup(false);
-    runScript.mockImplementation(async (script: { name: string }) =>
-      script.name === "UrlUploadImageFindScript"
-        ? null
-        : script.name === "UrlUploadImageCommitScript"
-          ? { fileId: "file", contentHash: "hash", reused: true, auditChanges: [] }
-          : undefined,
-    );
+    runScript.mockImplementation(async (script: { name: string }) => {
+      if (script.name === "UrlUploadImageFindScript") {
+        return null;
+      }
+      if (script.name === "UrlUploadImageCommitScript") {
+        return { fileId: "file", contentHash: "hash", reused: true, auditChanges: [] };
+      }
+      return undefined;
+    });
     await workflow.run(input);
     expect(broker.runWorkflow).not.toHaveBeenCalled();
   });

@@ -1,6 +1,8 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { BaseType } from "./baseType.js";
 import { bindResolverRegistry, constructResolverWithRegistry } from "./construction.js";
+import { Executor } from "./executor.js";
+import { TypePolicy, createAuthorizationMiddleware } from "./middleware/authorization/index.js";
 import { createResolverRegistry } from "./registry.js";
 
 type TestContext = {
@@ -38,7 +40,7 @@ const getTestRegistry = createResolverRegistry<TestContext>()({
 bindResolverRegistry(TestType, getTestRegistry);
 
 describe("createResolverRegistry", () => {
-  it("creates resolver instances with the registry context", async () => {
+  it("SC-6aed: creates resolver instances with the registry context", async () => {
     const ctx = { requestId: "request-1" };
 
     const resolver = await getTestRegistry(ctx).test("value-1");
@@ -51,6 +53,46 @@ describe("createResolverRegistry", () => {
     expect(related).toBeInstanceOf(TestResolver);
     expect(related.value()).toBe("value-2");
     expect(related.requestId()).toBe("request-1");
+  });
+
+  it("SC-6aed: a nested resolver goes through the shared executor and authorization", async () => {
+    const authorize = vi.fn(async () => false);
+    const secret = vi.fn(() => "secret");
+    interface Nested {
+      restricted(value: string): Promise<RestrictedResolver>;
+    }
+    class RestrictedResolver extends BaseType<string, string, TestContext, Nested> {
+      authProvider = { authorize };
+      secret() {
+        return secret();
+      }
+    }
+    TypePolicy<RestrictedResolver>({
+      resource: "project.profile",
+      action: "read",
+      organizationId: "org",
+      domain: "project:p",
+      subject: (resolver) => resolver.$ctx.requestId,
+      onDeny: "null",
+    })(RestrictedResolver);
+    class ParentResolver extends BaseType<string, string, TestContext, Nested> {
+      nested() {
+        return this.resolvers.restricted(this.$props);
+      }
+    }
+    const registry = createResolverRegistry<TestContext>()({
+      parent: ParentResolver,
+      restricted: RestrictedResolver,
+    })({ requestId: "request-1" });
+    const executor = new Executor<TestContext>({ middleware: [createAuthorizationMiddleware()] });
+
+    expect(
+      await executor.load(await registry.parent("value-1"), {
+        populate: { nested: { fields: ["secret"] } },
+      }),
+    ).toEqual({ nested: null });
+    expect(authorize).toHaveBeenCalledWith(expect.objectContaining({ subject: "request-1" }));
+    expect(secret).not.toHaveBeenCalled();
   });
 
   it("creates an explicit registry facade for each composition boundary", () => {

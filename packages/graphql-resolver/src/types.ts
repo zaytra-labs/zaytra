@@ -39,6 +39,8 @@ export interface ExecutorOptions<TContext = unknown> {
    * - 'partial': Return { __error: message } for failed fields
    */
   onError?: "throw" | "null" | "partial";
+  /** Let GraphQL.js locate errors at the selected field, including aliases and list indices. */
+  graphqlFieldErrors?: boolean;
   /**
    * Context object to pass to all type instances.
    * Available as `this.ctx` in BaseType subclasses.

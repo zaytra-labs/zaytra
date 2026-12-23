@@ -58,10 +58,11 @@ export interface NotificationDefinitionMetadata {
 
 /**
  * Enqueues a definition the calling service owns. `data` holds exactly the variables the definition
- * declares, without `project`: Notifications loads the project profile and attaches the `project`
+ * declares, without `project`: Notifications loads the project identity and attaches the `project`
  * envelope itself.
  */
 export interface EnqueueNotificationParams {
+  protectedContent?: ProtectedNotificationContent;
   key: NotificationDefinitionKey;
   projectId: string;
   organizationId: string;
@@ -91,6 +92,7 @@ export interface NotificationDeliveryInputBase {
   notificationKey: NotificationDefinitionKey;
   correlationId: string;
   metadata: {
+    protectedContent?: ProtectedNotificationContent;
     eventId?: string;
     templateRevision?: number;
     locale?: string;
@@ -147,6 +149,7 @@ export interface SendTestNotificationParams {
 /** Renders the definition's sample data with the real `project` envelope of the project. */
 export interface PreviewNotificationParams {
   projectId: string;
+  organizationId: string;
   key: NotificationDefinitionKey;
   channel: NotificationChannel;
   locale?: string;
@@ -166,11 +169,13 @@ export interface PreviewNotificationResult {
 
 export interface GetNotificationDefinitionParams {
   projectId: string;
+  organizationId: string;
   key: NotificationDefinitionKey;
 }
 
 export interface GetNotificationTemplateParams {
   projectId: string;
+  organizationId: string;
   key: NotificationDefinitionKey;
   channel: NotificationChannel;
   locale: string;
@@ -178,10 +183,36 @@ export interface GetNotificationTemplateParams {
 
 export interface GetNotificationDeliveryParams {
   projectId: string;
+  organizationId: string;
   deliveryId: string;
 }
 
 export interface ListNotificationDeliveryAttemptsParams {
   projectId: string;
+  organizationId: string;
   deliveryId: string;
+}
+
+/** A locator for a time-limited value. It conveys no authority to read it. */
+export interface ProtectedNotificationContent {
+  reference: string;
+  realmId: string;
+  applicationId: string;
+  purpose: "verify" | "change" | "recovery" | "email_otp" | "phone_otp";
+  expiresAt: string;
+}
+
+export interface NotificationContentBinding extends ProtectedNotificationContent {
+  projectId: string;
+  organizationId: string;
+  deliveryId: string;
+  notificationKey: string;
+  recipient: string;
+  channel: NotificationChannel;
+}
+
+/** Only an active provider invocation receives a response sealed to its ephemeral public key. */
+export interface SealNotificationContent extends NotificationContentBinding {
+  installationId: string;
+  publicKey: { kty: "EC"; crv: "P-256"; x: string; y: string };
 }

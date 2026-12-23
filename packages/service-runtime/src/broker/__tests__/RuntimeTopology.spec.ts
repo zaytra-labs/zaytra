@@ -30,7 +30,7 @@ function config() {
   });
 }
 describe("runtime role topology", () => {
-  it("routes worker calls to the API owner while preserving its source identity", () => {
+  it("SC-z0r1 SC-q9s1: routes worker calls to the API owner while preserving its source identity", () => {
     const topology = validateRuntimeTopology(config());
     expect(topology.localServices).toEqual([]);
     expect(topology.assignedServices).toEqual(["media"]);
@@ -40,23 +40,105 @@ describe("runtime role topology", () => {
     });
     expect(runtimeCanRepresent(config(), "media-worker", "media")).toBe(true);
     expect(runtimeCanRepresent(config(), "media-worker", "documents")).toBe(false);
+
+    const core = config();
+    core.global.runtime = "core";
+    expect(resolveServiceRuntime(core, "media")).toMatchObject({
+      location: "local",
+      targetRuntime: "core",
+    });
+    const { "media-worker": worker, ...runtimes } = config().runtimes;
+    expect(() =>
+      ConfigSchema.parse({
+        ...config(),
+        runtimes: { ...runtimes, "media-worker": { ...worker, labels: ["api"] } },
+      }),
+    ).toThrow("labels");
   });
-  it("rejects multiple API owners", () => {
+  it("SC-h2f5: rejects multiple API owners", () => {
     const c = config();
     c.runtimes.other = { ...c.runtimes.core!, services: ["media"] };
     expect(() => validateRuntimeTopology(c)).toThrow("exactly one API owner");
+  });
+  it("SC-h2f5: rejects a missing API owner and an absent or non-HTTP broker address", () => {
+    const c = config();
+    c.runtimes.core!.services = ["documents"];
+    expect(() => validateRuntimeTopology(c)).toThrow(
+      'Service "media" must have exactly one API owner',
+    );
+    const parse = (broker?: { base_url: string }) => {
+      const { runtimes, ...rest } = config();
+      return ConfigSchema.parse({
+        ...rest,
+        runtimes: { ...runtimes, core: { ...runtimes.core!, broker } },
+      });
+    };
+    expect(() => parse()).toThrow("Only API runtimes must declare broker endpoint");
+    expect(() => parse({ base_url: "ftp://core:8080" })).toThrow(
+      "Broker base URL must use http or https",
+    );
+  });
+  it("SC-b7j3: gives an unknown service no route", () => {
+    expect(() => resolveServiceRuntime(config(), "missing")).toThrow(
+      'Service "missing" is unknown or ambiguous',
+    );
+    const c = config();
+    c.runtimes.core!.services = ["documents", "media", "missing"];
+    expect(() => validateRuntimeTopology(c)).toThrow('references unknown service "missing"');
+  });
+  it("SC-q2v6: rejects an address set for one service of a shared API runtime", () => {
+    const c = config();
+    const own = { broker: { base_url: "http://media:8080" } };
+    expect(() =>
+      ConfigSchema.parse({ ...c, services: { ...c.services, media: { runtime: own } } }),
+    ).toThrow();
+    expect(
+      ["documents", "media"].map((service) => resolveServiceRuntime(c, service).brokerBaseUrl),
+    ).toEqual(["http://core:8080", "http://core:8080"]);
+  });
+  it("SC-w9d2: resolves a broker name to its service and rejects a second owner of the name", () => {
+    const c = config();
+    c.services = { documents: {}, media: {}, notifications: { broker_name: "notification" } };
+    c.runtimes.core!.services = ["documents", "media", "notifications"];
+    expect(() => validateRuntimeTopology(c)).not.toThrow();
+    expect(resolveServiceRuntime(c, "notification")).toMatchObject({
+      configuredServiceName: "notifications",
+      targetRuntime: "core",
+    });
+    c.services.media = { broker_name: "notification" };
+    expect(() => validateRuntimeTopology(c)).toThrow(
+      'Broker service name "notification" belongs to both',
+    );
+  });
+  it("SC-h6p2: a service moves to its own runtime by configuration only", () => {
+    const place = (runtime: string, runtimes: Record<string, string[]>) => {
+      const c = config();
+      c.services = { iam: {}, notifications: {} };
+      c.global.runtime = runtime;
+      c.runtimes = Object.fromEntries(
+        Object.entries(runtimes).map(([name, services]) => [
+          name,
+          { ...config().runtimes.core!, services, broker: { base_url: `http://${name}:8080` } },
+        ]),
+      );
+      return validateRuntimeTopology(c).assignedServices;
+    };
+    expect(place("core", { core: ["iam", "notifications"] })).toEqual(["iam", "notifications"]);
+    const separate = { core: ["iam"], messages: ["notifications"] };
+    expect(place("core", separate)).toEqual(["iam"]);
+    expect(place("messages", separate)).toEqual(["notifications"]);
   });
   it("rejects duplicate runtime worker groups", () => {
     const c = config();
     c.runtimes["media-worker"]!.worker_groups = ["imports", "imports"];
     expect(() => ConfigSchema.parse(c)).toThrow("Duplicate worker groups");
   });
-  it("rejects an unknown runtime", () => {
+  it("SC-u5d7: rejects an unknown runtime", () => {
     const c = config();
     c.global.runtime = "missing";
     expect(() => validateRuntimeTopology(c)).toThrow("has no assignment");
   });
-  it("rejects the removed service runtime format and unknown roles", () => {
+  it("SC-z0r2: rejects the removed service runtime format and unknown roles", () => {
     const c = config();
     expect(() => ConfigSchema.parse({ ...c, services: { media: { runtime: {} } } })).toThrow();
     expect(() =>
@@ -86,7 +168,7 @@ describe("BrokerManifestStore", () => {
     expect(manifests.hasWorkflow("media", "media.process")).toBe(false);
   });
 
-  it("replaces a runtime manifest as one complete snapshot", () => {
+  it("SC-u8n2: replaces a runtime manifest as one complete snapshot", () => {
     const manifests = new BrokerManifestStore();
     manifests.replace("media", {
       version: "one",
@@ -142,11 +224,11 @@ describe("workflow group declarations", () => {
       },
     ];
   }
-  it("allows a parent and child at concurrency one in separate queues", async () => {
+  it("SC-z0ra: allows a parent and child at concurrency one in separate queues", async () => {
     const { validateServiceDeclarations } = await import("@zaytra/service-config");
     expect(() => validateServiceDeclarations(config(), declarations())).not.toThrow();
   });
-  it("treats a runtime group missing from one assigned service as a noop", async () => {
+  it("SC-z0r5: treats a runtime group missing from one assigned service as a noop", async () => {
     const { resolveRuntimeQueues, validateServiceDeclarations } =
       await import("@zaytra/service-config");
     const c = config();
@@ -159,6 +241,99 @@ describe("workflow group declarations", () => {
       "child",
     ]);
   });
+  it("SC-l8v2 SC-z0r4: listens only to queues of the groups assigned to the runtime", async () => {
+    const { resolveRuntimeQueues } = await import("@zaytra/service-config");
+    const c = config();
+    const ds = declarations();
+    ds[0]!.queues = [{ name: "documents_delivery", group: "delivery" }];
+    ds[0]!.groups = ["delivery"];
+    ds[1]!.groups = ["imports", "maintenance"];
+    ds[1]!.queues = [...ds[1]!.queues, { name: "media_maintenance", group: "maintenance" }];
+    expect(resolveRuntimeQueues(ds, c.runtimes["media-worker"]!).listenQueues).toEqual([
+      "parent",
+      "child",
+    ]);
+  });
+  it("SC-y5r1 SC-s7k1: an API runtime takes no jobs and a worker only the assigned groups", async () => {
+    const { resolveRuntimeQueues } = await import("@zaytra/service-config");
+    const c = config();
+    c.services = { iam: {}, notifications: {}, billing: {}, media: {} };
+    c.runtimes.core!.services = ["iam", "notifications", "billing"];
+    c.runtimes["media-api"] = {
+      ...c.runtimes.core!,
+      services: ["media"],
+      broker: { base_url: "http://media:8080" },
+    };
+    const [, media] = declarations();
+    const ds = [
+      ...c.runtimes.core!.services.map((service) => ({
+        ...media!,
+        service,
+        queues: [{ name: `${service}_imports`, group: "imports" }],
+        workflows: [],
+      })),
+      media!,
+    ];
+    const worker = validateRuntimeTopology(c);
+    expect(worker).toMatchObject({ assignedServices: ["media"], localServices: [] });
+    expect(resolveRuntimeQueues(ds, c.runtimes["media-worker"]!).listenQueues).toEqual([
+      "parent",
+      "child",
+    ]);
+    expect(c.runtimes["media-worker"]!.broker).toBeUndefined();
+
+    c.global.runtime = "core";
+    expect(validateRuntimeTopology(c).assignedServices).toEqual([
+      "iam",
+      "notifications",
+      "billing",
+    ]);
+    expect(resolveRuntimeQueues(ds, c.runtimes.core!).listenQueues).toEqual([]);
+  });
+  it("SC-v5r9: names the explicit key when a workflow declares a partition on the aggregate queue", async () => {
+    const { validateServiceDeclarations } = await import("@zaytra/service-config");
+    const ds = declarations();
+    ds[1]!.groups = [...ds[1]!.groups, "mutations"];
+    ds[1]!.workflows = [
+      ...ds[1]!.workflows,
+      {
+        name: "media.fileUpdate",
+        className: "FileUpdate",
+        execution: "queued",
+        queue: "aggregate_mutations",
+        group: "mutations",
+        partition: "project",
+        policies: [],
+      },
+    ];
+    expect(() => validateServiceDeclarations(config(), ds)).toThrow(
+      /media\.fileUpdate declares partition "project".*enqueueOptions\.queuePartitionKey/,
+    );
+  });
+  it.each([
+    {
+      kind: "command",
+      limits: { partitionConcurrency: 1, partitionKeyStrategy: "command" as const },
+      reason: "The queue uses the qualified workflow name as its key.",
+    },
+    { kind: "unpartitioned", limits: {}, reason: "The queue has no partitions." },
+  ])(
+    "SC-v5r7: rejects a partition scope on a $kind queue without recommending a key",
+    async ({ limits, reason }) => {
+      const { validateServiceDeclarations } = await import("@zaytra/service-config");
+      const ds = declarations();
+      const media = ds[1]!;
+      Object.assign(media.queues[0]!, limits);
+      media.workflows[0]!.partition = "project";
+      expect(() => validateServiceDeclarations(config(), ds)).toThrow(
+        'media.parent declares partition "project". ' +
+          reason +
+          " Remove `partition` and do not pass a queue key.",
+      );
+      delete media.workflows[0]!.partition;
+      expect(() => validateServiceDeclarations(config(), ds)).not.toThrow();
+    },
+  );
   it("direct commands load on the API owner and workers hosting their service", async () => {
     const { validateServiceDeclarations, runtimeExecutesWorkflow } =
       await import("@zaytra/service-config");
@@ -318,7 +493,7 @@ describe("workflow group declarations", () => {
     ds[1]!.queues[0]!.partitionKeyStrategy = "command";
     expect(() => validateServiceDeclarations(config(), ds)).toThrow("requires a partitioned queue");
   });
-  it("rejects an undeclared worker group", async () => {
+  it("SC-v3n8: rejects an undeclared worker group", async () => {
     const { validateServiceDeclarations } = await import("@zaytra/service-config");
     const c = config();
     c.runtimes["media-worker"]!.worker_groups = ["unknown"];
@@ -357,16 +532,20 @@ describe("shared aggregate worker pool", () => {
     );
     return { c, ds };
   }
-  it("allows every replica of one runtime to execute all aggregate groups", async () => {
-    const { validateServiceDeclarations, resolveRuntimeQueues } =
+  it("SC-a8m6 SC-z0r9: allows every replica of one runtime to execute all aggregate groups", async () => {
+    const { validateServiceDeclarations, resolveRuntimeQueues, aggregateMutationQueue } =
       await import("@zaytra/service-config");
     const { c, ds } = setup();
     expect(() => validateServiceDeclarations(c, ds)).not.toThrow();
-    expect(resolveRuntimeQueues(ds, c.runtimes["media-worker"]!).listenQueues).toEqual([
-      "aggregate_mutations",
-    ]);
+    expect(resolveRuntimeQueues(ds, c.runtimes["media-worker"]!)).toEqual({
+      queues: [aggregateMutationQueue],
+      listenQueues: ["aggregate_mutations"],
+    });
+    // One job per aggregate across all replicas, and no limit on one replica.
+    expect(aggregateMutationQueue).toMatchObject({ partitionConcurrency: 1 });
+    expect(resolveRuntimeQueues(ds, c.runtimes.core!).listenQueues).toEqual([]);
   });
-  it("rejects partial consumers split between different runtimes", async () => {
+  it("SC-a8m5: rejects partial consumers split between different runtimes", async () => {
     const { validateServiceDeclarations } = await import("@zaytra/service-config");
     const { c, ds } = setup();
     c.runtimes["media-worker"]!.services = ["media"];
@@ -450,7 +629,7 @@ describe("shared background worker pool", () => {
     expect(() => validateServiceDeclarations(c, ds)).not.toThrow();
   });
 
-  it("routes service-specific consumers through the same physical queue", async () => {
+  it("SC-q8c1: routes service-specific consumers through the same physical queue", async () => {
     const {
       validateServiceDeclarations,
       resolveQueueApplications,
@@ -480,7 +659,7 @@ describe("shared background worker pool", () => {
     });
   });
 
-  it("does not allow two runtimes to own the same service worker group", async () => {
+  it("SC-z0r9: does not allow two runtimes to own the same service worker group", async () => {
     const { validateServiceDeclarations } = await import("@zaytra/service-config");
     const { c, ds } = setup();
     c.runtimes["documents-worker"] = {
@@ -500,7 +679,7 @@ describe("shared background worker pool", () => {
     expect(() => validateServiceDeclarations(c, ds)).not.toThrow();
   });
 
-  it("rejects service ownership of the shared background queue", async () => {
+  it("SC-q8c3: rejects service ownership of the shared background queue", async () => {
     const { validateServiceDeclarations, backgroundOperationsQueue } =
       await import("@zaytra/service-config");
     const { c, ds } = setup();

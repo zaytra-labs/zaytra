@@ -1,15 +1,29 @@
+import { auditIntent, installSecurityAudit } from "./securityAudit.js";
+import {
+  identifyAuthClient,
+  identifyAuthActor,
+  selectAuditAction,
+  rejectAuthAttempt,
+} from "../../../services/ApplicationAuthAuditService.js";
+import { accountLinkReturnUrlFromCookie } from "./headless/accountLinkReturnCookie.js";
+import {
+  ALL_APPLICATION_AUTH_ROUTES,
+  ALL_PLATFORM_AUTH_ROUTES,
+  HEADLESS_BASE_PATH,
+} from "../../../auth/applicationAuthRouteManifest.js";
+import { realmBasePath, type RealmLocator } from "../../../auth/AuthScope.js";
+import { InactiveRealmError, RealmChangedError } from "../../../auth/AuthRealmFactory.js";
 import type { FastifyPluginAsync, FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import type { ApplicationAuthFactoryRuntime } from "../../../auth/ApplicationAuthFactory.js";
+import type { AuthRealmRuntime } from "../../../auth/AuthRealmFactory.js";
 import type { ApplicationAuthProviderName } from "../../../auth/applicationSocialProviders.js";
 import type { Kernel } from "../../../kernel/Kernel.js";
 import type { ApplicationAuthAuditReasonCategory } from "../../../services/ApplicationAuthAuditService.js";
 import { ApplicationAuthRateLimitError } from "../../../services/ApplicationAuthRateLimiter.js";
 import {
   ApplicationOAuthClientAuthenticator,
-  type AuthenticatedApplicationOAuthClient,
+  type ProtocolClient,
 } from "../../../services/ApplicationOAuthClientAuthenticator.js";
-import { runWithApplicationOAuthClientSecretOverride } from "../../../auth/applicationOAuthClientSecretOverride.js";
 import {
   ApplicationAuthHeadlessController,
   ApplicationHeadlessError,
@@ -37,9 +51,7 @@ import {
   isHeadlessPath,
   normalizeApplicationAuthRelativePath,
   resolveAllowedSocialCallbackProvider,
-  routeRequiresForcedRevisionCheck,
 } from "./routeManifest.js";
-import { ApplicationAuthHostedUiController } from "./ui/ApplicationAuthHostedUiController.js";
 
 interface ApplicationAuthHttpPluginOptions {
   kernel: Kernel;
@@ -52,11 +64,21 @@ interface ApplicationAuthRouteParams {
 }
 
 const ALLOWED_CORS_REQUEST_HEADERS = new Set(["authorization", "content-type", "x-request-id"]);
-/** Protocol endpoints where OAuth Provider authenticates confidential clients. */
+/** IAM verifies client authentication before processing any credential on these routes. */
 const CLIENT_AUTHENTICATED_PROTOCOL_PATHS = new Set([
   "/oauth2/token",
   "/oauth2/introspect",
   "/oauth2/revoke",
+]);
+
+// These endpoints use public metadata, explicit client credentials or a bearer token.
+// A trusted redirect origin never acquires access to the browser's IAM session.
+const BROWSER_PROTOCOL_PATHS = new Set([
+  "/.well-known/openid-configuration",
+  "/.well-known/oauth-authorization-server",
+  "/jwks",
+  "/oauth2/token",
+  "/oauth2/userinfo",
 ]);
 
 class ApplicationAuthBoundaryError extends Error {
@@ -73,10 +95,10 @@ class ApplicationAuthBoundaryError extends Error {
 export const applicationAuthHttpPlugin: FastifyPluginAsync<
   ApplicationAuthHttpPluginOptions
 > = async (instance, options) => {
+  const audited = installSecurityAudit(instance, options.kernel.applicationAuthAudit);
   const resourceGuard = new ApplicationOAuthResourcePolicyGuard(
     options.kernel.repository.applicationOAuthClient,
   );
-  const hostedUi = new ApplicationAuthHostedUiController(options.kernel);
   const headless = new ApplicationAuthHeadlessController(options.kernel);
   const clientAuthenticator = new ApplicationOAuthClientAuthenticator(
     options.kernel.repository.applicationOAuthClient,
@@ -119,27 +141,6 @@ export const applicationAuthHttpPlugin: FastifyPluginAsync<
     } else {
       request.log.warn(logContext, "Application auth request rejected");
     }
-    if (acceptsHostedUiHtml(request)) {
-      reply
-        .code(known.statusCode)
-        .header("cache-control", "no-store")
-        .header("pragma", "no-cache")
-        .header(
-          "content-security-policy",
-          "default-src 'none'; base-uri 'none'; frame-ancestors 'none'; form-action 'none'",
-        )
-        .header("x-content-type-options", "nosniff")
-        .header("referrer-policy", "no-referrer")
-        .header("x-request-id", requestId)
-        .type("text/html; charset=utf-8");
-      if (known.retryAfterSeconds !== undefined) {
-        reply.header("retry-after", String(known.retryAfterSeconds));
-      }
-      await reply.send(
-        '<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Authentication unavailable</title></head><body><main><h1>Authentication unavailable</h1><p>This authentication request is unavailable or has expired.</p></main></body></html>',
-      );
-      return;
-    }
     reply
       .code(known.statusCode)
       .header("cache-control", "no-store")
@@ -156,289 +157,410 @@ export const applicationAuthHttpPlugin: FastifyPluginAsync<
     });
   });
 
-  instance.route<{ Params: ApplicationAuthRouteParams }>({
-    method: ["GET", "POST", "OPTIONS"],
-    url: "/auth/applications/:applicationId/*",
-    exposeHeadRoute: false,
-    bodyLimit: APPLICATION_AUTH_BODY_LIMIT,
-    handler: async (request, reply) => {
-      const raw = readRawApplicationAuthRequest(request);
-      const applicationId = parseCanonicalApplicationId(request.params.applicationId);
-      const prefix = `/auth/applications/${applicationId}`;
-      if (!raw.rawPath.startsWith(`${prefix}/`) || raw.rawPath.length <= prefix.length) {
-        throw notFound();
+  for (const route of ["platform", "ops", "application"] as const) {
+    const kind = route === "ops" ? "platform" : route;
+    const pattern = {
+      ops: "/auth/ops",
+      platform: "/auth/platform",
+      application: "/auth/applications/:applicationId",
+    }[route];
+    const locate = (params: Pick<ApplicationAuthRouteParams, "applicationId">): RealmLocator => {
+      if (kind === "application") {
+        return { kind, applicationId: parseCanonicalApplicationId(params.applicationId) };
       }
-      const normalizedPath = normalizeApplicationAuthRelativePath(raw.rawPath.slice(prefix.length));
-      const runtime = await loadActiveRuntime(
-        options.kernel,
-        applicationId,
-        routeRequiresForcedRevisionCheck(normalizedPath),
-      );
+      return route === "ops" ? { kind, mode: "OPERATOR" } : { kind };
+    };
+    instance.route<{ Params: ApplicationAuthRouteParams }>({
+      method: ["GET", "POST", "OPTIONS"],
+      url: `${pattern}/*`,
+      exposeHeadRoute: false,
+      bodyLimit: APPLICATION_AUTH_BODY_LIMIT,
+      handler: async (request, reply) => {
+        const raw = readRawApplicationAuthRequest(request);
+        const locator = locate(request.params);
+        const prefix = realmBasePath(locator);
+        if (!raw.rawPath.startsWith(`${prefix}/`) || raw.rawPath.length <= prefix.length) {
+          throw notFound();
+        }
+        const normalizedPath = normalizeApplicationAuthRelativePath(
+          raw.rawPath.slice(prefix.length),
+        );
+        const browserProtocol =
+          BROWSER_PROTOCOL_PATHS.has(normalizedPath) &&
+          (kind === "platform" || !normalizedPath.startsWith("/.well-known/"));
+        if (
+          request.method === "OPTIONS"
+            ? !browserProtocol
+            : !isApplicationAuthRouteAllowed(
+                kind === "platform" ? ALL_PLATFORM_AUTH_ROUTES : ALL_APPLICATION_AUTH_ROUTES,
+                request.method,
+                normalizedPath,
+              )
+        ) {
+          throw notFound();
+        }
+        const protocol =
+          browserProtocol ||
+          normalizedPath === HEADLESS_BASE_PATH + "/logout" ||
+          CLIENT_AUTHENTICATED_PROTOCOL_PATHS.has(normalizedPath);
+        // These routes only invalidate credentials or consult the live token reader.
+        // Never reuse this resolution for an exchange, login or account request.
+        const tokenManagement =
+          normalizedPath === "/oauth2/revoke" ||
+          normalizedPath === "/oauth2/introspect" ||
+          normalizedPath === HEADLESS_BASE_PATH + "/logout";
+        const runtime = await loadActiveRuntime(options.kernel, locator, protocol, tokenManagement);
 
-      // Server-to-server headless API (and its two browser navigations) is
-      // handled before preflight, origin checks and CORS: it never serves CORS.
-      if (isHeadlessPath(normalizedPath)) {
-        await headless.handle({
-          request,
-          reply,
-          raw,
-          normalizedPath,
-          runtime,
-          publicBaseUrl: options.publicBaseUrl,
-        });
-        return;
-      }
-
-      if (request.method === "OPTIONS") {
-        validateApplicationAuthRequestBody({
-          method: "GET",
-          normalizedPath,
-          socialCallback: false,
-          raw,
-          contentEncoding: request.headers["content-encoding"],
-        });
-        await handlePreflight(request, reply, runtime, normalizedPath, options.publicBaseUrl);
-        return;
-      }
-      if (!isApplicationAuthRouteAllowed(runtime.routeManifest, request.method, normalizedPath)) {
-        throw notFound();
-      }
-      const socialCallbackProvider = resolveAllowedSocialCallbackProvider({
-        method: request.method,
-        normalizedPath,
-        manifest: runtime.routeManifest,
-      });
-
-      const allowedOrigin = assertAllowedOrigin(
-        request,
-        runtime,
-        options.publicBaseUrl,
-        socialCallbackProvider !== null,
-      );
-      applyCorsResponseHeaders(reply, allowedOrigin);
-      reply.header("x-request-id", String(request.id));
-      validateApplicationAuthRequestBody({
-        method: request.method,
-        normalizedPath,
-        socialCallback: socialCallbackProvider !== null,
-        raw,
-        contentEncoding: request.headers["content-encoding"],
-      });
-      assertSupportedOAuthGrantType(normalizedPath, raw);
-      if (hostedUi.isRoute(request.method, normalizedPath)) {
-        try {
-          if (
-            await hostedUi.handle({
+        const intent = request.method === "OPTIONS" ? undefined : auditIntent(normalizedPath);
+        return audited(request, runtime, intent, async () => {
+          // Server-to-server headless API (and its two browser navigations) is
+          // handled before preflight, origin checks and CORS: it never serves CORS.
+          if (isHeadlessPath(normalizedPath)) {
+            await headless.handle({
               request,
               reply,
               raw,
               normalizedPath,
               runtime,
               publicBaseUrl: options.publicBaseUrl,
-            })
-          ) {
+            });
             return;
           }
-        } catch (error) {
-          request.log.warn(
-            {
-              requestId: String(request.id),
-              method: request.method,
-              path: normalizedPath,
-              reason: error instanceof Error ? error.name : "Error",
-            },
-            "Hosted application authentication request rejected",
+
+          if (request.method === "OPTIONS") {
+            validateApplicationAuthRequestBody({
+              method: "GET",
+              normalizedPath,
+              socialCallback: false,
+              raw,
+              contentEncoding: request.headers["content-encoding"],
+            });
+            await handlePreflight(request, reply, runtime, normalizedPath, options.publicBaseUrl);
+            return;
+          }
+          if (
+            !isApplicationAuthRouteAllowed(runtime.routeManifest, request.method, normalizedPath)
+          ) {
+            throw notFound();
+          }
+          const socialCallbackProvider = resolveAllowedSocialCallbackProvider({
+            method: request.method,
+            normalizedPath,
+            manifest: runtime.routeManifest,
+          });
+
+          const allowedOrigin = assertAllowedOrigin(
+            request,
+            runtime,
+            options.publicBaseUrl,
+            socialCallbackProvider !== null,
           );
-          await hostedUi.handleError({
+          if (browserProtocol) {
+            applyCorsResponseHeaders(reply, allowedOrigin);
+          }
+          reply.header("x-request-id", String(request.id));
+          validateApplicationAuthRequestBody({
+            method: request.method,
+            normalizedPath,
+            socialCallback: socialCallbackProvider !== null,
+            raw,
+            contentEncoding: request.headers["content-encoding"],
+          });
+          const clientRequest = { kernel: options.kernel, request, reply, runtime };
+          let protocolClient: ProtocolClient | undefined;
+          if (CLIENT_AUTHENTICATED_PROTOCOL_PATHS.has(normalizedPath)) {
+            const client = await clientAuthenticator.authenticateProtocol(
+              runtime.realm,
+              request.headers.authorization,
+              requireOAuthProtocolForm(raw),
+            );
+            if (!client) {
+              return rejectProtocolClient(clientRequest);
+            }
+            identifyAuthClient(client.clientId);
+            protocolClient = client;
+          }
+          const authenticatedEndUserIp = await assertApplicationAuthRateLimit({
+            kernel: options.kernel,
+            request,
+            runtime,
+            normalizedPath,
+            raw,
+            protocolClient,
+          });
+          if (normalizedPath === "/oauth2/introspect" || normalizedPath === "/oauth2/revoke") {
+            const form = requireOAuthProtocolForm(raw);
+            const token = requireSingleParameter(form, "token", 16 * 1024);
+            optionalSingleParameter(form, "token_type_hint", 64);
+            if (!protocolClient) {
+              return rejectProtocolClient(clientRequest);
+            }
+            if (normalizedPath === "/oauth2/introspect") {
+              const result = await options.kernel.applicationTokenValidation.introspect({
+                token,
+                realm: runtime.realm,
+                expectedAudience: runtime.resource,
+                expectedClientId: protocolClient.clientId,
+              });
+              if (result.status === "unavailable") {
+                throw new ApplicationAuthBoundaryError(
+                  503,
+                  "temporarily_unavailable",
+                  "Introspection unavailable",
+                );
+              }
+              reply.header("cache-control", "no-store").header("pragma", "no-cache");
+              if (result.status !== "active" || result.clientId !== protocolClient.clientId) {
+                return reply.code(200).send({ active: false });
+              }
+              identifyAuthActor(runtime.realm.id, result.userId);
+              return reply.code(200).send({
+                active: true,
+                client_id: result.clientId,
+                sub: result.userId,
+                sid: result.sessionId,
+                scope: result.scopes.join(" "),
+                exp: Math.floor(result.expiresAt.getTime() / 1000),
+                iat: Math.floor(result.issuedAt.getTime() / 1000),
+                iss: result.issuer,
+                aud: result.audience,
+                ...(result.realm.kind === "application"
+                  ? { application_id: result.realm.applicationId }
+                  : {}),
+                actor_type: result.actorType,
+              });
+            }
+            if (normalizedPath === "/oauth2/revoke") {
+              // Both rate limits and client authentication have completed. IAM handles all
+              // credential types here so the provider cannot revoke a predecessor separately.
+              const status = await options.kernel.applicationTokenValidation.revoke({
+                token,
+                realm: runtime.realm,
+                expectedAudience: runtime.resource,
+                expectedClientId: protocolClient.clientId,
+              });
+              if (status === "unavailable") {
+                throw new ApplicationAuthBoundaryError(
+                  503,
+                  "temporarily_unavailable",
+                  "Revocation unavailable",
+                );
+              }
+              reply.header("cache-control", "no-store").header("pragma", "no-cache");
+              return status === "unsupported_token_type"
+                ? reply.code(400).send({ error: status })
+                : reply.code(200).send({});
+            }
+          }
+          assertSupportedOAuthGrantType(normalizedPath, raw);
+          if (
+            normalizedPath === "/oauth2/token" &&
+            requireOAuthProtocolForm(raw).get("grant_type") === "refresh_token"
+          ) {
+            selectAuditAction("oauth_refresh");
+          }
+          await resourceGuard.assertRequest({
+            realm: runtime.realm,
+            resource: runtime.resource,
+            method: request.method,
+            normalizedPath,
+            rawQuery: raw.rawQuery,
+            rawBody: raw.body,
+            protocolClientId: protocolClient?.clientId,
+          });
+          let userinfoScopes: readonly string[] | undefined;
+          if (normalizedPath === "/oauth2/userinfo") {
+            userinfoScopes = await assertUserInfoLiveState({
+              kernel: options.kernel,
+              runtime,
+              authorizationHeader: request.headers.authorization,
+            });
+          }
+
+          const fetchRequest = createApplicationAuthFetchRequest({
+            request,
+            raw,
+            canonicalPath: prefix + normalizedPath,
+            omitCookies: browserProtocol || CLIENT_AUTHENTICATED_PROTOCOL_PATHS.has(normalizedPath),
+            publicBaseUrl: options.publicBaseUrl,
+          });
+          // The provider has a second token endpoint limit. Only an authenticated
+          // headless client may identify the end user for that same limit. The
+          // independent whole-client ceiling has already been checked above.
+          if (authenticatedEndUserIp) {
+            fetchRequest.headers.set("x-forwarded-for", authenticatedEndUserIp);
+          }
+          let response: Response;
+          const authentication = protocolClient?.authentication;
+          try {
+            if (normalizedPath === "/oauth2/token") {
+              if (!authentication) {
+                return rejectProtocolClient(clientRequest);
+              }
+              response = await runtime.auth.exchange(
+                fetchRequest,
+                authentication,
+                requireOAuthProtocolForm(raw),
+              );
+            } else {
+              response = await runtime.auth.proofs.handle(normalizedPath, fetchRequest, () =>
+                runtime.auth.handler(fetchRequest),
+              );
+            }
+          } catch (error) {
+            if (socialCallbackProvider) {
+              await options.kernel.applicationAuthAudit.record({
+                action: "provider_callback",
+                outcome: "failure",
+                reasonCategory: "provider_error",
+                realm: runtime.realm,
+                secretKeyVersion: runtime.secretKeyVersion,
+                requestId: String(request.id),
+                provider: socialCallbackProvider,
+              });
+            }
+            throw error;
+          }
+          if (response.status === 429) {
+            const interval =
+              response.headers.get("retry-after") ?? response.headers.get("x-retry-after");
+            const seconds = interval && /^\d{1,9}$/u.test(interval) ? Number(interval) : 1;
+            throw new ApplicationAuthRateLimitError(429, Math.max(1, seconds), "slow_down");
+          }
+          if (response.status >= 500 && (protocolClient || normalizedPath === "/oauth2/userinfo")) {
+            throw new ApplicationAuthBoundaryError(
+              503,
+              "temporarily_unavailable",
+              "Authentication unavailable",
+            );
+          }
+          if (protocolClient && (response.status === 400 || response.status === 401)) {
+            const failure = await response
+              .clone()
+              .json()
+              .catch(() => null);
+            if (failure?.error === "invalid_client") {
+              return rejectProtocolClient(clientRequest);
+            }
+          }
+          if (socialCallbackProvider) {
+            response = await auditSocialProviderCallback({
+              cookie: request.headers.cookie,
+              kernel: options.kernel,
+              runtime,
+              provider: socialCallbackProvider,
+              requestId: String(request.id),
+              response,
+            });
+          }
+          if (
+            normalizedPath === "/.well-known/openid-configuration" ||
+            normalizedPath === "/.well-known/oauth-authorization-server"
+          ) {
+            response = await enforceApplicationOAuthMetadata(response, {
+              kind,
+              issuer: runtime.issuer,
+              oidc: normalizedPath === "/.well-known/openid-configuration",
+            });
+          }
+          await sendApplicationAuthFetchResponse(
+            await publicProtocolResponse(response, normalizedPath, userinfoScopes),
+            reply,
+          );
+        });
+      },
+    });
+
+    if (kind !== "platform") {
+      continue;
+    }
+    instance.route<{ Params: Pick<ApplicationAuthRouteParams, "applicationId"> }>({
+      method: ["GET", "OPTIONS"],
+      url: `/.well-known/oauth-authorization-server${pattern}`,
+      exposeHeadRoute: false,
+      handler: async (request, reply) => {
+        const raw = readRawApplicationAuthRequest(request);
+        const locator = locate(request.params);
+        const expectedPath = `/.well-known/oauth-authorization-server${realmBasePath(locator)}`;
+        if (raw.rawPath !== expectedPath) {
+          throw notFound();
+        }
+        validateApplicationAuthRequestBody({
+          method: "GET",
+          normalizedPath: "/.well-known/oauth-authorization-server",
+          socialCallback: false,
+          raw,
+          contentEncoding: request.headers["content-encoding"],
+        });
+        const runtime = await loadActiveRuntime(options.kernel, locator, true);
+        if (request.method === "OPTIONS") {
+          await handlePreflight(
+            request,
             reply,
             runtime,
-            error: error instanceof Error ? error : new Error("Unknown error"),
-          });
+            "/.well-known/oauth-authorization-server",
+            options.publicBaseUrl,
+          );
           return;
         }
-      }
-      const protocolClient = CLIENT_AUTHENTICATED_PROTOCOL_PATHS.has(normalizedPath)
-        ? await clientAuthenticator.authenticateConfidential(
-            applicationId,
-            request.headers.authorization,
-          )
-        : null;
-      await assertApplicationAuthRateLimit({
-        kernel: options.kernel,
-        request,
-        runtime,
-        normalizedPath,
-        raw,
-        protocolClient,
-      });
-      await resourceGuard.assertRequest({
-        applicationId,
-        resource: runtime.resource,
-        method: request.method,
-        normalizedPath,
-        rawQuery: raw.rawQuery,
-        rawBody: raw.body,
-        authorizationHeader: request.headers.authorization,
-      });
-      if (normalizedPath === "/oauth2/token") {
-        await assertRefreshGrantLiveState({
-          kernel: options.kernel,
-          runtime,
-          raw,
-          authorizationHeader: request.headers.authorization,
-        });
-      }
-      if (normalizedPath === "/oauth2/userinfo") {
-        await assertUserInfoLiveState({
-          kernel: options.kernel,
-          runtime,
-          authorizationHeader: request.headers.authorization,
-        });
-      }
+        const allowedOrigin = assertAllowedOrigin(request, runtime, options.publicBaseUrl);
+        applyCorsResponseHeaders(reply, allowedOrigin);
+        reply.header("x-request-id", String(request.id));
 
-      const fetchRequest = createApplicationAuthFetchRequest({
-        request,
-        raw,
-        publicBaseUrl: options.publicBaseUrl,
-      });
-      let response: Response;
-      try {
-        response =
-          protocolClient?.secretMatch === "previous"
-            ? await runWithApplicationOAuthClientSecretOverride(
-                {
-                  applicationId,
-                  clientId: protocolClient.credentials.clientId,
-                  clientSecretHash: protocolClient.matchedSecretHash,
-                },
-                () => runtime.auth.handler(fetchRequest),
-              )
-            : await runtime.auth.handler(fetchRequest);
-      } catch (error) {
-        if (socialCallbackProvider) {
-          await options.kernel.applicationAuthAudit.record({
-            action: "provider_callback",
-            outcome: "failure",
-            reasonCategory: "provider_error",
-            actorType: "anonymous",
-            organizationId: runtime.organizationId,
-            applicationId: runtime.applicationId,
-            secretKeyVersion: runtime.secretKeyVersion,
-            requestId: String(request.id),
-            provider: socialCallbackProvider,
-          });
-        }
-        throw error;
-      }
-      if (normalizedPath === "/oauth2/introspect") {
-        response = await applyApplicationTokenIntrospection({
-          kernel: options.kernel,
-          runtime,
+        const fetchRequest = createApplicationAuthFetchRequest({
+          request,
           raw,
-          authorizationHeader: request.headers.authorization,
-          response,
-        });
-      }
-      if (normalizedPath === "/oauth2/revoke" && response.ok) {
-        await recordApplicationTokenRevocation({
-          kernel: options.kernel,
-          runtime,
-          raw,
-          authorizationHeader: request.headers.authorization,
-        });
-      }
-      if (socialCallbackProvider) {
-        await auditSocialProviderCallback({
-          kernel: options.kernel,
-          runtime,
-          provider: socialCallbackProvider,
-          requestId: String(request.id),
-          response,
-        });
-      }
-      if (
-        normalizedPath === "/.well-known/openid-configuration" ||
-        normalizedPath === "/.well-known/oauth-authorization-server"
-      ) {
-        response = await enforceApplicationOAuthMetadata(response, {
-          applicationId,
+          canonicalPath: expectedPath,
+          omitCookies: true,
           publicBaseUrl: options.publicBaseUrl,
-          oidc: normalizedPath === "/.well-known/openid-configuration",
         });
-      }
-      await sendApplicationAuthFetchResponse(response, reply);
-    },
-  });
-
-  instance.route<{ Params: Pick<ApplicationAuthRouteParams, "applicationId"> }>({
-    method: "GET",
-    url: "/.well-known/oauth-authorization-server/auth/applications/:applicationId",
-    exposeHeadRoute: false,
-    handler: async (request, reply) => {
-      const raw = readRawApplicationAuthRequest(request);
-      const applicationId = parseCanonicalApplicationId(request.params.applicationId);
-      const expectedPath = `/.well-known/oauth-authorization-server/auth/applications/${applicationId}`;
-      if (raw.rawPath !== expectedPath) {
-        throw notFound();
-      }
-      validateApplicationAuthRequestBody({
-        method: request.method,
-        normalizedPath: "/.well-known/oauth-authorization-server",
-        socialCallback: false,
-        raw,
-        contentEncoding: request.headers["content-encoding"],
-      });
-      const runtime = await loadActiveRuntime(options.kernel, applicationId, false);
-      const allowedOrigin = assertAllowedOrigin(request, runtime, options.publicBaseUrl);
-      applyCorsResponseHeaders(reply, allowedOrigin);
-      reply.header("x-request-id", String(request.id));
-
-      const fetchRequest = createApplicationAuthFetchRequest({
-        request,
-        raw,
-        publicBaseUrl: options.publicBaseUrl,
-      });
-      const pluginResponse = await runtime.auth.handler(fetchRequest);
-      const response = await enforceApplicationOAuthMetadata(pluginResponse, {
-        applicationId,
-        publicBaseUrl: options.publicBaseUrl,
-        oidc: false,
-      });
-      await sendApplicationAuthFetchResponse(response, reply);
-    },
-  });
+        const pluginResponse = await runtime.auth.handler(fetchRequest);
+        const response = await enforceApplicationOAuthMetadata(pluginResponse, {
+          kind,
+          issuer: runtime.issuer,
+          oidc: false,
+        });
+        await sendApplicationAuthFetchResponse(
+          await publicProtocolResponse(response, "/.well-known/oauth-authorization-server"),
+          reply,
+        );
+      },
+    });
+  }
 };
 
 async function loadActiveRuntime(
   kernel: Kernel,
-  applicationId: string,
-  forceRevisionCheck: boolean,
-): Promise<ApplicationAuthFactoryRuntime> {
-  const configuration =
-    await kernel.repository.applicationAuthConfiguration.findActive(applicationId);
-  if (!configuration) {
-    throw notFound();
+  locator: RealmLocator,
+  protocol: boolean,
+  tokenManagement = false,
+): Promise<AuthRealmRuntime> {
+  try {
+    return protocol
+      ? await kernel.authRealms.resolveProtocol(
+          locator,
+          tokenManagement ? "token-management" : "access",
+        )
+      : await kernel.authRealms.resolve(locator);
+  } catch (error) {
+    if (error instanceof RealmChangedError) {
+      throw new ApplicationAuthBoundaryError(
+        503,
+        "temporarily_unavailable",
+        "Authentication policy is changing",
+      );
+    }
+    if (error instanceof InactiveRealmError) {
+      throw notFound();
+    }
+    throw error;
   }
-  return kernel.applicationAuth.forApplication(applicationId, {
-    forceRevisionCheck,
-  });
-}
-
-function acceptsHostedUiHtml(request: FastifyRequest): boolean {
-  const accept = request.headers.accept;
-  if (typeof accept !== "string" || !accept.includes("text/html")) {
-    return false;
-  }
-  const rawPath = request.raw.url?.split("?", 1)[0] ?? "";
-  return /\/auth\/applications\/[^/]+\/(?:login|signup|email-otp|consent|logout|error|password\/|verification-|verified|account-created|account\/|headless\/v1\/(?:social\/|account\/connections\/(?:launch|return)|password\/reset-link|email-verification\/link))/u.test(
-    rawPath,
-  );
 }
 
 async function handlePreflight(
   request: FastifyRequest,
   reply: FastifyReply,
-  runtime: ApplicationAuthFactoryRuntime,
+  runtime: AuthRealmRuntime,
   normalizedPath: string,
   publicBaseUrl: string,
 ): Promise<void> {
@@ -468,7 +590,7 @@ async function handlePreflight(
 
 function assertAllowedOrigin(
   request: FastifyRequest,
-  runtime: ApplicationAuthFactoryRuntime,
+  runtime: AuthRealmRuntime,
   publicBaseUrl: string,
   allowCrossSiteNavigation = false,
   required = false,
@@ -490,13 +612,10 @@ function assertAllowedOrigin(
 }
 
 function applyCorsResponseHeaders(reply: FastifyReply, origin: string | undefined): void {
-  if (!origin) {
-    return;
+  reply.header("vary", "Origin");
+  if (origin) {
+    reply.header("access-control-allow-origin", origin);
   }
-  reply
-    .header("vary", "Origin")
-    .header("access-control-allow-origin", origin)
-    .header("access-control-allow-credentials", "true");
 }
 
 function parseRequestedCorsHeaders(value: string | string[] | undefined): string[] {
@@ -528,12 +647,13 @@ function parseRequestedCorsHeaders(value: string | string[] | undefined): string
 }
 
 async function auditSocialProviderCallback(input: {
+  cookie: string | undefined;
   kernel: Kernel;
-  runtime: ApplicationAuthFactoryRuntime;
+  runtime: AuthRealmRuntime;
   provider: ApplicationAuthProviderName;
   requestId: string;
   response: Response;
-}): Promise<void> {
+}): Promise<Response> {
   const location = input.response.headers.get("location");
   let target: URL | null = null;
   try {
@@ -552,32 +672,28 @@ async function auditSocialProviderCallback(input: {
     action: "provider_callback",
     outcome: callbackSucceeded ? "success" : "failure",
     reasonCategory,
-    actorType: "anonymous",
-    organizationId: input.runtime.organizationId,
-    applicationId: input.runtime.applicationId,
+    realm: input.runtime.realm,
     secretKeyVersion: input.runtime.secretKeyVersion,
     requestId: input.requestId,
     provider: input.provider,
   });
 
-  const connectionsPath = `/auth/applications/${input.runtime.applicationId}/account/connections`;
-  if (target?.origin !== new URL(input.runtime.issuer).origin) {
-    return;
+  // Audit the original provider result before translating its internal error targets.
+  const issuer = new URL(input.runtime.issuer);
+  if (target?.origin === issuer.origin) {
+    const socialPath = issuer.pathname + HEADLESS_BASE_PATH + "/social";
+    if (target.pathname === socialPath + "/failure") {
+      const accountReturn = accountLinkReturnUrlFromCookie(input.runtime, input.cookie);
+      if (accountReturn) {
+        return Response.redirect(accountReturn, 302);
+      }
+      throw new ApplicationAuthRequestError("Social authentication failed");
+    }
+    if (target.pathname === socialPath + "/error" && reasonCategory === "callback_state_invalid") {
+      throw new ApplicationAuthRequestError("Social authentication failed");
+    }
   }
-  if (target.pathname !== connectionsPath) {
-    return;
-  }
-  await input.kernel.applicationAuthAudit.record({
-    action: "account_link",
-    outcome: callbackSucceeded ? "success" : "failure",
-    reasonCategory,
-    actorType: "application_user",
-    organizationId: input.runtime.organizationId,
-    applicationId: input.runtime.applicationId,
-    secretKeyVersion: input.runtime.secretKeyVersion,
-    requestId: input.requestId,
-    provider: input.provider,
-  });
+  return input.response;
 }
 
 function mapSocialCallbackAuditReason(
@@ -640,6 +756,7 @@ function classifyBoundaryError(error: Error): {
       oauthError: error.oauthError,
       publicMessage: error.message,
       reason: error.name,
+      ...(error.statusCode === 503 ? { retryAfterSeconds: 1 } : {}),
       ...(error instanceof ApplicationAuthRateLimitError
         ? { retryAfterSeconds: error.retryAfterSeconds }
         : {}),
@@ -678,34 +795,60 @@ function classifyBoundaryError(error: Error): {
     };
   }
   return {
-    statusCode: 500,
-    oauthError: "server_error",
+    statusCode: 503,
+    oauthError: "temporarily_unavailable",
     publicMessage: "Application auth request could not be completed",
+    retryAfterSeconds: 1,
     reason: error.name || "Error",
   };
+}
+
+async function rejectProtocolClient(input: {
+  kernel: Kernel;
+  request: FastifyRequest;
+  reply: FastifyReply;
+  runtime: AuthRealmRuntime;
+}): Promise<never> {
+  const { kernel, runtime, request, reply } = input;
+  await kernel.applicationAuthRateLimiter.assertClientAuthenticationFailure({
+    realmId: runtime.realm.id,
+    ip: request.ip,
+    secret: kernel.applicationAuthSecrets.derivePurposeSecret(
+      runtime.realm,
+      runtime.secretKeyVersion,
+      "rate-limit",
+    ),
+  });
+  rejectAuthAttempt("invalid_client");
+  reply.header("www-authenticate", 'Basic realm="zaytra-application-auth"');
+  throw new ApplicationAuthBoundaryError(
+    401,
+    "invalid_client",
+    "OAuth client authentication is invalid",
+  );
 }
 
 async function assertApplicationAuthRateLimit(input: {
   kernel: Kernel;
   request: FastifyRequest;
-  runtime: ApplicationAuthFactoryRuntime;
+  runtime: AuthRealmRuntime;
   normalizedPath: string;
   raw: RawApplicationAuthRequest;
-  protocolClient: AuthenticatedApplicationOAuthClient | null;
-}): Promise<void> {
+  protocolClient: ProtocolClient | undefined;
+}): Promise<string | undefined> {
   const secret = input.kernel.applicationAuthSecrets.derivePurposeSecret(
-    input.runtime.applicationId,
+    input.runtime.realm,
     input.runtime.secretKeyVersion,
     "rate-limit",
   );
-  if (input.normalizedPath === "/oauth2/authorize") {
-    const clientId = requireSingleParameter(
-      parseRawSearchParams(input.raw.rawQuery),
-      "client_id",
-      512,
-    );
-    await input.kernel.applicationAuthRateLimiter.assertAuthorize({
-      applicationId: input.runtime.applicationId,
+  if (!input.protocolClient) {
+    return;
+  }
+  const { clientId, authentication } = input.protocolClient;
+  if (input.normalizedPath === "/oauth2/introspect" || input.normalizedPath === "/oauth2/revoke") {
+    await input.kernel.applicationAuthRateLimiter.assertTokenManagement({
+      realmId: input.runtime.realm.id,
+      operation: input.normalizedPath === "/oauth2/introspect" ? "introspect" : "revoke",
       clientId,
       ip: input.request.ip,
       secret,
@@ -713,45 +856,30 @@ async function assertApplicationAuthRateLimit(input: {
     return;
   }
   if (input.normalizedPath === "/oauth2/token") {
-    if (!input.raw.body) {
-      throw new ApplicationAuthRequestError("Token body is required");
-    }
-    const form = parseRawSearchParams(input.raw.body.toString("utf8"));
-    const formClientId = optionalSingleParameter(form, "client_id", 512);
-    const basicClientId = readBasicClientId(input.request.headers.authorization);
-    if (formClientId && basicClientId && formClientId !== basicClientId) {
-      throw new ApplicationAuthRequestError("Conflicting OAuth client identifiers");
-    }
-    const clientId = formClientId ?? basicClientId;
-    if (!clientId) {
-      throw new ApplicationAuthRequestError("OAuth client is required");
-    }
-    if (
-      input.protocolClient &&
-      input.protocolClient.credentials.clientId === clientId &&
-      input.protocolClient.credentials.headlessEnabled
-    ) {
+    if (authentication) {
       // The first-party client application server makes every exchange from its own
       // IP. Per-user buckets use the forwarded end-user IP; without it only the
       // whole-client ceiling applies. Other confidential clients are not
       // trusted with the end-user IP and keep the per-IP bucket.
       await input.kernel.applicationAuthRateLimiter.assertTokenClient({
-        applicationId: input.runtime.applicationId,
+        realmId: input.runtime.realm.id,
         clientId,
         secret,
       });
       if (input.request.headers["zaytra-end-user-ip"] !== undefined) {
+        const { ip } = readEndUser(input.request);
         await input.kernel.applicationAuthRateLimiter.assertToken({
-          applicationId: input.runtime.applicationId,
+          realmId: input.runtime.realm.id,
           clientId,
-          ip: readEndUser(input.request).ip,
+          ip,
           secret,
         });
+        return ip;
       }
       return;
     }
     await input.kernel.applicationAuthRateLimiter.assertToken({
-      applicationId: input.runtime.applicationId,
+      realmId: input.runtime.realm.id,
       clientId,
       ip: input.request.ip,
       secret,
@@ -760,38 +888,11 @@ async function assertApplicationAuthRateLimit(input: {
   }
 }
 
-async function assertRefreshGrantLiveState(input: {
-  kernel: Kernel;
-  runtime: ApplicationAuthFactoryRuntime;
-  raw: RawApplicationAuthRequest;
-  authorizationHeader: string | undefined;
-}): Promise<void> {
-  const form = requireOAuthProtocolForm(input.raw);
-  if (optionalSingleParameter(form, "grant_type", 64) !== "refresh_token") {
-    return;
-  }
-  const clientId = requireProtocolClientId(form, input.authorizationHeader);
-  const token = requireSingleParameter(form, "refresh_token", 16 * 1024);
-  const result = await input.kernel.applicationTokenValidation.validateRefreshGrant({
-    token,
-    expectedApplicationId: input.runtime.applicationId,
-    expectedAudience: input.runtime.resource,
-    expectedClientId: clientId,
-  });
-  if (!result.active && result.reasonCategory !== "token_family_revoked") {
-    throw new ApplicationAuthBoundaryError(
-      400,
-      "invalid_grant",
-      "Refresh token is invalid or inactive",
-    );
-  }
-}
-
 async function assertUserInfoLiveState(input: {
   kernel: Kernel;
-  runtime: ApplicationAuthFactoryRuntime;
+  runtime: AuthRealmRuntime;
   authorizationHeader: string | undefined;
-}): Promise<void> {
+}): Promise<readonly string[]> {
   const match = /^Bearer ([^\s]+)$/iu.exec(input.authorizationHeader ?? "");
   if (!match) {
     throw new ApplicationAuthBoundaryError(
@@ -802,16 +903,21 @@ async function assertUserInfoLiveState(input: {
   }
   const result = await input.kernel.applicationTokenValidation.validateAccessToken({
     token: match[1]!,
-    expectedApplicationId: input.runtime.applicationId,
+    realm: input.runtime.realm,
     expectedAudience: input.runtime.resource,
   });
-  if (!result.active) {
+  if (result.status === "unavailable") {
+    throw new ApplicationAuthBoundaryError(503, "temporarily_unavailable", "UserInfo unavailable");
+  }
+  if (result.status !== "active" || !result.scopes.includes("openid")) {
     throw new ApplicationAuthBoundaryError(
       401,
       "invalid_token",
       "Access token is invalid or inactive",
     );
   }
+  identifyAuthActor(input.runtime.realm.id, result.userId);
+  return result.scopes;
 }
 
 function assertSupportedOAuthGrantType(
@@ -823,12 +929,7 @@ function assertSupportedOAuthGrantType(
   }
   const form = requireOAuthProtocolForm(raw);
   const grantType = optionalSingleParameter(form, "grant_type", 64);
-  if (
-    grantType &&
-    grantType !== "authorization_code" &&
-    grantType !== "client_credentials" &&
-    grantType !== "refresh_token"
-  ) {
+  if (grantType && grantType !== "authorization_code" && grantType !== "refresh_token") {
     throw new ApplicationAuthBoundaryError(
       400,
       "unsupported_grant_type",
@@ -837,145 +938,11 @@ function assertSupportedOAuthGrantType(
   }
 }
 
-async function applyApplicationTokenIntrospection(input: {
-  kernel: Kernel;
-  runtime: ApplicationAuthFactoryRuntime;
-  raw: RawApplicationAuthRequest;
-  authorizationHeader: string | undefined;
-  response: Response;
-}): Promise<Response> {
-  if (!input.response.ok) {
-    if (input.response.status >= 500) {
-      return replaceJsonResponse(input.response, 200, { active: false });
-    }
-    if (input.response.status === 400 || input.response.status === 401) {
-      const payload = await input.response
-        .clone()
-        .json()
-        .catch(() => null);
-      if (
-        payload &&
-        typeof payload === "object" &&
-        (payload as { error?: unknown }).error === "invalid_client"
-      ) {
-        const form = requireOAuthProtocolForm(input.raw);
-        const token = optionalSingleParameter(form, "token", 16 * 1024);
-        if (
-          token &&
-          (await input.kernel.repository.applicationOAuthClient.isDisabled(
-            input.runtime.applicationId,
-            requireProtocolClientId(form, input.authorizationHeader),
-          ))
-        ) {
-          return replaceJsonResponse(input.response, 200, { active: false });
-        }
-        return input.response;
-      }
-      const form = requireOAuthProtocolForm(input.raw);
-      if (optionalSingleParameter(form, "token", 16 * 1024)) {
-        return replaceJsonResponse(input.response, 200, { active: false });
-      }
-    }
-    return input.response;
-  }
-  let pluginResult: unknown;
-  try {
-    pluginResult = await input.response.clone().json();
-  } catch {
-    return replaceJsonResponse(input.response, 200, { active: false });
-  }
-  if (
-    !pluginResult ||
-    typeof pluginResult !== "object" ||
-    (pluginResult as { active?: unknown }).active !== true
-  ) {
-    return replaceJsonResponse(input.response, 200, { active: false });
-  }
-  const form = requireOAuthProtocolForm(input.raw);
-  const clientId = requireProtocolClientId(form, input.authorizationHeader);
-  const token = requireSingleParameter(form, "token", 16 * 1024);
-  const result = await input.kernel.applicationTokenValidation.validate({
-    token,
-    expectedApplicationId: input.runtime.applicationId,
-    expectedAudience: input.runtime.resource,
-  });
-  if (!result.active || result.clientId !== clientId) {
-    return replaceJsonResponse(input.response, 200, { active: false });
-  }
-  return replaceJsonResponse(input.response, 200, {
-    active: true,
-    client_id: result.clientId,
-    sub: result.userId,
-    sid: result.sessionId,
-    scope: result.scopes.join(" "),
-    exp: Math.floor(result.expiresAt.getTime() / 1_000),
-    iat: Math.floor(result.issuedAt.getTime() / 1_000),
-    iss: result.issuer,
-    aud: result.audience,
-    application_id: result.applicationId,
-    actor_type: result.actorType,
-  });
-}
-
-async function recordApplicationTokenRevocation(input: {
-  kernel: Kernel;
-  runtime: ApplicationAuthFactoryRuntime;
-  raw: RawApplicationAuthRequest;
-  authorizationHeader: string | undefined;
-}): Promise<void> {
-  const form = requireOAuthProtocolForm(input.raw);
-  const clientId = requireProtocolClientId(form, input.authorizationHeader);
-  const token = requireSingleParameter(form, "token", 16 * 1024);
-  const tokenTypeHint = optionalSingleParameter(form, "token_type_hint", 64);
-  if (
-    tokenTypeHint !== null &&
-    tokenTypeHint !== "access_token" &&
-    tokenTypeHint !== "refresh_token"
-  ) {
-    return;
-  }
-  await input.kernel.applicationTokenValidation.recordProtocolRevocation({
-    token,
-    expectedApplicationId: input.runtime.applicationId,
-    expectedAudience: input.runtime.resource,
-    expectedClientId: clientId,
-    ...(tokenTypeHint ? { tokenTypeHint } : {}),
-  });
-}
-
 function requireOAuthProtocolForm(raw: RawApplicationAuthRequest): URLSearchParams {
   if (!raw.body) {
     throw new ApplicationAuthRequestError("OAuth protocol body is required");
   }
   return parseRawSearchParams(raw.body.toString("utf8"));
-}
-
-function requireProtocolClientId(
-  form: URLSearchParams,
-  authorizationHeader: string | undefined,
-): string {
-  const formClientId = optionalSingleParameter(form, "client_id", 512);
-  const basicClientId = readBasicClientId(authorizationHeader);
-  if (formClientId && basicClientId && formClientId !== basicClientId) {
-    throw new ApplicationAuthRequestError("Conflicting OAuth client identifiers");
-  }
-  const clientId = formClientId ?? basicClientId;
-  if (!clientId) {
-    throw new ApplicationAuthRequestError("OAuth client is required");
-  }
-  return clientId;
-}
-
-function replaceJsonResponse(
-  response: Response,
-  status: number,
-  body: Record<string, unknown>,
-): Response {
-  const headers = new Headers(response.headers);
-  headers.set("content-type", "application/json; charset=utf-8");
-  headers.set("cache-control", "no-store");
-  headers.delete("content-length");
-  return new Response(JSON.stringify(body), { status, headers });
 }
 
 function requireSingleParameter(params: URLSearchParams, name: string, maxLength: number): string {
@@ -1001,27 +968,101 @@ function optionalSingleParameter(
   return values[0];
 }
 
-function readBasicClientId(header: string | undefined): string | null {
-  if (!header) {
-    return null;
+// Better Auth may include a native session, user or debug description. Only OAuth representations
+// cross this boundary. A browser redirect never needs a response body.
+const protocolFields: Record<string, readonly string[]> = {
+  "/oauth2/token": [
+    "access_token",
+    "token_type",
+    "expires_in",
+    "expires_at",
+    "refresh_token",
+    "refresh_token_expires_in",
+    "id_token",
+    "scope",
+    "resource",
+  ],
+  "/oauth2/userinfo": [
+    "sub",
+    "name",
+    "given_name",
+    "family_name",
+    "preferred_username",
+    "picture",
+    "email",
+    "email_verified",
+    "phone_number",
+    "phone_number_verified",
+    "updated_at",
+    "locale",
+  ],
+};
+
+async function publicProtocolResponse(
+  response: Response,
+  path: string,
+  scopes?: readonly string[],
+): Promise<Response> {
+  const headers = new Headers(response.headers);
+  headers.delete("set-auth-token");
+  headers.delete("set-auth-jwt");
+  if (response.status >= 300 && response.status < 400) {
+    headers.set("referrer-policy", "no-referrer");
+    headers.set("cache-control", "no-store");
+    return new Response(null, { status: response.status, headers });
   }
-  const match = /^Basic ([A-Za-z0-9+/]+=*)$/u.exec(header);
-  if (!match) {
-    return null;
+  if (path === "/oauth2/token" || path === "/oauth2/userinfo") {
+    headers.delete("set-cookie");
   }
-  let decoded: string;
-  try {
-    decoded = Buffer.from(match[1]!, "base64").toString("utf8");
-  } catch {
-    throw new ApplicationAuthRequestError("OAuth client authentication is invalid");
+  const fields = protocolFields[path];
+  if (
+    response.ok &&
+    (path === "/.well-known/openid-configuration" ||
+      path === "/.well-known/oauth-authorization-server")
+  ) {
+    headers.delete("set-cookie");
+    return new Response(response.body, { status: response.status, headers });
   }
-  const separator = decoded.indexOf(":");
-  if (separator < 1) {
-    throw new ApplicationAuthRequestError("OAuth client authentication is invalid");
+  if (response.status === 204) {
+    return new Response(null, { status: 204, headers });
   }
-  const clientId = decoded.slice(0, separator);
-  if (clientId.length > 512 || clientId.includes("\0")) {
-    throw new ApplicationAuthRequestError("OAuth client authentication is invalid");
+  const data = await response.json().catch(() => null);
+  const output: Record<string, unknown> = {};
+  if (!response.ok) {
+    const fallback = response.status >= 500 ? "temporarily_unavailable" : "invalid_request";
+    output.error =
+      typeof data?.error === "string" && /^[a-z_]{1,64}$/.test(data.error) ? data.error : fallback;
+  } else if (path === "/jwks") {
+    headers.delete("set-cookie");
+    const publicKey = z.object({
+      kid: z.string(),
+      kty: z.string(),
+      alg: z.string().optional(),
+      use: z.string().optional(),
+      crv: z.string().optional(),
+      x: z.string().optional(),
+      y: z.string().optional(),
+      n: z.string().optional(),
+      e: z.string().optional(),
+    });
+    output.keys = z.array(publicKey).parse(data?.keys);
+  } else {
+    for (const key of fields ?? []) {
+      if (
+        path === "/oauth2/userinfo" &&
+        key !== "sub" &&
+        !scopes?.includes(key.startsWith("email") ? "email" : "profile")
+      ) {
+        continue;
+      }
+      const value = data?.[key];
+      if (["string", "number", "boolean"].includes(typeof value)) {
+        output[key] = value;
+      }
+    }
   }
-  return clientId;
+  headers.set("content-type", "application/json; charset=utf-8");
+  headers.set("cache-control", "no-store");
+  headers.delete("content-length");
+  return new Response(JSON.stringify(output), { status: response.status, headers });
 }

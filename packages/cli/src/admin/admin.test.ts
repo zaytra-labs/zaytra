@@ -168,7 +168,7 @@ describe("extension.ts", () => {
     assert.throws(() => resolveAdminModule(billing, withoutService), /must name its owner service/);
   });
 
-  it("a service module does not require installation scopes", () => {
+  it("SC-aexa: a service module does not require installation scopes", () => {
     assert.throws(
       () =>
         resolveAdminModule(billing, {
@@ -187,7 +187,7 @@ describe("extension.ts", () => {
             ],
           },
         }),
-      /requiredScopes.*only Apps have installation scopes/,
+      /requiredScopes.*only Apps have installation scopes.*requiredPermissions/,
     );
   });
 
@@ -265,11 +265,11 @@ describe("contentHash and extensions.json", () => {
     const second = join(tempDir(), "mf-manifest.json");
     writeFileSync(
       first,
-      JSON.stringify({ shared: [{ id: "a:react" }, { id: "a:antd" }], exposes: [] }),
+      JSON.stringify({ shared: [{ id: "a:react" }, { id: "a:react-intl" }], exposes: [] }),
     );
     writeFileSync(
       second,
-      JSON.stringify({ shared: [{ id: "a:antd" }, { id: "a:react" }], exposes: [] }),
+      JSON.stringify({ shared: [{ id: "a:react-intl" }, { id: "a:react" }], exposes: [] }),
     );
     normalizeMfManifest(first);
     normalizeMfManifest(second);
@@ -305,7 +305,7 @@ describe("contentHash and extensions.json", () => {
     assert.deepEqual(shared["zaytra/admin"], {
       singleton: true,
       import: false,
-      requiredVersion: "^3.0.0",
+      requiredVersion: "^4.0.0",
     });
     assert.ok(shared["@apollo/client/react"]);
     assert.match(shared.react!.requiredVersion, /^\^\d+\.\d+\.\d+/);
@@ -313,7 +313,7 @@ describe("contentHash and extensions.json", () => {
 });
 
 describe("zaytra admin build", () => {
-  it("builds the fixture into remotes and writes extensions.json", async () => {
+  it("SC-pj8f: builds the fixture into remotes and writes extensions.json", async () => {
     const build = context(FIXTURE);
     // The directory of a removed module is deleted during the build.
     writeFile(join(build.buildDir, "admin/removed/mf-manifest.json"), "{}");

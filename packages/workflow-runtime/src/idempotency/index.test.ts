@@ -67,3 +67,50 @@ describe("time-window idempotency", () => {
     );
   });
 });
+
+it("SC-m0d2 SC-m0r1 scopes account keys to the instance, caller, actor, operation and slug", () => {
+  const create = {
+    source: "time-window",
+    instanceId: "east",
+    actorId: "one",
+    callerService: "iam",
+    resourceId: "first",
+    operation: "organizationCreate",
+    content: { name: "first", displayName: "First" },
+    requestTimestamp: 10_100,
+    windowMs: 5000,
+  } as const;
+  const key = (change: Partial<TimeWindowIdempotencyContext> = {}) =>
+    buildIdempotencyKey("iam.organizationCreate", { ...create, ...change });
+  expect(key()).toBe(key({ requestTimestamp: 10_200 }));
+  for (const change of [
+    { instanceId: "west" },
+    { actorId: "two" },
+    { callerService: "other" },
+    { resourceId: "other" },
+    { organizationId: "one" },
+    { projectId: "one" },
+    { operation: "other" },
+    { content: { name: "first", displayName: "Different" } },
+  ]) {
+    expect(key(change)).not.toBe(key());
+  }
+});
+
+it("SC-m0d2 isolates client keys and content at instance scope before tenant selection", () => {
+  for (const request of [
+    { source: "content", resourceId: "subject", operation: "edit", content: { name: "same" } },
+    { source: "client", apiKeyId: "api", clientKey: "key" },
+  ] as const) {
+    const command = { ...request, instanceId: "east", actorId: "subject", callerService: "iam" };
+    const key = buildIdempotencyKey("iam.edit", command);
+    for (const changed of [
+      { instanceId: "west" },
+      { actorId: "other" },
+      { callerService: "other" },
+      { organizationId: "subject" },
+    ]) {
+      expect(buildIdempotencyKey("iam.edit", { ...command, ...changed })).not.toBe(key);
+    }
+  }
+});

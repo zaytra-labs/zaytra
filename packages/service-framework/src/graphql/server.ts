@@ -1,10 +1,14 @@
+import { z } from "zod";
 import { ApolloServer, type ApolloServerPlugin } from "@apollo/server";
 import { ApolloServerPluginInlineTraceDisabled } from "@apollo/server/plugin/disabled";
 import { buildSubgraphSchema } from "@apollo/subgraph";
 import { fastifyApolloHandler, fastifyApolloDrainPlugin } from "@as-integrations/fastify";
-import { loadSubgraphTypeDefs } from "@zaytra/graphql-admin-foundation";
-import { createHttpCallbackSubscriptionPlugin } from "@zaytra/graphql-subscription-transport";
+import { assertRootResolvers, loadSubgraphTypeDefs } from "@zaytra/graphql-admin-foundation";
+import { ResolverError } from "@zaytra/graphql-resolver";
 import {
+  OPERATOR_CONTEXT_HEADER,
+  requireOperatorContext,
+  type OperatorContext,
   REQUEST_TIMESTAMP_HEADER,
   buildAdminContextMiddleware,
   resolveRequestTimestamp,
@@ -14,10 +18,13 @@ import {
 } from "@zaytra/request-context";
 import { isDevelopment } from "@zaytra/service-config";
 import {
+  AuthorizationError,
   installServerExtensions,
+  reviveWorkflowAuthorizationError,
   runtimeServerExtensions,
   type ServerExtensions,
 } from "@zaytra/service-runtime";
+import { graphql, getOperationAST, parse, type GraphQLFormattedError } from "graphql";
 import fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import type { ServiceContext } from "../context.js";
 import type { ServiceRuntime, ServiceServer } from "../runtime.js";
@@ -79,7 +86,9 @@ export async function startAdminGraphqlServer(
     await installServerExtensions(app, extensions.fastify);
   }
 
-  const modules = loadSubgraphTypeDefs(server.schemaDirectory).map((typeDefs) => ({
+  const documents = loadSubgraphTypeDefs(server.schemaDirectory);
+  assertRootResolvers(documents, server.resolvers.resolvers);
+  const modules = documents.map((typeDefs) => ({
     typeDefs,
     resolvers: server.resolvers.resolvers,
   }));
@@ -93,10 +102,12 @@ export async function startAdminGraphqlServer(
     plugins: [
       ...(extensions.graphql ?? []),
       fastifyApolloDrainPlugin(app),
-      createHttpCallbackSubscriptionPlugin(),
       ApolloServerPluginInlineTraceDisabled(),
     ],
-    ...(options.formatError ? { formatError: options.formatError } : {}),
+    formatError: (formattedError, error) => {
+      const formatted = formatAuthorizationError(formattedError, error);
+      return options.formatError ? options.formatError(formatted, error) : formatted;
+    },
   });
   await apollo.start();
 
@@ -193,4 +204,136 @@ function readHeader(value: string | string[] | undefined): string | undefined {
 
 function capitalize(value: string): string {
   return value.charAt(0).toUpperCase() + value.slice(1);
+}
+
+/**
+ * A policy denial uses `FORBIDDEN` and missing authentication uses `UNAUTHENTICATED` instead of
+ * an internal server error. The error can arrive revived from a workflow start, so it is matched by
+ * name and shape as well as by class; an unrelated error that only shares the name is left alone.
+ */
+export function formatAuthorizationError(
+  formattedError: GraphQLFormattedError,
+  error: unknown,
+): GraphQLFormattedError {
+  let original =
+    error && typeof error === "object" && "originalError" in error
+      ? (error as { originalError?: unknown }).originalError
+      : error;
+  while (original instanceof ResolverError) {
+    original = original.originalError;
+  }
+  const denial = reviveWorkflowAuthorizationError(original);
+  if (!(denial instanceof AuthorizationError)) {
+    return formattedError;
+  }
+  const code = denial.errors.some((issue) => issue.code === "UNAUTHENTICATED")
+    ? "UNAUTHENTICATED"
+    : "FORBIDDEN";
+  const { stacktrace: _stacktrace, ...extensions } = formattedError.extensions ?? {};
+  return {
+    ...formattedError,
+    message: denial.message,
+    extensions: { ...extensions, code },
+  };
+}
+
+/** A separate listener with no tenant middleware, project inference or Admin resolver registry. */
+export async function startOpsGraphqlServer(
+  runtime: ServiceRuntime,
+  port: number,
+  schemaDirectory: string,
+) {
+  const app = fastify({ logger: false, bodyLimit: 16384 });
+  const docs = loadSubgraphTypeDefs(schemaDirectory);
+  const resolvers = runtime.definition.graphql!.ops!.resolvers;
+  assertRootResolvers(docs, resolvers);
+  const schema = buildSubgraphSchema(
+    docs.map((typeDefs) => ({ typeDefs, resolvers: resolvers as never })),
+  );
+  const grants = runtime.definition.options.graphql?.ops?.capabilities ?? {};
+  for (const name of Object.keys(grants)) {
+    if (!/^(Query|Mutation)\.[A-Za-z]\w*$/.test(name)) {
+      throw new Error("Invalid Ops capability root " + name);
+    }
+  }
+  const request = z.strictObject({
+    operationName: z.string().min(1).max(128),
+    query: z.string().min(1).max(8192),
+    variables: z.record(z.string(), z.unknown()).optional(),
+  });
+  for (const root of [schema.getQueryType(), schema.getMutationType()]) {
+    if (!root) {
+      continue;
+    }
+    for (const field of Object.values(root.getFields())) {
+      if (field.name.startsWith("_")) {
+        continue;
+      }
+      const name = root.name + "." + field.name;
+      if (!Object.hasOwn(grants, name) || !grants[name]?.trim()) {
+        throw new Error("Missing Ops capability for " + name);
+      }
+    }
+  }
+  app.post("/internal/ops/graphql", async (req, reply) => {
+    reply.header("cache-control", "no-store");
+    const body = request.safeParse(req.body);
+    if (!body.success) {
+      return reply.code(400).send();
+    }
+    const { query, variables, operationName } = body.data;
+    let operation;
+    try {
+      const document = parse(query, { maxTokens: 1500 });
+      if (document.definitions.length !== 1) {
+        return reply.code(400).send();
+      }
+      operation = getOperationAST(document, operationName);
+    } catch {
+      return reply.code(400).send();
+    }
+    let claims;
+    try {
+      claims = await requireOperatorContext(
+        req.headers[OPERATOR_CONTEXT_HEADER],
+        runtime.name,
+        req.body,
+        (proof) => runtime.broker.call<OperatorContext | null>("iam.resolveOperatorContext", proof),
+      );
+    } catch (error) {
+      return reply
+        .code(error instanceof Error && error.message === "OPERATOR_ACCESS_DENIED" ? 403 : 503)
+        .send();
+    }
+    const field = operation?.selectionSet.selections[0];
+    if (
+      !operation ||
+      operation.selectionSet.selections.length !== 1 ||
+      field?.kind !== "Field" ||
+      !["query", "mutation"].includes(operation.operation)
+    ) {
+      return reply.code(400).send();
+    }
+    const name = (operation.operation === "query" ? "Query." : "Mutation.") + field.name.value;
+    if (!Object.hasOwn(grants, name) || !claims.capabilities.includes(grants[name]!)) {
+      return reply.code(403).send();
+    }
+    const ctx = runtime.createContext("graphql", {
+      operatorContext: claims,
+      scope: { instanceId: claims.instanceId },
+    });
+    bindGraphqlContext(ctx, runtime, undefined);
+    const result = await runtime.contexts.run(ctx, () =>
+      graphql({
+        schema,
+        source: query,
+        variableValues: variables,
+        operationName,
+        contextValue: ctx,
+      }),
+    );
+    return result.errors ? { errors: [{ message: "Operation rejected" }] } : result;
+  });
+  await app.listen({ port, host: "0.0.0.0" });
+  return { app, close: () => app.close() };
 }

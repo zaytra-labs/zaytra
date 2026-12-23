@@ -1,6 +1,5 @@
 "use client";
 
-import { Input, InputNumber, theme } from "antd";
 import { useRef, type FocusEvent, type FormEvent, type ReactNode } from "react";
 import { useIntl } from "react-intl";
 import { FilterType } from "../../core/types";
@@ -11,7 +10,8 @@ import { RelationControl } from "../relation-control";
 import { DateFilterValueControl } from "./date-filter-value-control";
 import { FilterOptionsDropdown } from "./filter-options-dropdown";
 import { FilterFieldStop } from "./filter-field-stop";
-import { EMPTY_VALUE_PLACEHOLDER, fieldRootStyle, useStyles } from "./styles";
+import { EMPTY_VALUE_PLACEHOLDER, fieldInputClass, filterStyles as styles } from "./styles";
+import { Input, NumberInput, cn } from "zaytra/admin";
 
 export interface IFilterValueControlProps {
   filter: IResolvedFilter;
@@ -29,7 +29,7 @@ const NUMERIC_TYPES = new Set([FilterType.Number, FilterType.Integer]);
 
 const labelText = (label: ReactNode) => (typeof label === "string" ? label : String(label ?? ""));
 
-/** InputNumber keeps invalid characters in its draft even when onChange rejects the value. */
+/** The numeric field keeps invalid characters in its draft even when onChange rejects the value. */
 function useNumericFilterInput(integer: boolean) {
   const lastValid = useRef("");
   return {
@@ -63,8 +63,6 @@ function StringFilterInput({
   onChange: (value: string) => void;
   onSubmit?: () => void;
 }) {
-  const { styles } = useStyles();
-  const { token } = theme.useToken();
   // Spaces are kept while typing; the value is trimmed when applied.
   const applyTrimmed = () => {
     if (value !== value.trim()) {
@@ -75,21 +73,20 @@ function StringFilterInput({
   return (
     <FilterFieldStop>
       <Input
+        className={cn(fieldInputClass, styles.valueField, styles.autoWidthInput, "text-center")}
+        onKeyDown={(event) => {
+          if (event.key === "Enter") {
+            applyTrimmed();
+            onSubmit?.();
+          }
+        }}
         data-filter-editable-value=""
         tabIndex={-1}
-        size="small"
         autoFocus={autoFocus}
-        variant="borderless"
         placeholder={EMPTY_VALUE_PLACEHOLDER}
-        classNames={{ root: styles.valueField, input: styles.autoWidthInput }}
-        styles={{ root: fieldRootStyle, input: { color: token.colorPrimary, textAlign: "center" } }}
         value={value}
         onChange={({ target }) => onChange(target.value)}
         onBlur={applyTrimmed}
-        onPressEnter={() => {
-          applyTrimmed();
-          onSubmit?.();
-        }}
       />
     </FilterFieldStop>
   );
@@ -143,30 +140,12 @@ export const FilterValueControl = ({
   onSubmit,
 }: IFilterValueControlProps) => {
   const { schema, operator, value } = filter;
-  const { styles } = useStyles();
-  const { token } = theme.useToken();
   const numericInputValidation = useNumericFilterInput(schema.type === FilterType.Integer);
-  // InputNumber has a fixed root width and `width: 100%` on the nested input, so
-  // the width is set directly in both slots.
   const numberSlots = {
     "data-filter-editable-value": "",
     tabIndex: -1,
-    size: "small",
-    controls: false,
-    variant: "borderless",
     placeholder: EMPTY_VALUE_PLACEHOLDER,
-    classNames: { root: styles.valueField },
-    styles: {
-      root: { ...fieldRootStyle, width: "auto" },
-      prefix: { color: token.colorPrimary },
-      input: {
-        fieldSizing: "content",
-        width: "auto",
-        minWidth: 16,
-        color: token.colorPrimary,
-        textAlign: "center",
-      },
-    },
+    className: cn(fieldInputClass, styles.valueField, styles.autoWidthInput, "text-center"),
   } as const;
   const isMultiple = isMultipleValueOperator(operator);
   const first = value[0];
@@ -185,14 +164,14 @@ export const FilterValueControl = ({
   if (NUMERIC_TYPES.has(schema.type)) {
     return (
       <FilterFieldStop>
-        <InputNumber<number>
+        <NumberInput
+          onPressEnter={onSubmit}
+          precision={schema.type === FilterType.Integer ? 0 : undefined}
           {...numberSlots}
           {...numericInputValidation}
           autoFocus={autoFocus}
-          precision={schema.type === FilterType.Integer ? 0 : undefined}
           value={typeof first === "number" ? first : null}
           onChange={(next) => onChange(next === null ? [] : [next])}
-          onPressEnter={onSubmit}
         />
       </FilterFieldStop>
     );

@@ -294,7 +294,9 @@ describe("Executor", () => {
       expect(result).toEqual([{ id: "1" }, { id: "2" }, { id: "3" }]);
     });
 
-    it("returns null only for roots missing during lazy preload", async () => {
+    it("returns null only for roots missing during preload", async () => {
+      const idSpy = vi.fn((id: string) => id);
+
       class ItemType extends BaseType<
         { id: string; missing?: boolean },
         { title: string },
@@ -307,7 +309,7 @@ describe("Executor", () => {
           return { title: `Item ${this.$props.id}` };
         }
         id() {
-          return this.$props.id;
+          return idSpy(this.$props.id);
         }
         title() {
           return this.$get("title");
@@ -326,6 +328,8 @@ describe("Executor", () => {
       });
 
       expect(result).toEqual([{ id: "1", title: "Item 1" }, null, { id: "3", title: "Item 3" }]);
+      expect(idSpy).toHaveBeenCalledTimes(2);
+      expect(idSpy).not.toHaveBeenCalledWith("2");
     });
   });
 
@@ -521,7 +525,7 @@ describe("BaseType", () => {
     expect(result).toEqual({ id: "p1", title: "Test Task" });
   });
 
-  it("supports lazy data loading via $preload", async () => {
+  it("supports eager data loading via $preload", async () => {
     const loadSpy = vi.fn().mockResolvedValue({ id: "loaded-1", name: "Loaded Task" });
 
     class TaskType extends BaseType<string, { id: string; name: string }, unknown> {
@@ -546,7 +550,91 @@ describe("BaseType", () => {
     expect(result).toEqual({ id: "loaded-1", name: "Loaded Task" });
   });
 
-  it("does not preload when requested fields do not access data", async () => {
+  it("always calls $preload when declared even if requested fields do not access data", async () => {
+    const order: string[] = [];
+    const loadSpy = vi.fn(async (id: string) => {
+      order.push("preload");
+      return { title: `Loaded ${id}` };
+    });
+
+    class TaskType extends BaseType<string, { title: string }, unknown> {
+      protected $preload() {
+        return loadSpy(this.$props);
+      }
+      id() {
+        order.push("id");
+        return this.$props;
+      }
+    }
+
+    const executor = new Executor();
+    const result = await executor.load(constructResolver(TaskType, "task-id", {}), {
+      fields: ["id"],
+    });
+
+    expect(result).toEqual({ id: "task-id" });
+    expect(loadSpy).toHaveBeenCalledTimes(1);
+    expect(loadSpy).toHaveBeenCalledWith("task-id");
+    expect(order).toEqual(["preload", "id"]);
+  });
+
+  it("returns null without invoking field resolvers when eager $preload throws PreloadNotFoundError", async () => {
+    const idSpy = vi.fn((id: string) => id);
+
+    class TaskType extends BaseType<string, { title: string }, unknown> {
+      protected async $preload(): Promise<{ title: string }> {
+        throw new PreloadNotFoundError(`Missing ${this.$props}`);
+      }
+      id() {
+        return idSpy(this.$props);
+      }
+    }
+
+    const executor = new Executor();
+    const result = await executor.load(constructResolver(TaskType, "missing-id", {}), {
+      fields: ["id"],
+    });
+
+    expect(result).toBeNull();
+    expect(idSpy).not.toHaveBeenCalled();
+  });
+
+  it("returns null on PreloadNotFoundError even when no fields are requested", async () => {
+    class TaskType extends BaseType<string, { title: string }, unknown> {
+      readonly __typename = "Task";
+
+      protected async $preload(): Promise<{ title: string }> {
+        throw new PreloadNotFoundError(`Missing ${this.$props}`);
+      }
+    }
+
+    const executor = new Executor();
+    const result = await executor.load(constructResolver(TaskType, "missing-id", {}), {});
+
+    expect(result).toBeNull();
+  });
+
+  it("does not invoke field resolvers when eager $preload throws a system error", async () => {
+    const systemError = new Error("Database unavailable");
+    const idSpy = vi.fn((id: string) => id);
+
+    class TaskType extends BaseType<string, { title: string }, unknown> {
+      protected $preload(): { title: string } {
+        throw systemError;
+      }
+      id() {
+        return idSpy(this.$props);
+      }
+    }
+
+    const executor = createExecutor({ onError: "null" });
+    await expect(
+      executor.load(constructResolver(TaskType, "task-id", {}), { fields: ["id"] }),
+    ).rejects.toBe(systemError);
+    expect(idSpy).not.toHaveBeenCalled();
+  });
+
+  it("does not call $preload when afterCreate middleware short-circuits or throws", async () => {
     const loadSpy = vi.fn().mockResolvedValue({ title: "Loaded Task" });
 
     class TaskType extends BaseType<string, { title: string }, unknown> {
@@ -558,13 +646,85 @@ describe("BaseType", () => {
       }
     }
 
+    const nullExecutor = createExecutor({
+      middleware: [{ afterCreate: async () => null }],
+    });
+    expect(
+      await nullExecutor.load(constructResolver(TaskType, "task-id", {}), { fields: ["id"] }),
+    ).toBeNull();
+    expect(loadSpy).not.toHaveBeenCalled();
+
+    const deniedError = new Error("Denied");
+    const throwExecutor = createExecutor({
+      middleware: [
+        {
+          afterCreate: async () => {
+            throw deniedError;
+          },
+        },
+      ],
+    });
+    await expect(
+      throwExecutor.load(constructResolver(TaskType, "task-id", {}), { fields: ["id"] }),
+    ).rejects.toBe(deniedError);
+    expect(loadSpy).not.toHaveBeenCalled();
+  });
+
+  it("calls inherited $preload when declared on a parent class", async () => {
+    const loadSpy = vi.fn().mockResolvedValue({ title: "Inherited" });
+
+    abstract class EntityType extends BaseType<string, { title: string }, unknown> {
+      protected $preload() {
+        return loadSpy(this.$props);
+      }
+    }
+
+    class ConcreteTaskType extends EntityType {
+      id() {
+        return this.$props;
+      }
+    }
+
     const executor = new Executor();
-    const result = await executor.load(constructResolver(TaskType, "task-id", {}), {
+    const result = await executor.load(constructResolver(ConcreteTaskType, "task-id", {}), {
       fields: ["id"],
     });
 
     expect(result).toEqual({ id: "task-id" });
-    expect(loadSpy).not.toHaveBeenCalled();
+    expect(loadSpy).toHaveBeenCalledTimes(1);
+  });
+
+  it("returns null for nested resolver when eager $preload throws PreloadNotFoundError on id-only query", async () => {
+    class ChildType extends BaseType<string, { name: string }, unknown> {
+      protected async $preload(): Promise<{ name: string }> {
+        throw new PreloadNotFoundError(`Missing child ${this.$props}`);
+      }
+      id() {
+        return this.$props;
+      }
+    }
+
+    class ParentType extends BaseType<{ id: string; childId: string }, unknown, unknown> {
+      id() {
+        return this.$props.id;
+      }
+      child() {
+        return constructResolver(ChildType, this.$props.childId, this.$ctx);
+      }
+    }
+
+    const executor = new Executor();
+    const result = await executor.load(
+      constructResolver(ParentType, { id: "p1", childId: "missing" }, {}),
+      {
+        fields: ["id"],
+        populate: {
+          child: { fields: ["id"] },
+        },
+      },
+    );
+
+    expect(result).toEqual({ id: "p1", child: null });
   });
 
   it("caches $preload result across multiple field accesses", async () => {

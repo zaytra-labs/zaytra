@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
@@ -31,13 +31,13 @@ function zaytraBin(nodeModules: string): URL {
 }
 
 beforeEach(() => {
-  rootDir = mkdtempSync(join(tmpdir(), "zaytra-cli-entry-"));
+  rootDir = realpathSync(mkdtempSync(join(tmpdir(), "zaytra-cli-entry-")));
 });
 
 afterEach(() => rmSync(rootDir, { recursive: true, force: true }));
 
 describe("resolveCliEntry", () => {
-  it("runs the CLI of the project in the working directory", () => {
+  it("SC-pj8j: runs the CLI of the project in the working directory", () => {
     const project = join(rootDir, "project");
     const nodeModules = join(project, "node_modules");
     const projectCli = installCli(nodeModules, "1.1.0");

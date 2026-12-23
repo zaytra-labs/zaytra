@@ -36,19 +36,15 @@ export function useUploadFiles() {
   const [error, setError] = useState<Error | null>(null);
   const [createExternalMutation] = useMutation<
     {
-      mediaMutation: {
-        fileCreateExternal: { file: ApiFile | null; userErrors: ApiGenericUserError[] };
-      };
+      fileCreate: { file: ApiFile | null; userErrors: ApiGenericUserError[] };
     },
-    { input: ApiFileCreateExternalInput }
+    { input: { external: ApiFileCreateExternalInput } }
   >(FILE_CREATE_EXTERNAL_MUTATION);
   const [uploadFileMutation] = useMutation<
     {
-      mediaMutation: {
-        fileUpload: { file: ApiFile | null; userErrors: ApiGenericUserError[] };
-      };
+      fileCreate: { file: ApiFile | null; userErrors: ApiGenericUserError[] };
     },
-    { input: { file: File; altText?: string } }
+    { input: { upload: { file: File; altText?: string } } }
   >(FILE_UPLOAD_MUTATION);
 
   const uploadFile = useCallback(
@@ -57,8 +53,10 @@ export function useUploadFiles() {
       setError(null);
       setProgress(0);
       try {
-        const result = await uploadFileMutation({ variables: { input: { file, altText } } });
-        const payload = result.data?.mediaMutation.fileUpload;
+        const result = await uploadFileMutation({
+          variables: { input: { upload: { file, altText } } },
+        });
+        const payload = result.data?.fileCreate;
         setProgress(100);
         return { file: payload?.file ?? null, userErrors: payload?.userErrors ?? [] };
       } catch (cause) {
@@ -101,8 +99,8 @@ export function useUploadFiles() {
       setError(null);
       setProgress(0);
       try {
-        const result = await createExternalMutation({ variables: { input } });
-        const payload = result.data?.mediaMutation.fileCreateExternal;
+        const result = await createExternalMutation({ variables: { input: { external: input } } });
+        const payload = result.data?.fileCreate;
         setProgress(100);
         return { file: payload?.file ?? null, userErrors: payload?.userErrors ?? [] };
       } catch (cause) {

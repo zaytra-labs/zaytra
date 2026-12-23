@@ -2,9 +2,6 @@
 export const ADMIN_SHARED_PACKAGE_VERSIONS = {
   react: "19.3.1",
   "react-dom": "19.3.1",
-  antd: "6.5.1",
-  "antd-style": "3.7.1",
-  "@ant-design/cssinjs": "2.1.2",
   "@apollo/client": "4.2.7",
   "ag-grid-react": "34.3.1",
   "ag-grid-community": "34.3.1",

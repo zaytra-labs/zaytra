@@ -33,7 +33,11 @@ describe("TemplateDefinitionRegistry", () => {
     expect(built.recipientPolicy).toBe("SNAPSHOT");
     expect(built.retentionPolicy).toEqual({ snapshotDays: 7, renderedContentHours: 1 });
     expect(built.variables.map((variable) => variable.path)).toContain("project.displayName");
-    expect(built.variables.map((variable) => variable.path)).toContain("project.socialLinks");
+    expect(
+      built.variables
+        .map((variable) => variable.path)
+        .filter((path) => path.startsWith("project.")),
+    ).toEqual(["project.id", "project.displayName"]);
     // The contract covers the producer's data; `project` is attached by Notifications (SC-nd6a).
     expect(() => built.dataSchema.parse({ auth: { code: "123456" } })).not.toThrow();
     expect(() =>
@@ -94,7 +98,7 @@ describe("TemplateDefinitionRegistry", () => {
     ).toThrow(/invalid data contract/u);
   });
 
-  it("rejects keys that are not prefixed by the contributing service", () => {
+  it("SC-nd1b: rejects keys that are not prefixed by the contributing service", () => {
     expect(
       () => new TemplateDefinitionRegistry([{ service: "beta", value: [definition()] }]),
     ).toThrow(/prefixed by its service beta/u);
@@ -123,4 +127,38 @@ describe("TemplateDefinitionRegistry", () => {
     expect(registry.listEventTypes()).toEqual(["alphaCodeIssued"]);
     expect(registry.forEvent("alphaCodeIssued").map(({ key }) => key)).toEqual(["alpha.auth.code"]);
   });
+});
+
+it("SC-nd5a: a channel without its English template stops the registry", () => {
+  const [emailTemplate] = definition().templates;
+  expect(
+    () =>
+      new TemplateDefinitionRegistry([
+        {
+          service: "alpha",
+          value: [definition({ channels: ["EMAIL", "SMS"], templates: [emailTemplate!] })],
+        },
+      ]),
+  ).toThrow(/no default en SMS template/u);
+});
+
+it("SC-nd6v: a private audit contract alone gives its event no template and no trigger", () => {
+  const registry = TemplateDefinitionRegistry.fromServiceDeclarations([
+    {
+      service: "alpha",
+      roles: ["api"],
+      groups: [],
+      workflows: [],
+      queues: [],
+      contributions: {
+        notificationDefinitions: [{ ...definition(), triggerEventType: "alphaCodeCreated" }],
+        auditContracts: [
+          { eventType: "alphaSecretRotated", privateOnly: true, scope: "ORGANIZATION" },
+        ],
+      },
+    },
+  ]);
+  expect(registry.forEvent("alphaCodeCreated")).toHaveLength(1);
+  expect(registry.forEvent("alphaSecretRotated")).toEqual([]);
+  expect(registry.listEventTypes()).toEqual(["alphaCodeCreated"]);
 });

@@ -1,4 +1,4 @@
-import { uuid, varchar, timestamp, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { boolean, uuid, varchar, timestamp, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { mediaSchema } from "./schema";
 
 /**
@@ -18,6 +18,8 @@ export const assetGroups = mediaSchema.table(
     id: uuid("id").primaryKey(),
     ownerType: varchar("owner_type", { length: 50 }).notNull(),
     ownerId: varchar("owner_id", { length: 255 }).notNull(),
+    organizationId: uuid("organization_id"),
+    closing: boolean("closing").default(false).notNull(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
       .notNull()
       .defaultNow(),

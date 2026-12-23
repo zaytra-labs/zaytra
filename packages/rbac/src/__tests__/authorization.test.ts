@@ -26,7 +26,6 @@ function createContext(
         action: "read",
       },
     ],
-    isSiteAdmin: false,
     isOrganizationOwner: false,
     ...overrides,
   };
@@ -104,7 +103,7 @@ describe("Admin Context authorization", () => {
   });
 
   it("validates permission shape before applying admin bypasses", () => {
-    const context = createContext({ isSiteAdmin: true });
+    const context = createContext({ isOrganizationOwner: true });
 
     expect(
       adminContextAllows(context, {

@@ -1,11 +1,15 @@
 import { NotificationDeliveryWorkflow } from "./NotificationDeliveryWorkflow.js";
-import { NotificationEnqueueWorkflow } from "./NotificationEnqueueWorkflow.js";
+import {
+  NotificationEnqueueWorkflow,
+  NotificationAuthEnqueueWorkflow,
+} from "./NotificationEnqueueWorkflow.js";
 import { NotificationIngestEventWorkflow } from "./NotificationIngestEventWorkflow.js";
 import { NotificationProviderDeliveryWorkflow } from "./NotificationProviderDeliveryWorkflow.js";
 
 export const workflows = [
   NotificationIngestEventWorkflow,
   NotificationEnqueueWorkflow,
+  NotificationAuthEnqueueWorkflow,
   NotificationDeliveryWorkflow,
   NotificationProviderDeliveryWorkflow,
 ] as const;

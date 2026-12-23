@@ -1,0 +1,20 @@
+export {
+  LimitsService,
+  gauges,
+  limitCatalog,
+  policyAt,
+  type LimitDeclaration,
+  type LimitTerm,
+  type GateDeclaration,
+  type GateTerm,
+  type MaxDeclaration,
+  type MaxTerm,
+  type PolicyValues,
+  type Terms,
+  validateTerm,
+  type GaugeDeclaration,
+  type GaugeTerm,
+  type Observation,
+  type Snapshot,
+} from "@zaytra/service-config";
+export { PolicyStore } from "@zaytra/service-runtime";

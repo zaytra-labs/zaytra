@@ -5,15 +5,11 @@ import type { DefaultValues, FieldValues, UseFormReturn } from "react-hook-form"
 import { useIntl } from "react-intl";
 import type { z } from "zod";
 import { FormErrorBanner } from "@/ui-kit/form-error-banner";
-import {
-  useModalForm,
-  type IModalFormErrors,
-  type ModalFormSuccessMessage,
-} from "../hooks/use-modal-form";
-import type { IServerUserError } from "../forms/server-errors";
+import { useModalForm } from "../hooks/use-modal-form";
 import { ModalFrame, type ModalFrameSize } from "./modal-frame";
 import { resolveEntityModalStatus } from "./resolve-entity-modal-status";
 import type { SubmitKind } from "./submit-kind";
+import type { FormSuccessMessage, IServerFormErrors, IServerUserError } from "@/ui-kit/server-form";
 
 /** Server `userErrors` code: the entity changed after the editor was opened */
 export const REVISION_CONFLICT_CODE = "REVISION_CONFLICT";
@@ -37,7 +33,7 @@ export interface IEntitySectionSaveResult {
 
 export interface IEntitySectionModalContext<TEntity, TInput extends FieldValues> {
   form: UseFormReturn<TInput>;
-  errors: IModalFormErrors;
+  errors: IServerFormErrors;
   entity: TEntity;
 }
 
@@ -58,7 +54,7 @@ export interface IEntitySectionModalProps<TEntity, TInput extends FieldValues, T
   save: (values: TOutput, entity: TEntity) => Promise<IEntitySectionSaveResult>;
   /** Server error path → form field */
   fieldMap?: Readonly<Record<string, string>>;
-  successMessage: ModalFormSuccessMessage<TOutput>;
+  successMessage: FormSuccessMessage<TOutput>;
   /** Called after a successful save, before closing (to refresh the parent) */
   onSaved?: () => unknown;
   submitKind?: SubmitKind;

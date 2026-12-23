@@ -1,0 +1,16 @@
+mutation ExternalFile($externalId: String!, $name: String!, $url: String!) {
+  fileCreate(
+    input: { external: { provider: URL, externalId: $externalId, url: $url, originalName: $name } }
+  ) {
+    file {
+      id
+      provider
+      originalName
+      originUrl
+    }
+    userErrors {
+      field
+      code
+    }
+  }
+}

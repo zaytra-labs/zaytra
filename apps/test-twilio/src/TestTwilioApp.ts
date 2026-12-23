@@ -123,10 +123,17 @@ export class TestTwilioApp implements ZaytraApp {
   }
 
   private capture(input: SmsDeliveryInput): void {
+    let text = input.text;
+    if (input.metadata.protectedContent) {
+      // Report successful substitution without retaining the code in the outbox.
+      text = /^\d{6} is your sign-in code for [^\r\n]+\.$/u.test(text)
+        ? "[code delivered]"
+        : "[protected]";
+    }
     this.outbox.push({
       projectId: input.projectId,
       to: input.to,
-      text: input.text,
+      text,
       deliveryId: input.deliveryId,
       receivedAt: new Date().toISOString(),
     });

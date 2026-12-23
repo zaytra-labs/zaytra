@@ -6,7 +6,11 @@ import {
   type ServiceBroker,
   type WorkflowRegistry,
 } from "@zaytra/service-runtime";
-import { createDatabase, type Database } from "../infrastructure/db/database.js";
+import {
+  createDatabase,
+  createSecurityStore,
+  type Database,
+} from "../infrastructure/db/database.js";
 import { Repository } from "../repositories/Repository.js";
 import type { AuditKernelServices } from "./types.js";
 
@@ -23,6 +27,7 @@ export class Kernel extends BaseKernel<AuditKernelServices> {
     repository: Repository,
     workflow: WorkflowRegistry,
     db: Database,
+    readonly security: ReturnType<typeof createSecurityStore>,
   ) {
     super(broker, logger, { repository, workflow });
     this.repository = repository;
@@ -40,8 +45,15 @@ export class Kernel extends BaseKernel<AuditKernelServices> {
     }
 
     const db = createDatabase(dbClient);
-    const repository = Repository.create(db);
-    this.instance = new Kernel(broker, consoleLogger, repository, workflow, db);
+    const repository = Repository.create(db, workflow.instanceId);
+    this.instance = new Kernel(
+      broker,
+      consoleLogger,
+      repository,
+      workflow,
+      db,
+      createSecurityStore(dbClient),
+    );
     return this.instance;
   }
 
@@ -54,6 +66,7 @@ export class Kernel extends BaseKernel<AuditKernelServices> {
 
   async close(): Promise<void> {
     Kernel.instance = null;
+    await this.security.pool.end();
   }
 }
 

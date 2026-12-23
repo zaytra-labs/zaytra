@@ -2,7 +2,6 @@
 id: "q8fd"
 type: shared
 title: Cleanup of external references to Media files
-status: draft
 owners:
   - media
 tags:

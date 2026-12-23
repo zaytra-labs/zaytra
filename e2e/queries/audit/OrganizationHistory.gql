@@ -1,0 +1,36 @@
+query OrganizationHistory(
+  $first: Int
+  $after: String
+  $where: AuditEntryWhereInput
+  $details: Boolean!
+) {
+  organizationAuditEntries(first: $first, after: $after, where: $where) {
+    edges {
+      node {
+        id
+        eventId
+        eventType
+        scope
+        command
+        aggregate {
+          type
+          id
+        }
+        actor {
+          type
+          id
+        }
+        operations @include(if: $details) {
+          position
+          type
+          target {
+            type
+            id
+          }
+        }
+      }
+      cursor
+    }
+    totalCount @include(if: $details)
+  }
+}

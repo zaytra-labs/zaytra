@@ -39,6 +39,7 @@
     "@dbos-inc/drizzle-datasource": "workspace:*",
     "@nestjs/common": "^12.6.3",
     "@zaytra/cache": "*",
+    "@zaytra/rbac": "*",
     "@zaytra/service-config": "*",
     "canonicalize": "^2.0.0",
     "drizzle-orm": "^0.45.2",

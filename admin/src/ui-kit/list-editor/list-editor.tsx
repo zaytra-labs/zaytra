@@ -13,39 +13,17 @@ import {
   type Path,
   type UseFieldArrayProps,
 } from "react-hook-form";
-import { Button, Flex, Typography, type ButtonProps } from "antd";
-import { createStyles } from "antd-style";
 import { LuArrowDown, LuArrowUp, LuPlus, LuTrash2 } from "react-icons/lu";
 import { useIntl } from "react-intl";
-import { useConfirm, type ConfirmOptions } from "zaytra/admin";
-import { EmptyState } from "zaytra/admin";
+import { useConfirm, type ConfirmOptions, Button, Text, EmptyState } from "zaytra/admin";
 
-const useStyles = createStyles(({ token }) => ({
-  rows: {
-    display: "flex",
-    flexDirection: "column",
-    gap: token.marginSM,
-  },
-  row: {
-    display: "flex",
-    alignItems: "flex-start",
-    gap: token.marginXS,
-  },
-  rowBody: {
-    flex: 1,
-    minWidth: 0,
-    "& > .ant-form-item:last-child": { marginBottom: 0 },
-  },
-  add: {
-    alignSelf: "flex-start",
-  },
-  rowActions: {
-    display: "flex",
-    alignItems: "center",
-    flex: "0 0 auto",
-    gap: 2,
-  },
-}));
+const styles = {
+  rows: "flex flex-col gap-3",
+  row: "flex items-start gap-2",
+  rowBody: "flex-1 min-w-0",
+  add: "self-start",
+  rowActions: "flex items-center flex-none gap-0.5",
+};
 
 export interface ListEditorRowContext<
   TFieldValues extends FieldValues,
@@ -73,7 +51,7 @@ export interface ListEditorProps<
   createItem: () => FieldArray<TFieldValues, TName>;
   addLabel?: ReactNode;
   /** Add button size; defaults to `small` */
-  addSize?: ButtonProps["size"];
+  addSize?: "sm" | "default";
   /** `header` puts the add button above the rows (for long lists), `footer` below them */
   addPlacement?: "header" | "footer";
   /** Shows up and down arrows */
@@ -106,7 +84,7 @@ export function ListEditor<
   renderRow,
   createItem,
   addLabel,
-  addSize = "small",
+  addSize = "sm",
   addPlacement = "footer",
   reorder = false,
   minItems = 0,
@@ -118,7 +96,6 @@ export function ListEditor<
   testId,
 }: ListEditorProps<TFieldValues, TName>) {
   const intl = useIntl();
-  const { styles } = useStyles();
   const confirm = useConfirm();
   const { fields, append, remove, move } = useFieldArray({ control, name, rules });
   const { errors } = useFormState({ control, name: name as Path<TFieldValues> });
@@ -183,19 +160,21 @@ export function ListEditor<
 
   const addButton = disabled ? null : (
     <Button
-      className={styles.add}
+      variant="outline"
       size={addSize}
-      icon={<LuPlus />}
+      type="button"
+      className={styles.add}
       disabled={limitReached}
       onClick={handleAdd}
       data-testid={testId ? `${testId}-add` : undefined}
     >
+      <LuPlus />
       {addLabel ?? intl.formatMessage({ id: "admin.core.listEditor.add" })}
     </Button>
   );
 
   return (
-    <Flex vertical gap={12} data-testid={testId}>
+    <div className="flex flex-col gap-3" data-testid={testId}>
       {addPlacement === "header" ? addButton : null}
       {fields.length === 0 && emptyTitle ? (
         <EmptyState
@@ -218,9 +197,9 @@ export function ListEditor<
               {reorder ? (
                 <>
                   <Button
-                    type="text"
-                    size="small"
-                    icon={<LuArrowUp />}
+                    variant="ghost"
+                    size="icon-sm"
+                    type="button"
                     disabled={disabled || index === 0}
                     data-action="up"
                     aria-label={intl.formatMessage(
@@ -228,11 +207,13 @@ export function ListEditor<
                       { index: index + 1 },
                     )}
                     onClick={() => moveRow(index, index - 1)}
-                  />
+                  >
+                    <LuArrowUp />
+                  </Button>
                   <Button
-                    type="text"
-                    size="small"
-                    icon={<LuArrowDown />}
+                    variant="ghost"
+                    size="icon-sm"
+                    type="button"
                     disabled={disabled || index === fields.length - 1}
                     data-action="down"
                     aria-label={intl.formatMessage(
@@ -240,14 +221,15 @@ export function ListEditor<
                       { index: index + 1 },
                     )}
                     onClick={() => moveRow(index, index + 1)}
-                  />
+                  >
+                    <LuArrowDown />
+                  </Button>
                 </>
               ) : null}
               <Button
-                type="text"
-                danger
-                size="small"
-                icon={<LuTrash2 />}
+                variant="ghost-destructive"
+                size="icon-sm"
+                type="button"
                 disabled={!canRemove}
                 aria-label={intl.formatMessage(
                   { id: "admin.core.listEditor.remove" },
@@ -255,22 +237,24 @@ export function ListEditor<
                 )}
                 data-testid={testId ? `${testId}-remove-${index}` : undefined}
                 onClick={() => void handleRemove(field.id)}
-              />
+              >
+                <LuTrash2 />
+              </Button>
             </div>
           </div>
         ))}
       </div>
       {limitReached && showLimitHint && !disabled ? (
-        <Typography.Text type="secondary">
+        <Text tone="secondary">
           {intl.formatMessage({ id: "admin.core.listEditor.maxReached" }, { count: maxItems })}
-        </Typography.Text>
+        </Text>
       ) : null}
       {arrayErrorMessage ? (
-        <Typography.Text type="danger" role="alert">
+        <Text tone="danger" role="alert">
           {arrayErrorMessage}
-        </Typography.Text>
+        </Text>
       ) : null}
       {addPlacement === "footer" ? addButton : null}
-    </Flex>
+    </div>
   );
 }

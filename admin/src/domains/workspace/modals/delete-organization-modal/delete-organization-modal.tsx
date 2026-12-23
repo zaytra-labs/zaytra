@@ -1,47 +1,34 @@
+/**
+ * @e2eScope Organizations
+ * @e2e SC-od11
+ * @e2e UI-orgd — Delete an organization only after its handle is typed
+ * @e2e UI-orgx — Name the consequences of the deletion and accept only the exact handle
+ */
 "use client";
 
-import { FormStack } from "@/ui-kit/form-stack";
 import { useMemo } from "react";
-import { Input, Typography, List } from "antd";
-import { createStyles } from "antd-style";
 import { FormattedMessage, useIntl } from "react-intl";
 import { ModalFrame, useModalForm, useModalStackContext } from "@/layouts/modals";
 import { FormErrorBanner } from "@/ui-kit/form-error-banner";
-import { InfoNote } from "zaytra/admin";
+import { LuCircleMinus } from "react-icons/lu";
+import { InfoNote, Input, Text } from "zaytra/admin";
 import { RhfField } from "@/ui-kit/rhf-field";
-import { Section } from "zaytra/admin";
 import type { IDeleteOrganizationModalPayload } from "../../modals";
 import { createDeleteOrganizationSchema, type DeleteOrganizationFormValues } from "./schema";
 
-const useStyles = createStyles(({ token }) => ({
-  warning: {
-    marginBottom: token.marginMD,
-  },
-  warningList: {
-    marginBottom: token.marginMD,
-  },
-  confirmText: {
-    fontFamily: "monospace",
-    backgroundColor: token.colorBgLayout,
-    padding: "2px 6px",
-    borderRadius: token.borderRadiusSM,
-  },
-}));
-
 const CONSEQUENCE_IDS = [
-  "admin.workspace.deleteOrganizationModal.consequences.removeMembers",
-  "admin.workspace.deleteOrganizationModal.consequences.deleteProjects",
-  "admin.workspace.deleteOrganizationModal.consequences.cancelSubscriptions",
+  "admin.workspace.deleteOrganizationModal.consequences.cutoff",
+  "admin.workspace.deleteOrganizationModal.consequences.recovery",
+  "admin.workspace.deleteOrganizationModal.consequences.handle",
 ] as const;
 
 export const DeleteOrganizationModal = () => {
   const intl = useIntl();
-  const { styles } = useStyles();
   const { payload } = useModalStackContext();
   const typedPayload = payload as IDeleteOrganizationModalPayload;
   const { organizationName, organizationSlug } = typedPayload;
 
-  const confirmationText = `delete ${organizationSlug}`;
+  const confirmationText = organizationSlug;
   const schema = useMemo(
     () => createDeleteOrganizationSchema(confirmationText),
     [confirmationText],
@@ -52,7 +39,7 @@ export const DeleteOrganizationModal = () => {
     defaultValues: { confirmation: "" },
     submitKind: "delete",
     trackDirty: false,
-    successMessage: "admin.workspace.deleteOrganizationModal.organizationDeleted",
+    successMessage: "admin.workspace.deleteOrganizationModal.deletionRequested",
     onSubmit: () => typedPayload.onDelete?.(),
   });
 
@@ -68,51 +55,46 @@ export const DeleteOrganizationModal = () => {
       submit={{ ...frameProps.submit, disabled: !isConfirmed }}
     >
       <FormErrorBanner transport={errors.transport} global={errors.global} />
-      <Section tone="danger">
-        <FormStack>
-          <InfoNote className={styles.warning}>
-            <FormattedMessage id="admin.workspace.deleteOrganizationModal.dangerThisActionIsPermanentAndIrreversible" />
-          </InfoNote>
-
-          <Typography.Paragraph>
-            <FormattedMessage
-              id="admin.workspace.deleteOrganizationModal.intro"
-              values={{ name: organizationName, strong: (chunks) => <strong>{chunks}</strong> }}
-            />
-          </Typography.Paragraph>
-
-          <List
-            className={styles.warningList}
-            size="small"
-            dataSource={[...CONSEQUENCE_IDS]}
-            renderItem={(id) => (
-              <List.Item>
-                <Typography.Text type="danger">• {intl.formatMessage({ id })}</Typography.Text>
-              </List.Item>
-            )}
-          />
-
-          <RhfField
-            control={form.control}
-            name="confirmation"
-            label={
-              <>
-                <FormattedMessage id="admin.workspace.deleteOrganizationModal.type" />{" "}
-                <span className={styles.confirmText}>{confirmationText}</span>{" "}
-                <FormattedMessage id="admin.workspace.deleteOrganizationModal.toConfirm" />
-              </>
+      <Text>
+        <FormattedMessage
+          id="admin.workspace.deleteOrganizationModal.intro"
+          values={{ name: organizationName, strong: (chunks) => <strong>{chunks}</strong> }}
+        />
+      </Text>
+      <ul className="m-0 flex list-none flex-col gap-1.5 p-0 text-sm text-destructive-emphasis">
+        {CONSEQUENCE_IDS.map((id) => (
+          <li key={id} className="flex items-center gap-2">
+            <LuCircleMinus aria-hidden className="size-4 flex-none" />
+            {intl.formatMessage({ id })}
+          </li>
+        ))}
+      </ul>
+      <InfoNote>
+        <FormattedMessage id="admin.workspace.deleteOrganizationModal.recoveryWindow" />
+      </InfoNote>
+      <RhfField
+        control={form.control}
+        name="confirmation"
+        label={
+          <>
+            <FormattedMessage id="admin.workspace.deleteOrganizationModal.type" />{" "}
+            <code className="rounded-sm bg-muted px-1.5 py-0.5 font-mono text-xs">
+              {confirmationText}
+            </code>{" "}
+            <FormattedMessage id="admin.workspace.deleteOrganizationModal.toConfirm" />
+          </>
+        }
+      >
+        {({ field, status }) => (
+          <Input
+            aria-invalid={
+              status === "error" || Boolean(confirmationValue && !isConfirmed) || undefined
             }
-          >
-            {({ field, status }) => (
-              <Input
-                {...field}
-                placeholder={confirmationText}
-                status={status ?? (confirmationValue && !isConfirmed ? "error" : undefined)}
-              />
-            )}
-          </RhfField>
-        </FormStack>
-      </Section>
+            {...field}
+            placeholder={confirmationText}
+          />
+        )}
+      </RhfField>
     </ModalFrame>
   );
 };

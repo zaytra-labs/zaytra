@@ -67,6 +67,7 @@ export const NODE_SUBPATHS = [
   "config",
   "context",
   "rbac",
+  "limits",
   "events",
   "broker",
   "graphql",
@@ -89,7 +90,7 @@ export const NODE_SUBPATHS = [
 const RUNTIME_LOADED_PACKAGES: ExternalImport[] = [
   {
     specifier: "pino-pretty",
-    importer: join(rootDir, "services/project/src/api/graphql-admin/server.ts"),
+    importer: join(rootDir, "services/iam/src/api/graphql-admin/server.ts"),
   },
 ];
 
@@ -278,7 +279,7 @@ async function copyAssets(units: readonly ProjectUnit[]): Promise<string> {
   const built: BuiltUnit[] = [];
   for (const unit of units) {
     const assets = join(distDir, unitOutputDir(unit));
-    await copyUnitAssets(unit.path, assets, true);
+    await copyUnitAssets(unit, assets, true);
     copyServiceDeclaration(unit, assets, getProject());
     built.push({ unit, entry: join(distDir, `${unitEntryName(unit)}.js`), assets });
   }
@@ -310,7 +311,21 @@ function syncDependencies(
     mergeShellDependencies(
       join(rootDir, "admin"),
       collectDependencies(rootDir, externalImports),
-      shellPackages,
+      // Next traces server imports only. Keep the public Admin SDK dependencies
+      // available to TypeScript consumers of the published declarations.
+      [
+        ...new Set([
+          ...shellPackages,
+          "class-variance-authority",
+          "clsx",
+          "cmdk",
+          "radix-ui",
+          "react-day-picker",
+          "react-icons",
+          "sonner",
+          "tailwind-merge",
+        ]),
+      ],
     ),
     manifest.version as string,
   );

@@ -152,6 +152,13 @@ describe('test-app-version', () => {
       expect(DBOS.executorID).not.toBe('cloud-vm');
       await DBOS.shutdown();
 
+      // A configured ID stays as the prefix of the generated one
+      DBOS.setConfig({ ...config, executorID: 'worker:one' });
+      await DBOS.launch({ conductorKey: 'test-key', conductorURL: 'ws://127.0.0.1:1' });
+      expect(DBOS.executorID).toMatch(/^worker:one:[0-9a-f-]{36}$/);
+      await DBOS.shutdown();
+      DBOS.setConfig(config);
+
       // On DBOS Cloud the platform names the process, and a key passed in code is not used
       // DBOS Cloud supplies the system database through the environment
       process.env.DBOS_SYSTEM_DATABASE_URL = config.systemDatabaseUrl;

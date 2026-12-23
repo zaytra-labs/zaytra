@@ -12,6 +12,8 @@ type ActionDecoratorMetadata
 type ActionHandler
 type ActionMetadata
 ActionRegistry
+AdminContextAuthProvider
+type AdminProviderContext
 type AggregatedResources
 type AggregateOperationPlanItem
 type AggregateOperationRef
@@ -79,6 +81,8 @@ CHILD_WORKFLOW_STEP_METADATA_KEY
 ChildWorkflowStep
 type ChildWorkflowStepMetadata
 type ClientIdempotencyContext
+type CommandEffects
+CommandResults
 commitWorkflowCompensations
 type CompensationFailure
 configureBrokerCorrelationSource
@@ -87,12 +91,14 @@ configureProviderObservers
 configureRuntimeExecutionExtensions
 configureRuntimeLogger
 configureRuntimeServerExtensions
+configureSecuritySignals
 consoleLogger
 constructWithBinding
 type ContentIdempotencyContext
 type ContextualWorkflowInput
 type ContributedEventTypes
 contributions
+createCommandEffects
 createExtendedProvider
 createInfrastructureReader
 createObservedHttpTransport
@@ -122,6 +128,7 @@ type DurableStepResult
 type DurableWorkflowContext
 emitEvent
 EVENT_HANDLER_METADATA_KEY
+type EventDeliveryHealth
 EventHandler
 type EventHandlerMetadata
 type EventHandlerOptions
@@ -175,6 +182,7 @@ OperationException
 type OperationResult
 operationService
 Policy
+PolicyStore
 ProtectedResource
 type ProtectedResourceAuthorizeParams
 type ProtectedResourceResolver
@@ -184,6 +192,7 @@ type ProviderFactoryExtension
 ReadOnly
 registerActionMethods
 registerEventHandlerMethods
+reportSecuritySignal
 resolveEventHandlerTypes
 type ResourceAction
 type ResourceActionDefinition
@@ -213,6 +222,7 @@ type ScheduledTaskRun
 type ScheduledTaskSlot
 type ScriptContext
 type ScriptResult
+type SecuritySignal
 type ServerExtensions
 SERVICE_BROKER
 SERVICE_DESCRIPTOR
@@ -262,7 +272,7 @@ WORKFLOW_EXECUTION_SCOPE
 WORKFLOW_METADATA_KEY
 WORKFLOW_REGISTRY
 WORKFLOW_STEP_METADATA_KEY
-type WorkflowAdminAuthorizationContext
+type WorkflowAuthorizationContext
 WorkflowCompensationError
 type WorkflowDeclarationOptions
 type WorkflowDescriptor
@@ -282,6 +292,7 @@ type WorkflowRegistrar
 WorkflowRegistry
 type WorkflowResult
 WorkflowResultUnavailableError
+type WorkflowServiceScope
 type WorkflowStartOptions
 type WorkflowStatus
 type WorkflowStatusSimple
@@ -350,6 +361,7 @@ type WorkflowLauncher
 
 ```ts
 type ApplicationOrder
+assertWorkflowInputScope
 attachWorkflowObservers
 awaitAcceptedWorkflowResult
 BaseSaga
@@ -362,16 +374,20 @@ type ChildWorkflowStepMetadata
 type ClientIdempotencyContext
 type CommandActor
 type CommandApplication
+type CommandEffects
 type CommandEffectsStatus
 type CommandGroupIdentity
 type CommandIdentity
 type CommandRecoveryContext
 type CommandRecoveryRequest
 type CommandRecoveryResult
+CommandResults
+type CommandTransactions
 commitWorkflowCompensations
 type CompensationFailure
 ConfiguredInstance
 type ContentIdempotencyContext
+createCommandEffects
 createTransactionalStep
 currentExecution
 DBOS
@@ -406,6 +422,7 @@ isolateObserver
 isRetryableError
 isSideEffectNotAppliedError
 isTransientOperationFailure
+normalizeWorkflowExecutionContext
 type OnCompensationExhausted
 type OperationError
 OperationException
@@ -463,7 +480,7 @@ WORKFLOW_EXECUTION_SCOPE
 WORKFLOW_METADATA_KEY
 WORKFLOW_REGISTRY
 WORKFLOW_STEP_METADATA_KEY
-type WorkflowAdminAuthorizationContext
+type WorkflowAuthorizationContext
 WorkflowCompensationError
 type WorkflowDeclarationOptions
 type WorkflowDescriptor
@@ -484,6 +501,7 @@ WorkflowRegistry
 WorkflowRestartBudgetExhaustedError
 type WorkflowResult
 WorkflowResultUnavailableError
+type WorkflowServiceScope
 type WorkflowStartOptions
 type WorkflowStatus
 type WorkflowStatusSimple
@@ -593,9 +611,14 @@ deploymentMode
 type DeploymentMode
 type Environment
 EnvironmentSchema
+type GateDeclaration
+type GateTerm
 type GatewayConfig
 GatewayConfigSchema
 gatewayRuntimeConfig
+type GaugeDeclaration
+gauges
+type GaugeTerm
 type GeneratedServiceMetadata
 getAssignedServiceNames
 getConfig
@@ -612,13 +635,23 @@ isDevelopment
 isLive
 isLocalService
 isSandbox
+limitCatalog
+type LimitDeclaration
+limitSchema
+LimitsService
+type LimitTerm
+type MaxDeclaration
+type MaxTerm
 type NotificationDefinitionDeclaration
 type NotificationTemplateVariableDeclaration
 type ObservabilityConfig
 ObservabilityConfigSchema
 observabilityConfigurationError
+type Observation
 parseConfigYaml
 PLACEHOLDER_PATTERN
+policyAt
+type PolicyValues
 type PortsConfig
 PortsConfigSchema
 PROJECTION_UPDATES_QUEUE
@@ -628,12 +661,15 @@ type QueueDeclaration
 type RbacContribution
 type RbacResourceDeclaration
 readGeneratedServiceDeclaration
+registerLimits
 resolveConfigPath
 type ResolvedServiceRuntime
+resolveIamHttpPort
 resolveProjectRoot
 resolveQueueApplications
 resolveRuntimeQueues
 resolveServiceRuntime
+resolveWorkflowAdmissionSecret
 resolveWorkflowApplications
 resolveWorkflowControlConfig
 resolveWorkflowQueue
@@ -667,10 +703,14 @@ serviceSourceFiles
 serviceSourceHash
 setServiceDeclarations
 sharedWorkflowQueues
+type Snapshot
 stringifyConfigYaml
+type Terms
+termSchema
 validateDeploymentMode
 validateRuntimeTopology
 validateServiceDeclarations
+validateTerm
 workflowApplicationName
 workflowConductorKey
 type WorkflowDeclaration
@@ -686,25 +726,36 @@ WorkflowsConfigSchema
 ADMIN_CONTEXT_AUDIENCE
 ADMIN_CONTEXT_HEADER
 ADMIN_CONTEXT_ISSUER
+ADMIN_CONTEXT_MAX_GRANTS
+ADMIN_CONTEXT_MAX_LENGTH
 ADMIN_CONTEXT_TOKEN_TYPE
+ADMIN_CONTEXT_VERSION
 adminContextAllows
 type AdminContextAuthorizeInput
 type AdminContextCacheArgs
 type AdminContextClaims
 type AdminContextMiddlewareOptions
 adminContextQuery
+adminContextSubject
 AdminContextVerifier
+type AdminGrant
 type AdminPermission
 authorizeAdminContext
 buildAdminContextMiddleware
 type ContextProject
 type ContextUser
-type GetCurrentProjectResult
+encodeAdminContext
 type GetCurrentUserResult
+hasAdminContextDependencies
+matchesContextSelection
+OPERATOR_CONTEXT_HEADER
+type OperatorContext
+opsRequestHash
 parseResolvedAdminAccessContext
 parseResolvedAdminAccessContextEnvelope
 readAdminPublicKeysFromEnvironment
 REQUEST_TIMESTAMP_HEADER
+requireOperatorContext
 type ResolvedAdminAccessContext
 resolveRequestTimestamp
 type UserError
@@ -721,8 +772,11 @@ type AdminAuthorizationPermission
 adminContextAllows
 type AdminContextAuthorizeInput
 AdminContextAuthorizer
+type AdminGrant
 AllResources
 type Authorizable
+type AuthorizationObservation
+type AuthorizationPhase
 authorizeAdminContext
 type AuthorizeInput
 type AuthorizeParams
@@ -730,15 +784,21 @@ type Authorizer
 type AuthProvider
 type BasePolicyOptions
 type BrokerAuthorizeParams
+createRbacCatalog
 type Domain
 type DomainPermissions
 findResource
 getActionsForResource
 type LinkedOwnerRef
 listResources
+measureAuthorization
+normalizeReadDomain
+observeAuthorization
+type OperatorContribution
 type OrgDomain
 OrgResources
 type OrgRoleName
+parseAdminGrant
 type Permission
 type ProjectDomain
 ProjectResources
@@ -746,6 +806,7 @@ type ProjectRoleName
 type ProtectedResourceAuthorizeParams
 type ProtectedResourceRef
 RBAC
+type RbacCatalog
 type RbacContributionInput
 type RbacDomainKind
 type RbacGrant
@@ -762,10 +823,35 @@ RolesMeta
 type RuntimePermission
 type ServiceLinkedAuthorizationDetails
 ServiceLinkedResourceAuthorizationError
+setAuthorizationMetricSink
+snapshotRbacCatalog
 validateAuthorizeInput
 type ValidatedAuthorizeInput
 validateDomainPermissions
 type ValidationResult
+```
+
+## zaytra/limits
+
+```ts
+type GateDeclaration
+type GateTerm
+type GaugeDeclaration
+gauges
+type GaugeTerm
+limitCatalog
+type LimitDeclaration
+LimitsService
+type LimitTerm
+type MaxDeclaration
+type MaxTerm
+type Observation
+policyAt
+PolicyStore
+type PolicyValues
+type Snapshot
+type Terms
+validateTerm
 ```
 
 ## zaytra/events
@@ -785,7 +871,9 @@ type ApplicationUserDeletedEvent
 type ApplicationUserProjectionField
 type ApplicationUserStatusChangedEvent
 type ApplicationUserUpdatedEvent
-type AuditedPayload
+assertAuditContract
+auditContract
+type AuditContract
 type BatchHandlerInvocationResult
 canonicalJson
 type CommandApplicationFact
@@ -801,10 +889,13 @@ type EventDispatchResult
 type EventEmitInput
 type EventEmitParams
 type EventEmitResult
+type EventFailure
 type EventHandlerDelivery
 type EventHandlerResponse
 type EventOf
 type EventPayloadOf
+eventScope
+type EventScope
 type EventType
 type FileCreatedEvent
 type FileDeletedEvent
@@ -820,10 +911,12 @@ makeEventId
 type OrganizationUpdatedEvent
 type ProjectCreatedEvent
 type ProjectDeletedEvent
-type ProjectLocalesUpdatedEvent
 type ProjectUpdatedEvent
+publicationIdentity
 type PublicEventMap
+registerAuditContract
 registerAuditedEventTypes
+scopeContext
 type ZaytraEvent
 ```
 
@@ -838,8 +931,6 @@ AppsCapabilityErrorCodes
 type AssetOwnerType
 type AssignCapabilityParams
 type AssignCapabilityResult
-type AssignRoleParams
-type AssignRoleResult
 type AuthorizeParams
 type AuthorizeResult
 type BatchAuthorizeParams
@@ -851,8 +942,6 @@ type CapabilityRoute
 type CapabilityTarget
 type CreateAssetGroupParams
 type CreateAssetGroupResult
-type CreateRolesParams
-type CreateRolesResult
 type DeleteAssetGroupParams
 type DeleteAssetGroupResult
 type EmailDeliveryInput
@@ -880,8 +969,6 @@ type GetCurrentUserResult
 type GetNotificationDefinitionParams
 type GetNotificationDeliveryParams
 type GetNotificationTemplateParams
-type GetProjectProfileParams
-type GetProjectProfileResult
 IAM
 type IAMEvents
 type InstallAppParams
@@ -892,6 +979,7 @@ Media
 type MediaEvents
 type NotificationAudience
 type NotificationChannel
+type NotificationContentBinding
 type NotificationDefinitionKey
 type NotificationDefinitionMetadata
 type NotificationDeliveryInput
@@ -903,21 +991,18 @@ Notifications
 type NotificationSnapshot
 type NotificationTemplateVariable
 type NotificationTemplateVariableType
+type Operations
 type Permission
 type PreviewNotificationParams
 type PreviewNotificationResult
-Project
 type ProjectEvents
-type ProjectProfile
-ProjectProfileActions
-type ProjectProfileAddress
-type ProjectProfileBrand
+type ProtectedNotificationContent
 type ProvisionProjectAssetGroupParams
 type ProvisionProjectAssetGroupResult
 type RemoveProjectAssetGroupParams
 type RemoveProjectAssetGroupResult
 type ResumeAppParams
-type RoleConfig
+type SealNotificationContent
 type SendTestNotificationParams
 type SmsDeliveryInput
 type SuspendAppParams
@@ -955,7 +1040,6 @@ createCachedLoader
 createConnectionLoader
 createDynamicResolverLoader
 createExecutor
-createHttpCallbackSubscriptionPlugin
 createResolverRegistry
 decodeGlobalId
 decodeGlobalIdByType
@@ -970,7 +1054,6 @@ type GlobalId
 GlobalIdEntity
 type GlobalIdType
 type GlobalIdTypeRegistry
-type HttpCallbackSubscriptionPluginOptions
 IsGlobalId
 IsGlobalIdArray
 isGlobalIdType
@@ -1187,7 +1270,6 @@ type PostgresChannelOptions
 type PostgresListenerSession
 PostgresVersionChannel
 PostgresVersionStore
-projectTags
 ReadWave
 resolveCacheOptions
 type RunFor

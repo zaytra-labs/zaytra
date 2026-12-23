@@ -9,7 +9,6 @@ type ServerPluginOptions = ServerExtensions<
 >;
 import { ApolloServer } from "@apollo/server";
 import { ApolloServerPluginInlineTraceDisabled } from "@apollo/server/plugin/disabled";
-import { createHttpCallbackSubscriptionPlugin } from "@zaytra/graphql-subscription-transport";
 import { buildSubgraphSchema } from "@apollo/subgraph";
 import fastifyApollo, { fastifyApolloDrainPlugin } from "@as-integrations/fastify";
 import fastify from "fastify";
@@ -18,7 +17,7 @@ import type { ServiceBroker } from "@zaytra/service-runtime";
 import { REQUEST_TIMESTAMP_HEADER, resolveRequestTimestamp } from "@zaytra/request-context";
 import { getServiceConfig, isDevelopment } from "@zaytra/service-config";
 import { getServiceAssetsDir } from "@zaytra/service-config/platform";
-import { ServiceContext, setContext } from "../../context/index.js";
+import { ServiceContext, setContext, type ServiceContextOptions } from "../../context/index.js";
 import type { AppInstallationStore } from "../../control-plane/AppInstallationStore.js";
 import type { AppInstallationSecretStore } from "../../control-plane/AppInstallationSecretStore.js";
 import type { Repository } from "../../repositories/Repository.js";
@@ -27,7 +26,7 @@ import type { AdminExtensionCatalogEntry } from "../../admin-extensions/AdminExt
 import { Loader } from "../../loaders/Loader.js";
 import { buildAdminContextMiddleware } from "./contextMiddleware.js";
 import { resolvers } from "./resolvers/index.js";
-import { loadSubgraphTypeDefs } from "@zaytra/graphql-admin-foundation";
+import { assertRootResolvers, loadSubgraphTypeDefs } from "@zaytra/graphql-admin-foundation";
 
 const { global } = getServiceConfig("apps");
 
@@ -77,19 +76,19 @@ export async function startServer(
   await installServerExtensions(app, extensions.fastify);
 
   const schemaDirectory = join(getServiceAssetsDir("apps"), "schema");
-  const modules = loadSubgraphTypeDefs(schemaDirectory).map((typeDefs) => ({
+  const documents = loadSubgraphTypeDefs(schemaDirectory);
+  assertRootResolvers(documents, resolvers);
+  const modules = documents.map((typeDefs) => ({
     typeDefs,
     resolvers,
   }));
 
   const apollo = new ApolloServer<ServiceContext>({
     introspection: true,
-    // @ts-expect-error Class-based graphql-resolver roots are Apollo-compatible at runtime.
-    schema: buildSubgraphSchema(modules),
+    schema: buildSubgraphSchema(modules as Parameters<typeof buildSubgraphSchema>[0]),
     plugins: [
       ...(extensions.graphql ?? []),
       fastifyApolloDrainPlugin(app),
-      createHttpCallbackSubscriptionPlugin(),
       ApolloServerPluginInlineTraceDisabled(),
     ],
   });
@@ -104,6 +103,9 @@ export async function startServer(
       context: async (request): Promise<ServiceContext> => {
         const requestId =
           getHeaderValue(request.headers["x-idempotency-key"]) ?? (request.id as string);
+        // The preHandler supplies these optional fields before Apollo builds the context.
+        const claims = request as typeof request &
+          Pick<ServiceContextOptions, "project" | "user" | "adminContext">;
         const context = new ServiceContext({
           requestId,
           requestTimestamp: resolveRequestTimestamp(request.headers[REQUEST_TIMESTAMP_HEADER]),
@@ -114,9 +116,9 @@ export async function startServer(
           runtimes: serverConfig.runtimes,
           loaders: new Loader(serverConfig.repository),
           adminExtensions: serverConfig.adminExtensions,
-          project: request.project,
-          user: request.user,
-          adminContext: request.adminContext,
+          project: claims.project,
+          user: claims.user,
+          adminContext: claims.adminContext,
         });
 
         setContext(context);

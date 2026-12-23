@@ -1,14 +1,19 @@
+import { createHash } from "node:crypto";
+import { sql } from "drizzle-orm";
+import { z } from "zod";
+import { opsPlugin } from "../graphql-ops/server.js";
+import { platformEmailPlugin } from "./platformEmail.js";
 import {
   runtimeServerExtensions,
   installServerExtensions,
   type ServerExtensions,
 } from "@zaytra/service-runtime";
 import fastify, { type FastifyInstance } from "fastify";
-import { isDevelopment } from "@zaytra/service-config";
-import type { GlobalConfig } from "@zaytra/service-config";
+import { isDevelopment, type GlobalConfig } from "@zaytra/service-config";
 import { adminGraphqlPlugin } from "../graphql-admin/server.js";
 import type { Kernel } from "../../kernel/Kernel.js";
 import { adminContextHttpPlugin } from "./admin-context/index.js";
+import { installAuditHealth, platformSecurityAudit } from "./application-auth/securityAudit.js";
 import { applicationAuthHttpPlugin } from "./application-auth/applicationAuthHttpPlugin.js";
 import type { IamHttpRuntimeConfiguration } from "./iamHttpConfiguration.js";
 
@@ -56,20 +61,45 @@ export async function startIamHttpServer(options: IamHttpServerOptions): Promise
     kernel: options.kernel,
     publicBaseUrl: options.http.publicBaseUrl,
   });
-  if (options.kernel.e2eApplicationAuthEmailDelivery) {
-    app.get<{ Querystring: { applicationId?: string } }>(
-      "/e2e/application-auth/email-deliveries",
-      async (request, reply) => {
-        const applicationId = request.query.applicationId;
-        if (!applicationId) {
-          return reply.code(400).send({ error: "applicationId is required" });
-        }
-        return reply.send({
-          deliveries: options.kernel.e2eApplicationAuthEmailDelivery!.list(applicationId),
-        });
-      },
-    );
+  if (process.env.OPS_AUTH_CLIENT_SECRET) {
+    await app.register(opsPlugin, {
+      kernel: options.kernel,
+      gatewayKey: requiredEnvironment("OPS_GATEWAY_TOKEN"),
+    });
   }
+  await app.register(async (setup) => {
+    const audited = platformSecurityAudit(setup, options.kernel);
+    setup.post(
+      "/internal/operator-bootstrap",
+      { bodyLimit: 2048 },
+      audited("operator_bootstrap", async (req, reply) => {
+        reply.header("cache-control", "no-store");
+        const parsed = z
+          .strictObject({
+            userId: z.string().min(1).max(512),
+            operatorId: z.string().trim().min(1).max(512),
+            nonce: z.string().regex(/^[A-Za-z0-9_-]{43}$/),
+          })
+          .safeParse(req.body);
+        if (!parsed.success) {
+          return reply.code(403).send();
+        }
+        const { userId, operatorId, nonce } = parsed.data;
+        const digest = createHash("sha256")
+          .update(JSON.stringify([userId, operatorId, nonce]))
+          .digest("hex");
+        const proof = await options.kernel.repository.txManager.getConnection().execute(sql`
+          SELECT 1 FROM iam.operator_state WHERE singleton AND bootstrapped_at IS NULL
+          AND bootstrap_digest=${digest} AND bootstrap_expires>clock_timestamp()`);
+        if (!proof.rows.length) {
+          return reply.code(403).send();
+        }
+        const assigned = await options.kernel.runOperatorSetup({ userId, operatorId, digest });
+        return reply.code(assigned ? 204 : 403).send();
+      }),
+    );
+  });
+  await app.register(platformEmailPlugin, { kernel: options.kernel });
   await app.register(adminContextHttpPlugin, {
     kernel: options.kernel,
     serviceToken: requiredEnvironment("ADMIN_CONTEXT_RESOLVER_INTERNAL_TOKEN"),
@@ -87,7 +117,7 @@ export async function startIamHttpServer(options: IamHttpServerOptions): Promise
       environment: options.global.environment,
     }),
   );
-  app.get("/healthz", async (_request, reply) => reply.send({ status: "ok", service: "iam" }));
+  installAuditHealth(app, options.kernel.applicationAuthAudit);
   await app.listen({ port: options.http.port, host: "0.0.0.0" });
   return app;
 }

@@ -68,7 +68,9 @@ export function registerActionMethods(
   for (const methodName of getMethodNames(prototype)) {
     const metadata = Reflect.getMetadata(ACTION_METADATA_KEY, prototype, methodName) as
       ActionDecoratorMetadata | undefined;
-    if (!metadata) continue;
+    if (!metadata) {
+      continue;
+    }
     const method = (instance as Record<string, unknown>)[methodName] as (
       params: unknown,
       context: BrokerCallContext,

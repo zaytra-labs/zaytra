@@ -71,7 +71,7 @@ function projectPackageJson(name: string, options: CreateProjectOptions): Packag
       codegen: "zaytra codegen",
       migrate: "zaytra db migrate",
       start: "zaytra-runtime",
-      // Activates `.githooks/pre-commit` and syncs the platform specs; never fails the install.
+      // Activates `.githooks` and syncs the platform specs; never fails the install.
       postinstall: "zaytra setup",
     },
     engines: { node: ">=22.18" },
@@ -122,7 +122,7 @@ async function isInsideGitWorkTree(root: string): Promise<boolean> {
 }
 
 /**
- * A new git repository with the spec hook active (`.githooks/pre-commit`). A project created inside
+ * A new git repository with the spec hooks active (`.githooks`). A project created inside
  * an existing repository is left to it: neither a nested repository nor a change to its hooks.
  */
 async function initGit(root: string): Promise<"created" | "inside-repository" | "no-git"> {
@@ -144,7 +144,7 @@ async function runProjectCli(root: string, args: readonly string[]): Promise<voi
 /**
  * New client project: fixed structure, `zaytra.yml`, `.env` with local keys,
  * docker compose infrastructure, the image Dockerfile, the deployment profile, `specs/`, `AGENTS.md`
- * and `CLAUDE.md` for coding agents, the spec pre-commit hook and the CI workflow running
+ * and `CLAUDE.md` for coding agents, the spec git hooks and the CI workflow running
  * `zaytra validate`. After installing
  * dependencies types are generated, so the project immediately passes `zaytra db migrate` and
  * `zaytra dev`.
@@ -163,11 +163,26 @@ export async function createProject(
     name,
     installCommand: CI_INSTALL[packageManager],
   });
-  chmodSync(join(root, ".githooks", "pre-commit"), 0o755);
+  for (const hook of ["pre-commit", "commit-msg"]) {
+    chmodSync(join(root, ".githooks", hook), 0o755);
+  }
   writePackageJson(root, projectPackageJson(name, options));
+  const { ADMIN_AUTH_ACTIVE_COOKIE_KID, ADMIN_AUTH_COOKIE_KEYS, ...runtime } = developmentSecrets();
+  const privateFile = { mode: 0o600, flag: "wx" };
   writeFileSync(
     join(root, ".env"),
-    renderDotenv(readFileSync(join(root, ".env.example"), "utf8"), developmentSecrets()),
+    renderDotenv(readFileSync(join(root, ".env.example"), "utf8"), runtime),
+    privateFile,
+  );
+  // Only the Admin server loads this file. IAM shares the client secret, never the cookie key.
+  writeFileSync(
+    join(root, ".env.admin"),
+    renderDotenv("", {
+      ADMIN_AUTH_CLIENT_SECRET: runtime.ADMIN_AUTH_CLIENT_SECRET!,
+      ADMIN_AUTH_ACTIVE_COOKIE_KID: ADMIN_AUTH_ACTIVE_COOKIE_KID!,
+      ADMIN_AUTH_COOKIE_KEYS: ADMIN_AUTH_COOKIE_KEYS!,
+    }),
+    privateFile,
   );
   writePackageManagerConfig(root, packageManager);
   log(`Created ${options.template} project in ${root}`);
@@ -176,7 +191,7 @@ export async function createProject(
     log("Git repository with hooks from .githooks (spec checks before a commit)");
   } else if (git === "inside-repository") {
     log(
-      "The directory is inside another git repository: its hooks are not changed; run the spec checks of .githooks/pre-commit from that repository's hooks",
+      "The directory is inside another git repository: its hooks are not changed; run the spec checks of .githooks from that repository's hooks",
     );
   }
 

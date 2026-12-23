@@ -1,0 +1,14 @@
+query OrganizationVisibility($id: ID!) {
+  organization(by: { id: $id }) {
+    id
+    name
+  }
+  organizations(first: 10) {
+    edges {
+      node {
+        id
+      }
+    }
+    totalCount
+  }
+}

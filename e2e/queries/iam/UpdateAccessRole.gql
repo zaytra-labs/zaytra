@@ -1,0 +1,30 @@
+mutation UpdateAccessRole($id: ID!, $roleId: ID!, $operations: RoleUpdateInput!) {
+  organizationUpdate(
+    organizationId: $id
+    operations: {
+      roles: [{ action: UPDATE, update: { roleId: $roleId, operations: $operations } }]
+    }
+  ) {
+    operationResults {
+      position
+      type
+      applied
+      entityId
+      role {
+        id
+        name
+        displayName
+      }
+      errors {
+        code
+        field
+        message
+      }
+    }
+    userErrors {
+      code
+      field
+      message
+    }
+  }
+}

@@ -1,3 +1,7 @@
+export {
+  AdminContextAuthProvider,
+  type AdminProviderContext,
+} from "./broker/AdminContextAuthProvider.js";
 export { Kernel } from "./Kernel";
 export {
   attachServiceBinding,
@@ -13,6 +17,9 @@ export { BootstrapLogger } from "./BootstrapLogger";
 export {
   DBOS,
   ConfiguredInstance,
+  CommandResults,
+  createCommandEffects,
+  type CommandEffects,
   DBOSNonExistentWorkflowError,
   WorkflowResultUnavailableError,
 } from "@zaytra/workflow-runtime";
@@ -109,7 +116,8 @@ export {
 // Workflow types from @zaytra/workflow-runtime
 export type {
   WorkflowHandle,
-  WorkflowAdminAuthorizationContext,
+  WorkflowAuthorizationContext,
+  WorkflowServiceScope,
   WorkflowExecutionContext,
   WorkflowTenantContext,
   WorkflowTenantInput,
@@ -336,3 +344,4 @@ export {
   retryCheckpointedOperation,
   isTransientOperationFailure,
 } from "@zaytra/workflow-runtime";
+export { PolicyStore } from "./PolicyStore.js";

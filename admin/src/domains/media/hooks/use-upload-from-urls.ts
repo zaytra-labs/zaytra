@@ -9,11 +9,10 @@ import type {
 } from "@/graphql/types";
 import { FileUploadFromUrlItemStatus, FileUploadFromUrlJobStatus } from "@/graphql/types";
 import { FILE_UPLOAD_FROM_URL_MUTATION } from "../graphql/mutations";
-import { FILE_UPLOAD_FROM_URL_JOB_ACTIVITY_SUBSCRIPTION } from "../graphql/subscriptions";
+import { pollUploadJob } from "./poll-upload-job";
 import type {
   UploadFromUrlData,
   UploadFromUrlVariables,
-  UploadFromUrlActivityData,
 } from "../graphql/url-upload-operation-types";
 
 export function useUploadFromUrls() {
@@ -29,13 +28,13 @@ export function useUploadFromUrls() {
   const [uncertain, setUncertain] = useState(false);
   const pendingRequest = useRef<ApiFileUploadFromUrlInput | null>(null);
   const currentJob = useRef<ApiFileUploadFromUrlJob | null>(null);
-  const subscription = useRef<{ unsubscribe(): void } | null>(null);
+  const stopPolling = useRef<(() => void) | null>(null);
   const mounted = useRef(true);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
-      subscription.current?.unsubscribe();
+      stopPolling.current?.();
     };
   }, []);
   const apply = useCallback((next: ApiFileUploadFromUrlJob) => {
@@ -52,43 +51,11 @@ export function useUploadFromUrls() {
   }, []);
   const observe = useCallback(
     (id: string) => {
-      subscription.current?.unsubscribe();
+      stopPolling.current?.();
       setError(null);
-      let completed = false;
-      const failure = () => {
-        if (mounted.current) {
-          setError(intl.formatMessage({ id: "admin.media.urlUpload.connectionError" }));
-        }
-      };
-      subscription.current = client
-        .subscribe<UploadFromUrlActivityData>({
-          query: FILE_UPLOAD_FROM_URL_JOB_ACTIVITY_SUBSCRIPTION,
-          variables: { id },
-          fetchPolicy: "no-cache",
-        })
-        .subscribe({
-          next: (result) => {
-            const next = result.data?.fileUploadFromUrlJobActivity;
-            if (result.error || !next) {
-              failure();
-              return;
-            }
-            completed = next.status === FileUploadFromUrlJobStatus.Completed;
-            apply(next);
-            if (completed) {
-              subscription.current?.unsubscribe();
-            }
-          },
-          error: failure,
-          complete: () => {
-            if (!completed) {
-              failure();
-            }
-          },
-        });
-      if (completed) {
-        subscription.current.unsubscribe();
-      }
+      stopPolling.current = pollUploadJob(client, id, apply, () => {
+        setError(intl.formatMessage({ id: "admin.media.urlUpload.connectionError" }));
+      });
     },
     [apply, client, intl],
   );
@@ -103,7 +70,7 @@ export function useUploadFromUrls() {
         if (!mounted.current) {
           return;
         }
-        const payload = result.data?.mediaMutation.fileUploadFromUrl;
+        const payload = result.data?.fileUploadFromUrl;
         if (payload?.userErrors.length) {
           pendingRequest.current = null;
           setUncertain(false);
@@ -139,7 +106,7 @@ export function useUploadFromUrls() {
       ) {
         return;
       }
-      subscription.current?.unsubscribe();
+      stopPolling.current?.();
       currentJob.current = null;
       setJob(null);
       setItems((previous) => ({

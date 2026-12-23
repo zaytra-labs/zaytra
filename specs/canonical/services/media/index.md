@@ -2,7 +2,6 @@
 id: "16gk"
 type: service
 title: Media service specification
-status: draft
 service: media
 owners:
   - media
@@ -11,8 +10,6 @@ includes:
     ref: "[[specs/canonical/services/media/file-upload-from-url]]"
   - spec: "63io"
     ref: "[[specs/canonical/services/media/admin-queries]]"
-  - spec: "a6tp"
-    ref: "[[specs/canonical/services/media/mutation-media-mutation-cdn-configuration-test]]"
   - spec: "urzr"
     ref: "[[specs/canonical/services/media/workflow-bucket-create]]"
   - spec: "2ub3"

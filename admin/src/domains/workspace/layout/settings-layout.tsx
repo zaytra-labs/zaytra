@@ -1,23 +1,17 @@
 "use client";
 
 import { ReactNode } from "react";
-import { createStyles } from "antd-style";
+
+import { cn } from "zaytra/admin";
 
 // ============================================================================
 // Styles
 // ============================================================================
 
-const useStyles = createStyles(({ token }) => ({
-  layout: {
-    width: "100%",
-    maxWidth: 800,
-    margin: "0 auto",
-    padding: token.paddingLG,
-    display: "flex",
-    flexDirection: "column",
-    gap: token.marginSM,
-  },
-}));
+const styles = {
+  // The same width and padding as `DataLayout`.
+  layout: "flex w-full max-w-250 flex-col gap-6 px-4 pt-2 pb-6",
+};
 
 // ============================================================================
 // Types
@@ -34,11 +28,9 @@ export interface ISettingsLayoutProps {
 // ============================================================================
 
 export const SettingsLayout = ({ children, className, name }: ISettingsLayoutProps) => {
-  const { styles, cx } = useStyles();
-
   return (
     <div
-      className={cx(styles.layout, className)}
+      className={cn(styles.layout, className)}
       data-testid={name ? `${name}-layout` : "settings-layout"}
     >
       {children}

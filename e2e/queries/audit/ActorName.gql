@@ -1,0 +1,12 @@
+mutation ActorName($profile: UserUpdateProfileInput!) {
+  userUpdate(operations: { profile: $profile }) {
+    user {
+      id
+      firstName
+      lastName
+    }
+    userErrors {
+      code
+    }
+  }
+}

@@ -7,6 +7,7 @@ export enum GlobalIdEntity {
   // IAM
   User = "User",
   Organization = "Organization",
+  Project = "Project",
   Application = "Application",
   ApplicationOAuthClient = "ApplicationOAuthClient",
   ApplicationUser = "ApplicationUser",
@@ -28,18 +29,11 @@ export enum GlobalIdEntity {
   AppLifecycleOperation = "AppLifecycleOperation",
   AppManifestSnapshot = "AppManifestSnapshot",
   AppInstallationIncident = "AppInstallationIncident",
-  // Workflow control
-  DbosApplication = "DbosApplication",
-  DbosWorkflow = "DbosWorkflow",
-  DbosExecutor = "DbosExecutor",
   // Audit
   AuditEntry = "AuditEntry",
   AuditComment = "AuditComment",
   AuditServiceActor = "AuditServiceActor",
   AuditSystemActor = "AuditSystemActor",
-  // Project
-  Project = "Project",
-  ProjectLocale = "ProjectLocale",
   // Built-in Apps
   SmtpConnection = "SmtpConnection",
 }

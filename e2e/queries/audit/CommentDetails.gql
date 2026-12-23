@@ -1,0 +1,24 @@
+mutation CommentDetails($input: AuditCommentCreateInput!) {
+  auditCommentCreate(input: $input) {
+    comment {
+      id
+      message
+      createdAt
+      entity {
+        type
+        id
+      }
+      author {
+        type
+        id
+        user {
+          id
+        }
+      }
+    }
+    userErrors {
+      code
+      field
+    }
+  }
+}

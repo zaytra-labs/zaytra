@@ -12,6 +12,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, jest } from "@je
 import { Pool } from "pg";
 import { sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
+import { AuthorizationError } from "@zaytra/service-runtime";
 import { AppScheduleDispatcher } from "./AppScheduleDispatcher.js";
 import {
   APP_SCHEDULE_WORKFLOW_FAILED,
@@ -27,12 +28,14 @@ const MIGRATIONS = [
   "0100_app_installations/0100_app_installations__installations.sql",
   "0100_app_installations/0104_app_installations__schedules.sql",
   "0100_app_installations/0107_app_installations__schedule_in_flight.sql",
+  "0100_app_installations/0108_app_installations__schedule_skips.sql",
 ];
 
 interface Dispatcher {
   synchronize(): Promise<void>;
   claim(): Promise<{ in_flight_workflow_id: string; scheduled_for: Date | string } | undefined>;
   deliver(row: unknown): Promise<void>;
+  dispatchClaim(row: unknown): Promise<void>;
 }
 
 interface Row extends Record<string, unknown> {
@@ -69,7 +72,10 @@ integration("App schedule outcome in PostgreSQL", () => {
     ) {
       // Applied in order as one script; each file is a plain DDL migration.
       await pool.query(
-        MIGRATIONS.map((file) => readFileSync(`migrations/domains/${file}`, "utf8")).join("\n"),
+        MIGRATIONS.map(
+          (file) =>
+            readFileSync(`migrations/domains/${file}`, "utf8").split(/^-- Down Migration/m)[0],
+        ).join("\n"),
       );
     }
     // claim() reads and leases the row in one transaction, as with the service TransactionManager.
@@ -99,7 +105,10 @@ integration("App schedule outcome in PostgreSQL", () => {
     await pool?.end();
   });
 
-  function dispatcher(onStart: (workflowId: string) => Promise<void> = async () => undefined) {
+  function dispatcher(
+    onStart: (workflowId: string) => Promise<void> = async () => undefined,
+    purged = false,
+  ) {
     const startWorkflow = jest.fn(
       async (_workflow: string, _invocation: unknown, _idempotency: unknown, options: unknown) => {
         const { workflowId } = options as { workflowId: string };
@@ -119,7 +128,7 @@ integration("App schedule outcome in PostgreSQL", () => {
           },
         ],
       } as never,
-      { startWorkflow } as never,
+      { startWorkflow, call: async () => purged } as never,
       {
         resolve: async () => ({
           appCode: "zaytra-smtp",
@@ -136,7 +145,8 @@ integration("App schedule outcome in PostgreSQL", () => {
   async function row(): Promise<Row> {
     const result = await db.execute<Row>(sql`
       SELECT in_flight_workflow_id, accepted_at, lease_until, lease_token, last_success_at,
-        last_error_code, extract(epoch FROM lease_until - accepted_at) * 1000 AS deadline_ms,
+        last_error_code, last_skipped_for, last_skip_reason, skipped_count::int, next_run_at,
+        extract(epoch FROM lease_until - accepted_at) * 1000 AS deadline_ms,
         lease_until <= now() AS lease_due
       FROM apps.app_installation_schedules
     `);
@@ -150,6 +160,56 @@ integration("App schedule outcome in PostgreSQL", () => {
        SET lease_until = now() - interval '1 second', next_run_at = now() - interval '1 second'`,
     );
   }
+
+  it("SC-ts11 never reactivates a terminal project on schedule synchronization", async () => {
+    const { instance } = dispatcher(async () => {
+      throw new AuthorizationError(
+        [{ code: "TENANT_SUSPENDED", field: null, message: "Closed" }],
+        "workflow",
+        "run",
+      );
+    }, true);
+    await instance.synchronize();
+    await instance.dispatchClaim((await instance.claim())!);
+    expect(await row()).toMatchObject({ last_skip_reason: "TENANT_PURGED" });
+    await due();
+    await instance.synchronize();
+    expect(await instance.claim()).toBeUndefined();
+  });
+
+  it("SC-ts11 skips a suspended occurrence exactly once and preserves the last actual outcome", async () => {
+    const { instance, startWorkflow } = dispatcher(async () => {
+      throw new AuthorizationError(
+        [{ code: "TENANT_SUSPENDED", field: null, message: "Suspended" }],
+        "workflow",
+        "run",
+      );
+    });
+    await instance.synchronize();
+    await pool.query("UPDATE apps.app_installation_schedules SET last_error_code='PREVIOUS'");
+    const claim = (await instance.claim())!;
+    await instance.dispatchClaim(claim);
+    const skipped = await row();
+    expect(skipped).toMatchObject({
+      last_skip_reason: "TENANT_SUSPENDED",
+      skipped_count: 1,
+      last_error_code: "PREVIOUS",
+      accepted_at: null,
+      in_flight_workflow_id: null,
+      lease_token: null,
+      lease_until: null,
+    });
+    const instant = new Date(claim.scheduled_for).getTime();
+    expect(new Date(String(skipped.last_skipped_for)).getTime()).toBe(instant);
+    expect(new Date(String(skipped.next_run_at)).getTime()).toBe(instant + 60000);
+    expect(startWorkflow.mock.calls[0]?.[3]).toMatchObject({
+      scheduledFor: new Date(instant).toISOString(),
+    });
+    await instance.dispatchClaim(claim);
+    await outcomes.record(claim.in_flight_workflow_id, null);
+    expect(await row()).toEqual(skipped);
+    expect(await instance.claim()).toBeUndefined();
+  });
 
   it("SC-k7s2: the wrapper outcome releases the row, the next period waits for its due time", async () => {
     const { instance } = dispatcher();

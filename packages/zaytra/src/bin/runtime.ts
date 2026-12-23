@@ -18,11 +18,10 @@ import { request as httpsRequest } from "node:https";
 import { createRequire } from "node:module";
 import { connect as connectTcp, type Socket } from "node:net";
 import { dirname, join, resolve } from "node:path";
-import { connect as connectTls } from "node:tls";
-import type { Duplex } from "node:stream";
 import { getConfig, resolveConfigPath, resolveProjectRoot } from "@zaytra/service-config";
+import { sameHost } from "@zaytra/service-config/admin-shell";
 import { isAdminModulePath, serveAdminModule } from "./admin-modules.js";
-import { loadProjectEnv } from "./project-env.js";
+import { childEnvironment, loadProjectEnv } from "./project-env.js";
 import {
   PLATFORM_MANIFEST_ENV,
   PLATFORM_MANIFEST_FILE,
@@ -82,7 +81,13 @@ function start(
   const child = spawn(command, args, {
     cwd: process.cwd(),
     stdio: "inherit",
-    env: { ...process.env, NODE_OPTIONS: nodeOptions, ...environment },
+    env: {
+      ...(name === "admin"
+        ? adminEnvironment
+        : childEnvironment(name, projectRoot, process.env, config.global.environment)),
+      NODE_OPTIONS: nodeOptions,
+      ...environment,
+    },
   });
   children.set(name, child);
   child.once("exit", (code, signal) => {
@@ -155,7 +160,6 @@ function startGateways(supergraph: string) {
     {
       ZAYTRA_ADMIN_HEALTH_PORT: "4101",
       ZAYTRA_OBSERVABILITY_PORT: "4101",
-      ZAYTRA_GATEWAY_CALLBACK_HOST: "127.0.0.1",
       // Admin context resolver address from zaytra.yml, if the environment does not set it explicitly.
       ...(gateway.admin.access_resolver_url && !process.env.ADMIN_CONTEXT_RESOLVER_URL
         ? { ADMIN_CONTEXT_RESOLVER_URL: gateway.admin.access_resolver_url }
@@ -178,6 +182,7 @@ function startAdmin(server: string) {
   start("admin", process.execPath, [server], {
     HOSTNAME: admin.server.host,
     PORT: String(admin.server.port),
+    ZAYTRA_ADMIN_INGRESS: "1",
     // The Next server does `chdir` into its directory; the shell reads the same zaytra.yml as the launcher.
     CONFIG_FILE: resolveConfigPath(),
   });
@@ -186,12 +191,17 @@ function startAdmin(server: string) {
 
 function proxyHttp(request: IncomingMessage, response: ServerResponse, target: string) {
   const upstream = new URL(request.url ?? "/", target);
+  if (upstream.origin !== new URL(target).origin) {
+    response.writeHead(400).end();
+    return;
+  }
+  const headers = { ...request.headers, "x-zaytra-client-ip": request.socket.remoteAddress };
   const send = upstream.protocol === "https:" ? httpsRequest : httpRequest;
   const outgoing = send(
     upstream,
     {
       method: request.method,
-      headers: request.headers,
+      headers,
     },
     (incoming) => {
       response.writeHead(incoming.statusCode ?? 502, incoming.statusMessage, incoming.headers);
@@ -220,38 +230,17 @@ function proxyHttp(request: IncomingMessage, response: ServerResponse, target: s
   request.pipe(outgoing);
 }
 
-function proxyUpgrade(request: IncomingMessage, socket: Duplex, head: Buffer, target: string) {
-  const upstream = new URL(request.url ?? "/", target);
-  const port = Number(upstream.port || (upstream.protocol === "https:" ? 443 : 80));
-  const onConnect = () => {
-    const requestLine = `${request.method ?? "GET"} ${upstream.pathname}${upstream.search} HTTP/${request.httpVersion}\r\n`;
-    const headers = request.rawHeaders
-      .reduce<string[]>((lines, value, index, values) => {
-        if (index % 2 === 0) {
-          lines.push(`${value}: ${values[index + 1]}`);
-        }
-        return lines;
-      }, [])
-      .join("\r\n");
-    upstreamSocket.write(`${requestLine}${headers}\r\n\r\n`);
-    if (head.length > 0) {
-      upstreamSocket.write(head);
-    }
-    socket.pipe(upstreamSocket).pipe(socket);
-  };
-  const upstreamSocket =
-    upstream.protocol === "https:"
-      ? connectTls({ host: upstream.hostname, port }, onConnect)
-      : connectTcp({ host: upstream.hostname, port }, onConnect);
-  upstreamSocket.once("error", () => socket.destroy());
-  socket.once("error", () => upstreamSocket.destroy());
+/** The Ops host has no Admin GraphQL path and no extension modules: Next answers all of it. */
+function isOpsHost(host: string | undefined) {
+  const origin = config.admin?.ops?.public_base_url;
+  return !!origin && sameHost(host, origin);
 }
 
-function targetFor(pathname: string): string {
+function targetFor(pathname: string, host?: string): string {
   const admin = config.admin!;
   if (
-    pathname === admin.graphql.public_path ||
-    pathname.startsWith(`${admin.graphql.public_path}/`)
+    !isOpsHost(host) &&
+    (pathname === admin.graphql.public_path || pathname.startsWith(`${admin.graphql.public_path}/`))
   ) {
     return admin.graphql.upstream_url;
   }
@@ -298,15 +287,11 @@ function createIngress() {
       response.writeHead((await ready()) ? 204 : 503).end();
       return;
     }
-    if (isAdminModulePath(pathname)) {
+    if (isAdminModulePath(pathname) && !isOpsHost(request.headers.host)) {
       serveAdminModule(adminModulesDir, request, response, pathname);
       return;
     }
-    proxyHttp(request, response, targetFor(pathname));
-  });
-  server.on("upgrade", (request, socket, head) => {
-    const pathname = new URL(request.url ?? "/", "http://localhost").pathname;
-    proxyUpgrade(request, socket, head, targetFor(pathname));
+    proxyHttp(request, response, targetFor(pathname, request.headers.host));
   });
   const { ingress: address } = config.admin!;
   server.listen(address.port, address.host, () => {
@@ -374,6 +359,11 @@ const adminServer =
   (mode === "all" || mode === "admin" || mode === "edge") && config.admin?.enabled
     ? standaloneServer()
     : undefined;
+const adminEnvironment = adminServer
+  ? childEnvironment("admin", projectRoot, process.env, config.global.environment, {
+      ops: !!config.admin?.ops,
+    })
+  : undefined;
 const gatewaySupergraph =
   mode === "all" || mode === "gateways" || mode === "edge" ? supergraphPath() : undefined;
 

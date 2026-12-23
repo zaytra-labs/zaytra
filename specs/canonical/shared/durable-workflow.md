@@ -2,13 +2,31 @@
 id: "5085"
 type: shared
 title: Shared durable workflow contract
-status: draft
 includes:
+  - spec: "hgc1"
+    ref: "[[specs/canonical/shared/workflow-history]]"
   - spec: "qpc1"
     ref: "[[specs/canonical/shared/workflow-queue-control]]"
 owners:
   - service-runtime
+implementation:
+  - packages/workflow-runtime/src/registry/CommandResults.ts
+  - packages/workflow-runtime/src/registry/CommandEffects.ts
+  - packages/service-runtime/src/workflows/AggregateUpdateWorkflow.ts
+  - packages/dbos/sdk/src/datasource.ts
+  - packages/dbos/drizzle-datasource/index.ts
+  - packages/workflow-runtime/src/step/runStep.ts
+  - packages/workflow-runtime/src/step/retryOperation.ts
+  - packages/workflow-runtime/src/registry/CommandWindow.ts
+  - packages/workflow-runtime/src/module/runtimeStorage.ts
+  - packages/workflow-runtime/src/module/initializeWorkflowDatabase.ts
+  - packages/workflow-runtime/src/core/types.ts
+  - packages/service-config/src/declaration.ts
+  - packages/service-runtime/src/broker/ServiceBroker.ts
+  - packages/workflow-runtime/src/registry/WorkflowRegistry.ts
+  - packages/workflow-runtime/src/idempotency/index.ts
 related:
+  - "[[specs/canonical/services/iam/workflow-user-set-admin]]"
   - "[[specs/docs/patterns/admin-aggregate-mutations]]"
   - "[[specs/docs/patterns/workflow-outcomes]]"
   - "[[specs/docs/packages/workflow-runtime/workflows]]"
@@ -89,14 +107,22 @@ side effects are not performed again.
 
 A workflow must not access a repository directly, including for preliminary checks and read-only
 operations. Each local database step must invoke a scenario owned by the workflow through the
-service core and pass the stored context sufficient to restore the `ServiceContext`, the tenant
-scope, and the subject on re-execution.
+service core and restore the subject and resource scope from the verified execution context.
+Instance work must remain independent of tenant selection. An organization scope must name its
+organization and may name a project belonging to it. Untrusted input must never add a subject,
+organization or project to the restored context or its cache keys.
 
 #### SC-9d28 — Tenant context after recovery
 
 A workflow resumes without the original transport request. The local scenario receives the stored
 context, restores the same organization and project scope, and does not access data of another
 tenant.
+
+#### SC-m0d1 — Account and service contexts survive a restart
+
+An account workflow resumes without an HTTP request. Its cache and scripts use the deployment and
+original user without a tenant. A service-only workflow in the same process restores its own scope
+without inheriting the user's session or treating business data as authorization.
 
 ### BR-af4d — A write is atomic with a durable checkpoint
 
@@ -140,7 +166,9 @@ configured durable retry does not receive a partial result.
 Broker, HTTP, storage, email, webhook calls, and other direct external side effects must be
 performed in a separate `@SideEffectStep()` only after the required local transactional commit. The
 step must have suitable retry and timeout settings and a stable idempotent identity when the target
-system supports it. An external side effect inside a `@TransactionalStep()` is not allowed.
+system supports it. An external side effect inside a `@TransactionalStep()` is not allowed. A
+required prerequisite receipt must be acquired in a separate durable step before the mutation. A
+timeout waiting for the receipt must not be interpreted as a refusal by the remote service.
 
 #### SC-fe92 — Delivery after commit
 
@@ -197,17 +225,47 @@ A preliminary check detects an invariant violation between dependent operations.
 changes the database. An error inside the shared transactional boundary rolls back all writes of the
 group and does not return a successful result.
 
+### BR-f8d3 — A denied command is reported as FORBIDDEN
+
+When the policy of a command denies an authenticated caller, the Admin API must answer with the
+error code `FORBIDDEN` and a message that names the denied resource and action. A denial must not
+reach the client as an internal server error, and the command must not start any effect. If the
+policy reports a missing subject or missing workflow authorization context, the API must preserve
+`UNAUTHENTICATED`. These codes must survive nested resolver errors. An ordinary unhandled execution
+failure must retain the code `INTERNAL_SERVER_ERROR`.
+
+#### SC-f8d3 — A viewer starts a write command
+
+A project viewer calls a mutation whose workflow requires write access to a project resource. The
+response carries an error with the code `FORBIDDEN` whose message names the resource and the action.
+The workflow is not started and no data changes.
+
+#### SC-f8d4 — A policy requires a subject
+
+An operation reaches a policy without an authenticated subject. The policy reports `UNAUTHENTICATED`
+and the GraphQL response carries the same code.
+
+#### SC-f8d5 — A storage failure is not a permission denial
+
+A resolver encounters an unexpected storage failure. The GraphQL error has the code
+`INTERNAL_SERVER_ERROR`.
+
 ### BR-b529 — The idempotent identity is stable and semantic
 
+Caller keys must bind caller, operation, instance and target before resolving defaults. Different
+input must produce IDEMPOTENCY_CONFLICT even during execution.
+
 A workflow must be started with an idempotency strategy matching the caller and the command
-semantics. The identity must include the tenant scope and stable semantic identifiers and must not
-depend on a random ID or varying request metadata. A duplicate command, while its execution is
-active, must join it. The history of a completed execution is deleted per BR-wfr5, so a repeat after
-completion executes the command again. A command with writes or external side effects must have its
-own domain idempotency constraint: a receipt or unique key in the service table, an aggregate state
-check, or a provider idempotency key derived from the command identity. This constraint makes the
-repeat a no-op and returns the outcome of the first execution from the domain record; the request
-hash, if needed for a key conflict, is stored in the same record.
+semantics. The identity must bind the deployment, applicable organization and project, verified
+actor and stable semantic target. An instance command must work without a tenant ID. A change to the
+request ID, session, grant deadline or admission time must not split a semantic retry. A duplicate
+command, while its execution is active, must join it. The history of a completed execution can be
+deleted per BR-wfr5. A repeated start after deletion can re-enter the workflow without becoming a
+new business command. A command with writes or external side effects must have its own domain
+idempotency constraint: a receipt or unique key in the service table, an aggregate state check, or a
+provider idempotency key derived from the command identity. This constraint makes the repeat a no-op
+and returns the outcome of the first execution from the domain record. The request hash, if needed
+for a key conflict, is stored in the same record.
 
 #### SC-b529 — Redelivery of a command
 
@@ -215,6 +273,72 @@ One semantic command is delivered again with the same idempotency context. A rep
 joins it. A repeat after completion and history deletion executes the command again, the domain
 constraint returns the outcome of the first execution, and writes, child workflows, and external
 side effects exist as a single instance.
+
+#### SC-m0d2 — A renewed credential does not split a command
+
+The same actor repeats an edit within five seconds using a renewed credential on another replica.
+Both requests resolve to the original command and its original authorization. Another actor or
+deployment receives a different identity.
+
+### BR-tw01 — Recoverable admission survives workflow history cleanup
+
+A recoverable window must reject a caller-selected execution ID. Authorization of a fresh command
+must run outside the reservation transaction. A reservation alone cannot waive authorization. Only
+the API owner may reconcile a missing start acknowledgement against a matching durable domain
+record. It must verify the application, service, operation, scope, initiator, command and input
+hash. An active or operator-cancelled attempt in any retained generation must block recovery.
+Exhausted automatic attempts permit owner settlement of recorded effects.
+
+A declaration accepting client keys must retain the verified actor, scope, command and normalized
+input hash for owner recovery. A key must select the same reservation independently of time. A new
+command must pass current authorization. An authenticated repeat of an accepted command must use the
+original binding without applying a new write after loss of access.
+
+For `time-window` commands the registry must select a single identity before enqueueing, including
+for concurrent starts and adjacent time intervals. It must retain the chosen identity and first
+accepted request time independently of execution history for the window. Matching requests less than
+one window from that first timestamp must use the same identity. A repeat must not extend the
+window. A fresh request at or beyond expiry must receive a new identity and undergo current checks.
+Delivery of an already identified command must retain its identity even after expiry. Resolution
+must not depend on a second key computed by the domain or a client revision. This guarantee must
+survive premature history loss. It must preserve the minimum retention period for normal cleanup
+under BR-wfr5.
+
+#### SC-tw15 — A client key survives a new session
+
+The same principal retries an accepted command from a renewed session on another replica after
+workflow history expires. The original verified binding remains available. Changing the input with
+this key conflicts. Another actor or organization has an independent identity.
+
+#### SC-tw11 — A retry crosses the interval boundary after forced history loss
+
+With a 5,000 millisecond window the registry accepts a request at 4,900 milliseconds. The workflow
+completes and its execution history is forcibly removed before the 5,100 millisecond retry. Normal
+retention cleanup would keep that history for at least one minute under BR-wfr5.
+
+The retry at 5,100 uses the first identity. A fresh request at 9,900 uses a second identity. Later
+redelivery of the original command still uses the first identity. Its domain outcome follows
+BR-b529. Waiting on its missing execution follows BR-r9w4.
+
+#### SC-tw12 — Two matching requests arrive together
+
+Two processes submit the same semantic request within the window while the first execution remains
+active. They join one execution and create one queue entry. A matching request made just before
+expiry does not extend the window.
+
+#### SC-tw13 — A later request acquires the admission lock first
+
+The first reservation occurs at 5,100 milliseconds. A delayed request stamped 4,900 joins it without
+moving expiry from 10,100. An earlier request outside all retained windows fails before execution. A
+missing start acknowledgement preserves the reservation. A mismatch of source, scope or request hash
+cannot join it or inspect an execution.
+
+#### SC-tw14 — Admission acknowledgement is lost
+
+The worker commits a command, but acknowledgement of its start is lost. After the window and
+execution history expire, an unrelated receipt leaves the reservation unchanged. The original owner
+confirms the matching receipt, completes its outstanding effect and preserves the original expiry. A
+new request cannot claim that command.
 
 ### BR-f5e7 — Retrying an event after an error executes a new attempt of the same command
 
@@ -301,8 +425,10 @@ API runtime without an application queue. They must preserve the durable identit
 authorization, and recovery. Updating and deleting an existing root aggregate of all services must
 use the shared queue `aggregate_mutations`. The partition key must take into account the service,
 the tenant scope, and the type and ID of the root aggregate, and must be the same for updating and
-deleting one object. Bulk operations, imports, and heavy projections must be executed through
-background queues by assigned workers.
+deleting one object. The caller of the command must pass this key when it starts the workflow; a
+workflow declared on the shared aggregate queue with its own partition scope must stop the startup
+with an error that names the workflow and the explicit key. Bulk operations, imports, and heavy
+projections must be executed through background queues by assigned workers.
 
 #### SC-v5r8 — Routing create, update, and delete
 
@@ -310,6 +436,18 @@ A service declares commands to create, update, and delete an entity. Creation is
 runtime through DBOS without an application queue and does not require an available worker. Update
 and delete go to the shared aggregate queue with a single partition key for the entity and are
 executed sequentially.
+
+#### SC-v5r9 — A partition scope on the aggregate queue
+
+A service declares its update workflow on the shared aggregate queue with the partition scope
+`project`. The runtime does not start, and the error names the workflow and says that the caller
+must pass the queue partition key when it starts the workflow.
+
+#### SC-v5r7 — A partition scope on a queue that accepts no caller key
+
+A service declares a workflow with a project partition scope on a queue that uses the command name
+as its key or has no partitions. Startup fails. The error names the workflow and queue, explains how
+the queue handles keys, and tells the caller to remove the scope and omit the key.
 
 #### SC-t2d6 — Waiting for a direct child command
 
@@ -355,6 +493,19 @@ A durable step must store the error code, the retryable flag, and structured err
 Restoring the step must not change the caller's decision about a retry, manual resolution, or an
 undetermined effect of the invocation.
 
+A wrapped database or connection error must retain its classification without storing SQL,
+parameters or driver causes in the transaction error, the transaction step or the recorded retry
+decision. The workflow must receive the same database error live and on replay. A transaction that
+loses its connection without an error code must be classified as a connection failure. An explicit
+decision to stop retrying must take precedence over a transient cause.
+
+#### SC-wed2 — A worker stops before recording its retry decision
+
+A transaction records a connection failure. The worker stops before recording whether to retry. On
+replay the caller still sees the connection error code and retries. A recorded lock timeout remains
+distinguishable from a connection failure. No record of either workflow contains the SQL of the
+failed statement.
+
 #### SC-wed1 — A configuration error restored from history
 
 A provider returned a descriptor requiring a configuration fix. After the step is stored and
@@ -391,6 +542,9 @@ from its step and does not start the child command again.
 
 ### BR-q4m0 — A scheduled task runs at most once per period bucket
 
+When tenant admission applies, a skipped occurrence must be consumed separately from an accepted
+run. Lifting a hold must never replay it or allow a second run in its bucket.
+
 A service's scheduled task must claim a bucket before starting the workflow: the task name, the
 scope (`global` or an identifier), and the start of the UTC period. The bucket's workflow is started
 only by the scheduler whose attempt to claim the bucket succeeded, with an identity derived from the
@@ -426,3 +580,24 @@ identity; if the broker managed to accept the first start, the repeat joins it.
 The bucket's workflow failed and did not mark the bucket as completed. After the lease ends, the
 next tick in the same bucket starts a new attempt with a new identity; a late mark from the old
 attempt does not close the bucket.
+
+### BR-dw8c — Service command results survive workflow history cleanup
+
+For a purged target, only after all mandatory cleanup and publication receipts are durable, services
+must replace command payloads and contact details with the scoped identity, digest and minimal
+terminal outcome. A repeat must detect conflicts and must never recreate the resource or schedule
+new work. Immutable version receipts for technical profiles must remain available.
+
+Keyed receipts must retain the digest, resolved identifiers and effect identities beyond workflow
+cleanup. Reauthorized replay must resume only incomplete effects.
+
+A participating service must serialize writes by command ID, bind every position to the same request
+hash and store its result with the domain mutation in the same service transaction. A repeated
+position must reuse the committed result. An acknowledged effect is skipped. Receivers must
+deduplicate a repeated delivery after acknowledgement loss. Organization updates retain their
+dedicated outcome and Media reconciliation protocol.
+
+#### SC-dw8c — A worker loses the commit response
+
+A new worker repeats a committed position with the original identity. It reuses the result and
+resumes pending effects. A different request hash under that ID is rejected even at a new position.

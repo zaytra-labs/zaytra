@@ -39,7 +39,10 @@ export abstract class AggregateUpdateWorkflow<
 > extends BrokerWorkflows<TInput, TOutput> {
   protected abstract operations(input: TInput): readonly TOperation[];
 
-  protected abstract prevalidateAggregate(input: TInput): Promise<AggregatePrevalidation>;
+  protected abstract prevalidateAggregate(
+    input: TInput,
+    workflowContext?: WorkflowExecutionContext,
+  ): Promise<AggregatePrevalidation>;
 
   protected abstract planOperations(
     operations: readonly AggregateOperationRef<TOperation>[],
@@ -52,6 +55,7 @@ export abstract class AggregateUpdateWorkflow<
   protected abstract applyPlanItem(
     input: TInput,
     item: AggregateOperationPlanItem,
+    workflowContext?: WorkflowExecutionContext,
   ): Promise<ReadonlyMap<number, DurableStepResult<TOperationResult, TChanges>>>;
 
   /**
@@ -70,7 +74,17 @@ export abstract class AggregateUpdateWorkflow<
   protected abstract prevalidationFailure(
     input: TInput,
     validation: AggregatePrevalidation,
-  ): TOutput;
+    workflowContext?: WorkflowExecutionContext,
+  ): TOutput | Promise<TOutput>;
+
+  protected finishPlan(
+    input: TInput,
+    results: readonly TOperationResult[],
+    changes: TChanges,
+    workflowContext?: WorkflowExecutionContext,
+  ): Promise<TOutput> {
+    return this.successResult(input, results, changes, workflowContext);
+  }
 
   protected abstract successResult(
     input: TInput,
@@ -83,9 +97,9 @@ export abstract class AggregateUpdateWorkflow<
     input: TInput,
     workflowContext?: WorkflowExecutionContext,
   ): Promise<TOutput> {
-    const validation = await this.prevalidateAggregate(input);
+    const validation = await this.prevalidateAggregate(input, workflowContext);
     if (!validation.valid) {
-      return this.prevalidationFailure(input, validation);
+      return await this.prevalidationFailure(input, validation, workflowContext);
     }
 
     const operationRefs = this.operations(input).map((operation, position) => ({
@@ -104,7 +118,7 @@ export abstract class AggregateUpdateWorkflow<
     for (const item of plan) {
       // Sequential execution is intentional: public operation order is contractual.
       // oxlint-disable-next-line eslint(no-await-in-loop)
-      const applied = await this.applyPlanItem(input, item);
+      const applied = await this.applyPlanItem(input, item, workflowContext);
       this.assertCompletePlanResult(item, applied);
 
       for (const position of item.positions) {
@@ -121,7 +135,7 @@ export abstract class AggregateUpdateWorkflow<
       throw new Error("Aggregate update plan left an operation result unset");
     }
 
-    return this.successResult(input, results as TOperationResult[], changes, workflowContext);
+    return this.finishPlan(input, results as TOperationResult[], changes, workflowContext);
   }
 
   private assertValidPlan(

@@ -70,7 +70,9 @@ export function swarm(env: Environment, input: Json, layout: ImageLayout = frame
     assert(runtimes[name], `Extra runtimeRequirements.${name}`);
   }
   for (const [name, svc] of Object.entries(config.services ?? {}) as Array<[string, Json]>) {
-    if (svc.enabled !== false) assert(owners.has(name), `No API owner of ${name}`);
+    if (svc.enabled !== false) {
+      assert(owners.has(name), `No API owner of ${name}`);
+    }
   }
   const app: Json = {
     version: "3.8",

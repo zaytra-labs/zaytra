@@ -9,6 +9,7 @@ export interface CreateS3ObjectInput {
   fileId: string;
   bucketId: string;
   objectKey: string;
+  uploadAttemptId?: string;
   etag?: string | null;
   storageClass?: string;
 }
@@ -72,6 +73,7 @@ export class S3ObjectRepository {
       assetGroupId,
       bucketId: data.bucketId,
       objectKey: data.objectKey,
+      uploadAttemptId: data.uploadAttemptId,
       etag: data.etag ?? null,
       storageClass: data.storageClass ?? "STANDARD",
     };

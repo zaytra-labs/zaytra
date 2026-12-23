@@ -1,0 +1,15 @@
+type Capacity {
+  key: String!
+  kind: String!
+  enabled: Boolean
+  value: Float
+  reserved: Float
+  observedAt: String
+  stale: Boolean!
+  available: Boolean!
+  mode: String
+  limit: Float
+}
+type Query {
+  organizationCapacity: [Capacity!]!
+}

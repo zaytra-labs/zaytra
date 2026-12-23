@@ -2,11 +2,12 @@
 id: "4l3d"
 type: feature
 title: Workflow `appInstallationCreate`
-status: draft
 service: apps
 owners:
   - apps
 parent: "[[specs/canonical/services/apps/index]]"
+api:
+  - Mutation.appInstallationCreate
 implementation:
   - services/apps/src/workflows/app-installation-create/AppInstallationCreateWorkflow.ts
 includes:

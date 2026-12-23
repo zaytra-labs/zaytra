@@ -1,3 +1,4 @@
+import { CommandResults } from "@zaytra/service-runtime";
 import { UrlUploadJobRepository } from "./UrlUploadJobRepository.js";
 import { TransactionManager, type DrizzleDataSource } from "@zaytra/service-runtime";
 import type { Database } from "../infrastructure/db/database";
@@ -7,8 +8,6 @@ import { FileRepository } from "./FileRepository";
 import { FileDeletionStateRepository } from "./FileDeletionStateRepository";
 import { S3ObjectRepository } from "./S3ObjectRepository";
 import { ExternalMediaRepository } from "./ExternalMediaRepository";
-import { UploadSessionRepository } from "./UploadSessionRepository";
-import { BucketRotationLogRepository } from "./BucketRotationLogRepository";
 import { FileBackRefRepository } from "./FileBackRefRepository";
 import { CdnConfigurationRepository } from "./CdnConfigurationRepository.js";
 import { CdnRoutingRuleRepository } from "./CdnRoutingRuleRepository.js";
@@ -23,6 +22,7 @@ export interface RepositoryConfig {
  * Repository aggregator for media service.
  */
 export class Repository {
+  readonly commandResults: CommandResults;
   public readonly urlUploadJob: UrlUploadJobRepository;
   public readonly assetGroup: AssetGroupRepository;
   public readonly bucket: BucketRepository;
@@ -31,8 +31,6 @@ export class Repository {
   public readonly fileBackRef: FileBackRefRepository;
   public readonly s3Object: S3ObjectRepository;
   public readonly externalMedia: ExternalMediaRepository;
-  public readonly uploadSession: UploadSessionRepository;
-  public readonly bucketRotationLog: BucketRotationLogRepository;
   public readonly cdnConfiguration: CdnConfigurationRepository;
   public readonly cdnRoutingRule: CdnRoutingRuleRepository;
   public readonly mediaSource: MediaSourceRepository;
@@ -47,8 +45,6 @@ export class Repository {
     fileBackRef: FileBackRefRepository,
     s3Object: S3ObjectRepository,
     externalMedia: ExternalMediaRepository,
-    uploadSession: UploadSessionRepository,
-    bucketRotationLog: BucketRotationLogRepository,
     cdnConfiguration: CdnConfigurationRepository,
     cdnRoutingRule: CdnRoutingRuleRepository,
     mediaSource: MediaSourceRepository,
@@ -63,12 +59,11 @@ export class Repository {
     this.fileBackRef = fileBackRef;
     this.s3Object = s3Object;
     this.externalMedia = externalMedia;
-    this.uploadSession = uploadSession;
-    this.bucketRotationLog = bucketRotationLog;
     this.cdnConfiguration = cdnConfiguration;
     this.cdnRoutingRule = cdnRoutingRule;
     this.mediaSource = mediaSource;
     this.txManager = txManager;
+    this.commandResults = new CommandResults("media", txManager);
     this.dbosDataSource = dbosDataSource;
   }
 
@@ -89,8 +84,6 @@ export class Repository {
     const fileBackRef = new FileBackRefRepository(db, txManager);
     const s3Object = new S3ObjectRepository(db, txManager);
     const externalMedia = new ExternalMediaRepository(db, txManager);
-    const uploadSession = new UploadSessionRepository(db);
-    const bucketRotationLog = new BucketRotationLogRepository(db);
     const cdnConfiguration = new CdnConfigurationRepository(db, txManager);
     const cdnRoutingRule = new CdnRoutingRuleRepository(db, txManager);
     const mediaSource = new MediaSourceRepository(db, txManager);
@@ -103,8 +96,6 @@ export class Repository {
       fileBackRef,
       s3Object,
       externalMedia,
-      uploadSession,
-      bucketRotationLog,
       cdnConfiguration,
       cdnRoutingRule,
       mediaSource,

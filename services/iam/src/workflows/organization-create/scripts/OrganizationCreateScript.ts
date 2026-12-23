@@ -1,4 +1,10 @@
 import {
+  currentSettings,
+  registrationFailure,
+} from "../../../repositories/organization/instance.js";
+import { ownerCapacity } from "../../../repositories/organization/capacity.js";
+import { sql } from "drizzle-orm";
+import {
   BaseScript,
   ZodSchema,
   Transactional,
@@ -10,8 +16,7 @@ import {
   type OrganizationCreateScriptParams,
   type OrganizationCreateResult,
 } from "../dto/OrganizationCreateDto.js";
-import { RolesMeta, roleGrants } from "@zaytra/rbac";
-import { ORG_DOMAIN } from "../../../casbin/CasbinService.js";
+import { RolesMeta, snapshotRbacCatalog } from "@zaytra/rbac";
 
 export class OrganizationCreateScript extends BaseScript<
   OrganizationCreateScriptParams,
@@ -25,9 +30,54 @@ export class OrganizationCreateScript extends BaseScript<
     const { organizationId, name, displayName } = params;
     const userId = this.currentUser.id;
 
+    const db = this.repository.txManager.getConnection();
+    const failure = (code: string): OrganizationCreateResult => ({
+      organization: null,
+      userErrors: [{ code, message: "Organization admission failed", field: null }],
+    });
+    const auth = this.context.workflowAuthorization;
+    if (
+      !auth ||
+      auth.kind !== "account" ||
+      auth.subject !== userId ||
+      !(await this.repository.user.lockPlatformAccount(userId)) ||
+      !(await this.services.applicationTokenValidation.verifyWorkflowGrant(auth))
+    ) {
+      return {
+        organization: null,
+        userErrors: [
+          { code: "UNAUTHENTICATED", message: "Verified platform user is required", field: null },
+        ],
+      };
+    }
+    const error = await ownerCapacity(db, params.instanceId!, userId);
+    const { settings } = await currentSettings(db, params.instanceId!);
+    const refusal = registrationFailure(settings, !!params.invitationId);
+    if (refusal) {
+      return failure(refusal);
+    }
+    if (error) {
+      return failure(error);
+    }
+    let profileCode = "free";
+    if (params.invitationId) {
+      const row = (
+        await db.execute<{ profile_code: string }>(
+          sql`select i.profile_code from iam.owner_invitation i join iam.platform_identity u on lower(u.email)=lower(i.email) where i.id=${params.invitationId} and i.handle=${name} and i.display_name=${displayName} and i.expires_at>clock_timestamp() and i.accepted_by is null and u.id=${userId} and u.email_verified and u.status='active' and not u.synthetic_email for update of i`,
+        )
+      ).rows[0];
+      if (!row) {
+        return failure("INVALID_INVITATION");
+      }
+      profileCode = row.profile_code;
+    }
+    const catalog = snapshotRbacCatalog();
+
     // Create organization in database
     const result = await this.repository.organization.create({
       id: organizationId,
+      profileCode,
+      provisionId: params.provisionId,
       name,
       displayName,
     });
@@ -46,83 +96,21 @@ export class OrganizationCreateScript extends BaseScript<
     }
 
     const org = result.organization;
-
-    const adminRoleName = "admin";
-    const domain = ORG_DOMAIN;
-
-    const organizationRoles = roleGrants("organization");
-    const roleKeys = [...organizationRoles.keys()] as Array<keyof typeof RolesMeta.organization>;
-    // Batch create all roles in single INSERT
-    const roleInputs = roleKeys.map((roleName) => {
-      const meta = RolesMeta.organization[roleName];
-      return {
-        organizationId: org.id,
-        domain,
-        name: roleName,
-        displayName: meta.displayName,
-        description: meta.description,
-        isSystem: true,
-      };
-    });
-
-    const createdRolesArray = await this.repository.organization.createRoles(roleInputs);
-
-    const createdRoles = createdRolesArray.reduce(
-      (acc, role) => {
-        acc[role.name] = role;
-        return acc;
-      },
-      {} as Record<string, (typeof createdRolesArray)[number]>,
-    );
-
-    // Batch add all policies in single INSERT
-    const allPolicies: Array<{
-      role: string;
-      domain: typeof ORG_DOMAIN;
-      resource: string;
-      action: string;
-    }> = [];
-
-    for (const [roleName, permissions] of organizationRoles) {
-      for (const permission of permissions) {
-        allPolicies.push({
-          role: roleName,
-          domain,
-          resource: permission.resource,
-          action: permission.action,
-        });
-      }
+    if (params.invitationId) {
+      await db.execute(
+        sql`update iam.owner_invitation set accepted_by=${userId},accepted_provision_id=${org.provisionId} where id=${params.invitationId}`,
+      );
     }
 
-    await this.repository.casbin.addPolicies({
-      organizationId: org.id,
-      policies: allPolicies,
+    const roleInputs = catalog.roleNames("organization").map((roleName) => {
+      const meta = RolesMeta.organization[roleName as keyof typeof RolesMeta.organization];
+      return {
+        name: roleName,
+        displayName: meta?.displayName ?? roleName,
+        description: meta?.description,
+      };
     });
-
-    // Add current user as organization member and owner
-    await this.repository.organization.addMember({
-      organizationId: org.id,
-      userId,
-      isOwner: true, // Creator is the owner
-    });
-
-    // Create user role assignment in user_role table (assign admin role to creator)
-    await this.repository.organization.createUserRole({
-      organizationId: org.id,
-      userId,
-      roleId: createdRoles[adminRoleName].id,
-      domain,
-      grantedBy: userId,
-    });
-
-    // Assign admin role in Casbin for this organization
-    await this.repository.casbin.assignRole({
-      organizationId: org.id,
-      userId,
-      role: adminRoleName,
-      domain,
-      transactional: true,
-    });
+    await this.repository.role.initializeOrganizationAccess(org.id, userId, roleInputs, catalog);
 
     // Media asset group is created by OrganizationCreateWorkflow
     // after this transaction commits successfully

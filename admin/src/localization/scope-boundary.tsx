@@ -1,13 +1,19 @@
+/**
+ * @e2eScope Appearance
+ * @e2e UI-shlc — Load the texts of a language again after a failure
+ */
 "use client";
 
 import { Component, createContext, Suspense, use, useContext, type ReactNode } from "react";
-import { Button, Result, Spin } from "antd";
+import { LuCircleX } from "react-icons/lu";
 import { IntlContext, IntlProvider } from "react-intl";
 import { CatalogLoadError, loadMessages, retryFailedCatalogs } from "./catalog-cache";
+import { Button, Spinner } from "zaytra/admin";
+import { FullscreenSpinner } from "@/ui-kit/fullscreen-spinner";
 
 export const AdminLocaleContext = createContext("en");
 const ScopeContext = createContext<readonly string[]>([]);
-const ScopeFallbackContext = createContext<ReactNode>(<Spin fullscreen />);
+const ScopeFallbackContext = createContext<ReactNode>(<FullscreenSpinner />);
 
 class CatalogErrorBoundary extends Component<
   { children: ReactNode; request: string },
@@ -54,11 +60,17 @@ function CatalogLoadFailure({ onRetry }: { onRetry: () => void }) {
     intl?.messages[id] ? intl.formatMessage({ id }) : fallback;
 
   return (
-    <Result
-      status="error"
-      title={text(LOAD_FAILED_KEY, "Unable to load translations")}
-      extra={<Button onClick={onRetry}>{text(RETRY_KEY, "Retry")}</Button>}
-    />
+    <div role="alert" className="flex flex-col items-center px-8 py-12 text-center">
+      <LuCircleX className="mb-6 size-18 text-destructive" aria-hidden />
+      <div className="text-2xl leading-[1.33] text-foreground">
+        {text(LOAD_FAILED_KEY, "Unable to load translations")}
+      </div>
+      <div className="mt-6">
+        <Button variant="outline" type="button" onClick={onRetry}>
+          {text(RETRY_KEY, "Retry")}
+        </Button>
+      </div>
+    </div>
   );
 }
 
@@ -100,7 +112,12 @@ export function IntlScopeBoundary({
   const inheritedFallback = useContext(ScopeFallbackContext);
   const loadingFallback = fallback === undefined ? inheritedFallback : fallback;
   // Nested scopes show only an indicator, without repeating the modal frame.
-  const nestedFallback = fallback === undefined ? inheritedFallback : <Spin />;
+  const nestedFallback =
+    fallback === undefined ? (
+      inheritedFallback
+    ) : (
+      <Spinner className="size-5 text-muted-foreground" />
+    );
   const active = [...new Set([...inherited, ...scopes])].sort();
   return (
     <ScopeFallbackContext.Provider value={nestedFallback}>

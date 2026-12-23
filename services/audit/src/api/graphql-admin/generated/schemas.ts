@@ -22,6 +22,7 @@ export const LocaleCodeSchema: z.ZodType<types.LocaleCode, types.LocaleCode> = z
 
 export function AuditCommentCreateInputSchema(): z.ZodType<types.AuditCommentCreateInput> {
   return z.object({
+    clientMutationId: z.string(),
     entityId: z.string(),
     message: z.string()
   })
@@ -32,9 +33,15 @@ export function AuditEntryWhereInputSchema(): z.ZodType<types.AuditEntryWhereInp
     actions: z.array(AuditActionSchema).nullish(),
     actorId: z.string().nullish(),
     aggregateId: z.string().nullish(),
+    aggregateType: z.string().nullish(),
     commands: z.array(z.string()).nullish(),
+    correlationId: z.string().nullish(),
+    eventType: z.string().nullish(),
+    historyBefore: z.string().nullish(),
+    historyFrom: z.string().nullish(),
     occurredFrom: z.string().nullish(),
     occurredTo: z.string().nullish(),
+    sourceService: z.string().nullish(),
     targetId: z.string().nullish()
   })
 }

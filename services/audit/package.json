@@ -13,6 +13,7 @@
     }
   },
   "scripts": {
+    "history": "tsx --conditions=zaytra-source src/history/cli.ts",
     "test": "tsx --conditions=zaytra-source --test src/**/*.test.ts"
   },
   "dependencies": {
@@ -25,7 +26,6 @@
     "@zaytra/graphql-admin-foundation": "workspace:*",
     "@zaytra/graphql-global-id": "workspace:*",
     "@zaytra/graphql-resolver": "workspace:*",
-    "@zaytra/graphql-subscription-transport": "workspace:*",
     "@zaytra/reference-data": "workspace:*",
     "@zaytra/request-context": "workspace:*",
     "@zaytra/service-config": "workspace:*",

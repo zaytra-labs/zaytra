@@ -79,19 +79,18 @@ export function selectPublicSmtpEndpoints(
 ): readonly ResolvedSmtpEndpoint[] {
   const literalFamily = isIP(host);
   const endpoints = addresses.flatMap(({ address, family }) => {
+    if (family !== 4 && family !== 6) {
+      return [];
+    }
     const unsupported =
       family === 4
         ? unsupportedIpv4Addresses.check(address, "ipv4")
-        : family === 6
-          ? unsupportedIpv6Addresses.check(address, "ipv6")
-          : true;
+        : unsupportedIpv6Addresses.check(address, "ipv6");
     const privateAddress =
       family === 4
         ? privateIpv4Addresses.check(address, "ipv4")
-        : family === 6
-          ? privateIpv6Addresses.check(address, "ipv6")
-          : false;
-    if ((family !== 4 && family !== 6) || unsupported || (!allowPrivateNetwork && privateAddress)) {
+        : privateIpv6Addresses.check(address, "ipv6");
+    if (unsupported || (!allowPrivateNetwork && privateAddress)) {
       return [];
     }
     return [

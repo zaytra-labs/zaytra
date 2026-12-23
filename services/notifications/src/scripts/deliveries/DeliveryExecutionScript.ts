@@ -1,3 +1,4 @@
+import { calculateSmsSegments } from "../../infrastructure/templates/SmsSegmentCalculator.js";
 import type {
   EmailDeliveryInput,
   NotificationDeliveryInput,
@@ -122,28 +123,28 @@ export class DeliveryExecutionScript extends BaseScript<
       return { claimed: false };
     }
     const channel = bundle.delivery.channel;
+    const notificationKey = bundle.occurrence.definitionKey;
+    // The stored delivery locale can already reflect the recipient or a previous render.
+    const rendered = await this.renderer.render({
+      key: notificationKey,
+      channel,
+      data: bundle.data,
+      recipientLocale: bundle.recipient.locale ?? undefined,
+      eventLocale: this.context.locale,
+    });
+    await this.recordRendered(bundle, rendered);
+
     const base = {
       deliveryId,
       idempotencyKey: bundle.delivery.idempotencyKey,
       projectId: bundle.delivery.projectId,
-      notificationKey: bundle.occurrence
-        .definitionKey as NotificationDeliveryInput["notificationKey"],
+      notificationKey,
       correlationId: bundle.occurrence.correlationId,
       metadata: {
         eventId: bundle.occurrence.sourceEventId ?? undefined,
-        locale: bundle.delivery.locale ?? undefined,
+        locale: rendered.locale,
       },
     };
-
-    const rendered = await this.renderer.render({
-      key: base.notificationKey,
-      channel,
-      data: bundle.data,
-      recipientLocale: bundle.recipient.locale ?? undefined,
-      eventLocale: bundle.delivery.locale ?? undefined,
-      projectDefaultLocale: this.context.project.defaultLocale,
-    });
-    await this.recordRendered(bundle, rendered);
 
     if (channel === "EMAIL") {
       if (!bundle.recipient.email) {
@@ -165,13 +166,12 @@ export class DeliveryExecutionScript extends BaseScript<
         subject: rendered.subject ?? "",
         html: rendered.html,
         text: rendered.text,
-        from:
-          (channelSetting?.senderEmail ?? this.context.project.email)
-            ? {
-                email: channelSetting?.senderEmail ?? this.context.project.email!,
-                name: channelSetting?.senderName ?? this.context.project.displayName ?? undefined,
-              }
-            : undefined,
+        from: channelSetting?.senderEmail
+          ? {
+              email: channelSetting.senderEmail,
+              name: channelSetting?.senderName ?? this.context.project.displayName ?? undefined,
+            }
+          : undefined,
         replyTo: channelSetting?.replyTo ?? undefined,
       };
       return { claimed: true, channel, input };
@@ -180,13 +180,19 @@ export class DeliveryExecutionScript extends BaseScript<
       if (!bundle.recipient.phone || !rendered.sms) {
         throw new Error("RECIPIENT_PHONE_MISSING");
       }
+      const reference = (bundle.data.authentication as { reference?: string } | undefined)
+        ?.reference;
+      const stats =
+        notificationKey === "iam.auth.login_code" && reference
+          ? calculateSmsSegments(rendered.text.replaceAll(reference, "000000"))
+          : rendered.sms;
       const input: SmsDeliveryInput = {
         ...base,
         channel,
         to: bundle.recipient.phone,
         text: rendered.text,
-        encoding: rendered.sms.encoding,
-        segmentCount: rendered.sms.segmentCount,
+        encoding: stats.encoding,
+        segmentCount: stats.segmentCount,
       };
       return { claimed: true, channel, input };
     }

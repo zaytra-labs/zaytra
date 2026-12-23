@@ -1,12 +1,11 @@
 import { ApolloServer, type ApolloServerPlugin } from "@apollo/server";
 import { ApolloServerPluginInlineTraceDisabled } from "@apollo/server/plugin/disabled";
-import { createHttpCallbackSubscriptionPlugin } from "@zaytra/graphql-subscription-transport";
 import { buildSubgraphSchema } from "@apollo/subgraph";
 import fastifyApollo, { fastifyApolloDrainPlugin } from "@as-integrations/fastify";
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
 import { getServiceAssetsDir } from "@zaytra/service-config/platform";
 import { join } from "node:path";
-import { loadSubgraphTypeDefs } from "@zaytra/graphql-admin-foundation";
+import { assertRootResolvers, loadSubgraphTypeDefs } from "@zaytra/graphql-admin-foundation";
 import { setContext, type ServiceContext } from "../../context/index.js";
 import type { Kernel } from "../../kernel/Kernel.js";
 import { Loader } from "../../loaders/Loader.js";
@@ -26,17 +25,18 @@ export const adminGraphqlPlugin: FastifyPluginAsync<AdminGraphqlPluginOptions> =
   options,
 ) => {
   const schemaDirectory = join(getServiceAssetsDir("iam"), "schema");
-  const modules = loadSubgraphTypeDefs(schemaDirectory).map((typeDefs) => ({
+  const documents = loadSubgraphTypeDefs(schemaDirectory);
+  assertRootResolvers(documents, resolvers);
+  const modules = documents.map((typeDefs) => ({
     typeDefs,
     resolvers,
   }));
   const apollo = new ApolloServer<ServiceContext>({
     introspection: true,
-    schema: buildSubgraphSchema(modules as any),
+    schema: buildSubgraphSchema(modules as Parameters<typeof buildSubgraphSchema>[0]),
     plugins: [
       ...(options.plugins ?? []),
       fastifyApolloDrainPlugin(options.rootApp),
-      createHttpCallbackSubscriptionPlugin(),
       ApolloServerPluginInlineTraceDisabled(),
     ],
   });
@@ -52,7 +52,7 @@ export const adminGraphqlPlugin: FastifyPluginAsync<AdminGraphqlPluginOptions> =
         kernel: options.kernel,
         currentUser: request.currentUser,
         adminContext: request.adminContext,
-        loaders: new Loader(options.kernel.repository),
+        loaders: new Loader(options.kernel.repository, request.adminContext?.organizationId),
         requestHeaders: {
           userAgent: request.headers["user-agent"],
           // Fastify resolves this through the listener's explicit trustProxy policy.

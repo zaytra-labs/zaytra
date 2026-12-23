@@ -10,10 +10,8 @@ description:
 
 # Write a Zaytra service (defineService)
 
-Reference for one service in `services/<name>/`. Last verified end to end on `zaytra@0.1.0-beta.4`
-(a `monitors` service: create through a workflow with a policy, list, custom audited event, event
-handler, schedule, notification enqueue, public HTTP route, admin page; then a two-service status
-page product: update operations, broker actions between services, public writes, email).
+Reference for one service in `services/<name>/`. Use the installed platform contracts and the
+generated types for the project version.
 
 Companion skills: `zaytra-public-http` (end-user routes, public writes, HTML pages),
 `zaytra-notifications` (definitions, templates, SMTP setup, checking mail), `zaytra-smoke-testing`
@@ -46,7 +44,7 @@ check the code against it before the gate (`zaytra-saas-app`, Phase 6a).
 | Spec (id)                                                      | What it means in your code                                                                                                                                                                                                                                                                                       |
 | -------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `tenant-isolation` (t9b6)                                      | every query filters by `project_id` from the trusted scope; another tenant's id answers `null`/not found, never "forbidden"                                                                                                                                                                                      |
-| `durable-workflow` (5085)                                      | writes in workflows; deterministic body; ids, time, HTTP in `@WorkflowStep`; DB writes in `@TransactionalStep`; events after commit; semantic idempotency keys; results read from domain tables, not DBOS history; scheduled work once per period                                                                |
+| `durable-workflow` (5085)                                      | writes in workflows; deterministic body; ids and time in `@WorkflowStep`, external effects in `@SideEffectStep`; DB writes in `@TransactionalStep`; events after commit; semantic idempotency keys; results read from domain tables, not DBOS history; scheduled work once per period                            |
 | `mutation-atomicity` (m7q4)                                    | validate every input before the first write; a user error commits nothing                                                                                                                                                                                                                                        |
 | `admin-query-resolver` (6ce4)                                  | resolvers are thin adapters over use cases; global ids decoded at the boundary; **collections bounded and returned as a Relay connection built with `createRelayQuery()`**; reads by key through the request DataLoader; errors keep the GraphQL contract (bad cursor → `BAD_USER_INPUT`, not an internal error) |
 | `admin-where-filters` (3i6u), `admin-filter-expression` (x8d2) | only if a list takes `where`: filters stay inside the project, run before pagination, have limited complexity                                                                                                                                                                                                    |
@@ -54,7 +52,7 @@ check the code against it before the gate (`zaytra-saas-app`, Phase 6a).
 | `command-application-recovery` (cmr1)                          | commands with external effects: store the "applied" fact with the change, recover by completing the original effects                                                                                                                                                                                             |
 | `media-file-reference-cleanup` (q8fd)                          | only if you store File ids: clean references on `fileDeleted`                                                                                                                                                                                                                                                    |
 | `rich-text` (rct1)                                             | only for rich text fields                                                                                                                                                                                                                                                                                        |
-| `project-structure` (pj7s), `executable-specifications` (sx1s) | layout and names discovered by directory; every behaviour change carries its spec; accepted scenarios need tests                                                                                                                                                                                                 |
+| `project-structure` (pj7s), `executable-specifications` (sx1s) | layout and names discovered by directory; every behaviour change carries its spec; only `verified` requires test links                                                                                                                                                                                           |
 
 Platform specs of single services (`specs/system/canonical/services/<platform-service>/`) describe
 what a platform service guarantees to you (events, notifications, media); read the one you call.
@@ -70,13 +68,16 @@ services/<name>/
     models/*.ts                      # Drizzle tables (pgSchema("<name_with_underscores>"))
     repositories/<Entity>Repository.ts   # → this.repos.<entity>
     use-cases/*.ts                   # UseCase classes
-    workflows/*.ts                   # any file with @Workflow on run()
+    workflows/monitor-create/
+      MonitorCreateWorkflow.ts       # orchestration and durable boundaries
+      scripts/InsertMonitor.ts       # workflow-local use case
+      dto/MonitorCreate.ts           # immutable input and result
     handlers/*.ts                    # ServiceEventHandlers with @EventHandler
     actions/*.ts                     # ServiceActions with @Action (broker actions for other services)
     schedules/*.ts                   # ServiceSchedule with @Cron / @Interval
     loaders/*.ts                     # DataLoader classes → ctx.loaders.<name>
     api/graphql-admin/schema/*.graphql
-    api/graphql-admin/resolvers.ts   # default export: Apollo resolver map
+    api/graphql-admin/resolvers/     # QueryResolver, MutationResolver and registered types
     generated/                       # written by `zaytra codegen`; never edit
 ```
 
@@ -84,10 +85,10 @@ services/<name>/
 adding or renaming any component, then `npx zaytra build -s <name>`.
 
 Import rules: base classes, `ServiceContext`, `TransactionalStep`, `Cron`, `Interval`, `service`,
-`defineServiceOptions` from `#service`; `Workflow`, `Policy`, `WorkflowStep`, `DBOS`, `emitEvent`,
-`EventHandler`, `EventHandlerParams`, `Action` from `zaytra/runtime`; `DomainEvent`,
-`AuditedPayload`, `aggregateMutationAudit`, `EventHandlerResponse`, platform event types from
-`zaytra/events`; `encodeGlobalIdByType`, `decodeGlobalIdByType` from `zaytra/graphql`;
+`defineServiceOptions` from `#service`; `Workflow`, `Policy`, `WorkflowStep`, `SideEffectStep`,
+`ChildWorkflowStep`, `DBOS`, `emitEvent`, `EventHandler`, `EventHandlerParams`, `Action` from
+`zaytra/runtime`; `DomainEvent`, `aggregateMutationAudit`, `EventHandlerResponse`, platform event
+types from `zaytra/events`; `encodeGlobalIdByType`, `decodeGlobalIdByType` from `zaytra/graphql`;
 `runtimeOfContext`, `runtimeOf`, `ServiceRuntime` from `zaytra/service`.
 
 ## 1. Data: migration + model
@@ -129,17 +130,22 @@ export const monitors = monitorsSchema.table("monitors", {
   projectId: uuid("project_id").notNull(),
   name: text("name").notNull(),
   url: text("url").notNull(),
-  status: text("status").notNull(),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
+  status: text("status").notNull().default("UNKNOWN"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
 });
 export type MonitorRow = typeof monitors.$inferSelect;
 ```
 
 ## 2. Repositories
 
+Install the loader dependency in the project root with `npx -y npm@11 install dataloader`. The
+example uses a unique name within each project for create retries. See
+`references/durable-workflows.md` before allowing names or URLs to change.
+
 ```ts
-import { and, eq } from "drizzle-orm";
+// src/repositories/MonitorRepository.ts
+import { and, eq, inArray } from "drizzle-orm";
 import { createQuery, createRelayQuery } from "zaytra/drizzle";
 import { ServiceRepository } from "#service";
 import { monitors, type MonitorRow } from "../models/schema.js";
@@ -161,24 +167,45 @@ const fromPage = (row: MonitorRow): MonitorRow => ({
 
 export class MonitorRepository extends ServiceRepository {
   // → this.repos.monitor
-  async page(projectId: string, args: { first?: number | null; after?: string | null }) {
+  async page(
+    projectId: string,
+    args: {
+      first?: number | null;
+      after?: string | null;
+      last?: number | null;
+      before?: string | null;
+    },
+  ) {
     const scope = { projectId: { _eq: projectId } }; // trusted condition, ANDed
     const [result, totalCount] = await Promise.all([
-      monitorPages.execute(this.connection, { first: args.first ?? 50, after: args.after, scope }),
+      monitorPages.execute(this.connection, { ...args, scope }),
       monitorPages.count(this.connection, { scope }),
     ]);
     return {
-      edges: result.edges.map((e) => ({ cursor: e.cursor, node: fromPage(e.node) })),
+      edges: result.edges.map((e) => ({ node: fromPage(e.node), cursor: e.cursor })),
       pageInfo: result.pageInfo,
       totalCount,
     };
   }
-  async findById(projectId: string, id: string): Promise<MonitorRow | null> {
-    const [row] = await this.connection
+  async findByIds(projectId: string, ids: readonly string[]): Promise<MonitorRow[]> {
+    return this.connection
       .select()
       .from(monitors)
-      .where(and(eq(monitors.projectId, projectId), eq(monitors.id, id)));
-    return row ?? null;
+      .where(and(eq(monitors.projectId, projectId), inArray(monitors.id, [...ids])));
+  }
+  async insertOrFind(values: typeof monitors.$inferInsert) {
+    const [inserted] = await this.connection
+      .insert(monitors)
+      .values(values)
+      .onConflictDoNothing({ target: [monitors.projectId, monitors.name] })
+      .returning();
+    if (inserted) return { row: inserted, created: true };
+    const [existing] = await this.connection
+      .select()
+      .from(monitors)
+      .where(and(eq(monitors.projectId, values.projectId), eq(monitors.name, values.name)));
+    if (!existing) throw new Error("Monitor disappeared during create");
+    return { row: existing, created: false };
   }
 }
 ```
@@ -194,18 +221,24 @@ export class MonitorRepository extends ServiceRepository {
 ## 3. Reads: use cases
 
 ```ts
+// src/use-cases/ListMonitors.ts
+import { requireMonitorRead } from "../access/requireMonitorRead.js"; // references/graphql-reads.md
 import { UseCase } from "#service";
 import type { MonitorRepository } from "../repositories/MonitorRepository.js";
 
 export type MonitorPage = Awaited<ReturnType<MonitorRepository["page"]>>;
 export class ListMonitors extends UseCase<
-  { first?: number | null; after?: string | null },
+  { first?: number | null; after?: string | null; last?: number | null; before?: string | null },
   MonitorPage
 > {
   static readOnly = true; // no transaction
-  async execute(input: { first?: number | null; after?: string | null }): Promise<MonitorPage> {
-    const projectId = this.ctx.scope.projectId;
-    if (!projectId) throw new Error("A project is required");
+  async execute(input: {
+    first?: number | null;
+    after?: string | null;
+    last?: number | null;
+    before?: string | null;
+  }): Promise<MonitorPage> {
+    const projectId = requireMonitorRead(this.ctx);
     return this.repos.monitor.page(projectId, input);
   }
 }
@@ -221,20 +254,14 @@ Every admin write goes through a command use case and a durable workflow. Read
 
 ## 5. Admin GraphQL
 
-Namespace the root fields so subgraphs never collide:
+Use unique resource names at the root. Give each list both directions of cursor pagination.
 
 ```graphql
+# src/api/graphql-admin/schema/monitors.graphql
 extend schema @link(url: "https://specs.apollo.dev/federation/v2.7", import: ["@key", "@shareable"])
 
 type Query {
-  monitorsQuery: MonitorsQuery!
-}
-type Mutation {
-  monitorsMutation: MonitorsMutation!
-}
-
-type MonitorsQuery {
-  monitors(first: Int, after: String): MonitorConnection!
+  monitors(first: Int, after: String, last: Int, before: String): MonitorConnection!
 }
 type MonitorConnection {
   edges: [MonitorEdge!]!
@@ -242,14 +269,14 @@ type MonitorConnection {
   totalCount: Int!
 }
 type MonitorEdge {
-  cursor: String!
   node: Monitor!
+  cursor: String!
 } # PageInfo comes from the platform foundation
-type MonitorsMutation {
+type Mutation {
   monitorCreate(input: MonitorCreateInput!): MonitorCreatePayload!
 }
 
-type Monitor @key(fields: "id") {
+type Monitor {
   id: ID!
   name: String!
   url: String!
@@ -280,107 +307,58 @@ type MonitorCreatePayload {
   declared twice stops bootstrap (`Services a and b both declare Global ID type`).
 
 ```ts
-// src/service.ts
-contributions: {
-  globalIdTypes: { Monitor: 1000, MonitorCheck: 1001 },
-  // ...
-}
-// src/contracts/registry.ts (import it from resolvers.ts): types only, no registration call
+// src/contracts/registry.ts
 import "zaytra/graphql";
-declare module "zaytra/graphql" { interface GlobalIdTypeRegistry { Monitor: true; MonitorCheck: true } }
+import "zaytra/rbac";
+declare module "zaytra/rbac" {
+  interface RbacResourceRegistry {
+    "project.monitors": true;
+  }
+}
+declare module "zaytra/graphql" {
+  interface GlobalIdTypeRegistry {
+    Monitor: true;
+  }
+}
 ```
 
 Encode with `encodeGlobalIdByType(row.id, "Monitor")`, decode inputs with
 `decodeGlobalIdByType(id, "Monitor")`. A service that returns or accepts another service's ids only
 augments `GlobalIdTypeRegistry` with that type; it never declares it in its own `globalIdTypes`.
 
-- Resolvers import `ServiceContext` from `#service` (or `../../generated/service.js`), not from
-  `./generated/types.js`, which does not export it.
-- Extend platform entities through federation (`extend type Project @key(fields: "id")`) instead of
-  copying their data.
+Use the generated `ServiceResolver` from `#service`. Codegen discovers the classes under
+`src/api/graphql-admin/resolvers/`. Codegen binds the SDL fields to `QueryResolver` and
+`MutationResolver`. Return connections, edges, payloads and objects through `this.resolvers`. Keep
+one request registry and use the request loader for entity reads, including the result of a command.
+See `references/graphql-reads.md` for the class tree, typed arguments, access checks and error
+handling (BR-1328, BR-6aed, BR-a4f2).
 
-Resolvers (default export of `src/api/graphql-admin/resolvers.ts`) get the runtime with
-`runtimeOfContext(context)` and only call use cases:
-
-```ts
-import { GraphQLError } from "graphql";
-import { InvalidCursorError, MaxLimitExceededError } from "zaytra/drizzle";
-import { encodeGlobalIdByType } from "zaytra/graphql";
-import { runtimeOfContext } from "zaytra/service";
-import "../../contracts/registry.js";
-import type { MonitorRow } from "../../models/schema.js";
-import { CreateMonitor } from "../../use-cases/CreateMonitor.js";
-import { ListMonitors } from "../../use-cases/ListMonitors.js";
-import type { Resolvers } from "./generated/types.js";
-
-const toMonitor = (row: MonitorRow) => ({
-  id: encodeGlobalIdByType(row.id, "Monitor"),
-  name: row.name,
-  url: row.url,
-  status: row.status,
-});
-
-export default {
-  Query: { monitorsQuery: () => ({}) as never },
-  Mutation: { monitorsMutation: () => ({}) as never },
-  MonitorsQuery: {
-    monitors: async (_parent, { first, after }, context) => {
-      const page = await runtimeOfContext(context)
-        .runUseCase(ListMonitors, { first, after })
-        .catch((error: unknown) => {
-          if (error instanceof InvalidCursorError || error instanceof MaxLimitExceededError) {
-            throw new GraphQLError(error.message, { extensions: { code: "BAD_USER_INPUT" } });
-          }
-          throw error;
-        });
-      return {
-        edges: page.edges.map((e) => ({ cursor: e.cursor, node: toMonitor(e.node) })),
-        pageInfo: page.pageInfo,
-        totalCount: page.totalCount,
-      };
-    },
-  },
-  MonitorsMutation: {
-    monitorCreate: async (_parent, { input }, context) => {
-      const runtime = runtimeOfContext(context);
-      const result = await runtime.runUseCase(CreateMonitor, { name: input.name, url: input.url });
-      if (!result.monitorId) return { monitor: null, userErrors: result.userErrors };
-      const row = await runtime.repos.monitor.findById(context.scope.projectId!, result.monitorId);
-      return { monitor: row ? toMonitor(row) : null, userErrors: [] };
-    },
-  },
-} satisfies Resolvers;
-```
+The example is local to this subgraph. When exposing a Federation entity, implement
+`@SubgraphReference()` with the same loader and access rules. Extend entities owned by other
+services through federation instead of copying their data.
 
 - `graphql.admin.requireProject: true` (default) means every call needs `x-project-name`; the
   gateway verifies the user and passes `adminContext`, `scope` and `project`.
-- Idempotency for client commands: `source: "content"` with the request id in `content` (one
-  execution per request), or `source: "time-window"` with `requestTimestamp` and `windowMs` to
-  de-duplicate double clicks.
+- Use stable command content and a domain uniqueness constraint or receipt (BR-b529). See
+  `references/durable-workflows.md` for retries after workflow history is deleted.
 - Nested fields that read other entities by key (a monitor's incidents, an incident's monitors) use
-  a request-scoped DataLoader (`loaders/*.ts` → `ctx.loaders.<name>`), never a query per parent row
-  (platform contract 6ce4, BR-e5a3). Not exercised in the verified run: read
-  `specs/system/canonical/shared/admin-query-resolver.md` before writing one.
-- Read-side authorization: `requireProject`/`requireAuth` only prove the caller belongs to the
-  project. When a query must be limited by role, check `context.adminContext` permissions (see
-  `AdminContextAuthProvider` in `zaytra/service`) before returning data, and cover it in the spec.
+  a request-scoped DataLoader, never a query per parent row (platform contract 6ce4, BR-e5a3): a
+  class in `src/loaders/` → `ctx.loaders.<name>`; shape and the `dataloader` dependency in
+  `references/graphql-reads.md`.
+- Authentication and project selection do not prove project membership. Check the resource's `read`
+  permission before loading protected data (see `references/graphql-reads.md`).
+- A permission denial for an authenticated caller reaches the client as a GraphQL error with the
+  code `FORBIDDEN` and the message `Access denied: <resource>:<action>`; the workflow does not
+  start. Smoke tests assert that code.
 
 ## 6. service.ts: declaration and contributions
 
 ```ts
+// src/service.ts
 import { defineServiceOptions } from "zaytra/service";
-import { publicStatusPlugin } from "./http/public-status.js";
 
 export default defineServiceOptions({
   graphql: { admin: { requireProject: true } },
-  http: {
-    public: {
-      port: { config: "public_http.port" },
-      roles: ["api"],
-      surface: "public",
-      plugins: [publicStatusPlugin],
-    },
-  },
   contributions: {
     globalIdTypes: { Monitor: 1000 },
     auditedEvents: ["monitorCreated"],
@@ -406,8 +384,8 @@ export default defineServiceOptions({
   literals. No imported constants, spreads, shorthands or function calls in those fields.
 - RBAC resource keys start with `project.` or `org.`; actions are `read`, `write`, `admin`. Grant
   only to existing roles: project `admin`, `manager`, `viewer`; organization `admin`, `member`
-  (anything else stops bootstrap with `RBAC role "..." does not exist`). The resources are declared
-  here only; no TypeScript augmentation of `zaytra/rbac` is needed.
+  (anything else stops bootstrap with `RBAC role "..." does not exist`). Declare the resource in
+  `contributions.rbac` and augment `RbacResourceRegistry` for typed policies (section 5).
 - A `public_http.port` (or any custom config path) must exist under `services.<name>` in
   `zaytra.yml`; pick a free port above the one `add service` assigned.
 
@@ -418,10 +396,10 @@ with platform events):
 
 ```ts
 // src/contracts/events.ts
-import type { AuditedPayload, DomainEvent } from "zaytra/events";
+import type { DomainEvent } from "zaytra/events";
 export interface MonitorCreatedEvent extends DomainEvent<
   "monitorCreated",
-  AuditedPayload & { projectId: string; monitorId: string }
+  { projectId: string; monitorId: string }
 > {}
 declare module "zaytra/events" {
   interface PublicEventMap {
@@ -442,27 +420,29 @@ export class ProjectHandlers extends ServiceEventHandlers {
   async onProjectCreated({
     event,
   }: EventHandlerParams<ProjectCreatedEvent>): Promise<EventHandlerResponse> {
-    // seed defaults for the new tenant; must be idempotent (delivery is at-least-once)
+    // Start an idempotent workflow for any writes using the event identity and trusted scope.
     return { success: true };
   }
 }
 ```
 
-Handle `projectDeleted` to clean up the tenant's rows. Return
+Handle `projectDeleted` through an idempotent cleanup workflow. For retried event commands use
+`onFailed: "restart"` with the event identity and a domain inbox (BR-f5e7). Return
 `{ success: false, error: { message, code, retryable } }` for failures.
 
 ## 8. Notifications
 
 Declare definitions in `contributions.notificationDefinitions`; the key prefix is the literal
-service name, hyphens included (`status-pages.incident_opened`). Enqueue from a `@WorkflowStep` with
-`this.broker.call("notifications.enqueue", ...)` and an idempotency key, or set `triggerEventType`.
-Definition shape, SMTP setup per project and checking mail: `zaytra-notifications`.
+service name, hyphens included (`status-pages.incident_opened`). Enqueue after commit from a
+`@SideEffectStep` with `this.broker.call("notifications.enqueue", ...)` and an idempotency key, or
+set `triggerEventType`. Definition shape, SMTP setup per project and checking mail:
+`zaytra-notifications`.
 
 ## 8a. Calls between services: broker actions
 
 One service never reads another service's tables. The owner exposes an `@Action` in
 `src/actions/*.ts`, the caller uses `this.broker.call("<service>.<action>", params)` from a
-`@WorkflowStep`. Full example and rules: `references/broker-actions.md`.
+dedicated durable step. Full example and rules: `references/broker-actions.md`.
 
 ## 9. Schedules
 
@@ -471,18 +451,19 @@ per period; fan out per project with a queued workflow. Example: `references/sch
 
 ## 10. Public HTTP for end users
 
-Declare the listener in `service.ts` (`http.public`, section 6) and follow `zaytra-public-http`:
-tenant by slug, use cases inside an `action` context, public writes as workflows without `@Policy`,
-rate limits, escaped HTML. Never mount Admin GraphQL on it.
+Declare the listener in `service.ts` (`http.public`) and follow `zaytra-public-http`: tenant by
+slug, use cases inside an `action` context, public writes as workflows without `@Policy`, rate
+limits, escaped HTML. Never mount Admin GraphQL on it.
 
 ## Checklist per service
 
 - [ ] Migration: project-scoped tables, unique keys with `project_id`, indexes.
 - [ ] Model, repository (every query filtered by project), use cases for reads.
 - [ ] One workflow per command with `@Policy`, started from a command use case via `this.workflows`;
-      user errors, `@TransactionalStep` writes, event.
-- [ ] SDL with namespaced roots, descriptions, `userErrors`, global IDs; lists as Relay connections
-      (`createRelayQuery`, `maxLimit`, `BAD_USER_INPUT` on bad cursors).
+      workflow-local DTOs and scenarios, `@TransactionalStep` for writes, external effects in
+      `@SideEffectStep`, children in `@ChildWorkflowStep` and events after commit.
+- [ ] SDL with unique root fields, descriptions, `userErrors`, global IDs; lists as Relay
+      connections (`createRelayQuery`, `maxLimit`, `BAD_USER_INPUT` on bad cursors).
 - [ ] Code checked against the platform contracts of section 0.
 - [ ] `service.ts` contributions: RBAC resources and grants, audited events, notifications.
 - [ ] Handlers for `projectCreated` / `projectDeleted` when the service keeps per-tenant data.

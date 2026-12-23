@@ -14,7 +14,7 @@ function fakeBroker() {
 }
 
 describe("EventHandlers registration", () => {
-  it("registers one exact action per declared type for the same method", () => {
+  it("SC-zdl5: registers one exact action per declared type for the same method", () => {
     class Handlers extends EventHandlers {
       @EventHandler(["fileCreated", "fileUpdated"])
       async handleOne(): Promise<void> {}
@@ -57,7 +57,7 @@ describe("EventHandlers registration", () => {
     ["catch-all", ["*"]],
     ["empty list", []],
     ["duplicate", ["fileCreated", "fileCreated"]],
-  ])("rejects a %s declaration without registering actions", (_, eventTypes) => {
+  ])("SC-zdl5: rejects a %s declaration without registering actions", (_, eventTypes) => {
     class Handlers extends EventHandlers {
       @EventHandler("projectCreated")
       async valid(): Promise<void> {}
@@ -71,7 +71,7 @@ describe("EventHandlers registration", () => {
     expect(register).not.toHaveBeenCalled();
   });
 
-  it("rejects two methods of the same kind for one type", () => {
+  it("SC-zdl5: rejects two methods of the same kind for one type", () => {
     class Handlers extends EventHandlers {
       @EventHandler("fileDeleted")
       async first(): Promise<void> {}

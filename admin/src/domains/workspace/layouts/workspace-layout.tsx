@@ -1,52 +1,80 @@
 "use client";
 
-import { IntlScopeBoundary } from "@/localization/scope-boundary";
-import { Layout } from "antd";
-import { createStyles } from "antd-style";
+import type { ReactNode } from "react";
+import Link from "next/link";
+import { usePathname } from "next/navigation";
+import { LuBuilding2, LuCircleUserRound } from "react-icons/lu";
+import { useIntl } from "react-intl";
 import { AuthGuard, ProfileCompletionGuard } from "@/domains/auth";
+import { Shell } from "@/layouts/shell";
+import { IntlScopeBoundary } from "@/localization/scope-boundary";
 import { BrandLogo } from "@/shared/components/brand-logo";
-import { UserMenu } from "./components";
+import { cn } from "zaytra/admin";
+import { LocaleMenu, UserMenu } from "./components";
 
-const useStyles = createStyles(({ token }) => ({
-  layout: {
-    minHeight: "100vh",
-    background: token.colorBgLayout,
-  },
-  header: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    padding: `0 ${token.paddingLG}px`,
-    background: "transparent",
-  },
-  content: {
-    width: "100%",
-    maxWidth: 900,
-    margin: "0 auto",
-    padding: token.paddingLG,
-  },
-}));
-
-/**
- * Layout for workspace pages (profile, organization settings, etc.)
- * No sidebar - standalone layout with user menu in header.
- */
-export function WorkspaceLayout({ children }: { children: React.ReactNode }) {
-  const { styles } = useStyles();
-
+/** Layout of the pages outside a project: organizations and the account. */
+export function WorkspaceLayout({ children }: { children: ReactNode }) {
   return (
     <IntlScopeBoundary scopes={["workspace", "auth"]}>
       <AuthGuard>
         <ProfileCompletionGuard>
-          <Layout className={styles.layout}>
-            <Layout.Header className={styles.header}>
-              <BrandLogo size={20} />
-              <UserMenu />
-            </Layout.Header>
-            <Layout.Content className={styles.content}>{children}</Layout.Content>
-          </Layout>
+          <WorkspaceShell>{children}</WorkspaceShell>
         </ProfileCompletionGuard>
       </AuthGuard>
     </IntlScopeBoundary>
+  );
+}
+
+function WorkspaceShell({ children }: { children: ReactNode }) {
+  const intl = useIntl();
+  const pathname = usePathname() ?? "";
+  const isAccount = pathname === "/profile";
+
+  return (
+    <Shell
+      navigation={[
+        {
+          key: "workspace",
+          items: [
+            {
+              key: "organizations",
+              label: intl.formatMessage({
+                id: "admin.navigation.workspace.organizations.organizations",
+              }),
+              href: "/workspace",
+              icon: <LuBuilding2 />,
+              active: !isAccount,
+            },
+            {
+              key: "account",
+              label: intl.formatMessage({ id: "admin.navigation.profile.account" }),
+              href: "/profile",
+              icon: <LuCircleUserRound />,
+              active: isAccount,
+            },
+          ],
+        },
+      ]}
+      navigationLabel={intl.formatMessage({ id: "admin.core.app.sidebar.navigation" })}
+      renderHeader={({ collapsed }) => (
+        <Link
+          href="/workspace"
+          aria-label={intl.formatMessage({
+            id: "admin.navigation.workspace.organizations.organizations",
+          })}
+          className={cn(
+            "flex h-12 flex-none items-center overflow-hidden outline-none focus-visible:ring-[3px] focus-visible:ring-sidebar-ring/50 focus-visible:ring-inset",
+            collapsed ? "justify-center" : "px-4",
+          )}
+        >
+          <BrandLogo size={20} noText={collapsed} />
+        </Link>
+      )}
+      actions={<LocaleMenu />}
+      userMenu={<UserMenu />}
+      sidebarTestId="workspace-sidebar"
+    >
+      {children}
+    </Shell>
   );
 }

@@ -7,6 +7,10 @@ global:
   runtime: monolith
   instance: local
 
+# Cluster-wide subset of the 32 aggregate mutation slots. Tune with the mixed-load exercise.
+integrationAdmission:
+  maxConcurrentMutations: 8
+
 # ═══════════════════════════════════════════════════════════════════
 # SHARED RESOURCES (YAML anchors for DRY)
 # ═══════════════════════════════════════════════════════════════════
@@ -17,10 +21,9 @@ shared:
       port: 5432
       user: ${PGUSER}
       password: ${PGPASSWORD}
-      database: ${PGDATABASE}
+      database: ${PGDATABASE:-postgres}
       sslmode: ${PGSSLMODE}
       channel_binding: ${PGCHANNELBINDING}
-      schema: portal
 
   s3:
     default: &s3_default
@@ -53,6 +56,11 @@ admin:
     public_path: /graphql
     upstream_url: http://127.0.0.1:4001/graphql
   public_base_url: http://localhost:8080
+  auth:
+    internal_url: http://127.0.0.1:10010
+    issuer: http://localhost:10010/auth/platform
+    client_id: zaytra-admin
+    resource: urn:zaytra:admin
 
 # ═══════════════════════════════════════════════════════════════════
 # SERVICES
@@ -90,6 +98,25 @@ services:
       <<: *db_default
       schema: null
 
+  billing:
+    ports:
+      admin_graphql: 10047
+      ops_graphql: 10048
+    webhook:
+      port: 10049
+    db:
+      <<: *db_default
+    # Add payments to activate Stripe or Paddle. See the Billing service guide.
+
+  operations:
+    # integrations: [billing]
+    # ceilings:
+    #   media.maxFileBytes: 52428800
+    ports:
+      admin_graphql: 10045
+      ops_graphql: 10046
+    db:
+      <<: *db_default
   media:
     ports:
       admin_graphql: 10007
@@ -99,13 +126,10 @@ services:
       <<: *s3_default
       bucket: media
 
-  project:
-    ports:
-      admin_graphql: 10009
-    db:
-      <<: *db_default
-
   iam:
+    # Optional broker service name for organization holds and lifecycle scans.
+    # billingService: billing
+    # billingOwnerContactRead: true
     ports:
       iam_http: 10010
     db:
@@ -114,12 +138,7 @@ services:
       public_base_url: http://localhost:10010
       behind_reverse_proxy: false
       trusted_proxy_cidrs: []
-      # Public reverse proxy must expose only these paths, never /graphql.
-      external_paths:
-        - /auth/applications/:applicationId/*
-        - /.well-known/oauth-authorization-server/auth/applications/:applicationId
-    # Email domains that automatically get super_admin role (comma-separated)
-    super_admin_domains: "zaytra.io"
+      # Development derives the allowed public paths from the configured OAuth clients.
 
   events:
     db:
@@ -129,13 +148,10 @@ services:
   workflow-control:
     ports:
       conductor: 10031
-      admin_graphql: 10032
     control_plane:
       database_ref: workflows
       request_timeout_ms: 15000
       executor_timeout_seconds: 60
-      retention_seconds: 3600
-      retention_batch_size: 500
 
 # Business DB pool sizes per runtime process.
 database:
@@ -146,10 +162,14 @@ database:
 # WORKFLOWS (DBOS Transact)
 # ═══════════════════════════════════════════════════════════════════
 workflows:
-  dbos_database_url: ${DBOS_DATABASE_URL}
+  history_retention_batch_size: 500
+  history_retention_seconds: 3600
+  dbos_database_url: ${DBOS_DATABASE_URL:-}
+  # Stable across all processes in one deployment. Assign a unique value per deployment.
+  instance_id: local
   app_name: zaytra
   admission_secret: local-development-workflow-admission-key
-  execution_version: roles-v1
+  execution_version: contexts-v2
   drain_timeout_ms: 30000
   schema: dbos
   system_database_pool_size: 12
@@ -178,8 +198,9 @@ runtimes:
       - notifications
       - audit
       - media
-      - project
       - iam
+      - operations
+      - billing
       - events
       - workflow-control
     roles:

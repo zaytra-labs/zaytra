@@ -19,7 +19,9 @@ export function createObservedHttpTransport(
   descriptor: { service: string; dependency: string },
 ): { request: typeof request } {
   const extensions = providerExecutionExtensions({ ...descriptor, operations: ["request"] });
-  if (!extensions) return transport;
+  if (!extensions) {
+    return transport;
+  }
   const observers = new ExecutionObservers({ ...extensions, reportError: undefined });
   return {
     request: ((...args: Parameters<typeof request>) => {
@@ -36,7 +38,9 @@ export function createObservedHttpTransport(
         let response: IncomingMessage | undefined;
         let completed = false;
         const complete = (error?: unknown) => {
-          if (completed) return;
+          if (completed) {
+            return;
+          }
           completed = true;
           pending.off("error", onError);
           pending.off("response", onResponse);
@@ -46,7 +50,7 @@ export function createObservedHttpTransport(
           response?.off("error", onError);
           finish(error ? "error" : "success", undefined, error);
           // 404 is a routine answer to existence checks (S3 HeadObject); keep it out of warn.
-          if (error)
+          if (error) {
             runtimeLogger()?.[response?.statusCode === 404 ? "debug" : "warn"](
               {
                 provider: descriptor.dependency,
@@ -59,6 +63,7 @@ export function createObservedHttpTransport(
               },
               "Provider request failed",
             );
+          }
         };
         const onError = (error: Error) => complete(error);
         const onEnd = () => {
@@ -72,7 +77,9 @@ export function createObservedHttpTransport(
         const onResponseClose = () =>
           response?.complete ? onEnd() : complete(new Error("Dependency response interrupted"));
         const onClose = () => {
-          if (!response) complete(new Error("Dependency request interrupted"));
+          if (!response) {
+            complete(new Error("Dependency request interrupted"));
+          }
         };
         const onResponse = (incoming: IncomingMessage) => {
           response = incoming;

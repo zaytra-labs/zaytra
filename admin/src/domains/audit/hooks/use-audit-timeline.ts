@@ -4,6 +4,7 @@ import { NetworkStatus } from "@apollo/client";
 import { useQuery } from "@apollo/client/react";
 import type { ApiAuditEntryWhereInput } from "@/graphql/types";
 import {
+  ORGANIZATION_AUDIT_QUERY,
   AUDIT_ENTRIES_QUERY,
   AUDIT_TIMELINE_QUERY,
   type AuditTimelineConnection,
@@ -16,6 +17,7 @@ interface UseAuditTimelineOptions {
   pageSize: number;
   where?: ApiAuditEntryWhereInput | null;
   skip?: boolean;
+  organization?: boolean;
 }
 
 function getConnection(
@@ -25,7 +27,7 @@ function getConnection(
   if (!data) {
     return null;
   }
-  return (entityId ? data.auditQuery.activityLog : data.auditQuery.auditEntries) ?? null;
+  return (entityId ? data.auditActivityLog : data.auditEntries) ?? null;
 }
 
 export function useAuditTimeline({
@@ -33,8 +35,13 @@ export function useAuditTimeline({
   pageSize,
   where,
   skip = false,
+  organization = false,
 }: UseAuditTimelineOptions) {
-  const query = entityId ? AUDIT_TIMELINE_QUERY : AUDIT_ENTRIES_QUERY;
+  const query = entityId
+    ? AUDIT_TIMELINE_QUERY
+    : organization
+      ? ORGANIZATION_AUDIT_QUERY
+      : AUDIT_ENTRIES_QUERY;
   const result = useQuery<AuditTimelineQueryData, AuditTimelineQueryVariables>(query, {
     variables: {
       first: pageSize,
@@ -42,10 +49,10 @@ export function useAuditTimeline({
       ...(entityId ? { entityId } : { where: where ?? null }),
     },
     skip,
-    fetchPolicy: "cache-and-network",
+    fetchPolicy: "no-cache",
     notifyOnNetworkStatusChange: true,
   });
-  const connection = getConnection(result.data ?? result.previousData, entityId);
+  const connection = getConnection(result.data, entityId);
 
   const loadMore = async () => {
     if (!connection?.pageInfo.hasNextPage || !connection.pageInfo.endCursor) {
@@ -70,16 +77,15 @@ export function useAuditTimeline({
           edges: [...previousConnection.edges, ...nextConnection.edges],
         };
 
-        return {
-          auditQuery: entityId
-            ? { ...previous.auditQuery, activityLog: mergedConnection }
-            : { ...previous.auditQuery, auditEntries: mergedConnection },
-        };
+        return entityId
+          ? { ...previous, auditActivityLog: mergedConnection }
+          : { ...previous, auditEntries: mergedConnection };
       },
     });
   };
 
   return {
+    canComment: connection?.canComment ?? false,
     entries: connection?.edges.map((edge) => edge.node) ?? [],
     totalCount: connection?.totalCount ?? 0,
     hasMore: connection?.pageInfo.hasNextPage ?? false,

@@ -74,7 +74,6 @@
   "admin.apps.management.appRow.available": "Verfügbar",
   "admin.apps.management.appRow.installed": "Installiert",
   "admin.apps.management.appRow.unavailable": "Nicht verfügbar",
-  "admin.apps.management.appRow.viewValue0": "{value0} aufrufen",
   "admin.apps.runtime.adminAppSlot.appSlotOwnershipConflict": "Konflikt bezüglich der Eigentumsrechte an App-Slots",
   "admin.apps.runtime.adminAppSlot.moreThanOneAppClaimsProviderValue0ForSlo": "Mehr als eine App gibt an, der Anbieter „{value0}“ für den Slot „{value1}“ zu sein.",
   "admin.apps.runtime.appRuntimeBoundary.renderFailed": "Die App „{appCode}“ konnte nicht angezeigt werden",
@@ -87,5 +86,9 @@
   "admin.apps.management.appManagementModal.installContentPermissions": "Die App erhält {count, plural, one {# Berechtigung} other {# Berechtigungen}}, die oben angezeigt werden.",
   "admin.apps.management.appManagementModal.installContentNoPermissions": "Die App wird für dieses Projekt installiert.",
   "admin.apps.management.appManagementModal.uninstallTitle": "{name} deinstallieren?",
-  "admin.apps.management.appManagementModal.suspendTitle": "{name} anhalten?"
+  "admin.apps.management.appManagementModal.suspendTitle": "{name} anhalten?",
+  "admin.apps.management.appTable.label": "Apps",
+  "admin.apps.management.appTable.app": "App",
+  "admin.apps.management.appTable.description": "Beschreibung",
+  "admin.apps.management.appTable.status": "Status"
 }

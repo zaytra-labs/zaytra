@@ -28,9 +28,3 @@ export * from "./s3Objects";
 
 // External Media (youtube, vimeo, etc)
 export * from "./externalMedia";
-
-// Upload Sessions (resumable uploads)
-export * from "./uploadSessions";
-
-// Bucket Rotation Log
-export * from "./bucketRotationLog";

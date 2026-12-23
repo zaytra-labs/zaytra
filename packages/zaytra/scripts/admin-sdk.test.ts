@@ -12,10 +12,14 @@ import { adminSdkExternals } from "./admin-sdk.js";
 
 test("zaytra/admin keeps shared singletons and their subpaths external", () => {
   const externals = adminSdkExternals();
-  for (const name of ["react", "react/*", "antd", "@apollo/client", "@apollo/client/*"]) {
+  for (const name of ["react", "react/*", "react-intl", "@apollo/client", "@apollo/client/*"]) {
     assert.ok(externals.includes(name), name);
   }
   assert.ok(!externals.some((name) => name.startsWith("zaytra")));
+  // The UI kit (shadcn/ui on Radix) is bundled into the SDK rather than shared.
+  for (const name of ["antd", "radix-ui"]) {
+    assert.ok(!externals.includes(name), name);
+  }
 });
 
 test("shared packages of zaytra/admin are optional peers with the versions of the shell", () => {

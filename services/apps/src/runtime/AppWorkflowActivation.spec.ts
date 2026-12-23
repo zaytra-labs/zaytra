@@ -43,7 +43,19 @@ function activation(run: () => Promise<unknown>) {
     context: { schemaVersion: 1, ...context, actor: { type: "SYSTEM" } },
     input: {},
   };
-  return { record, run: () => instance.run(invocation as never) };
+  return {
+    record,
+    run: () =>
+      instance.run(invocation as never, {
+        callerService: "apps",
+        scope: {
+          kind: "organization",
+          instanceId: "test",
+          organizationId: context.organizationId,
+          projectId: context.projectId,
+        },
+      }),
+  };
 }
 
 describe("Outcome of a scheduled App run", () => {

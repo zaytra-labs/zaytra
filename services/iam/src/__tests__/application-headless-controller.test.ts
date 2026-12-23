@@ -1,12 +1,11 @@
 import { createHash, randomBytes } from "node:crypto";
 import { beforeAll, describe, expect, it, jest } from "@jest/globals";
 import { createEndpoint } from "better-call";
-import { createEmailVerificationToken } from "better-auth/api";
 import type { FastifyReply, FastifyRequest } from "fastify";
-import type { ApplicationAuthFactoryRuntime } from "../auth/ApplicationAuthFactory.js";
+import type { ApplicationAuthRuntime } from "../auth/AuthRealmFactory.js";
 import { createEffectiveApplicationAuthRouteManifest } from "../auth/applicationAuthRouteManifest.js";
 import type { ApplicationAuthProviderName } from "../auth/applicationSocialProviders.js";
-import type { EffectiveApplicationAuthPolicy } from "../auth/applicationAuthConfiguration.js";
+import { authMethodPolicy } from "../auth/authMethods.js";
 import { ApplicationAuthHeadlessController } from "../api/http/application-auth/headless/ApplicationAuthHeadlessController.js";
 import type { Kernel } from "../kernel/Kernel.js";
 import type { ApplicationHeadlessSession } from "../repositories/ApplicationAuthorizationContextRepository.js";
@@ -22,7 +21,8 @@ import {
 import { OAuthClientSecretCodec } from "../services/OAuthClientSecretCodec.js";
 import { verificationEmailUrl } from "../auth/applicationAuthEmailLinks.js";
 import {
-  applicationId,
+  realm,
+  basePath,
   auth,
   clientId,
   clientSecret,
@@ -60,7 +60,7 @@ class MemoryContexts {
     _applicationId: string,
     input: Omit<
       ApplicationHeadlessAccountTicket,
-      "id" | "applicationId" | "expiresAt" | "consumedAt" | "createdAt"
+      "id" | "realmId" | "expiresAt" | "consumedAt" | "createdAt"
     > & {
       ttlSeconds: number;
     },
@@ -71,7 +71,7 @@ class MemoryContexts {
     this.accountTickets.set(hashValue(opaque), {
       ...values,
       id: hashValue(opaque),
-      applicationId,
+      realmId: realm.id,
       createdAt,
       expiresAt: new Date(createdAt.getTime() + ttlSeconds * 1_000),
       consumedAt: null,
@@ -86,6 +86,10 @@ class MemoryContexts {
     }
     ticket.consumedAt = this.now();
     return ticket;
+  }
+
+  async hasConnection(_realm: unknown, userId: string, providerId: string) {
+    return db.account.some((row) => row.userId === userId && row.providerId === providerId);
   }
 
   async findSession(_applicationId: string, sessionId: string) {
@@ -117,7 +121,7 @@ class MemoryContexts {
   async create(_applicationId: string, input: Record<string, any>) {
     const now = this.now();
     return this.insert({
-      applicationId,
+      realmId: realm.id,
       clientId: input.clientId,
       redirectUriHash: hashValue(input.redirectUri),
       postLoginReturnPathHash: hashValue(input.postLoginReturnPath),
@@ -127,10 +131,9 @@ class MemoryContexts {
       codeChallengeMethod: input.codeChallengeMethod,
       scopes: input.scopes,
       resource: input.resource,
-      currentStep: input.currentStep,
+      secretKeyVersion: input.secretKeyVersion ?? 1,
       channel: input.channel,
       failedAttempts: 0,
-      sessionId: null,
       startedAt: now,
       consumedAt: null,
     } as never);
@@ -140,14 +143,14 @@ class MemoryContexts {
     return this.active(opaqueId);
   }
 
-  async rotate(_applicationId: string, opaqueId: string, input: { currentStep: string }) {
+  async rotate(_applicationId: string, opaqueId: string) {
     const previous = this.active(opaqueId);
     if (!previous) {
       return null;
     }
     previous.consumedAt = this.now();
     const { id: _id, createdAt: _c, updatedAt: _u, expiresAt: _e, ...rest } = previous;
-    return this.insert({ ...rest, currentStep: input.currentStep, consumedAt: null } as never);
+    return this.insert({ ...rest, consumedAt: null } as never);
   }
 
   async consume(_applicationId: string, opaqueId: string) {
@@ -174,16 +177,14 @@ class MemoryContexts {
 
 const codec = new OAuthClientSecretCodec();
 
-const allMethods: EffectiveApplicationAuthPolicy = {
-  realmEnabled: true,
-  passwordSignInAllowed: true,
-  passwordSignUpAllowed: true,
-  passwordResetAllowed: false,
-  emailOtpSignInAllowed: false,
-  emailOtpSignUpAllowed: false,
-  phoneOtpSignInAllowed: false,
-  phoneOtpSignUpAllowed: false,
-  socialProviders: [],
+const allMethods = {
+  passwordSignInEnabled: true,
+  passwordSignUpEnabled: true,
+  passwordResetEnabled: false,
+  emailOtpSignInEnabled: false,
+  emailOtpSignUpEnabled: false,
+  phoneOtpSignInEnabled: false,
+  phoneOtpSignUpEnabled: false,
 };
 
 interface CallResult {
@@ -193,10 +194,11 @@ interface CallResult {
 }
 
 interface Harness {
+  kernel: Kernel;
   controller: ApplicationAuthHeadlessController;
   contexts: MemoryContexts;
   audit: jest.Mock<(event: Record<string, unknown>) => Promise<void>>;
-  runtime: ApplicationAuthFactoryRuntime;
+  runtime: ApplicationAuthRuntime;
   call(
     path: string,
     options?: {
@@ -213,30 +215,41 @@ type AccessTokens = Record<string, { userId: string; sessionId: string; clientId
 
 function harness(
   options: {
-    policy?: Partial<EffectiveApplicationAuthPolicy>;
+    policy?: Partial<typeof allMethods>;
     handler?: (request: Request) => Promise<Response>;
     emailVerificationRequired?: boolean;
     socialProviders?: ApplicationAuthProviderName[];
     accessTokens?: AccessTokens;
     /** Registered redirect URIs of the active client; null when the client is inactive. */
     clientRedirectUris?: () => string[] | null;
+    isActiveResetLink?: (ref: string, token: string) => Promise<boolean>;
     /** Whether application users found by id have a verified email (default true). */
     userEmailVerified?: boolean;
   } = {},
 ): Harness {
-  const policy = { ...allMethods, ...options.policy };
+  const policy = authMethodPolicy(
+    "application",
+    {
+      ...allMethods,
+      ...options.policy,
+      registrationMode: "open",
+      emailVerificationRequired: options.emailVerificationRequired ?? false,
+    },
+    { verification: true, reset: true, emailOtp: true, sms: true },
+    (options.socialProviders ?? []).map((provider) => ({ provider, enabled: true })),
+  );
   const contexts = new MemoryContexts();
   const audit = jest.fn(async (_event: Record<string, unknown>) => undefined);
   const credentials = {
-    applicationId,
+    realmId: realm.id,
+    scopes: ["account.connections.read", "account.connections.write"],
     clientId,
     public: false,
     tokenEndpointAuthMethod: "client_secret_basic",
     clientSecretHash: codec.hash(clientSecret),
     previousClientSecretHash: null,
-    previousClientSecretExpiresAt: null,
+    previousSecretActive: false,
     skipConsent: true,
-    headlessEnabled: true,
   } as unknown as ApplicationOAuthClientCredentials;
   const kernel = {
     repository: {
@@ -244,7 +257,7 @@ function harness(
       applicationOAuthClient: {
         findCredentials: async (_applicationId: string, id: string) =>
           id === clientId ? credentials : null,
-        findActiveHostedUiClient: async () => {
+        findActiveAuthorizationClient: async () => {
           const redirectUris = options.clientRedirectUris
             ? options.clientRedirectUris()
             : [redirectUri];
@@ -275,35 +288,46 @@ function harness(
       validateAccessToken: async ({ token }: { token: string }) => {
         const known = options.accessTokens?.[token];
         return known
-          ? { active: true, clientId: known.clientId ?? clientId, ...known }
-          : { active: false, reasonCategory: "malformed" };
+          ? {
+              status: "active",
+              clientId: known.clientId ?? clientId,
+              scopes: credentials.scopes,
+              ...known,
+            }
+          : { status: "invalid", reasonCategory: "malformed" };
       },
     },
   } as unknown as Kernel;
+  const handler = options.handler ?? ((request: Request) => auth.handler(request));
   const runtime = {
     auth: {
-      handler: options.handler ?? ((request: Request) => auth.handler(request)),
-      $context: auth.$context,
+      handler: (request: Request) =>
+        new URL(request.url).pathname.endsWith("/oauth2/authorize")
+          ? auth.handler(request)
+          : handler(request),
+      proofs: {
+        handle: (_path: string, _request: Request, next: () => Promise<Response>) => next(),
+        isActiveResetLink: options.isActiveResetLink,
+        verifyEmail: (url: URL) => handler(new Request(url)),
+      },
+      api: auth.api,
     },
-    applicationId,
-    organizationId: "018f8f6d-7980-7000-9000-000000000001",
+    realm,
+    basePath,
     configurationRevision: 7,
     secretKeyVersion: 1,
     resource,
     issuer,
     policy,
     defaultLocale: "uk",
-    emailVerificationRequired: options.emailVerificationRequired ?? false,
+    branding: {},
     trustedOrigins: [publicBaseUrl],
-    routeManifest: createEffectiveApplicationAuthRouteManifest({
-      policy,
-      emailVerificationEnabled: options.emailVerificationRequired ?? false,
-      enabledSocialProviders: options.socialProviders ?? [],
-    }),
-  } as unknown as ApplicationAuthFactoryRuntime;
+    routeManifest: createEffectiveApplicationAuthRouteManifest(policy),
+  } as unknown as ApplicationAuthRuntime;
   const controller = new ApplicationAuthHeadlessController(kernel);
 
   return {
+    kernel,
     controller,
     contexts,
     audit,
@@ -416,15 +440,12 @@ describe("headless controller", () => {
   });
 
   it("refuses password sign-in when the policy only allows password sign-up", async () => {
-    const h = harness({ policy: { passwordSignInAllowed: false } });
+    const h = harness({ policy: { passwordSignInEnabled: false } });
     const { transactionId } = await start(h);
 
-    const signedIn = await h.call(step(transactionId, "password/sign-in"), {
-      body: { email, password },
-    });
-
-    expect(signedIn.status).toBe(404);
-    expect(signedIn.body.error).toBe("not_found");
+    await expect(
+      h.call(step(transactionId, "password/sign-in"), { body: { email, password } }),
+    ).rejects.toMatchObject({ statusCode: 404, oauthError: "not_found" });
   });
 
   it("rejects browser calls and unauthenticated clients", async () => {
@@ -551,9 +572,19 @@ describe("headless controller", () => {
     const h = harness();
 
     const configuration = await h.call("/headless/v1/configuration");
+    const etag = String(configuration.headers.etag);
     const notModified = await h.call("/headless/v1/configuration", {
-      headers: { "if-none-match": '"7"' },
+      headers: { "if-none-match": etag },
     });
+    const updated = await harness({ policy: { phoneOtpSignInEnabled: true } }).call(
+      "/headless/v1/configuration",
+      {
+        headers: { "if-none-match": etag },
+      },
+    );
+    expect(updated.status).toBe(200);
+    expect(updated.headers.etag).not.toBe(etag);
+    expect(updated.body.revision).toBe(configuration.body.revision);
 
     expect(configuration.body).toMatchObject({
       methods: { password: { signIn: true, signUp: true } },
@@ -579,8 +610,12 @@ function jsonResponse(
 describe("headless password reset and verification", () => {
   it("sends a reset link that forwards the browser to the client application page", async () => {
     let redirectTo = "";
+    const check = jest.fn(async (_ref: string, _token: string) => true);
+    let allowed: string[] | null = [redirectUri];
     const h = harness({
-      policy: { passwordResetAllowed: true },
+      clientRedirectUris: () => allowed,
+      isActiveResetLink: check,
+      policy: { passwordResetEnabled: true },
       handler: async (request) => {
         const body = (await request.json()) as { redirectTo: string };
         redirectTo = body.redirectTo;
@@ -595,7 +630,6 @@ describe("headless password reset and verification", () => {
 
     expect(sent.body).toEqual({ status: "reset_link_sent", transaction_id: expect.any(String) });
     expect(redirectTo.startsWith(`${issuer}/headless/v1/password/reset-link?ref=`)).toBe(true);
-    // Better Auth appends the checked token to the link from the email.
     const link = new URL(redirectTo);
     link.searchParams.set("token", "reset-token-0123456789");
     const opened = await h.call("/headless/v1/password/reset-link", {
@@ -606,8 +640,13 @@ describe("headless password reset and verification", () => {
       `${clientOrigin}/account/reset-password?lang=uk&token=reset-token-0123456789`,
     );
 
-    link.searchParams.delete("token");
-    link.searchParams.set("error", "INVALID_TOKEN");
+    allowed = null;
+    await expect(
+      h.call("/headless/v1/password/reset-link", { query: link.search.slice(1) }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    allowed = [redirectUri];
+    expect(check).toHaveBeenCalledWith(link.searchParams.get("ref"), "reset-token-0123456789");
+    check.mockResolvedValue(false);
     const expired = await h.call("/headless/v1/password/reset-link", {
       query: link.search.slice(1),
     });
@@ -618,7 +657,7 @@ describe("headless password reset and verification", () => {
 
   it("refuses a forged reset link and a reset page of another origin", async () => {
     const h = harness({
-      policy: { passwordResetAllowed: true },
+      policy: { passwordResetEnabled: true },
       handler: async () => jsonResponse(200, { status: true }),
     });
     const { transactionId } = await start(h);
@@ -661,7 +700,7 @@ describe("headless password reset and verification", () => {
     ];
     const bodies: unknown[] = [];
     const h = harness({
-      policy: { passwordResetAllowed: true },
+      policy: { passwordResetEnabled: true },
       handler: async (request) => {
         bodies.push(await request.json());
         return answers.shift()!;
@@ -692,10 +731,10 @@ describe("headless password reset and verification", () => {
     const second = await start(h);
 
     const unverified = await h.call(step(first.transactionId, "email-verification/resend"), {
-      body: { email },
+      body: { email, verify_uri: clientOrigin + "/verify" },
     });
     const verified = await h.call(step(second.transactionId, "email-verification/resend"), {
-      body: { email: "verified@example.test" },
+      body: { email: "verified@example.test", verify_uri: clientOrigin + "/verify" },
     });
 
     expect(unverified.body).toEqual({
@@ -708,14 +747,18 @@ describe("headless password reset and verification", () => {
 
   it("leads the verification email to the client application page through a signed link", async () => {
     const unverified = "verify-link@example.test";
+    let consumed = false;
     await auth.api.signUpEmail({ body: { email: unverified, password, name: "User" } });
     const callbacks: string[] = [];
     const h = harness({
       emailVerificationRequired: true,
       handler: async (request) => {
-        // The signed link verifies the token with Better Auth's own endpoint.
         if (request.method === "GET") {
-          return auth.handler(request);
+          const url = new URL(request.url);
+          const valid =
+            !consumed && url.searchParams.get("token") === token && !!url.searchParams.get("ref");
+          consumed = true;
+          return jsonResponse(valid ? 200 : 400, { status: valid });
         }
         const body = (await request.json()) as { callbackURL: string };
         callbacks.push(body.callbackURL);
@@ -728,17 +771,18 @@ describe("headless password reset and verification", () => {
     await h.call(step(first.transactionId, "email-verification/resend"), {
       body: { email: unverified, verify_uri: `${clientOrigin}/account/verify-email?lang=uk` },
     });
-    await h.call(step(second.transactionId, "email-verification/resend"), {
+    const missing = await h.call(step(second.transactionId, "email-verification/resend"), {
       body: { email: unverified },
     });
 
-    const [clientCallback, hostedCallback] = callbacks;
+    const [clientCallback] = callbacks;
     expect(clientCallback!.startsWith(`${issuer}/headless/v1/email-verification/link?ref=`)).toBe(
       true,
     );
-    expect(hostedCallback).toBe(`${issuer}/verified`);
-    // The email leads straight to the signed link with Better Auth's token.
-    const token = await createEmailVerificationToken(realmSecret, unverified);
+    expect(missing.status).toBe(400);
+    expect(callbacks).toHaveLength(1);
+    // The opaque proof is bound to the signed client link.
+    const token = randomBytes(32).toString("base64url");
     const emailLink = new URL(
       verificationEmailUrl(
         issuer,
@@ -755,7 +799,7 @@ describe("headless password reset and verification", () => {
       `${clientOrigin}/account/verify-email?lang=uk&email_verified=true`,
     );
 
-    // Better Auth's token is stateless: a second opening is a spent link.
+    // The ticket is single use.
     const reopened = await h.call("/headless/v1/email-verification/link", {
       query: emailLink.search.slice(1),
     });
@@ -772,16 +816,16 @@ describe("headless password reset and verification", () => {
     );
   });
 
-  it("keeps Better Auth's link for a verification email of the hosted page", () => {
+  it("requires a signed client continuation for a verification email", () => {
     const url = `${issuer}/verify-email?token=t&callbackURL=${encodeURIComponent(`${issuer}/verified`)}`;
 
-    expect(verificationEmailUrl(issuer, url, "t")).toBe(url);
+    expect(() => verificationEmailUrl(issuer, url, "t")).toThrow();
   });
 
   it("refuses a forged verification link and a verify page of another origin", async () => {
     let resetLink = "";
     const h = harness({
-      policy: { passwordResetAllowed: true },
+      policy: { passwordResetEnabled: true },
       emailVerificationRequired: true,
       handler: async (request) => {
         const body = (await request.json()) as { redirectTo?: string };
@@ -813,7 +857,7 @@ describe("headless password reset and verification", () => {
 
   it("answers a failed delivery like a sent email and audits it", async () => {
     const h = harness({
-      policy: { passwordResetAllowed: true },
+      policy: { passwordResetEnabled: true },
       emailVerificationRequired: true,
       handler: async () => jsonResponse(500, { code: "FAILED_TO_SEND" }),
     });
@@ -824,7 +868,7 @@ describe("headless password reset and verification", () => {
       body: { email, reset_uri: `${clientOrigin}/reset` },
     });
     const resend = await h.call(step(second.transactionId, "email-verification/resend"), {
-      body: { email },
+      body: { email, verify_uri: clientOrigin + "/verify" },
     });
 
     // Better Auth sends only to existing users, so a refusal must not tell them apart.
@@ -851,7 +895,7 @@ describe("headless password reset and verification", () => {
 
   it("limits verification resends apart from password reset", async () => {
     const h = harness({
-      policy: { passwordResetAllowed: true },
+      policy: { passwordResetEnabled: true },
       emailVerificationRequired: true,
       handler: async () => jsonResponse(200, { status: true }),
     });
@@ -869,7 +913,7 @@ describe("headless password reset and verification", () => {
   });
 
   it("announces password reset in the configuration", async () => {
-    const h = harness({ policy: { passwordResetAllowed: true } });
+    const h = harness({ policy: { passwordResetEnabled: true } });
 
     const configuration = await h.call("/headless/v1/configuration");
 
@@ -884,11 +928,27 @@ describe("headless account connections", () => {
     return {
       id: "session-1",
       userId: "user-1",
+      realmId: realm.id,
+      emailVerified: true,
       token: "better-auth-session-token",
       createdAt,
       expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1_000),
     };
   }
+
+  beforeAll(() => {
+    if (!db.user.some((row) => row.id === "user-1")) {
+      db.user.push({
+        id: "user-1",
+        email: "linked@example.test",
+        name: "Linked",
+        emailVerified: true,
+        createdAt: new Date(),
+        updatedAt: new Date(),
+      });
+      db.session.push({ ...session(), updatedAt: new Date() });
+    }
+  });
 
   function connections(
     handler: (request: Request) => Promise<Response>,
@@ -902,7 +962,10 @@ describe("headless account connections", () => {
         ? { userEmailVerified: options.userEmailVerified }
         : {}),
     });
-    h.contexts.sessions.set("session-1", session(options.createdAt));
+    h.contexts.sessions.set("session-1", {
+      ...session(options.createdAt),
+      emailVerified: options.userEmailVerified ?? true,
+    });
     return h;
   }
 
@@ -917,6 +980,8 @@ describe("headless account connections", () => {
     });
     h.contexts.sessions.set(live.id, {
       id: live.id,
+      realmId: realm.id,
+      emailVerified: true,
       userId: live.userId,
       token: live.token,
       createdAt: new Date(),
@@ -930,6 +995,20 @@ describe("headless account connections", () => {
       providers: [{ provider: "google", enabled: true, status: "not_connected" }],
       reauthentication_required: false,
     });
+  });
+
+  it("refuses to project a session under a different owner or realm", async () => {
+    const login = await auth.api.signInEmail({ body: { email, password } });
+    const live = db.session.find((row) => row.token === login.token)!;
+    const body = {
+      realmId: realm.id,
+      id: String(live.id),
+      userId: login.user.id,
+      token: login.token!,
+    };
+    for (const mismatch of [{ realmId: "other" }, { id: "other" }, { userId: "other" }]) {
+      await expect(auth.api.providerSession({ body: { ...body, ...mismatch } })).rejects.toThrow();
+    }
   });
 
   it("signs the session cookie the way Better Auth verifies it", async () => {
@@ -968,6 +1047,8 @@ describe("headless account connections", () => {
     });
     h.contexts.sessions.set(live.id, {
       id: live.id,
+      realmId: realm.id,
+      emailVerified: true,
       userId: live.userId,
       token: live.token,
       createdAt: new Date(),
@@ -999,6 +1080,27 @@ describe("headless account connections", () => {
     expect(unknown.body.error).toBe("invalid_token");
   });
 
+  it("keeps the actor and provider on a rate-limited link", async () => {
+    const h = connections(async () => new Response(null, { status: 500 }));
+    const link = () =>
+      h.call("/headless/v1/account/connections/link", {
+        body: { provider: "google", return_uri: clientOrigin + "/account" },
+        headers: userHeaders,
+      });
+    for (let i = 0; i < 20; i++) {
+      await link();
+    }
+    expect((await link()).status).toBe(429);
+    expect(h.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "account_link",
+        actorId: "user-1",
+        provider: "google",
+        reasonCategory: "rate_limited",
+      }),
+    );
+  });
+
   it("links a provider through a one-time launch and returns to the client application page", async () => {
     const calls: Request[] = [];
     const h = connections(async (request) => {
@@ -1007,8 +1109,8 @@ describe("headless account connections", () => {
         status: 302,
         headers: [
           ["location", "https://accounts.google.com/o/oauth2/auth?state=s"],
-          ["set-cookie", `__Secure-zaytra_application_${applicationId}.state=s; Path=/`],
-          ["set-cookie", `__Secure-zaytra_application_${applicationId}.session_token=x; Path=/`],
+          ["set-cookie", `__Secure-zaytra_application_${realm.id}.state=s; Path=/`],
+          ["set-cookie", `__Secure-zaytra_application_${realm.id}.session_token=x; Path=/`],
         ],
       });
     });
@@ -1026,9 +1128,9 @@ describe("headless account connections", () => {
     expect(launched.status).toBe(303);
     expect(launched.headers.location).toBe("https://accounts.google.com/o/oauth2/auth?state=s");
     expect(launched.headers["set-cookie"]).toEqual([
-      `__Secure-zaytra_application_${applicationId}.state=s; Path=/`,
+      `__Secure-zaytra_application_${realm.id}.state=s; Path=/`,
       expect.stringMatching(
-        new RegExp(`^zaytra_application_${applicationId}\\.account_link_return=[^;]+; Path=`),
+        new RegExp(`^zaytra_application_${realm.id}\\.account_link_return=[^;]+; Path=`),
       ),
     ]);
     const linkBody = (await calls[0]!.json()) as { provider: string; callbackURL: string };
@@ -1226,14 +1328,56 @@ describe("headless account connections", () => {
     );
   });
 
+  it("rechecks the registered return page after an account connection callback", async () => {
+    let redirectUris = [redirectUri],
+      callbackURL = "";
+    const h = harness({
+      handler: async (request) => {
+        callbackURL = ((await request.json()) as { callbackURL: string }).callbackURL;
+        return jsonResponse(200, { url: "https://accounts.google.com/", redirect: true });
+      },
+      socialProviders: ["google"],
+      accessTokens: { [token]: { userId: "user-1", sessionId: "session-1" } },
+      clientRedirectUris: () => redirectUris,
+    });
+    h.contexts.sessions.set("session-1", session());
+    const started = await h.call("/headless/v1/account/connections/link", {
+      body: { provider: "google", return_uri: `${clientOrigin}/account` },
+      headers: userHeaders,
+    });
+    await h.call("/headless/v1/account/connections/launch", {
+      query: new URL(started.body.url).search.slice(1),
+    });
+    redirectUris = ["https://changed.example.test/callback"];
+    await expect(
+      h.call("/headless/v1/account/connections/return", {
+        query: new URL(callbackURL).search.slice(1),
+      }),
+    ).rejects.toMatchObject({ statusCode: 400 });
+    expect(h.audit).toHaveBeenCalledWith(
+      expect.objectContaining({
+        action: "account_link",
+        outcome: "failure",
+        reasonCategory: "invalid_request",
+      }),
+    );
+  });
+
   it("unlinks a provider but keeps the last way to sign in", async () => {
     const answers = [
-      jsonResponse(200, [{ providerId: "credential" }, { providerId: "google" }]),
+      jsonResponse(200, [
+        { id: "local", providerId: "credential" },
+        { id: "remote", providerId: "google" },
+      ]),
       jsonResponse(200, { status: true }),
-      jsonResponse(200, [{ providerId: "google" }]),
-      jsonResponse(400, { code: "FAILED_TO_UNLINK_LAST_ACCOUNT" }),
+      jsonResponse(200, [{ id: "remote", providerId: "google" }]),
     ];
-    const h = connections(async () => answers.shift()!);
+    const h = connections(async (request) => {
+      if (new URL(request.url).pathname.endsWith("/unlink-account")) {
+        expect(await request.json()).toEqual({ accountId: "remote" });
+      }
+      return answers.shift()!;
+    });
 
     const unlinked = await h.call("/headless/v1/account/connections/unlink", {
       body: { provider: "google" },
@@ -1259,5 +1403,101 @@ describe("headless account connections", () => {
 
     expect(unknown.status).toBe(404);
     expect(unknown.body.error).toBe("not_found");
+  });
+});
+
+describe("Headless method policy", () => {
+  it("SC-7zrs advertises new-password bounds and permits short credentials", async () => {
+    const emails: string[] = [];
+    const h = harness({
+      emailVerificationRequired: true,
+      handler: async (req) => {
+        emails.push(((await req.json()) as { email: string }).email);
+        return Response.json({ code: "EMAIL_NOT_VERIFIED" }, { status: 403 });
+      },
+    });
+    const config = (await h.call("/headless/v1/configuration")).body;
+    expect(config.methods.password.minLength).toBeGreaterThan(0);
+    const body = { email: "  Person@EXAMPLE.test  ", password: "short" };
+    const { transactionId } = await start(h);
+    const headless = await h.call(step(transactionId, "password/sign-in"), {
+      body: { ...body, verify_uri: clientOrigin + "/verify" },
+    });
+    expect(headless.body.status).toBe("verification_required");
+    expect(emails).toEqual(["person@example.test"]);
+    {
+      const channel = "headless";
+      expect(h.audit).toHaveBeenCalledWith(
+        expect.objectContaining({
+          channel,
+          realm,
+          action: "sign_in",
+          reasonCategory: "verification_required",
+        }),
+      );
+    }
+    const signupBody = { ...body, firstName: "Test" };
+    const started = await start(h);
+    expect(
+      (await h.call(step(started.transactionId, "password/sign-up"), { body: signupBody })).status,
+    ).toBe(400);
+    expect(emails).toHaveLength(1);
+  });
+  it.each([
+    [429, "slow_down"],
+    [503, "temporarily_unavailable"],
+  ])("SC-k4hy keeps a provider %i distinct from invalid credentials", async (status, error) => {
+    const h = harness({
+      handler: async () => new Response(null, { status, headers: { "Retry-After": "9" } }),
+    });
+    const { transactionId } = await start(h);
+    const body = { email, password };
+    const headless = await h.call(step(transactionId, "password/sign-in"), { body });
+    expect(headless.status).toBe(status);
+    expect(headless.body).toMatchObject({ error, transaction_id: expect.any(String) });
+    expect(headless.body.transaction_id).not.toBe(transactionId);
+    if (status === 429) {
+      expect(headless.headers["retry-after"]).toBe("9");
+      expect(headless.body.retry_after).toBe(9);
+    }
+    const current = [...h.contexts.rows.values()].find((context) => !context.consumedAt)!;
+    expect(current.failedAttempts).toBe(0);
+    expect(h.audit).not.toHaveBeenCalledWith(
+      expect.objectContaining({ reasonCategory: "invalid_credentials" }),
+    );
+  });
+  it("shows OTP methods and their code length only when the corresponding steps are allowed", async () => {
+    const handler = jest.fn(async () => new Response(null, { status: 500 }));
+    const disabled = harness({ handler });
+    const config = await disabled.call("/headless/v1/configuration");
+    const { transactionId } = await start(disabled);
+    const enabled = harness({
+      handler,
+      policy: { phoneOtpSignInEnabled: true, emailOtpSignInEnabled: true },
+    });
+    const available = await enabled.call("/headless/v1/configuration");
+    for (const [method, path, body] of [
+      ["phoneOtp", "phone-otp", { phoneNumber: "+12025550129" }],
+      ["emailOtp", "email-otp", { email }],
+    ] as const) {
+      expect(config.body.methods[method].signIn).toBe(false);
+      await expect(
+        disabled.call(step(transactionId, `${path}/send`), { body }),
+      ).rejects.toMatchObject({ statusCode: 404 });
+      expect(available.body.methods[method].signIn).toBe(true);
+    }
+    expect(handler).not.toHaveBeenCalled();
+  });
+
+  it("refuses a disabled step on direct submission", async () => {
+    const handler = jest.fn(async () => new Response(null, { status: 500 }));
+    const h = harness({ handler, policy: { passwordSignInEnabled: false } });
+    const { transactionId } = await start(h);
+    const body = { email, password };
+    await expect(h.call(step(transactionId, "password/sign-in"), { body })).rejects.toMatchObject({
+      statusCode: 404,
+      oauthError: "not_found",
+    });
+    expect(handler).not.toHaveBeenCalled();
   });
 });

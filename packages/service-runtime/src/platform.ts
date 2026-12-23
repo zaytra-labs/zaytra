@@ -9,3 +9,4 @@ export {
   contributions,
 } from "./decorators/EventHandler.js";
 export { emitPlatformEvent } from "./broker/emitEvent.js";
+export { dispatchIntegrationMutation } from "./broker/dispatchIntegrationMutation.js";

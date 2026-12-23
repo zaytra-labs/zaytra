@@ -7,7 +7,11 @@ import {
 } from "@zaytra/cache";
 import { DBOS, ExecutionObservers, type ExecutionObserverOptions } from "@zaytra/workflow-runtime";
 import { assertWorkflowReadScope } from "./WorkflowReadAuthorization.js";
-import type { WorkflowReadScope } from "./WorkflowAuthorization.js";
+import {
+  bindWorkflowExecution,
+  workflowDenied,
+  type WorkflowReadScope,
+} from "./WorkflowAuthorization.js";
 import { createWorkflowAdmissionTarget } from "./WorkflowAdmissionPolicy.js";
 import { Inject, Injectable, Logger, OnModuleDestroy, Optional } from "@nestjs/common";
 import { ActionHandler, ActionRegistry, type ActionMetadata } from "./ActionRegistry";
@@ -18,6 +22,7 @@ import type {
 } from "./BrokerCallContext.js";
 import {
   WORKFLOW_REGISTRY,
+  assertWorkflowInputScope,
   WorkflowResultUnavailableError,
   type ScheduledTaskOptions,
   type ScheduledTaskRun,
@@ -31,9 +36,8 @@ import {
   AuthorizationError,
   authorizePoliciesWithAdminContext,
   authorizePoliciesWithIam,
-  hasPolicies,
 } from "../decorators/Authorize.js";
-import type { UserError } from "../decorators/ZodSchema.js";
+import { ValidationError, type UserError } from "../decorators/ZodSchema.js";
 import type { BrokerWorkflowStartOptions } from "./WorkflowAuthorization.js";
 import {
   normalizeBrokerTransportContext,
@@ -59,6 +63,13 @@ const LOCAL_ACTIVE_WORKFLOW_STATUSES = new Set([
   "DELAYED",
   "UNKNOWN",
 ]);
+
+function deadlineExceeded(outcome: "unknown" | "not-applied") {
+  return new BrokerTransportError("Broker deadline exceeded", {
+    code: "BROKER_DEADLINE_EXCEEDED",
+    outcome,
+  });
+}
 
 export interface ServiceBrokerOptions {
   serviceName: string;
@@ -135,7 +146,28 @@ export class ServiceBroker implements OnModuleDestroy {
       typeof options?.meta?.correlationId === "string" ? options.meta.correlationId : undefined,
       options?.transportContext,
     );
-    return this.invoke<TResult, TParams>(action, params, context);
+    const deadline = options?.deadline;
+    if (deadline === undefined) {
+      return this.invoke<TResult, TParams>(action, params, context);
+    }
+    const remaining = deadline - Date.now();
+    if (!Number.isSafeInteger(deadline) || remaining <= 0 || remaining > 2_147_483_647) {
+      throw deadlineExceeded("not-applied");
+    }
+    // Local calls have no HTTP abort timer. Keep tracking the actual handler
+    // until it exits, even when the caller's wait has expired.
+    let timer: NodeJS.Timeout | undefined;
+    try {
+      return await Promise.race([
+        this.invoke<TResult, TParams>(action, params, { ...context, deadline }),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => reject(deadlineExceeded("unknown")), remaining);
+          timer.unref();
+        }),
+      ]);
+    } finally {
+      clearTimeout(timer);
+    }
   }
 
   /**
@@ -218,7 +250,7 @@ export class ServiceBroker implements OnModuleDestroy {
               sourceService: this.options.serviceName,
               context,
               requestId: context.correlationId ?? randomUUID(),
-              deadline: this.runtimeRouter.createDeadline(),
+              deadline: Math.min(this.runtimeRouter.createDeadline(), context.deadline ?? Infinity),
             }),
           );
         }
@@ -238,8 +270,9 @@ export class ServiceBroker implements OnModuleDestroy {
     context: BrokerCallContext,
   ): Promise<TResult> {
     const qualifiedAction = this.assertOwnedOperation(action);
-    if (this.runtimeRouter && !this.runtimeRouter.isLocal(qualifiedAction))
+    if (this.runtimeRouter && !this.runtimeRouter.isLocal(qualifiedAction)) {
       throw new Error("Dispatch requires API ownership");
+    }
     return this.invokeLocalAction<TResult, TParams>(qualifiedAction, params, context);
   }
 
@@ -249,6 +282,17 @@ export class ServiceBroker implements OnModuleDestroy {
     context: BrokerCallContext,
   ): Promise<TResult> {
     this.assertActionWaitAllowed(qualifiedAction, context);
+    if (context.deadline !== undefined && context.deadline <= Date.now()) {
+      throw deadlineExceeded("not-applied");
+    }
+    const gate = this.registry.getMetadata(qualifiedAction)?.allowCaller;
+    if (gate && !gate(context)) {
+      throw new AuthorizationError(
+        [{ code: "FORBIDDEN", message: "Caller denied", field: null }],
+        qualifiedAction,
+        "call",
+      );
+    }
     const handler = this.registry.resolve<TParams, TResult>(qualifiedAction);
 
     this.inFlight++;
@@ -260,7 +304,9 @@ export class ServiceBroker implements OnModuleDestroy {
   }
 
   private assertActionWaitAllowed(action: string, context: BrokerCallContext): void {
-    if (action === "events.awaitDelivery") assertEventDeliveryWaitAllowed(context);
+    if (action === "events.awaitDelivery") {
+      assertEventDeliveryWaitAllowed(context);
+    }
   }
 
   private createCallContext(
@@ -327,7 +373,9 @@ export class ServiceBroker implements OnModuleDestroy {
     options?: BrokerWorkflowStartOptions,
   ): Promise<TResult> {
     const qualifiedWorkflow = this.assertFullyQualified(workflow);
-    if (isEventDeliveryWorkflow(qualifiedWorkflow)) assertEventDeliveryWaitAllowed();
+    if (isEventDeliveryWorkflow(qualifiedWorkflow)) {
+      assertEventDeliveryWaitAllowed();
+    }
     const trustedParams = this.withTrustedWorkflowCaller(qualifiedWorkflow, params);
     if (this.runtimeRouter && !this.runtimeRouter.isLocal(qualifiedWorkflow)) {
       const started = await this.startRemoteWorkflow(
@@ -350,7 +398,12 @@ export class ServiceBroker implements OnModuleDestroy {
       }
     }
     this.assertWorkflowRegistry();
-    const prepared = await this.prepareWorkflowStart(qualifiedWorkflow, trustedParams, options);
+    const prepared = await this.prepareWorkflowStart(
+      qualifiedWorkflow,
+      trustedParams,
+      options,
+      idempotencyCtx,
+    );
     const handle = await this.workflowRegistry!.start<TParams, TResult>(
       qualifiedWorkflow,
       trustedParams,
@@ -363,6 +416,7 @@ export class ServiceBroker implements OnModuleDestroy {
         },
       },
       prepared.context,
+      ...(prepared.authorizeNew ? ([prepared.authorizeNew] as const) : []),
     );
     try {
       const result = await handle.getResult();
@@ -448,16 +502,18 @@ export class ServiceBroker implements OnModuleDestroy {
         qualifiedWorkflow,
         workflowId,
         this.runtimeRouter.createDeadline(),
-        this.workflowReadScope(qualifiedWorkflow, options),
+        await this.workflowReadScope(qualifiedWorkflow, options),
       );
     }
     this.assertWorkflowRegistry();
     const status = await this.workflowRegistry!.retrieve(workflowId).getStatus();
-    if (status)
+    if (status) {
       assertWorkflowReadScope(
         status.attributes,
-        this.workflowReadScope(qualifiedWorkflow, options),
+        await this.workflowReadScope(qualifiedWorkflow, options),
+        this.workflowRegistry!.instanceId,
       );
+    }
     return status;
   }
 
@@ -468,16 +524,20 @@ export class ServiceBroker implements OnModuleDestroy {
     options?: BrokerWorkflowStartOptions,
   ): Promise<{ pending: true } | { pending: false; result: TResult }> {
     const qualifiedWorkflow = this.assertFullyQualified(workflow);
-    if (isEventDeliveryWorkflow(qualifiedWorkflow)) assertEventDeliveryWaitAllowed();
+    if (isEventDeliveryWorkflow(qualifiedWorkflow)) {
+      assertEventDeliveryWaitAllowed();
+    }
     if (this.runtimeRouter && !this.runtimeRouter.isLocal(qualifiedWorkflow)) {
       try {
         const response = await this.runtimeRouter.getWorkflowResult<TResult>(
           qualifiedWorkflow,
           workflowId,
           this.runtimeRouter.createDeadline(),
-          this.workflowReadScope(qualifiedWorkflow, options),
+          await this.workflowReadScope(qualifiedWorkflow, options),
         );
-        if (!response.pending) CacheSession.current()?.afterWrite();
+        if (!response.pending) {
+          CacheSession.current()?.afterWrite();
+        }
         return response;
       } catch (error) {
         if (error instanceof BrokerTransportError) {
@@ -498,7 +558,11 @@ export class ServiceBroker implements OnModuleDestroy {
       // The ID was accepted earlier, so no row means retention removed the finished workflow.
       throw new WorkflowResultUnavailableError(workflowId);
     }
-    assertWorkflowReadScope(status.attributes, this.workflowReadScope(qualifiedWorkflow, options));
+    assertWorkflowReadScope(
+      status.attributes,
+      await this.workflowReadScope(qualifiedWorkflow, options),
+      this.workflowRegistry!.instanceId,
+    );
     if (LOCAL_ACTIVE_WORKFLOW_STATUSES.has(String(status.status))) {
       return { pending: true };
     }
@@ -534,7 +598,13 @@ export class ServiceBroker implements OnModuleDestroy {
     options?: BrokerWorkflowStartOptions,
     sourceService = this.options.serviceName,
   ): Promise<{ workflowId: string; status: "started" }> {
-    const prepared = await this.prepareWorkflowStart(qualifiedWorkflow, trustedParams, options);
+    const prepared = await this.prepareWorkflowStart(
+      qualifiedWorkflow,
+      trustedParams,
+      options,
+      idempotencyCtx,
+      sourceService,
+    );
     const handle = await this.workflowRegistry!.start<TParams, unknown>(
       qualifiedWorkflow,
       trustedParams,
@@ -544,6 +614,7 @@ export class ServiceBroker implements OnModuleDestroy {
         attributes: { ...prepared.options?.attributes, zaytraSourceService: sourceService },
       },
       prepared.context,
+      ...(prepared.authorizeNew ? ([prepared.authorizeNew] as const) : []),
     );
 
     return { workflowId: handle.workflowId, status: "started" };
@@ -568,7 +639,9 @@ export class ServiceBroker implements OnModuleDestroy {
     if (this.runtimeRouter && !this.runtimeRouter.isLocal(qualifiedWorkflow)) {
       return this.runtimeRouter.hasWorkflow(qualifiedWorkflow);
     }
-    if (!this.workflowRegistry) return false;
+    if (!this.workflowRegistry) {
+      return false;
+    }
     return this.workflowRegistry.has(qualifiedWorkflow);
   }
 
@@ -650,18 +723,13 @@ export class ServiceBroker implements OnModuleDestroy {
     sourceService = this.options.serviceName,
   ): TParams {
     if (
-      [
-        "iam.projectAccessProvision",
-        "iam.projectAccessRemove",
-        "iam.sessionRevoke",
-        "iam.userSetAdmin",
-        "iam.fileReferencesCleanup",
-      ].includes(qualifiedWorkflow) &&
+      qualifiedWorkflow === "iam.fileReferencesCleanup" &&
       typeof params === "object" &&
       params !== null
     ) {
-      const expected = qualifiedWorkflow.startsWith("iam.projectAccess") ? "project" : "iam";
-      if (sourceService !== expected) throw new Error("IAM_CACHE_MUTATION_CALLER_FORBIDDEN");
+      if (sourceService !== "iam") {
+        throw new Error("IAM_CACHE_MUTATION_CALLER_FORBIDDEN");
+      }
       return { ...params, callerService: sourceService } as TParams;
     }
     if (
@@ -693,146 +761,210 @@ export class ServiceBroker implements OnModuleDestroy {
   private async prepareWorkflowStart<TParams>(
     qualifiedWorkflow: string,
     params: TParams,
-    options?: BrokerWorkflowStartOptions,
+    options: BrokerWorkflowStartOptions | undefined,
+    idempotency: IdempotencyContext,
+    sourceService = this.options.serviceName,
   ): Promise<{
+    authorizeNew?: () => Promise<void>;
     options?: WorkflowStartOptions;
-    context?: WorkflowExecutionContext;
+    context: WorkflowExecutionContext;
   }> {
-    if (!this.workflowRegistry) {
-      return {};
+    const registry = this.getWorkflowRegistry();
+    const descriptor = registry.getDescriptor(qualifiedWorkflow);
+    const declaration = descriptor.declaration;
+    if (!declaration) {
+      throw new Error("Missing workflow declaration");
     }
-    if (options?.adminContext && options.workflowContext) {
-      throw new Error("Workflow start accepts either adminContext or workflowContext, not both");
+    const context = bindWorkflowExecution(registry.instanceId, sourceService, declaration, options);
+    try {
+      assertWorkflowInputScope(params, context, declaration);
+    } catch {
+      throw workflowDenied("FORBIDDEN", "Workflow input does not match the verified scope");
     }
-
-    const descriptor = this.workflowRegistry.getDescriptor(qualifiedWorkflow);
-    const instance = descriptor.declaration
-      ? createWorkflowAdmissionTarget(descriptor.declaration.policies)
-      : (descriptor.instance as object);
-    let context: WorkflowExecutionContext | undefined;
-
-    if (options?.adminContext) {
-      await authorizePoliciesWithAdminContext(instance, "run", params, options.adminContext);
-      context = this.createWorkflowContext(options.adminContext);
-    } else if (options?.workflowContext) {
-      context = this.normalizeWorkflowContext(options.workflowContext);
-      await authorizePoliciesWithIam(instance, "run", params, context, this);
-    } else if (hasPolicies(instance, "run")) {
-      throw new AuthorizationError(
-        [
-          {
-            code: "UNAUTHENTICATED",
-            message: "Verified admin workflow context is required",
-            field: null,
-          },
-        ],
-        "workflow",
-        "run",
-      );
+    const admission = declaration.commandAdmission;
+    if (admission && context.authorization) {
+      const actor = context.authorization.subject;
+      const { resource, windowMs, actorPartition, clientKeyNamespace } = admission;
+      let target: unknown;
+      if (resource === "actor") {
+        target = actor;
+      } else if (resource === "organization") {
+        target = context.scope.kind === "organization" ? context.scope.organizationId : undefined;
+      } else {
+        target = (params as Record<string, unknown> | null)?.[resource.field];
+      }
+      const valid =
+        idempotency.source === "client"
+          ? !!clientKeyNamespace &&
+            idempotency.apiKeyId === clientKeyNamespace &&
+            !!idempotency.clientKey.trim() &&
+            idempotency.clientKey === idempotency.clientKey.trim() &&
+            idempotency.clientKey.length <= 200
+          : idempotency.source === "time-window" &&
+            idempotency.actorId === actor &&
+            idempotency.windowMs === windowMs &&
+            idempotency.resourceId === target;
+      if (
+        !actor ||
+        !qualifiedWorkflow.startsWith(sourceService + ".") ||
+        typeof target !== "string" ||
+        !target.trim() ||
+        !valid ||
+        (actorPartition &&
+          options?.enqueueOptions?.queuePartitionKey !==
+            [registry.instanceId, actorPartition, actor].join(":"))
+      ) {
+        throw workflowDenied("FORBIDDEN", "Invalid command identity");
+      }
     }
-
-    const dbosOptions = this.toDbosWorkflowOptions(options);
+    const target = createWorkflowAdmissionTarget(declaration.policies);
+    const admin = options?.adminContext;
+    const recoverable =
+      declaration.commandRecovery === "window" &&
+      (idempotency.source === "time-window" ||
+        (idempotency.source === "client" && !!admission?.clientKeyNamespace));
+    // A receipt may outlive membership. Authenticate the requester before looking it up,
+    // then require current tenant rights only when applying a new command.
+    const verify = (checkMembership: boolean) =>
+      this.checkWorkflowAccess("iam.verifyWorkflowAuthorization", {
+        authorization: context.authorization,
+        instanceId: registry.instanceId,
+        checkMembership,
+      });
+    if (recoverable && context.authorization) {
+      await verify(false);
+    }
+    // Only the deployment declaration classifies a continuation. A client
+    // cannot label an ordinary start as cleanup in its input or attributes.
+    const schedule = options?.scheduledFor ? { scheduledFor: options.scheduledFor } : {};
+    const scopeOptions =
+      !admin &&
+      (declaration.serviceAccess?.scope === "event" || declaration.serviceAccess?.effect === true)
+        ? { effect: true }
+        : schedule;
+    const authorize = async () => {
+      if (admin) {
+        await authorizePoliciesWithAdminContext(target, "run", params, admin);
+      }
+      // A declared service effect can finish an already committed command after revocation.
+      if (
+        context.authorization &&
+        (admin || recoverable || !declaration.serviceAccess) &&
+        (!recoverable || context.authorization.kind === "tenant")
+      ) {
+        await verify(true);
+      } else if (context.scope.kind === "organization") {
+        await this.checkWorkflowAccess("iam.verifyWorkflowScope", {
+          ...context.scope,
+          ...scopeOptions,
+        });
+      }
+      // A project named by an organization command is a target, not a selected project.
+      // Check the relationship only on fresh admission. A receipt can outlive the project.
+      const projectId = (params as { projectId?: unknown } | null)?.projectId;
+      if (
+        context.scope.kind === "organization" &&
+        !context.scope.projectId &&
+        typeof projectId === "string"
+      ) {
+        await this.checkWorkflowAccess("iam.verifyWorkflowScope", {
+          ...context.scope,
+          ...scopeOptions,
+          projectId,
+        });
+      }
+      if (!admin || sourceService !== this.options.serviceName) {
+        await authorizePoliciesWithIam(target, "run", params, context, this);
+      }
+    };
+    // A lost launch acknowledgement can overlap a hold. Reattach to the
+    // exact accepted occurrence before asking IAM to admit a fresh one.
+    const occurrence =
+      !!options?.scheduledFor &&
+      !!options.workflowId &&
+      !context.authorization &&
+      declaration.serviceAccess?.scope === "project" &&
+      qualifiedWorkflow.startsWith(sourceService + ".") &&
+      idempotency.source === "content" &&
+      idempotency.operation === "schedule";
+    if (!recoverable && !occurrence) {
+      await authorize();
+    }
     return {
-      ...(dbosOptions ? { options: dbosOptions } : {}),
-      ...(context ? { context } : {}),
+      ...(recoverable || occurrence ? { authorizeNew: authorize } : {}),
+      options: this.toDbosWorkflowOptions(options),
+      context,
     };
   }
 
-  private createWorkflowContext(
-    adminContext: NonNullable<BrokerWorkflowStartOptions["adminContext"]>,
-  ): WorkflowExecutionContext {
-    const organizationId = adminContext.organizationId;
-    if (
-      !adminContext.user.id.trim() ||
-      typeof organizationId !== "string" ||
-      !organizationId.trim() ||
-      (adminContext.project !== null && !adminContext.project.id.trim())
-    ) {
-      throw new AuthorizationError(
-        [
-          {
-            code: "UNAUTHENTICATED",
-            message: "Admin organization context is required",
-            field: null,
-          },
-        ],
-        "workflow",
-        "run",
+  private async checkWorkflowAccess(
+    action: "iam.verifyWorkflowScope" | "iam.verifyWorkflowAuthorization",
+    params: unknown,
+  ): Promise<void> {
+    let decision: { status: "allowed" | "denied" | "suspended" | "unavailable" } | undefined;
+    try {
+      decision = await Cache.noStore(() =>
+        this.call<{ status: "allowed" | "denied" | "suspended" | "unavailable" }>(action, params),
       );
-    }
-    if (adminContext.project && adminContext.project.organizationId !== organizationId) {
-      throw new Error("Admin project does not belong to its organization context");
-    }
-    return Object.freeze({
-      authorization: Object.freeze({
-        kind: "admin",
-        subject: adminContext.user.id,
-        organizationId,
-        ...(adminContext.project ? { projectId: adminContext.project.id } : {}),
-      }),
-    });
-  }
-
-  private normalizeWorkflowContext(context: WorkflowExecutionContext): WorkflowExecutionContext {
-    if (context.service && !context.authorization) {
-      const { organizationId, projectId } = context.service;
-      if (
-        typeof organizationId !== "string" ||
-        !organizationId.trim() ||
-        (projectId !== undefined && (typeof projectId !== "string" || !projectId.trim()))
-      ) {
-        throw new AuthorizationError(
-          [{ code: "UNAUTHENTICATED", message: "Invalid service workflow context", field: null }],
-          "workflow",
-          "run",
-        );
+    } catch (error) {
+      if (error instanceof AuthorizationError) {
+        throw error;
       }
-      return Object.freeze({
-        service: Object.freeze({ organizationId, ...(projectId ? { projectId } : {}) }),
+      if (error instanceof ValidationError) {
+        throw workflowDenied("FORBIDDEN", "Invalid workflow binding");
+      }
+      throw new BrokerTransportError("Workflow authorization unavailable", {
+        code: "AUTH_UNAVAILABLE",
+        outcome: "not-applied",
+        cause: error instanceof Error ? error : undefined,
       });
     }
-    const authorization = context.authorization;
-    if (
-      context.service ||
-      !authorization ||
-      authorization.kind !== "admin" ||
-      !authorization.subject.trim() ||
-      !authorization.organizationId.trim() ||
-      (authorization.projectId !== undefined && !authorization.projectId.trim())
-    ) {
-      throw new AuthorizationError(
-        [
-          {
-            code: "UNAUTHENTICATED",
-            message: "Invalid nested workflow authorization context",
-            field: null,
-          },
-        ],
-        "workflow",
-        "run",
-      );
+    if (decision?.status === "suspended") {
+      throw workflowDenied("TENANT_SUSPENDED", "Tenant access is suspended");
     }
-    return Object.freeze({
-      authorization: Object.freeze({
-        kind: "admin",
-        subject: authorization.subject,
-        organizationId: authorization.organizationId,
-        ...(authorization.projectId ? { projectId: authorization.projectId } : {}),
-      }),
-    });
+    if (decision?.status === "denied") {
+      throw workflowDenied("FORBIDDEN", "Workflow authorization denied");
+    }
+    if (decision?.status !== "allowed") {
+      throw new BrokerTransportError("Workflow authorization unavailable", {
+        code: "AUTH_UNAVAILABLE",
+        outcome: "not-applied",
+      });
+    }
   }
 
-  private workflowReadScope(
+  private async workflowReadScope(
     operation: string,
     options?: BrokerWorkflowStartOptions,
-  ): WorkflowReadScope {
+  ): Promise<WorkflowReadScope> {
+    const registry = this.getWorkflowRegistry();
+    const { declaration } = registry.getDescriptor(operation);
+    if (!declaration) {
+      throw new Error("Missing workflow declaration");
+    }
+    const sourceService = this.options.serviceName;
+    const { scope, authorization } = bindWorkflowExecution(
+      registry.instanceId,
+      sourceService,
+      declaration,
+      options,
+    );
+    // Historical results require the same live subject, even if a tenant write grant has
+    // since been removed. Authorized service effects can still settle the original command.
+    if (authorization && (options?.adminContext || !declaration.serviceAccess)) {
+      await this.checkWorkflowAccess("iam.verifyWorkflowAuthorization", {
+        authorization,
+        instanceId: registry.instanceId,
+        checkMembership: false,
+      });
+    }
     return {
       operation,
-      sourceService: this.options.serviceName,
-      authorization: options?.adminContext
-        ? this.createWorkflowContext(options.adminContext).authorization
-        : options?.workflowContext?.authorization,
-      service: options?.workflowContext?.service,
+      sourceService,
+      scope,
+      ...(authorization
+        ? { authorization: { kind: authorization.kind, subject: authorization.subject } }
+        : {}),
     };
   }
 
@@ -845,6 +977,7 @@ export class ServiceBroker implements OnModuleDestroy {
     const {
       adminContext: _adminContext,
       workflowContext: _workflowContext,
+      scheduledFor: _scheduledFor,
       ...dbosOptions
     } = options;
     return Object.keys(dbosOptions).length > 0 ? dbosOptions : undefined;
@@ -864,10 +997,13 @@ export class ServiceBroker implements OnModuleDestroy {
     idempotency: IdempotencyContext,
     options?: BrokerWorkflowStartOptions,
   ): Promise<{ workflowId: string; status: "started" }> {
-    if (!this.runtimeRouter) throw new Error("Broker runtime router is not configured");
+    if (!this.runtimeRouter) {
+      throw new Error("Broker runtime router is not configured");
+    }
     const { adminContext, workflowContext, ...workflowOptions } = options ?? {};
     return this.runtimeRouter.startWorkflow({
       operation: workflow,
+      instanceId: this.getWorkflowRegistry().instanceId,
       params,
       sourceService: this.options.serviceName,
       idempotency,
@@ -884,6 +1020,7 @@ function isEventDeliveryWorkflow(workflow: string): boolean {
   return [
     "events.dispatch",
     "events.dispatchPage",
+    "events.dispatchFollowUp",
     "events.settlePage",
     "events.deliver",
     "events.deliverAttempt",

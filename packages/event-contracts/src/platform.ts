@@ -3,11 +3,13 @@
  * internal events together. Platform services import them from `@zaytra/event-contracts/platform`;
  * the public `zaytra/events` subpath does not expose them.
  */
-import type { AuditedPayload, EventEmitParams, EventType, PublicEventMap } from "./events.js";
+import type { EventEmitParams, EventType, PublicEventMap } from "./events.js";
 import type { DomainEvent } from "./types.js";
 
 /** Schema of the audit envelope; Audit validates delivered events with it. */
+export { projectAuditFact, auditRecordDigest } from "./audit-receipt.js";
 export { aggregateMutationAuditSchema } from "./audit-schema.js";
+export type { AggregateMutationAuditOperation, CommandApplicationFact } from "./types.js";
 
 // ---------------------------------------------------------------------------------------------
 // Internal events: published and consumed by the platform only; they may change at any release.
@@ -37,9 +39,8 @@ export interface ApplicationRegistrationCompletedEvent extends DomainEvent<
   }
 > {}
 
-/** Roles are organization-scoped: `projectId` equals the organization id. */
-interface RoleLifecyclePayload extends AuditedPayload {
-  projectId: string;
+interface RoleLifecyclePayload {
+  organizationId: string;
   roleId: string;
 }
 
@@ -51,7 +52,7 @@ export interface RoleDeletedEvent extends DomainEvent<"roleDeleted", RoleLifecyc
 
 export interface BucketCreatedEvent extends DomainEvent<
   "bucketCreated",
-  AuditedPayload & {
+  {
     bucketId: string;
     projectId: string;
   }
@@ -59,7 +60,7 @@ export interface BucketCreatedEvent extends DomainEvent<
 
 export interface CdnConfigurationCreatedEvent extends DomainEvent<
   "cdnConfigurationCreated",
-  AuditedPayload & {
+  {
     cdnConfigurationId: string;
     projectId: string;
   }
@@ -67,7 +68,7 @@ export interface CdnConfigurationCreatedEvent extends DomainEvent<
 
 export interface CdnConfigurationUpdatedEvent extends DomainEvent<
   "cdnConfigurationUpdated",
-  AuditedPayload & {
+  {
     cdnConfigurationId: string;
     projectId: string;
     changedOperationTypes: readonly string[];
@@ -76,14 +77,30 @@ export interface CdnConfigurationUpdatedEvent extends DomainEvent<
 
 export interface CdnConfigurationDeletedEvent extends DomainEvent<
   "cdnConfigurationDeleted",
-  AuditedPayload & {
+  {
     cdnConfigurationId: string;
     projectId: string;
   }
 > {}
 
 /** Internal platform events by type. Not available to `@EventHandler` and `emitEvent`. */
+export const AUDIT_FACT = "auditFactRecorded" as const;
+
+export interface AuditFactPayload {
+  eventType: string;
+  commandId: string;
+  groupId: string;
+  audit: import("./types.js").AggregateMutationAudit;
+}
+
 export interface InternalEventMap {
+  projectLifecycleChanged: DomainEvent<"projectLifecycleChanged", Record<string, never>>;
+  "operations.policyChanged": DomainEvent<"operations.policyChanged", Record<string, never>>;
+  ownershipRequested: DomainEvent<"ownershipRequested", Record<string, never>>;
+  operatorAccessChanged: DomainEvent<"operatorAccessChanged", Record<string, never>>;
+  projectFilePurged: DomainEvent<"projectFilePurged", { projectId: string }>;
+  installationSecretRevoked: DomainEvent<"installationSecretRevoked", { projectId: string }>;
+  auditFactRecorded: DomainEvent<typeof AUDIT_FACT, AuditFactPayload>;
   "app.installation.secrets_changed": AppInstallationSecretsChangedEvent;
   applicationRegistrationCompleted: ApplicationRegistrationCompletedEvent;
   roleCreated: RoleCreatedEvent;
@@ -97,10 +114,16 @@ export interface InternalEventMap {
 
 /** The platform service that publishes each public event. */
 export const PUBLIC_EVENT_OWNERS = {
-  projectCreated: "project",
-  projectUpdated: "project",
-  projectDeleted: "project",
-  projectLocalesUpdated: "project",
+  "organization.activated": "iam",
+  "organization.holdChanged": "iam",
+  "organization.deletionRequested": "iam",
+  "organization.restored": "iam",
+  "organization.purged": "iam",
+  "organization.ownerChanged": "iam",
+  "operations.entitlementsApplied": "operations",
+  projectCreated: "iam",
+  projectUpdated: "iam",
+  projectDeleted: "iam",
   organizationUpdated: "iam",
   applicationUserCreated: "iam",
   applicationUserUpdated: "iam",
@@ -121,6 +144,13 @@ export const PUBLIC_EVENT_OWNERS = {
  * depend on its payload.
  */
 export const INTERNAL_EVENT_OWNERS = {
+  projectLifecycleChanged: "iam",
+  "operations.policyChanged": "operations",
+  ownershipRequested: "iam",
+  operatorAccessChanged: "iam",
+  auditFactRecorded: "events",
+  projectFilePurged: "media",
+  installationSecretRevoked: "apps",
   "app.installation.secrets_changed": "apps",
   applicationRegistrationCompleted: "iam",
   roleCreated: "iam",

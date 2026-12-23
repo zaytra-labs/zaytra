@@ -1,0 +1,10 @@
+[Unit]
+Description=Reconcile the previous UTC day after the delivery grace period
+
+[Timer]
+OnCalendar=*-*-* 02:00:00 UTC
+Persistent=true
+Unit=zaytra-security-history.service
+
+[Install]
+WantedBy=timers.target

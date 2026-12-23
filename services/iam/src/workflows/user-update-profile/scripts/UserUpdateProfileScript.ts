@@ -14,7 +14,7 @@ import {
  * UserUpdateProfileScript - Update a validated user's profile
  *
  * Updates the user's firstName, lastName, and avatar.
- * The caller passes the user ID captured before entering the durable workflow.
+ * The user ID comes from the admitted account binding.
  */
 export class UserUpdateProfileScript extends BaseScript<
   UserUpdateProfileParams,
@@ -23,14 +23,28 @@ export class UserUpdateProfileScript extends BaseScript<
   @Transactional()
   @ZodSchema(userUpdateProfileParamsSchema)
   protected async execute(params: UserUpdateProfileParams): Promise<UserUpdateProfileResult> {
-    const { userId, firstName, lastName, locale, image } = params;
+    const { userId, firstName, lastName, locale, avatar } = params;
+
+    const auth = this.context.workflowAuthorization;
+    if (
+      auth?.kind !== "account" ||
+      auth.subject !== userId ||
+      !(await this.repository.user.lockPlatformAccount(userId)) ||
+      !(await this.services.applicationTokenValidation.verifyWorkflowGrant(auth))
+    ) {
+      return {
+        userErrors: [
+          { code: "UNAUTHENTICATED", message: "Verified platform user is required", field: null },
+        ],
+      };
+    }
 
     // Check if there's anything to update
     if (
       firstName === undefined &&
       lastName === undefined &&
       locale === undefined &&
-      image === undefined
+      avatar === undefined
     ) {
       return {
         userId,
@@ -38,53 +52,7 @@ export class UserUpdateProfileScript extends BaseScript<
       };
     }
 
-    // Build name from firstName and lastName if provided
-    const updateData: {
-      firstName?: string;
-      lastName?: string;
-      name?: string;
-      image?: string | null;
-      locale?: string;
-    } = {};
-
-    if (image !== undefined) {
-      updateData.image = image;
-    }
-
-    if (locale !== undefined) {
-      updateData.locale = locale;
-    }
-
-    if (firstName !== undefined) {
-      updateData.firstName = firstName;
-    }
-
-    if (lastName !== undefined) {
-      updateData.lastName = lastName;
-    }
-
-    // Update the composite name field if either firstName or lastName changed
-    if (firstName !== undefined || lastName !== undefined) {
-      // Fetch current user to get existing values for name construction
-      const currentUserData = await this.repository.user.findById(userId);
-      if (!currentUserData) {
-        return {
-          userId: undefined,
-          userErrors: [
-            {
-              code: "NOT_FOUND",
-              message: "User not found",
-              field: ["userId"],
-            },
-          ],
-        };
-      }
-
-      const newFirstName = firstName ?? currentUserData.firstName ?? "";
-      const newLastName = lastName ?? currentUserData.lastName ?? "";
-      updateData.name = `${newFirstName} ${newLastName}`.trim() || currentUserData.name;
-    }
-
+    const updateData = { firstName, lastName, locale, avatar };
     // Update the user profile
     const updated = await this.repository.user.updateProfile(userId, updateData);
 

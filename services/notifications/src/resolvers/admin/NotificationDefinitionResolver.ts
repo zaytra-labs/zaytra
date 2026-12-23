@@ -1,69 +1,67 @@
-import type { TemplateDefinitionRegistry } from "../../infrastructure/templates/TemplateDefinitionRegistry.js";
-import type { SettingsRepository } from "../../repositories/settings/SettingsRepository.js";
+import type { NotificationDefinition } from "../../infrastructure/templates/TemplateDefinitionRegistry.js";
+import type { NotificationDefinitionTemplateArgs } from "../../api/graphql-admin/generated/types.js";
 import { NotificationsType } from "./NotificationsType.js";
-import { toGraphQLAudience, toGraphQLChannel, toGraphQLTemplateVariable } from "./mappers.js";
+import {
+  toGraphQLAudience,
+  toGraphQLChannel,
+  toGraphQLTemplateVariable,
+  toDomainChannel,
+} from "./mappers.js";
 
-export interface NotificationDefinitionResolverData {
-  definition: ReturnType<TemplateDefinitionRegistry["get"]>;
-  setting: Awaited<ReturnType<SettingsRepository["getDefinitionSetting"]>> | null;
-  channels: Awaited<ReturnType<SettingsRepository["listChannelSettings"]>>;
-}
-
-export class NotificationDefinitionResolver extends NotificationsType<
-  NotificationDefinitionResolverData,
-  NotificationDefinitionResolverData
-> {
-  $preload() {
-    return this.$props;
-  }
-
+/** Only accessible through the authorized definitions query. Load selected relations in batches. */
+export class NotificationDefinitionResolver extends NotificationsType<NotificationDefinition> {
   key() {
-    return this.$props.definition.key;
+    return this.$props.key;
   }
-
-  async title() {
-    return (await this.$get("definition")).title;
+  title() {
+    return this.$props.title;
   }
-
-  async audience() {
-    return toGraphQLAudience((await this.$get("definition")).audience);
+  audience() {
+    return toGraphQLAudience(this.$props.audience);
   }
-
-  async optional() {
-    return (await this.$get("definition")).optional;
+  optional() {
+    return this.$props.optional;
+  }
+  allowedChannels() {
+    return this.$props.allowedChannels.map(toGraphQLChannel);
+  }
+  defaultChannels() {
+    return this.$props.defaultChannels.map(toGraphQLChannel);
+  }
+  variables() {
+    return this.$props.variables.map(toGraphQLTemplateVariable);
   }
 
   async enabled() {
-    const [definition, setting] = await Promise.all([
-      this.$get("definition"),
-      this.$get("setting"),
-    ]);
-    return definition.optional ? (setting?.enabled ?? false) : true;
-  }
-
-  async allowedChannels() {
-    return (await this.$get("definition")).allowedChannels.map(toGraphQLChannel);
-  }
-
-  async defaultChannels() {
-    return (await this.$get("definition")).defaultChannels.map(toGraphQLChannel);
+    if (!this.$props.optional) {
+      return true;
+    }
+    const setting = await this.$ctx.loaders.definitionSetting.load(this.$props.key);
+    return setting?.enabled ?? false;
   }
 
   async activeChannels() {
-    const [definition, channels] = await Promise.all([
-      this.$get("definition"),
-      this.$get("channels"),
-    ]);
-    return definition.allowedChannels
-      .filter(
-        (channel) =>
-          channels.find((entry) => entry.channel === channel)?.enabled ??
-          definition.defaultChannels.includes(channel),
-      )
+    const { key, allowedChannels, defaultChannels } = this.$props;
+    const settings = await Promise.all(
+      allowedChannels.map((channel) => this.$ctx.loaders.channelSetting.load({ key, channel })),
+    );
+    return allowedChannels
+      .filter((channel, i) => settings[i]?.enabled ?? defaultChannels.includes(channel))
       .map(toGraphQLChannel);
   }
 
-  async variables() {
-    return (await this.$get("definition")).variables.map(toGraphQLTemplateVariable);
+  channelSettings() {
+    const { key, allowedChannels } = this.$props;
+    return allowedChannels.map((channel) =>
+      this.resolvers.notificationChannelSetting({ key, channel }),
+    );
+  }
+
+  template({ channel, locale }: NotificationDefinitionTemplateArgs) {
+    return this.resolvers.notificationEffectiveTemplate({
+      key: this.$props.key,
+      channel: toDomainChannel(channel),
+      locale,
+    });
   }
 }

@@ -1,0 +1,56 @@
+/* Modal stack enter and exit animations (driven by Radix `data-state`). */
+@keyframes modalStackSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(40px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes modalStackSlideDown {
+  from {
+    opacity: 1;
+    transform: translateY(0);
+  }
+  to {
+    opacity: 0;
+    transform: translateY(40px);
+  }
+}
+
+@keyframes modalStackFadeIn {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes modalStackFadeOut {
+  from {
+    opacity: 1;
+  }
+  to {
+    opacity: 0;
+  }
+}
+
+.modal-stack-content[data-state="open"] {
+  animation: modalStackSlideUp 0.35s ease-out 0.1s both;
+}
+
+.modal-stack-content[data-state="closed"] {
+  animation: modalStackSlideDown 0.25s ease-in forwards;
+}
+
+.modal-stack-mask[data-state="open"] {
+  animation: modalStackFadeIn 0.3s ease-out forwards;
+}
+
+.modal-stack-mask[data-state="closed"] {
+  animation: modalStackFadeOut 0.25s ease-in forwards;
+}

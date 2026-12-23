@@ -2,7 +2,6 @@
 id: "s2b6"
 type: library
 title: Distributed service broker
-status: draft
 owners:
   - service-runtime
 includes:
@@ -22,6 +21,8 @@ includes:
     ref: "[[specs/canonical/shared/broker-action-invocation]]"
   - spec: "p6r4"
     ref: "[[specs/canonical/shared/broker-workflow-invocation]]"
+  - spec: "b4ad"
+    ref: "[[specs/canonical/shared/integration-admission]]"
 tags:
   - broker
   - runtime

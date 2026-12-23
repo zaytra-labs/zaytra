@@ -23,7 +23,7 @@ export const useInstallApp = () => {
 
           awaitRefetchQueries: true,
         });
-        const payload = result.data?.appsMutation.appInstallationCreate;
+        const payload = result.data?.appInstallationCreate;
 
         return {
           installation: payload?.appInstallation ?? null,

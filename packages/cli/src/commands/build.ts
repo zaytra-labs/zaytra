@@ -81,14 +81,14 @@ async function typeCheckService(
   servicePath: string,
 ): Promise<{ name: string; success: boolean; errors?: string }> {
   try {
-    await execa("tsc", ["--noEmit"], {
+    await execa("tsc", ["--noEmit", "--pretty", "false"], {
       cwd: servicePath,
       preferLocal: true,
       stdio: "pipe",
     });
     return { name: serviceName, success: true };
   } catch (error: any) {
-    const errors = error.stdout || error.stderr || error.message;
+    const errors = [error.stdout, error.stderr].filter(Boolean).join("\n") || error.message;
     return { name: serviceName, success: false, errors };
   }
 }
@@ -215,7 +215,8 @@ async function buildFramework(project: Project, options: BuildOptions) {
       continue;
     }
     if (options.typecheck !== false && !(await typeCheck(units))) {
-      process.exit(1);
+      process.exitCode = 1;
+      return;
     }
     await buildStage(label, units, options.parallel);
   }
@@ -225,7 +226,8 @@ async function buildFramework(project: Project, options: BuildOptions) {
       options.typecheck !== false &&
       !(await typeCheck([{ name: BOOTSTRAP_NAME, path: bootstrapDir(project) }]))
     ) {
-      process.exit(1);
+      process.exitCode = 1;
+      return;
     }
     const result = await buildBootstrap();
     printSummary([result]);
@@ -271,7 +273,8 @@ async function buildClient(project: Project, options: BuildOptions) {
     unitsToProcess.length > 0 &&
     !(await typeCheck([{ name: "project", path: project.root }]))
   ) {
-    process.exit(1);
+    process.exitCode = 1;
+    return;
   }
 
   await buildStage("units", unitsToProcess, options.parallel);

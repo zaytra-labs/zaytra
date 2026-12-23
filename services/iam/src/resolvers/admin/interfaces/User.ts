@@ -23,9 +23,6 @@ export interface User {
   /** User's locale/language preference */
   locale: string | null;
 
-  /** Whether the user has admin privileges */
-  isAdmin: boolean | null;
-
   /** Whether the user account is forbidden/banned */
   isForbidden: boolean | null;
 

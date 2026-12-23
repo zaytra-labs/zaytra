@@ -30,6 +30,7 @@ export type Scalars = {
   /** An absolute RFC 3986 or RFC 3987 URL string. */
   URL: { input: string; output: string };
   Upload: { input: File; output: File };
+  join__DirectiveArguments: { input: any; output: any };
   join__FieldSet: { input: any; output: any };
   link__Import: { input: any; output: any };
 };
@@ -67,6 +68,7 @@ export type ApiAdminExtension = {
   owner: ApiAdminExtensionOwner;
   page?: Maybe<ApiAdminExtensionPage>;
   remote: ApiAdminExtensionRemote;
+  scope: Scalars["String"]["output"];
   sdkVersionRange: Scalars["String"]["output"];
   slots: Array<ApiAdminExtensionSlot>;
   /**
@@ -777,31 +779,6 @@ export type ApiApplicationArchivePayload = {
   userErrors: Array<ApiGenericUserError>;
 };
 
-/** Allowed background colors for hosted authentication UI. */
-export enum ApplicationAuthBackgroundColor {
-  Slate = "SLATE",
-  White = "WHITE",
-}
-
-/** Branding values used by the hosted authentication UI. */
-export type ApiApplicationAuthBranding = {
-  __typename?: "ApplicationAuthBranding";
-  backgroundColor?: Maybe<ApplicationAuthBackgroundColor>;
-  displayName?: Maybe<Scalars["String"]["output"]>;
-  headline?: Maybe<Scalars["String"]["output"]>;
-  logoUrl?: Maybe<Scalars["String"]["output"]>;
-  primaryColor?: Maybe<ApplicationAuthPrimaryColor>;
-};
-
-/** Branding values for the hosted authentication UI. */
-export type ApiApplicationAuthBrandingInput = {
-  backgroundColor?: InputMaybe<ApplicationAuthBackgroundColor>;
-  displayName?: InputMaybe<Scalars["String"]["input"]>;
-  headline?: InputMaybe<Scalars["String"]["input"]>;
-  logoUrl?: InputMaybe<Scalars["String"]["input"]>;
-  primaryColor?: InputMaybe<ApplicationAuthPrimaryColor>;
-};
-
 /** Administrative authentication configuration of an application realm. */
 export type ApiApplicationAuthConfiguration = {
   __typename?: "ApplicationAuthConfiguration";
@@ -813,13 +790,9 @@ export type ApiApplicationAuthConfiguration = {
   authMethod: ApiApplicationAuthMethod;
   /** Authentication methods supported by the realm. */
   authMethods: Array<ApiApplicationAuthMethod>;
-  /** Hosted authentication UI branding. */
-  branding: ApiApplicationAuthBranding;
-  /** Read-only consent policy enforced by the protocol version. */
-  consentMode: ApplicationConsentMode;
   /** Timestamp when the configuration was created. */
   createdAt: Scalars["DateTime"]["output"];
-  /** Default locale for hosted authentication UI and messages. */
+  /** Default locale for authentication messages. */
   defaultLocale: LocaleCode;
   /** Email delivery configuration without credential values. */
   emailDelivery: ApiApplicationAuthEmailDeliveryConfiguration;
@@ -827,7 +800,7 @@ export type ApiApplicationAuthConfiguration = {
   emailVerificationRequired: Scalars["Boolean"]["output"];
   /** ID token lifetime in seconds. */
   idTokenTtlSeconds: Scalars["Int"]["output"];
-  /** Canonical OAuth 2.1 and OpenID Connect endpoint URLs. */
+  /** Headless OAuth endpoint URLs. */
   protocolUrls: ApiApplicationAuthProtocolUrls;
   /** Find a social provider by its catalog name. */
   provider: ApiApplicationAuthProvider;
@@ -923,23 +896,11 @@ export type ApiApplicationAuthMethodUpdateInput = {
   methodId: Scalars["ApplicationAuthMethodId"]["input"];
 };
 
-/** Allowed primary colors for hosted authentication UI. */
-export enum ApplicationAuthPrimaryColor {
-  Blue = "BLUE",
-  Emerald = "EMERALD",
-  Indigo = "INDIGO",
-  Violet = "VIOLET",
-}
-
 /** Canonical OAuth 2.1 and OpenID Connect URLs for an application realm. */
 export type ApiApplicationAuthProtocolUrls = {
   __typename?: "ApplicationAuthProtocolUrls";
-  authorizationUrl: Scalars["String"]["output"];
-  endSessionUrl: Scalars["String"]["output"];
   issuer: Scalars["String"]["output"];
   jwksUrl: Scalars["String"]["output"];
-  oauthAuthorizationServerMetadataUrl: Scalars["String"]["output"];
-  oidcDiscoveryUrl: Scalars["String"]["output"];
   providerCallbackUrls: Array<ApiApplicationAuthProviderCallbackUrl>;
   revocationUrl: Scalars["String"]["output"];
   tokenUrl: Scalars["String"]["output"];
@@ -1025,36 +986,6 @@ export type ApiApplicationAuthProviderUpdateInput = {
   scopes?: InputMaybe<Array<Scalars["String"]["input"]>>;
 };
 
-/** Input for safely validating a social provider configuration. */
-export type ApiApplicationAuthProviderValidateInput = {
-  provider: ApplicationAuthProviderName;
-};
-
-/** Safe validation result for a social provider configuration. */
-export type ApiApplicationAuthProviderValidation = {
-  __typename?: "ApplicationAuthProviderValidation";
-  checkedAt: Scalars["DateTime"]["output"];
-  provider: ApplicationAuthProviderName;
-  /** Stable non-secret reason code when validation did not succeed. */
-  reasonCode?: Maybe<Scalars["String"]["output"]>;
-  revision: Scalars["Int"]["output"];
-  status: ApplicationAuthProviderValidationStatus;
-};
-
-/** Result of validating a social provider configuration. */
-export type ApiApplicationAuthProviderValidationPayload = {
-  __typename?: "ApplicationAuthProviderValidationPayload";
-  userErrors: Array<ApiGenericUserError>;
-  validation?: Maybe<ApiApplicationAuthProviderValidation>;
-};
-
-/** Result status of a safe provider configuration validation. */
-export enum ApplicationAuthProviderValidationStatus {
-  Invalid = "INVALID",
-  Unavailable = "UNAVAILABLE",
-  Valid = "VALID",
-}
-
 /** Input for enabling or disabling an application realm. */
 export type ApiApplicationAuthRealmEnabledSetInput = {
   enabled: Scalars["Boolean"]["input"];
@@ -1070,11 +1001,12 @@ export type ApiApplicationAuthTrustedOrigin = {
 /** Input for updating application authentication policy and presentation. */
 export type ApiApplicationAuthUpdateInput = {
   accessTokenTtlSeconds?: InputMaybe<Scalars["Int"]["input"]>;
-  branding?: InputMaybe<ApiApplicationAuthBrandingInput>;
   defaultLocale?: InputMaybe<LocaleCode>;
   emailDelivery?: InputMaybe<ApiApplicationAuthEmailDeliveryInput>;
   emailVerificationRequired?: InputMaybe<Scalars["Boolean"]["input"]>;
   idTokenTtlSeconds?: InputMaybe<Scalars["Int"]["input"]>;
+  /** Initial callback URLs for provisioning the confidential web client. */
+  redirectUris?: InputMaybe<Array<Scalars["String"]["input"]>>;
   refreshTokenTtlSeconds?: InputMaybe<Scalars["Int"]["input"]>;
   registrationMode?: InputMaybe<ApplicationRegistrationMode>;
   sessionTtlSeconds?: InputMaybe<Scalars["Int"]["input"]>;
@@ -1098,12 +1030,6 @@ export type ApiApplicationConnection = {
   /** Total number of applications matching the filter. */
   totalCount: Scalars["Int"]["output"];
 };
-
-/** Consent policy supported by the current protocol version. */
-export enum ApplicationConsentMode {
-  /** Authorization requires explicit user consent when consent is applicable. */
-  Explicit = "EXPLICIT",
-}
 
 /** Input for creating an application. */
 export type ApiApplicationCreateInput = {
@@ -1158,36 +1084,6 @@ export enum ApplicationLifecycleStatus {
   Archived = "ARCHIVED",
 }
 
-/** Application realm management mutations. */
-export type ApiApplicationMutation = {
-  __typename?: "ApplicationMutation";
-  /** Safely validate a social provider configuration. */
-  applicationAuthProviderValidate: ApiApplicationAuthProviderValidationPayload;
-  /** Create an application realm. */
-  applicationCreate: ApiApplicationCreatePayload;
-  /** Update application metadata. */
-  applicationUpdate: ApiApplicationUpdatePayload;
-};
-
-/** Application realm management mutations. */
-export type ApiApplicationMutationApplicationAuthProviderValidateArgs = {
-  applicationId: Scalars["ID"]["input"];
-  input: ApiApplicationAuthProviderValidateInput;
-  organizationId: Scalars["ID"]["input"];
-};
-
-/** Application realm management mutations. */
-export type ApiApplicationMutationApplicationCreateArgs = {
-  input: ApiApplicationCreateInput;
-};
-
-/** Application realm management mutations. */
-export type ApiApplicationMutationApplicationUpdateArgs = {
-  applicationId: Scalars["ID"]["input"];
-  operations: ApiApplicationUpdateInput;
-  organizationId: Scalars["ID"]["input"];
-};
-
 /** An OAuth 2.1 client registered within an application realm. */
 export type ApiApplicationOAuthClient = ApiNode & {
   __typename?: "ApplicationOAuthClient";
@@ -1200,19 +1096,12 @@ export type ApiApplicationOAuthClient = ApiNode & {
   createdAt: Scalars["DateTime"]["output"];
   createdBy: Scalars["ID"]["output"];
   disabled: Scalars["Boolean"]["output"];
-  enableEndSession: Scalars["Boolean"]["output"];
   environment: ApplicationOAuthClientEnvironment;
   /** Read-only grant types enforced by the protocol policy. */
   grantTypes: Array<Scalars["String"]["output"]>;
-  /**
-   * Read-only. Whether the client may call the headless sign-in API. Set only for
-   * the service-managed web client; not configurable through this API.
-   */
-  headlessEnabled: Scalars["Boolean"]["output"];
   id: Scalars["ID"]["output"];
   name: Scalars["String"]["output"];
   organizationId: Scalars["ID"]["output"];
-  postLogoutRedirectUris: Array<Scalars["String"]["output"]>;
   protocolPolicyVersion: Scalars["Int"]["output"];
   redirectUris: Array<Scalars["String"]["output"]>;
   /** Whether Proof Key for Code Exchange is required. */
@@ -1222,7 +1111,6 @@ export type ApiApplicationOAuthClient = ApiNode & {
   /** Read-only response types enforced by the protocol policy. */
   responseTypes: Array<Scalars["String"]["output"]>;
   revision: Scalars["Int"]["output"];
-  skipConsent: Scalars["Boolean"]["output"];
   tokenEndpointAuthMethod: ApplicationOAuthTokenEndpointAuthMethod;
   updatedAt: Scalars["DateTime"]["output"];
   updatedBy: Scalars["ID"]["output"];
@@ -1234,26 +1122,6 @@ export type ApiApplicationOAuthClientConnection = {
   edges: Array<ApiApplicationOAuthClientEdge>;
   pageInfo: ApiPageInfo;
   totalCount: Scalars["Int"]["output"];
-};
-
-/** Input for creating an OAuth client with fixed protocol policy. */
-export type ApiApplicationOAuthClientCreateInput = {
-  clientType: ApplicationOAuthClientType;
-  enableEndSession?: InputMaybe<Scalars["Boolean"]["input"]>;
-  environment: ApplicationOAuthClientEnvironment;
-  name: Scalars["String"]["input"];
-  postLogoutRedirectUris?: InputMaybe<Array<Scalars["String"]["input"]>>;
-  redirectUris: Array<Scalars["String"]["input"]>;
-  skipConsent?: InputMaybe<Scalars["Boolean"]["input"]>;
-};
-
-/** Result of creating an OAuth client. */
-export type ApiApplicationOAuthClientCreatePayload = {
-  __typename?: "ApplicationOAuthClientCreatePayload";
-  client?: Maybe<ApiApplicationOAuthClient>;
-  /** One-time plaintext secret for a confidential client; otherwise null. */
-  clientSecret?: Maybe<Scalars["String"]["output"]>;
-  userErrors: Array<ApiGenericUserError>;
 };
 
 /** An OAuth client and its pagination cursor. */
@@ -1275,20 +1143,15 @@ export enum ApplicationOAuthClientEnvironment {
 }
 
 export enum ApplicationOAuthClientOperationAction {
-  Archive = "ARCHIVE",
-  Create = "CREATE",
   RotateSecret = "ROTATE_SECRET",
   SetEnabled = "SET_ENABLED",
-  SetSkipConsent = "SET_SKIP_CONSENT",
   Update = "UPDATE",
 }
 
 export type ApiApplicationOAuthClientOperationInput = {
   action: ApplicationOAuthClientOperationAction;
   clientId?: InputMaybe<Scalars["String"]["input"]>;
-  create?: InputMaybe<ApiApplicationOAuthClientCreateInput>;
   enabled?: InputMaybe<Scalars["Boolean"]["input"]>;
-  skipConsent?: InputMaybe<Scalars["Boolean"]["input"]>;
   update?: InputMaybe<ApiApplicationOAuthClientUpdateInput>;
 };
 
@@ -1321,23 +1184,15 @@ export type ApiApplicationOAuthClientSecretRotatePayload = {
   userErrors: Array<ApiGenericUserError>;
 };
 
-/** Input for changing first-party consent bypass policy. */
-export type ApiApplicationOAuthClientSkipConsentSetInput = {
-  skipConsent: Scalars["Boolean"]["input"];
-};
-
 /** OAuth client confidentiality classification. */
 export enum ApplicationOAuthClientType {
   Confidential = "CONFIDENTIAL",
-  Public = "PUBLIC",
 }
 
 /** Input for updating mutable OAuth client metadata. */
 export type ApiApplicationOAuthClientUpdateInput = {
-  enableEndSession?: InputMaybe<Scalars["Boolean"]["input"]>;
   environment?: InputMaybe<ApplicationOAuthClientEnvironment>;
   name?: InputMaybe<Scalars["String"]["input"]>;
-  postLogoutRedirectUris?: InputMaybe<Array<Scalars["String"]["input"]>>;
   redirectUris?: InputMaybe<Array<Scalars["String"]["input"]>>;
 };
 
@@ -1353,7 +1208,6 @@ export type ApiApplicationOAuthClientWhereInput = {
 /** Token endpoint authentication method enforced by IAM. */
 export enum ApplicationOAuthTokenEndpointAuthMethod {
   ClientSecretBasic = "CLIENT_SECRET_BASIC",
-  None = "NONE",
 }
 
 export type ApiApplicationOperationResult = {
@@ -1399,32 +1253,6 @@ export enum ApplicationOrderField {
   Name = "NAME",
   UpdatedAt = "UPDATED_AT",
 }
-
-/** Application realm management queries. */
-export type ApiApplicationQuery = {
-  __typename?: "ApplicationQuery";
-  /** Returns an application owned by the selected organization. */
-  application?: Maybe<ApiApplication>;
-  /** List applications owned by the selected organization. */
-  applications: ApiApplicationConnection;
-};
-
-/** Application realm management queries. */
-export type ApiApplicationQueryApplicationArgs = {
-  id: Scalars["ID"]["input"];
-  organizationId: Scalars["ID"]["input"];
-};
-
-/** Application realm management queries. */
-export type ApiApplicationQueryApplicationsArgs = {
-  after?: InputMaybe<Scalars["String"]["input"]>;
-  before?: InputMaybe<Scalars["String"]["input"]>;
-  first?: InputMaybe<Scalars["Int"]["input"]>;
-  last?: InputMaybe<Scalars["Int"]["input"]>;
-  orderBy?: InputMaybe<Array<ApiApplicationOrderByInput>>;
-  organizationId: Scalars["ID"]["input"];
-  where?: InputMaybe<ApiApplicationWhereInput>;
-};
 
 /** Registration policy for new application users. */
 export enum ApplicationRegistrationMode {
@@ -1597,74 +1425,6 @@ export type ApiApplicationWhereInput = {
   status?: InputMaybe<Array<ApplicationLifecycleStatus>>;
 };
 
-export type ApiAppsMutation = {
-  __typename?: "AppsMutation";
-  /** Re-checks the current application configuration without creating a domain account. */
-  appInstallationCheckReadiness: ApiAppInstallationCheckReadinessPayload;
-  /** Create an App installation in the current project. */
-  appInstallationCreate: ApiAppInstallationCreatePayload;
-  /**
-   * Delete an App installation from the current project.
-   *
-   * The current domain implementation may perform this as a soft delete, but it remains a distinct
-   * aggregate delete command and is not an AppInstallationUpdate operation.
-   */
-  appInstallationDelete: ApiAppInstallationDeletePayload;
-  /** Apply an ordered set of operations to an existing App installation. */
-  appInstallationUpdate: ApiAppInstallationUpdatePayload;
-};
-
-export type ApiAppsMutationAppInstallationCheckReadinessArgs = {
-  appInstallationId: Scalars["ID"]["input"];
-  capability?: InputMaybe<Scalars["String"]["input"]>;
-};
-
-export type ApiAppsMutationAppInstallationCreateArgs = {
-  input: ApiAppInstallationCreateInput;
-};
-
-export type ApiAppsMutationAppInstallationDeleteArgs = {
-  appInstallationId: Scalars["ID"]["input"];
-};
-
-export type ApiAppsMutationAppInstallationUpdateArgs = {
-  appInstallationId: Scalars["ID"]["input"];
-  operations: ApiAppInstallationUpdateInput;
-};
-
-export type ApiAppsQuery = {
-  __typename?: "AppsQuery";
-  /** Returns a bundled App definition by its stable code. */
-  appDefinition?: Maybe<ApiAppDefinition>;
-  /** Returns an App installation by its global ID. */
-  appInstallation?: Maybe<ApiAppInstallation>;
-  /** Returns a lifecycle operation by its global ID. */
-  appLifecycleOperation?: Maybe<ApiAppLifecycleOperation>;
-  /** List bundled Apps and their installation state for the current project. */
-  apps: ApiAppConnection;
-};
-
-export type ApiAppsQueryAppDefinitionArgs = {
-  code: Scalars["String"]["input"];
-};
-
-export type ApiAppsQueryAppInstallationArgs = {
-  id: Scalars["ID"]["input"];
-};
-
-export type ApiAppsQueryAppLifecycleOperationArgs = {
-  id: Scalars["ID"]["input"];
-};
-
-export type ApiAppsQueryAppsArgs = {
-  after?: InputMaybe<Scalars["String"]["input"]>;
-  before?: InputMaybe<Scalars["String"]["input"]>;
-  first?: InputMaybe<Scalars["Int"]["input"]>;
-  last?: InputMaybe<Scalars["Int"]["input"]>;
-  orderBy?: InputMaybe<Array<ApiAppOrderByInput>>;
-  where?: InputMaybe<ApiAppWhereInput>;
-};
-
 export enum AuditAction {
   Create = "CREATE",
   Delete = "DELETE",
@@ -1673,6 +1433,7 @@ export enum AuditAction {
 
 export type ApiAuditActivityConnection = {
   __typename?: "AuditActivityConnection";
+  canComment: Scalars["Boolean"]["output"];
   edges: Array<ApiAuditActivityEdge>;
   pageInfo: ApiPageInfo;
   totalCount: Scalars["Int"]["output"];
@@ -1734,6 +1495,7 @@ export type ApiAuditComment = ApiNode & {
 };
 
 export type ApiAuditCommentCreateInput = {
+  clientMutationId: Scalars["ID"]["input"];
   entityId: Scalars["ID"]["input"];
   message: Scalars["String"]["input"];
 };
@@ -1751,13 +1513,15 @@ export type ApiAuditEntry = ApiNode & {
   aggregate: ApiAuditTarget;
   applications: Array<ApiAuditCommandApplication>;
   command: Scalars["String"]["output"];
+  commandId: Scalars["String"]["output"];
   eventId: Scalars["String"]["output"];
   eventType: Scalars["String"]["output"];
+  groupId: Scalars["String"]["output"];
   id: Scalars["ID"]["output"];
   occurredAt: Scalars["DateTime"]["output"];
   operations: Array<ApiAuditOperation>;
-  payload: Scalars["JSON"]["output"];
   recordedAt: Scalars["DateTime"]["output"];
+  scope: Scalars["String"]["output"];
   sequence: Scalars["Int"]["output"];
   source: ApiAuditSource;
 };
@@ -1779,19 +1543,16 @@ export type ApiAuditEntryWhereInput = {
   actions?: InputMaybe<Array<AuditAction>>;
   actorId?: InputMaybe<Scalars["ID"]["input"]>;
   aggregateId?: InputMaybe<Scalars["ID"]["input"]>;
+  aggregateType?: InputMaybe<Scalars["String"]["input"]>;
   commands?: InputMaybe<Array<Scalars["String"]["input"]>>;
+  correlationId?: InputMaybe<Scalars["String"]["input"]>;
+  eventType?: InputMaybe<Scalars["String"]["input"]>;
+  historyBefore?: InputMaybe<Scalars["DateTime"]["input"]>;
+  historyFrom?: InputMaybe<Scalars["DateTime"]["input"]>;
   occurredFrom?: InputMaybe<Scalars["DateTime"]["input"]>;
   occurredTo?: InputMaybe<Scalars["DateTime"]["input"]>;
+  sourceService?: InputMaybe<Scalars["String"]["input"]>;
   targetId?: InputMaybe<Scalars["ID"]["input"]>;
-};
-
-export type ApiAuditMutation = {
-  __typename?: "AuditMutation";
-  commentCreate: ApiAuditCommentCreatePayload;
-};
-
-export type ApiAuditMutationCommentCreateArgs = {
-  input: ApiAuditCommentCreateInput;
 };
 
 export type ApiAuditOperation = {
@@ -1811,47 +1572,6 @@ export enum AuditOperationAction {
   Unlink = "UNLINK",
   Update = "UPDATE",
 }
-
-/** Project-scoped access to the audit trail and administrative activity. */
-export type ApiAuditQuery = {
-  __typename?: "AuditQuery";
-  activityLog: ApiAuditActivityConnection;
-  auditEntries: ApiAuditEntryConnection;
-  auditEntry?: Maybe<ApiAuditEntry>;
-  timeline: ApiAuditEntryConnection;
-};
-
-/** Project-scoped access to the audit trail and administrative activity. */
-export type ApiAuditQueryActivityLogArgs = {
-  after?: InputMaybe<Scalars["String"]["input"]>;
-  before?: InputMaybe<Scalars["String"]["input"]>;
-  entityId: Scalars["ID"]["input"];
-  first?: InputMaybe<Scalars["Int"]["input"]>;
-  last?: InputMaybe<Scalars["Int"]["input"]>;
-};
-
-/** Project-scoped access to the audit trail and administrative activity. */
-export type ApiAuditQueryAuditEntriesArgs = {
-  after?: InputMaybe<Scalars["String"]["input"]>;
-  before?: InputMaybe<Scalars["String"]["input"]>;
-  first?: InputMaybe<Scalars["Int"]["input"]>;
-  last?: InputMaybe<Scalars["Int"]["input"]>;
-  where?: InputMaybe<ApiAuditEntryWhereInput>;
-};
-
-/** Project-scoped access to the audit trail and administrative activity. */
-export type ApiAuditQueryAuditEntryArgs = {
-  id: Scalars["ID"]["input"];
-};
-
-/** Project-scoped access to the audit trail and administrative activity. */
-export type ApiAuditQueryTimelineArgs = {
-  after?: InputMaybe<Scalars["String"]["input"]>;
-  before?: InputMaybe<Scalars["String"]["input"]>;
-  first?: InputMaybe<Scalars["Int"]["input"]>;
-  last?: InputMaybe<Scalars["Int"]["input"]>;
-  targetId: Scalars["ID"]["input"];
-};
 
 export type ApiAuditSource = {
   __typename?: "AuditSource";
@@ -1878,41 +1598,6 @@ export enum AuditValueState {
   Visible = "VISIBLE",
 }
 
-export type ApiAuthMutation = {
-  __typename?: "AuthMutation";
-  signIn: ApiUserSignInPayload;
-  signOut: ApiUserSignOutPayload;
-  signUp: ApiUserSignUpPayload;
-  tokenRefresh: ApiUserTokenRefreshPayload;
-};
-
-export type ApiAuthMutationSignInArgs = {
-  input: ApiUserSignInInput;
-};
-
-export type ApiAuthMutationSignOutArgs = {
-  input: ApiUserSignOutInput;
-};
-
-export type ApiAuthMutationSignUpArgs = {
-  input: ApiUserSignUpInput;
-};
-
-export type ApiAuthMutationTokenRefreshArgs = {
-  input: ApiUserTokenRefreshInput;
-};
-
-/** Authentication tokens. */
-export type ApiAuthTokenPayload = {
-  __typename?: "AuthTokenPayload";
-  /** Access token for API requests. */
-  accessToken: Scalars["String"]["output"];
-  /** Expiration time in seconds. */
-  expiresIn: Scalars["Int"]["output"];
-  /** Refresh token for obtaining new access tokens. */
-  refreshToken: Scalars["String"]["output"];
-};
-
 /** Input for authorize check. */
 export type ApiAuthorizeInput = {
   /** Action to check. */
@@ -1933,6 +1618,83 @@ export type ApiAuthorizePayload = {
   deniedReason?: Maybe<Scalars["String"]["output"]>;
 };
 
+export type ApiBillingAccount = {
+  __typename?: "BillingAccount";
+  awaitingDelivery: Scalars["Boolean"]["output"];
+  checkoutMismatch: Scalars["Boolean"]["output"];
+  connected: Scalars["Boolean"]["output"];
+  credits: Scalars["String"]["output"];
+  email?: Maybe<Scalars["String"]["output"]>;
+  needsReview: Scalars["Boolean"]["output"];
+  overdue: Scalars["Boolean"]["output"];
+  ownerName?: Maybe<Scalars["String"]["output"]>;
+  plans: Array<ApiBillingPlan>;
+  platform: Scalars["String"]["output"];
+  provider: Scalars["String"]["output"];
+  purchases: Array<ApiBillingPurchase>;
+  sandbox: Scalars["Boolean"]["output"];
+  subscriptions: Array<ApiBillingSubscription>;
+  syncedAt?: Maybe<Scalars["String"]["output"]>;
+};
+
+export enum BillingCheckoutStatus {
+  Canceled = "CANCELED",
+  Pending = "PENDING",
+  Success = "SUCCESS",
+}
+
+export type ApiBillingOffer = {
+  __typename?: "BillingOffer";
+  description?: Maybe<Scalars["String"]["output"]>;
+  featured: Scalars["Boolean"]["output"];
+  features: Array<Scalars["String"]["output"]>;
+  price: Scalars["String"]["output"];
+  quote?: Maybe<ApiBillingQuote>;
+};
+
+export type ApiBillingPlan = {
+  __typename?: "BillingPlan";
+  availableForCheckout: Scalars["Boolean"]["output"];
+  kind: Scalars["String"]["output"];
+  label: Scalars["String"]["output"];
+  price: Scalars["String"]["output"];
+};
+
+export type ApiBillingPurchase = {
+  __typename?: "BillingPurchase";
+  amount: Scalars["String"]["output"];
+  currency: Scalars["String"]["output"];
+  id: Scalars["ID"]["output"];
+  paidAt?: Maybe<Scalars["String"]["output"]>;
+  refunded: Scalars["String"]["output"];
+};
+
+export type ApiBillingQuote = {
+  __typename?: "BillingQuote";
+  amount: Scalars["String"]["output"];
+  currency: Scalars["String"]["output"];
+  frequency?: Maybe<Scalars["Int"]["output"]>;
+  interval?: Maybe<Scalars["String"]["output"]>;
+};
+
+export type ApiBillingSession = {
+  __typename?: "BillingSession";
+  checkoutId?: Maybe<Scalars["ID"]["output"]>;
+  clientToken?: Maybe<Scalars["String"]["output"]>;
+  sandbox?: Maybe<Scalars["Boolean"]["output"]>;
+  transactionId?: Maybe<Scalars["String"]["output"]>;
+  url?: Maybe<Scalars["String"]["output"]>;
+};
+
+export type ApiBillingSubscription = {
+  __typename?: "BillingSubscription";
+  cancelAtEnd: Scalars["Boolean"]["output"];
+  endsAt?: Maybe<Scalars["String"]["output"]>;
+  id: Scalars["ID"]["output"];
+  prices: Array<Scalars["String"]["output"]>;
+  status: Scalars["String"]["output"];
+};
+
 /** Filter operators for Boolean fields */
 export type ApiBooleanFilter = {
   /** Equals */
@@ -1945,217 +1707,18 @@ export type ApiBooleanFilter = {
   _neq?: InputMaybe<Scalars["Boolean"]["input"]>;
 };
 
-/** A bucket represents an S3 storage bucket for a project. */
-export type ApiBucket = {
-  __typename?: "Bucket";
-  /** S3 bucket name. */
-  bucketName: Scalars["String"]["output"];
-  /** The date and time when the bucket was created. */
-  createdAt: Scalars["DateTime"]["output"];
-  /** Custom endpoint URL (for S3-compatible storage). */
-  endpointUrl?: Maybe<Scalars["String"]["output"]>;
-  /** The globally unique ID of the bucket. */
-  id: Scalars["ID"]["output"];
-  /** Priority for bucket selection. */
-  priority: Scalars["Int"]["output"];
-  /** AWS region. */
-  region: Scalars["String"]["output"];
-  /** Bucket status (active, archived, etc). */
-  status: Scalars["String"]["output"];
-  /** The date and time when the bucket was last updated. */
-  updatedAt: Scalars["DateTime"]["output"];
-};
-
-/** Input for creating a bucket. */
-export type ApiBucketCreateInput = {
-  /** S3 bucket name (must be unique). */
-  bucketName: Scalars["String"]["input"];
-  /** Custom endpoint URL (for S3-compatible storage). */
-  endpointUrl?: InputMaybe<Scalars["String"]["input"]>;
-  /** Priority for bucket selection (default: 0). */
-  priority?: InputMaybe<Scalars["Int"]["input"]>;
-  /** AWS region (default: us-east-1). */
-  region?: InputMaybe<Scalars["String"]["input"]>;
-  /** Bucket status (default: active). */
-  status?: InputMaybe<Scalars["String"]["input"]>;
-};
-
-/** Payload for bucket creation. */
-export type ApiBucketCreatePayload = {
-  __typename?: "BucketCreatePayload";
-  /** The created bucket. */
-  bucket?: Maybe<ApiBucket>;
-  /**
-   * Validation and business errors reported by the mutation. An empty list indicates that no such
-   * errors were reported.
-   */
-  userErrors: Array<ApiGenericUserError>;
-};
-
-export type ApiCdnAdapterCapabilities = {
-  __typename?: "CdnAdapterCapabilities";
-  signingModes: Array<Scalars["String"]["output"]>;
-  transformStrategies: Array<Scalars["String"]["output"]>;
-};
-
-export type ApiCdnConfiguration = ApiNode & {
-  __typename?: "CdnConfiguration";
-  baseUrl: Scalars["String"]["output"];
-  createdAt: Scalars["DateTime"]["output"];
-  enabled: Scalars["Boolean"]["output"];
-  id: Scalars["ID"]["output"];
-  isDefault: Scalars["Boolean"]["output"];
-  name: Scalars["String"]["output"];
-  pathPrefix: Scalars["String"]["output"];
-  provider: Scalars["String"]["output"];
-  providerConfig: Scalars["JSON"]["output"];
-  secretRef?: Maybe<Scalars["String"]["output"]>;
-  signingMode: Scalars["String"]["output"];
-  transformConfig: Scalars["JSON"]["output"];
-  transformStrategy: Scalars["String"]["output"];
-  updatedAt: Scalars["DateTime"]["output"];
-  urlTemplate?: Maybe<Scalars["String"]["output"]>;
-};
-
-export type ApiCdnConfigurationCreateInput = {
-  baseUrl: Scalars["String"]["input"];
-  enabled?: InputMaybe<Scalars["Boolean"]["input"]>;
-  name: Scalars["String"]["input"];
-  pathPrefix?: InputMaybe<Scalars["String"]["input"]>;
-  provider: Scalars["String"]["input"];
-  providerConfig?: InputMaybe<Scalars["JSON"]["input"]>;
-  secretRef?: InputMaybe<Scalars["String"]["input"]>;
-  signingMode?: InputMaybe<Scalars["String"]["input"]>;
-  transformConfig?: InputMaybe<Scalars["JSON"]["input"]>;
-  transformStrategy?: InputMaybe<Scalars["String"]["input"]>;
-  urlTemplate?: InputMaybe<Scalars["String"]["input"]>;
-};
-
-export type ApiCdnConfigurationCreatePayload = {
-  __typename?: "CdnConfigurationCreatePayload";
-  configuration?: Maybe<ApiCdnConfiguration>;
-  userErrors: Array<ApiGenericUserError>;
-};
-
-export type ApiCdnConfigurationDeletePayload = {
-  __typename?: "CdnConfigurationDeletePayload";
-  deletedConfigurationId?: Maybe<Scalars["ID"]["output"]>;
-  userErrors: Array<ApiGenericUserError>;
-};
-
-export type ApiCdnConfigurationFieldsInput = {
-  baseUrl?: InputMaybe<Scalars["String"]["input"]>;
-  enabled?: InputMaybe<Scalars["Boolean"]["input"]>;
-  isDefault?: InputMaybe<Scalars["Boolean"]["input"]>;
-  name?: InputMaybe<Scalars["String"]["input"]>;
-  pathPrefix?: InputMaybe<Scalars["String"]["input"]>;
-  provider?: InputMaybe<Scalars["String"]["input"]>;
-  providerConfig?: InputMaybe<Scalars["JSON"]["input"]>;
-  secretRef?: InputMaybe<Scalars["String"]["input"]>;
-  signingMode?: InputMaybe<Scalars["String"]["input"]>;
-  transformConfig?: InputMaybe<Scalars["JSON"]["input"]>;
-  transformStrategy?: InputMaybe<Scalars["String"]["input"]>;
-  urlTemplate?: InputMaybe<Scalars["String"]["input"]>;
-};
-
-export enum CdnConfigurationLifecycleAction {
-  SetDefault = "SET_DEFAULT",
-}
-
-export type ApiCdnConfigurationLifecycleOperationInput = {
-  action: CdnConfigurationLifecycleAction;
-};
-
-export type ApiCdnConfigurationOperationResult = {
-  __typename?: "CdnConfigurationOperationResult";
-  applied: Scalars["Boolean"]["output"];
-  entityId?: Maybe<Scalars["ID"]["output"]>;
-  errors: Array<ApiGenericUserError>;
-  routingRule?: Maybe<ApiCdnRoutingRule>;
-  type: CdnConfigurationOperationType;
-};
-
-export enum CdnConfigurationOperationType {
-  Fields = "FIELDS",
-  Lifecycle = "LIFECYCLE",
-  RoutingRule = "ROUTING_RULE",
-}
-
-export type ApiCdnConfigurationTestInput = {
-  configuration: ApiCdnConfigurationCreateInput;
-  objectPath: Scalars["String"]["input"];
-  transform?: InputMaybe<ApiImageTransformInput>;
-};
-
-export type ApiCdnConfigurationTestPayload = {
-  __typename?: "CdnConfigurationTestPayload";
-  preview?: Maybe<ApiCdnDeliveryPreview>;
-  userErrors: Array<ApiGenericUserError>;
-};
-
-export type ApiCdnConfigurationUpdateInput = {
-  fields?: InputMaybe<ApiCdnConfigurationFieldsInput>;
-  lifecycle?: InputMaybe<ApiCdnConfigurationLifecycleOperationInput>;
-  routingRules?: InputMaybe<Array<ApiCdnRoutingRuleOperationInput>>;
-};
-
-export type ApiCdnConfigurationUpdatePayload = {
-  __typename?: "CdnConfigurationUpdatePayload";
-  configuration?: Maybe<ApiCdnConfiguration>;
-  operationResults: Array<ApiCdnConfigurationOperationResult>;
-  userErrors: Array<ApiGenericUserError>;
-};
-
-export type ApiCdnDeliveryPreview = {
-  __typename?: "CdnDeliveryPreview";
-  configuration?: Maybe<ApiCdnConfiguration>;
-  fallback: Scalars["Boolean"]["output"];
-  originUrl: Scalars["String"]["output"];
-  routingRule?: Maybe<ApiCdnRoutingRule>;
-  url: Scalars["String"]["output"];
-  userErrors: Array<ApiGenericUserError>;
-};
-
-export type ApiCdnRoutingRule = ApiNode & {
-  __typename?: "CdnRoutingRule";
-  conditions: Scalars["JSON"]["output"];
-  configuration: ApiCdnConfiguration;
-  createdAt: Scalars["DateTime"]["output"];
-  enabled: Scalars["Boolean"]["output"];
-  id: Scalars["ID"]["output"];
-  name: Scalars["String"]["output"];
-  priority: Scalars["Int"]["output"];
-  transformOverrides: Scalars["JSON"]["output"];
-  updatedAt: Scalars["DateTime"]["output"];
-};
-
-export type ApiCdnRoutingRuleCreateInput = {
-  conditions?: InputMaybe<Scalars["JSON"]["input"]>;
-  enabled?: InputMaybe<Scalars["Boolean"]["input"]>;
-  name: Scalars["String"]["input"];
-  priority?: InputMaybe<Scalars["Int"]["input"]>;
-  transformOverrides?: InputMaybe<Scalars["JSON"]["input"]>;
-};
-
-export enum CdnRoutingRuleOperationAction {
-  Create = "CREATE",
-  Delete = "DELETE",
-  Update = "UPDATE",
-}
-
-export type ApiCdnRoutingRuleOperationInput = {
-  action: CdnRoutingRuleOperationAction;
-  create?: InputMaybe<ApiCdnRoutingRuleCreateInput>;
-  routingRuleId?: InputMaybe<Scalars["ID"]["input"]>;
-  update?: InputMaybe<ApiCdnRoutingRuleUpdateInput>;
-};
-
-export type ApiCdnRoutingRuleUpdateInput = {
-  conditions?: InputMaybe<Scalars["JSON"]["input"]>;
-  enabled?: InputMaybe<Scalars["Boolean"]["input"]>;
-  name?: InputMaybe<Scalars["String"]["input"]>;
-  priority?: InputMaybe<Scalars["Int"]["input"]>;
-  transformOverrides?: InputMaybe<Scalars["JSON"]["input"]>;
+export type ApiCapacity = {
+  __typename?: "Capacity";
+  available: Scalars["Boolean"]["output"];
+  enabled?: Maybe<Scalars["Boolean"]["output"]>;
+  key: Scalars["String"]["output"];
+  kind: Scalars["String"]["output"];
+  limit?: Maybe<Scalars["Float"]["output"]>;
+  mode?: Maybe<Scalars["String"]["output"]>;
+  observedAt?: Maybe<Scalars["String"]["output"]>;
+  reserved?: Maybe<Scalars["Float"]["output"]>;
+  stale: Scalars["Boolean"]["output"];
+  value?: Maybe<Scalars["Float"]["output"]>;
 };
 
 /** Filter operators for DateTime fields */
@@ -2176,715 +1739,6 @@ export type ApiDateTimeFilter = {
   _lte?: InputMaybe<Scalars["DateTime"]["input"]>;
   /** Not equals */
   _neq?: InputMaybe<Scalars["DateTime"]["input"]>;
-};
-
-/**
- * A configured DBOS execution source.
- *
- * This is not an IAM Application or an installable Zaytra App. Its immutable identity points to one
- * DBOS system database and application name in one environment.
- */
-export type ApiDbosApplication = ApiNode & {
-  __typename?: "DbosApplication";
-  /** The application has a healthy executor able to execute control commands. */
-  controlAvailable: Scalars["Boolean"]["output"];
-  createdAt: Scalars["DateTime"]["output"];
-  enabled: Scalars["Boolean"]["output"];
-  environment: Scalars["String"]["output"];
-  executorTimeoutSeconds: Scalars["Int"]["output"];
-  executors: ApiDbosExecutorConnection;
-  id: Scalars["ID"]["output"];
-  /** Metrics reported by a connected executor for an explicit time range. */
-  metrics: Array<ApiDbosMetric>;
-  name: Scalars["String"]["output"];
-  /** Returns one queue reported by a connected executor. */
-  queue?: Maybe<ApiDbosQueue>;
-  /** Queues reported by a connected executor. */
-  queues: Array<ApiDbosQueue>;
-  /** Returns one schedule reported by a connected executor. */
-  schedule?: Maybe<ApiDbosSchedule>;
-  /** Schedules reported by a connected executor. */
-  schedules: Array<ApiDbosSchedule>;
-  /** Aggregated workflow step statistics. */
-  stepAggregates: Array<ApiDbosStepAggregate>;
-  systemSchema: Scalars["String"]["output"];
-  updatedAt: Scalars["DateTime"]["output"];
-  /** Application versions reported by a connected executor. */
-  versions: Array<ApiDbosApplicationVersion>;
-  /** Aggregated workflow execution statistics. */
-  workflowAggregates: Array<ApiDbosWorkflowAggregate>;
-  workflowDefinitions: ApiDbosWorkflowDefinitionConnection;
-  workflows: ApiDbosWorkflowConnection;
-};
-
-/**
- * A configured DBOS execution source.
- *
- * This is not an IAM Application or an installable Zaytra App. Its immutable identity points to one
- * DBOS system database and application name in one environment.
- */
-export type ApiDbosApplicationExecutorsArgs = {
-  after?: InputMaybe<Scalars["String"]["input"]>;
-  before?: InputMaybe<Scalars["String"]["input"]>;
-  first?: InputMaybe<Scalars["Int"]["input"]>;
-  last?: InputMaybe<Scalars["Int"]["input"]>;
-  orderBy?: InputMaybe<Array<ApiDbosExecutorOrderByInput>>;
-  where?: InputMaybe<ApiDbosExecutorWhereInput>;
-};
-
-/**
- * A configured DBOS execution source.
- *
- * This is not an IAM Application or an installable Zaytra App. Its immutable identity points to one
- * DBOS system database and application name in one environment.
- */
-export type ApiDbosApplicationMetricsArgs = {
-  input: ApiDbosMetricsInput;
-};
-
-/**
- * A configured DBOS execution source.
- *
- * This is not an IAM Application or an installable Zaytra App. Its immutable identity points to one
- * DBOS system database and application name in one environment.
- */
-export type ApiDbosApplicationQueueArgs = {
-  name: Scalars["String"]["input"];
-};
-
-/**
- * A configured DBOS execution source.
- *
- * This is not an IAM Application or an installable Zaytra App. Its immutable identity points to one
- * DBOS system database and application name in one environment.
- */
-export type ApiDbosApplicationScheduleArgs = {
-  name: Scalars["String"]["input"];
-};
-
-/**
- * A configured DBOS execution source.
- *
- * This is not an IAM Application or an installable Zaytra App. Its immutable identity points to one
- * DBOS system database and application name in one environment.
- */
-export type ApiDbosApplicationSchedulesArgs = {
-  where?: InputMaybe<ApiDbosScheduleWhereInput>;
-};
-
-/**
- * A configured DBOS execution source.
- *
- * This is not an IAM Application or an installable Zaytra App. Its immutable identity points to one
- * DBOS system database and application name in one environment.
- */
-export type ApiDbosApplicationStepAggregatesArgs = {
-  input: ApiDbosStepAggregateInput;
-};
-
-/**
- * A configured DBOS execution source.
- *
- * This is not an IAM Application or an installable Zaytra App. Its immutable identity points to one
- * DBOS system database and application name in one environment.
- */
-export type ApiDbosApplicationWorkflowAggregatesArgs = {
-  input: ApiDbosWorkflowAggregateInput;
-};
-
-/**
- * A configured DBOS execution source.
- *
- * This is not an IAM Application or an installable Zaytra App. Its immutable identity points to one
- * DBOS system database and application name in one environment.
- */
-export type ApiDbosApplicationWorkflowDefinitionsArgs = {
-  after?: InputMaybe<Scalars["String"]["input"]>;
-  before?: InputMaybe<Scalars["String"]["input"]>;
-  first?: InputMaybe<Scalars["Int"]["input"]>;
-  last?: InputMaybe<Scalars["Int"]["input"]>;
-  orderBy?: InputMaybe<Array<ApiDbosWorkflowDefinitionOrderByInput>>;
-  where?: InputMaybe<ApiDbosWorkflowDefinitionWhereInput>;
-};
-
-/**
- * A configured DBOS execution source.
- *
- * This is not an IAM Application or an installable Zaytra App. Its immutable identity points to one
- * DBOS system database and application name in one environment.
- */
-export type ApiDbosApplicationWorkflowsArgs = {
-  after?: InputMaybe<Scalars["String"]["input"]>;
-  before?: InputMaybe<Scalars["String"]["input"]>;
-  first?: InputMaybe<Scalars["Int"]["input"]>;
-  last?: InputMaybe<Scalars["Int"]["input"]>;
-  orderBy?: InputMaybe<Array<ApiDbosWorkflowOrderByInput>>;
-  where?: InputMaybe<ApiDbosWorkflowWhereInput>;
-};
-
-export type ApiDbosApplicationConnection = {
-  __typename?: "DbosApplicationConnection";
-  edges: Array<ApiDbosApplicationEdge>;
-  pageInfo: ApiPageInfo;
-  totalCount: Scalars["Int"]["output"];
-};
-
-export type ApiDbosApplicationEdge = {
-  __typename?: "DbosApplicationEdge";
-  cursor: Scalars["String"]["output"];
-  node: ApiDbosApplication;
-};
-
-/** Ordering configuration for DbosApplication */
-export type ApiDbosApplicationOrderByInput = {
-  /** Sort direction */
-  direction: SortDirection;
-  /** Field to order by */
-  field: DbosApplicationOrderField;
-};
-
-/** Fields available for sorting DbosApplication */
-export enum DbosApplicationOrderField {
-  /** Sort by createdAt */
-  CreatedAt = "createdAt",
-  /** Sort by enabled */
-  Enabled = "enabled",
-  /** Sort by environment */
-  Environment = "environment",
-  /** Sort by executorTimeoutSeconds */
-  ExecutorTimeoutSeconds = "executorTimeoutSeconds",
-  /** Sort by name */
-  Name = "name",
-  /** Sort by systemSchema */
-  SystemSchema = "systemSchema",
-  /** Sort by updatedAt */
-  UpdatedAt = "updatedAt",
-}
-
-export type ApiDbosApplicationVersion = {
-  __typename?: "DbosApplicationVersion";
-  createdAt: Scalars["DateTime"]["output"];
-  id: Scalars["String"]["output"];
-  name: Scalars["String"]["output"];
-  versionTimestamp: Scalars["DateTime"]["output"];
-};
-
-/** Filter conditions for DbosApplication */
-export type ApiDbosApplicationWhereInput = {
-  /** Logical AND of multiple conditions */
-  _and?: InputMaybe<Array<ApiDbosApplicationWhereInput>>;
-  /** Negate the condition */
-  _not?: InputMaybe<ApiDbosApplicationWhereInput>;
-  /** Logical OR of multiple conditions */
-  _or?: InputMaybe<Array<ApiDbosApplicationWhereInput>>;
-  /** Filter by createdAt */
-  createdAt?: InputMaybe<ApiDateTimeFilter>;
-  /** Filter by enabled */
-  enabled?: InputMaybe<ApiBooleanFilter>;
-  /** Filter by environment */
-  environment?: InputMaybe<ApiStringFilter>;
-  /** Filter by executorTimeoutSeconds */
-  executorTimeoutSeconds?: InputMaybe<ApiIntFilter>;
-  /** Filter by name */
-  name?: InputMaybe<ApiStringFilter>;
-  /** Filter by systemSchema */
-  systemSchema?: InputMaybe<ApiStringFilter>;
-  /** Filter by updatedAt */
-  updatedAt?: InputMaybe<ApiDateTimeFilter>;
-};
-
-/** Observed executor response. A transport error does not prove the absence of an external effect. */
-export type ApiDbosCommandPayload = {
-  __typename?: "DbosCommandPayload";
-  newWorkflowId?: Maybe<Scalars["String"]["output"]>;
-  result?: Maybe<Scalars["JSON"]["output"]>;
-  success: Scalars["Boolean"]["output"];
-  userErrors: Array<ApiGenericUserError>;
-};
-
-/** One immutable incarnation of a DBOS executor process. */
-export type ApiDbosExecutor = ApiNode & {
-  __typename?: "DbosExecutor";
-  application: ApiDbosApplication;
-  applicationVersion: Scalars["String"]["output"];
-  capabilities: Scalars["JSON"]["output"];
-  disconnectedAt?: Maybe<Scalars["DateTime"]["output"]>;
-  executorId: Scalars["String"]["output"];
-  id: Scalars["ID"]["output"];
-  instance: Scalars["String"]["output"];
-  lastHeartbeatAt: Scalars["DateTime"]["output"];
-  registeredAt: Scalars["DateTime"]["output"];
-  retiredAt?: Maybe<Scalars["DateTime"]["output"]>;
-  runtime: Scalars["String"]["output"];
-  state: DbosExecutorState;
-};
-
-export type ApiDbosExecutorConnection = {
-  __typename?: "DbosExecutorConnection";
-  edges: Array<ApiDbosExecutorEdge>;
-  pageInfo: ApiPageInfo;
-  totalCount: Scalars["Int"]["output"];
-};
-
-export type ApiDbosExecutorEdge = {
-  __typename?: "DbosExecutorEdge";
-  cursor: Scalars["String"]["output"];
-  node: ApiDbosExecutor;
-};
-
-/** Ordering configuration for DbosExecutor */
-export type ApiDbosExecutorOrderByInput = {
-  /** Sort direction */
-  direction: SortDirection;
-  /** Field to order by */
-  field: DbosExecutorOrderField;
-};
-
-/** Fields available for sorting DbosExecutor */
-export enum DbosExecutorOrderField {
-  /** Sort by applicationVersion */
-  ApplicationVersion = "applicationVersion",
-  /** Sort by disconnectedAt */
-  DisconnectedAt = "disconnectedAt",
-  /** Sort by executorId */
-  ExecutorId = "executorId",
-  /** Sort by instance */
-  Instance = "instance",
-  /** Sort by lastHeartbeatAt */
-  LastHeartbeatAt = "lastHeartbeatAt",
-  /** Sort by registeredAt */
-  RegisteredAt = "registeredAt",
-  /** Sort by retiredAt */
-  RetiredAt = "retiredAt",
-  /** Sort by runtime */
-  Runtime = "runtime",
-  /** Sort by state */
-  State = "state",
-}
-
-export type ApiDbosExecutorRecoverInput = {
-  /**
-   * Global ID of the exact executor incarnation to recover.
-   *
-   * The stable DBOS executor ID is resolved from that incarnation and is not accepted from input.
-   */
-  executorIncarnationId: Scalars["ID"]["input"];
-  reason?: InputMaybe<Scalars["String"]["input"]>;
-};
-
-export enum DbosExecutorState {
-  Connected = "CONNECTED",
-  Dead = "DEAD",
-  Disconnected = "DISCONNECTED",
-  Retired = "RETIRED",
-}
-
-/** Filter conditions for DbosExecutor */
-export type ApiDbosExecutorWhereInput = {
-  /** Logical AND of multiple conditions */
-  _and?: InputMaybe<Array<ApiDbosExecutorWhereInput>>;
-  /** Negate the condition */
-  _not?: InputMaybe<ApiDbosExecutorWhereInput>;
-  /** Logical OR of multiple conditions */
-  _or?: InputMaybe<Array<ApiDbosExecutorWhereInput>>;
-  /** Filter by applicationVersion */
-  applicationVersion?: InputMaybe<ApiStringFilter>;
-  /** Filter by disconnectedAt */
-  disconnectedAt?: InputMaybe<ApiDateTimeFilter>;
-  /** Filter by executorId */
-  executorId?: InputMaybe<ApiStringFilter>;
-  /** Filter by instance */
-  instance?: InputMaybe<ApiStringFilter>;
-  /** Filter by lastHeartbeatAt */
-  lastHeartbeatAt?: InputMaybe<ApiDateTimeFilter>;
-  /** Filter by registeredAt */
-  registeredAt?: InputMaybe<ApiDateTimeFilter>;
-  /** Filter by retiredAt */
-  retiredAt?: InputMaybe<ApiDateTimeFilter>;
-  /** Filter by runtime */
-  runtime?: InputMaybe<ApiStringFilter>;
-  /** Filter by state */
-  state?: InputMaybe<ApiStringFilter>;
-};
-
-export type ApiDbosMetric = {
-  __typename?: "DbosMetric";
-  name: Scalars["String"]["output"];
-  type: Scalars["String"]["output"];
-  value: Scalars["Float"]["output"];
-};
-
-export type ApiDbosMetricsInput = {
-  from: Scalars["DateTime"]["input"];
-  metricClass: Scalars["String"]["input"];
-  to: Scalars["DateTime"]["input"];
-};
-
-export type ApiDbosQueue = {
-  __typename?: "DbosQueue";
-  application: ApiDbosApplication;
-  concurrency?: Maybe<Scalars["Int"]["output"]>;
-  name: Scalars["String"]["output"];
-  partitionConcurrency?: Maybe<Scalars["Int"]["output"]>;
-  partitionRateLimit?: Maybe<ApiDbosQueueRateLimit>;
-  partitionWorkerConcurrency?: Maybe<Scalars["Int"]["output"]>;
-  partitioned: Scalars["Boolean"]["output"];
-  pollingIntervalSeconds: Scalars["Float"]["output"];
-  priorityEnabled: Scalars["Boolean"]["output"];
-  rateLimit?: Maybe<ApiDbosQueueRateLimit>;
-  workerConcurrency?: Maybe<Scalars["Int"]["output"]>;
-};
-
-export type ApiDbosQueueRateLimit = {
-  __typename?: "DbosQueueRateLimit";
-  limitPerPeriod: Scalars["Int"]["output"];
-  periodSeconds: Scalars["Int"]["output"];
-};
-
-export type ApiDbosSchedule = {
-  __typename?: "DbosSchedule";
-  application: ApiDbosApplication;
-  automaticBackfill: Scalars["Boolean"]["output"];
-  context?: Maybe<Scalars["JSON"]["output"]>;
-  cronExpression: Scalars["String"]["output"];
-  id: Scalars["String"]["output"];
-  lastFiredAt?: Maybe<Scalars["DateTime"]["output"]>;
-  name: Scalars["String"]["output"];
-  queueName?: Maybe<Scalars["String"]["output"]>;
-  status: Scalars["String"]["output"];
-  timezone?: Maybe<Scalars["String"]["output"]>;
-  workflowClassName?: Maybe<Scalars["String"]["output"]>;
-  workflowName: Scalars["String"]["output"];
-};
-
-export type ApiDbosScheduleWhereInput = {
-  includeContext?: InputMaybe<Scalars["Boolean"]["input"]>;
-  namePrefixes?: InputMaybe<Array<Scalars["String"]["input"]>>;
-  statuses?: InputMaybe<Array<Scalars["String"]["input"]>>;
-  workflowNames?: InputMaybe<Array<Scalars["String"]["input"]>>;
-};
-
-export type ApiDbosStepAggregate = {
-  __typename?: "DbosStepAggregate";
-  count?: Maybe<Scalars["BigInt"]["output"]>;
-  group: Scalars["JSON"]["output"];
-  maximumDurationMilliseconds?: Maybe<Scalars["BigInt"]["output"]>;
-};
-
-export type ApiDbosStepAggregateInput = {
-  completedFrom?: InputMaybe<Scalars["DateTime"]["input"]>;
-  completedTo?: InputMaybe<Scalars["DateTime"]["input"]>;
-  functionNames?: InputMaybe<Array<Scalars["String"]["input"]>>;
-  groupByFunctionName?: InputMaybe<Scalars["Boolean"]["input"]>;
-  groupByStatus?: InputMaybe<Scalars["Boolean"]["input"]>;
-  includeCount?: InputMaybe<Scalars["Boolean"]["input"]>;
-  includeMaximumDurationMilliseconds?: InputMaybe<Scalars["Boolean"]["input"]>;
-  statuses?: InputMaybe<Array<Scalars["String"]["input"]>>;
-  timeBucketMilliseconds?: InputMaybe<Scalars["BigInt"]["input"]>;
-  workflowIdPrefixes?: InputMaybe<Array<Scalars["String"]["input"]>>;
-};
-
-/** An observed DBOS workflow execution. */
-export type ApiDbosWorkflow = ApiNode & {
-  __typename?: "DbosWorkflow";
-  application: ApiDbosApplication;
-  applicationVersion?: Maybe<Scalars["String"]["output"]>;
-  attributes: Scalars["JSON"]["output"];
-  completedAt?: Maybe<Scalars["DateTime"]["output"]>;
-  createdAt: Scalars["DateTime"]["output"];
-  deadlineAt?: Maybe<Scalars["DateTime"]["output"]>;
-  deduplicationId?: Maybe<Scalars["String"]["output"]>;
-  delayUntil?: Maybe<Scalars["DateTime"]["output"]>;
-  dequeuedAt?: Maybe<Scalars["DateTime"]["output"]>;
-  error?: Maybe<Scalars["JSON"]["output"]>;
-  events: Array<ApiDbosWorkflowEvent>;
-  executorId?: Maybe<Scalars["String"]["output"]>;
-  forkedFrom?: Maybe<ApiDbosWorkflow>;
-  /** Opaque Zaytra global ID containing the DBOS application and workflow identity. */
-  id: Scalars["ID"]["output"];
-  input?: Maybe<Scalars["JSON"]["output"]>;
-  notifications: Array<ApiDbosWorkflowNotification>;
-  output?: Maybe<Scalars["JSON"]["output"]>;
-  parent?: Maybe<ApiDbosWorkflow>;
-  priority?: Maybe<Scalars["Int"]["output"]>;
-  project?: Maybe<ApiProject>;
-  queueName?: Maybe<Scalars["String"]["output"]>;
-  queuePartitionKey?: Maybe<Scalars["String"]["output"]>;
-  recoveryAttempts: Scalars["Int"]["output"];
-  request?: Maybe<Scalars["JSON"]["output"]>;
-  scheduleName?: Maybe<Scalars["String"]["output"]>;
-  service?: Maybe<Scalars["String"]["output"]>;
-  sourceUpdatedAt?: Maybe<Scalars["DateTime"]["output"]>;
-  status: Scalars["String"]["output"];
-  steps: ApiDbosWorkflowStepConnection;
-  streams: Array<ApiDbosWorkflowStream>;
-  timeoutMilliseconds?: Maybe<Scalars["BigInt"]["output"]>;
-  wasForkedFrom: Scalars["Boolean"]["output"];
-  workflowClassName: Scalars["String"]["output"];
-  workflowConfigName?: Maybe<Scalars["String"]["output"]>;
-  /** Original opaque workflow ID assigned by DBOS. */
-  workflowId: Scalars["String"]["output"];
-  workflowName: Scalars["String"]["output"];
-};
-
-/** An observed DBOS workflow execution. */
-export type ApiDbosWorkflowStepsArgs = {
-  after?: InputMaybe<Scalars["String"]["input"]>;
-  before?: InputMaybe<Scalars["String"]["input"]>;
-  first?: InputMaybe<Scalars["Int"]["input"]>;
-  includeOutput?: InputMaybe<Scalars["Boolean"]["input"]>;
-  last?: InputMaybe<Scalars["Int"]["input"]>;
-};
-
-export type ApiDbosWorkflowAggregate = {
-  __typename?: "DbosWorkflowAggregate";
-  count?: Maybe<Scalars["BigInt"]["output"]>;
-  earliestCreatedAt?: Maybe<Scalars["DateTime"]["output"]>;
-  group: Scalars["JSON"]["output"];
-  maximumQueueWaitMilliseconds?: Maybe<Scalars["BigInt"]["output"]>;
-  maximumTotalLatencyMilliseconds?: Maybe<Scalars["BigInt"]["output"]>;
-};
-
-export type ApiDbosWorkflowAggregateInput = {
-  groupByApplicationVersion?: InputMaybe<Scalars["Boolean"]["input"]>;
-  groupByExecutorId?: InputMaybe<Scalars["Boolean"]["input"]>;
-  groupByQueueName?: InputMaybe<Scalars["Boolean"]["input"]>;
-  groupByStatus?: InputMaybe<Scalars["Boolean"]["input"]>;
-  groupByWorkflowName?: InputMaybe<Scalars["Boolean"]["input"]>;
-  includeCount?: InputMaybe<Scalars["Boolean"]["input"]>;
-  includeEarliestCreatedAt?: InputMaybe<Scalars["Boolean"]["input"]>;
-  includeMaximumQueueWaitMilliseconds?: InputMaybe<Scalars["Boolean"]["input"]>;
-  includeMaximumTotalLatencyMilliseconds?: InputMaybe<Scalars["Boolean"]["input"]>;
-  timeBucketMilliseconds?: InputMaybe<Scalars["BigInt"]["input"]>;
-  where?: InputMaybe<ApiDbosWorkflowWhereInput>;
-};
-
-export type ApiDbosWorkflowCancelInput = {
-  cancelChildren?: InputMaybe<Scalars["Boolean"]["input"]>;
-  reason?: InputMaybe<Scalars["String"]["input"]>;
-  workflowId: Scalars["ID"]["input"];
-};
-
-export type ApiDbosWorkflowConnection = {
-  __typename?: "DbosWorkflowConnection";
-  edges: Array<ApiDbosWorkflowEdge>;
-  pageInfo: ApiPageInfo;
-  totalCount: Scalars["Int"]["output"];
-};
-
-export type ApiDbosWorkflowDefinition = {
-  __typename?: "DbosWorkflowDefinition";
-  application: ApiDbosApplication;
-  applicationVersion: Scalars["String"]["output"];
-  metadata: Scalars["JSON"]["output"];
-  queueName?: Maybe<Scalars["String"]["output"]>;
-  service: Scalars["String"]["output"];
-  workerGroup: Scalars["String"]["output"];
-  workflowClassName: Scalars["String"]["output"];
-  workflowName: Scalars["String"]["output"];
-};
-
-export type ApiDbosWorkflowDefinitionConnection = {
-  __typename?: "DbosWorkflowDefinitionConnection";
-  edges: Array<ApiDbosWorkflowDefinitionEdge>;
-  pageInfo: ApiPageInfo;
-  totalCount: Scalars["Int"]["output"];
-};
-
-export type ApiDbosWorkflowDefinitionEdge = {
-  __typename?: "DbosWorkflowDefinitionEdge";
-  cursor: Scalars["String"]["output"];
-  node: ApiDbosWorkflowDefinition;
-};
-
-/** Ordering configuration for DbosWorkflowDefinition */
-export type ApiDbosWorkflowDefinitionOrderByInput = {
-  /** Sort direction */
-  direction: SortDirection;
-  /** Field to order by */
-  field: DbosWorkflowDefinitionOrderField;
-};
-
-/** Fields available for sorting DbosWorkflowDefinition */
-export enum DbosWorkflowDefinitionOrderField {
-  /** Sort by applicationVersion */
-  ApplicationVersion = "applicationVersion",
-  /** Sort by queueName */
-  QueueName = "queueName",
-  /** Sort by service */
-  Service = "service",
-  /** Sort by workerGroup */
-  WorkerGroup = "workerGroup",
-  /** Sort by workflowClassName */
-  WorkflowClassName = "workflowClassName",
-  /** Sort by workflowName */
-  WorkflowName = "workflowName",
-}
-
-/** Filter conditions for DbosWorkflowDefinition */
-export type ApiDbosWorkflowDefinitionWhereInput = {
-  /** Logical AND of multiple conditions */
-  _and?: InputMaybe<Array<ApiDbosWorkflowDefinitionWhereInput>>;
-  /** Negate the condition */
-  _not?: InputMaybe<ApiDbosWorkflowDefinitionWhereInput>;
-  /** Logical OR of multiple conditions */
-  _or?: InputMaybe<Array<ApiDbosWorkflowDefinitionWhereInput>>;
-  /** Filter by applicationVersion */
-  applicationVersion?: InputMaybe<ApiStringFilter>;
-  /** Filter by queueName */
-  queueName?: InputMaybe<ApiStringFilter>;
-  /** Filter by service */
-  service?: InputMaybe<ApiStringFilter>;
-  /** Filter by workerGroup */
-  workerGroup?: InputMaybe<ApiStringFilter>;
-  /** Filter by workflowClassName */
-  workflowClassName?: InputMaybe<ApiStringFilter>;
-  /** Filter by workflowName */
-  workflowName?: InputMaybe<ApiStringFilter>;
-};
-
-export type ApiDbosWorkflowEdge = {
-  __typename?: "DbosWorkflowEdge";
-  cursor: Scalars["String"]["output"];
-  node: ApiDbosWorkflow;
-};
-
-export type ApiDbosWorkflowEvent = {
-  __typename?: "DbosWorkflowEvent";
-  key: Scalars["String"]["output"];
-  value?: Maybe<Scalars["JSON"]["output"]>;
-};
-
-export type ApiDbosWorkflowForkInput = {
-  applicationVersion?: InputMaybe<Scalars["String"]["input"]>;
-  newWorkflowId?: InputMaybe<Scalars["String"]["input"]>;
-  queueName?: InputMaybe<Scalars["String"]["input"]>;
-  queuePartitionKey?: InputMaybe<Scalars["String"]["input"]>;
-  reason?: InputMaybe<Scalars["String"]["input"]>;
-  startStep: Scalars["Int"]["input"];
-  workflowId: Scalars["ID"]["input"];
-};
-
-export type ApiDbosWorkflowNotification = {
-  __typename?: "DbosWorkflowNotification";
-  consumed: Scalars["Boolean"]["output"];
-  createdAt: Scalars["DateTime"]["output"];
-  message?: Maybe<Scalars["JSON"]["output"]>;
-  topic?: Maybe<Scalars["String"]["output"]>;
-};
-
-/** Ordering configuration for DbosWorkflow */
-export type ApiDbosWorkflowOrderByInput = {
-  /** Sort direction */
-  direction: SortDirection;
-  /** Field to order by */
-  field: DbosWorkflowOrderField;
-};
-
-/** Fields available for sorting DbosWorkflow */
-export enum DbosWorkflowOrderField {
-  /** Sort by applicationVersion */
-  ApplicationVersion = "applicationVersion",
-  /** Sort by completedAt */
-  CompletedAt = "completedAt",
-  /** Sort by createdAt */
-  CreatedAt = "createdAt",
-  /** Sort by executorId */
-  ExecutorId = "executorId",
-  /** Sort by forkedFromWorkflowId */
-  ForkedFromWorkflowId = "forkedFromWorkflowId",
-  /** Sort by parentWorkflowId */
-  ParentWorkflowId = "parentWorkflowId",
-  /** Sort by queueName */
-  QueueName = "queueName",
-  /** Sort by recoveryAttempts */
-  RecoveryAttempts = "recoveryAttempts",
-  /** Sort by service */
-  Service = "service",
-  /** Sort by sourceUpdatedAt */
-  SourceUpdatedAt = "sourceUpdatedAt",
-  /** Sort by status */
-  Status = "status",
-  /** Sort by workflowClassName */
-  WorkflowClassName = "workflowClassName",
-  /** Sort by workflowId */
-  WorkflowId = "workflowId",
-  /** Sort by workflowName */
-  WorkflowName = "workflowName",
-}
-
-export type ApiDbosWorkflowResumeInput = {
-  queueName?: InputMaybe<Scalars["String"]["input"]>;
-  reason?: InputMaybe<Scalars["String"]["input"]>;
-  workflowId: Scalars["ID"]["input"];
-};
-
-export type ApiDbosWorkflowStep = {
-  __typename?: "DbosWorkflowStep";
-  childWorkflow?: Maybe<ApiDbosWorkflow>;
-  completedAt?: Maybe<Scalars["DateTime"]["output"]>;
-  error?: Maybe<Scalars["JSON"]["output"]>;
-  functionId: Scalars["Int"]["output"];
-  name: Scalars["String"]["output"];
-  output?: Maybe<Scalars["JSON"]["output"]>;
-  startedAt?: Maybe<Scalars["DateTime"]["output"]>;
-};
-
-export type ApiDbosWorkflowStepConnection = {
-  __typename?: "DbosWorkflowStepConnection";
-  edges: Array<ApiDbosWorkflowStepEdge>;
-  pageInfo: ApiPageInfo;
-  totalCount: Scalars["Int"]["output"];
-};
-
-export type ApiDbosWorkflowStepEdge = {
-  __typename?: "DbosWorkflowStepEdge";
-  cursor: Scalars["String"]["output"];
-  node: ApiDbosWorkflowStep;
-};
-
-export type ApiDbosWorkflowStream = {
-  __typename?: "DbosWorkflowStream";
-  key: Scalars["String"]["output"];
-  values: Array<Scalars["JSON"]["output"]>;
-};
-
-/** Filter conditions for DbosWorkflow */
-export type ApiDbosWorkflowWhereInput = {
-  /** Logical AND of multiple conditions */
-  _and?: InputMaybe<Array<ApiDbosWorkflowWhereInput>>;
-  /** Negate the condition */
-  _not?: InputMaybe<ApiDbosWorkflowWhereInput>;
-  /** Logical OR of multiple conditions */
-  _or?: InputMaybe<Array<ApiDbosWorkflowWhereInput>>;
-  /** Filter by applicationVersion */
-  applicationVersion?: InputMaybe<ApiStringFilter>;
-  /** Filter by completedAt */
-  completedAt?: InputMaybe<ApiDateTimeFilter>;
-  /** Filter by createdAt */
-  createdAt?: InputMaybe<ApiDateTimeFilter>;
-  /** Filter by executorId */
-  executorId?: InputMaybe<ApiStringFilter>;
-  /** Filter by forkedFromWorkflowId */
-  forkedFromWorkflowId?: InputMaybe<ApiStringFilter>;
-  /** Filter by parentWorkflowId */
-  parentWorkflowId?: InputMaybe<ApiStringFilter>;
-  /** Filter by queueName */
-  queueName?: InputMaybe<ApiStringFilter>;
-  /** Filter by recoveryAttempts */
-  recoveryAttempts?: InputMaybe<ApiIntFilter>;
-  /** Filter by service */
-  service?: InputMaybe<ApiStringFilter>;
-  /** Filter by sourceUpdatedAt */
-  sourceUpdatedAt?: InputMaybe<ApiDateTimeFilter>;
-  /** Filter by status */
-  status?: InputMaybe<ApiStringFilter>;
-  /** Filter by workflowClassName */
-  workflowClassName?: InputMaybe<ApiStringFilter>;
-  /** Filter by workflowId */
-  workflowId?: InputMaybe<ApiStringFilter>;
-  /** Filter by workflowName */
-  workflowName?: InputMaybe<ApiStringFilter>;
 };
 
 /** External media data (YouTube, Vimeo, etc). */
@@ -3006,9 +1860,15 @@ export type ApiFileCreateExternalInput = {
   width?: InputMaybe<Scalars["Int"]["input"]>;
 };
 
-/** Payload for external file creation. */
-export type ApiFileCreateExternalPayload = {
-  __typename?: "FileCreateExternalPayload";
+/** Choose a multipart upload or an external reference. An external reference is never downloaded. */
+export type ApiFileCreateInput = {
+  external?: InputMaybe<ApiFileCreateExternalInput>;
+  upload?: InputMaybe<ApiFileUploadInput>;
+};
+
+/** Result of creating a project file. */
+export type ApiFileCreatePayload = {
+  __typename?: "FileCreatePayload";
   /** The created file. */
   file?: Maybe<ApiFile>;
   /**
@@ -3023,6 +1883,8 @@ export type ApiFileDeletePayload = {
   __typename?: "FileDeletePayload";
   /** The ID of the deleted file. */
   deletedFileId?: Maybe<Scalars["ID"]["output"]>;
+  /** Active usage when references prevent the file from moving to trash. */
+  usage?: Maybe<ApiFileUsageSummary>;
   /**
    * Validation and business errors reported by the mutation. An empty list indicates that no such
    * errors were reported.
@@ -3090,12 +1952,6 @@ export type ApiFileOrderByInput = {
 
 /** Fields available for sorting File */
 export enum FileOrderField {
-  /** Sort by altText */
-  AltText = "altText",
-  /** Sort by assetGroupId */
-  AssetGroupId = "assetGroupId",
-  /** Sort by contentHash */
-  ContentHash = "contentHash",
   /** Sort by createdAt */
   CreatedAt = "createdAt",
   /** Sort by durationMs */
@@ -3106,38 +1962,22 @@ export enum FileOrderField {
   Height = "height",
   /** Sort by id */
   Id = "id",
-  /** Sort by idempotencyKey */
-  IdempotencyKey = "idempotencyKey",
   /** Sort by isProcessed */
   IsProcessed = "isProcessed",
   /** Sort by mediaType */
   MediaType = "mediaType",
-  /** Sort by meta */
-  Meta = "meta",
   /** Sort by mimeType */
   MimeType = "mimeType",
   /** Sort by originalName */
   OriginalName = "originalName",
-  /** Sort by previewFileId */
-  PreviewFileId = "previewFileId",
-  /** Sort by processedAt */
-  ProcessedAt = "processedAt",
-  /** Sort by processingError */
-  ProcessingError = "processingError",
   /** Sort by processingStatus */
   ProcessingStatus = "processingStatus",
   /** Sort by provider */
   Provider = "provider",
   /** Sort by sizeBytes */
   SizeBytes = "sizeBytes",
-  /** Sort by sourceUrl */
-  SourceUrl = "sourceUrl",
-  /** Sort by thumbhash */
-  Thumbhash = "thumbhash",
   /** Sort by updatedAt */
   UpdatedAt = "updatedAt",
-  /** Sort by url */
-  Url = "url",
   /** Sort by width */
   Width = "width",
 }
@@ -3297,12 +2137,6 @@ export type ApiFileWhereInput = {
   _not?: InputMaybe<ApiFileWhereInput>;
   /** Logical OR of multiple conditions */
   _or?: InputMaybe<Array<ApiFileWhereInput>>;
-  /** Filter by altText */
-  altText?: InputMaybe<ApiStringFilter>;
-  /** Filter by assetGroupId */
-  assetGroupId?: InputMaybe<ApiIdFilter>;
-  /** Filter by contentHash */
-  contentHash?: InputMaybe<ApiStringFilter>;
   /** Filter by createdAt */
   createdAt?: InputMaybe<ApiDateTimeFilter>;
   /** Filter by durationMs */
@@ -3313,38 +2147,22 @@ export type ApiFileWhereInput = {
   height?: InputMaybe<ApiIntFilter>;
   /** Filter by id */
   id?: InputMaybe<ApiIdFilter>;
-  /** Filter by idempotencyKey */
-  idempotencyKey?: InputMaybe<ApiStringFilter>;
   /** Filter by isProcessed */
   isProcessed?: InputMaybe<ApiBooleanFilter>;
   /** Filter by mediaType */
   mediaType?: InputMaybe<ApiStringFilter>;
-  /** Filter by meta */
-  meta?: InputMaybe<ApiStringFilter>;
   /** Filter by mimeType */
   mimeType?: InputMaybe<ApiStringFilter>;
   /** Filter by originalName */
   originalName?: InputMaybe<ApiStringFilter>;
-  /** Filter by previewFileId */
-  previewFileId?: InputMaybe<ApiIdFilter>;
-  /** Filter by processedAt */
-  processedAt?: InputMaybe<ApiDateTimeFilter>;
-  /** Filter by processingError */
-  processingError?: InputMaybe<ApiStringFilter>;
   /** Filter by processingStatus */
   processingStatus?: InputMaybe<ApiStringFilter>;
   /** Filter by provider */
   provider?: InputMaybe<ApiStringFilter>;
   /** Filter by sizeBytes */
   sizeBytes?: InputMaybe<ApiIntFilter>;
-  /** Filter by sourceUrl */
-  sourceUrl?: InputMaybe<ApiStringFilter>;
-  /** Filter by thumbhash */
-  thumbhash?: InputMaybe<ApiStringFilter>;
   /** Filter by updatedAt */
   updatedAt?: InputMaybe<ApiDateTimeFilter>;
-  /** Filter by url */
-  url?: InputMaybe<ApiStringFilter>;
   /** Filter by related usage */
   usage?: InputMaybe<ApiFileUsageWhereInput>;
   /** Filter by width */
@@ -3380,14 +2198,8 @@ export type ApiFloatFilter = {
 /** A generic user-facing mutation error. */
 export type ApiGenericUserError = ApiUserError & {
   __typename?: "GenericUserError";
-  /** Machine-readable error code. */
   code?: Maybe<Scalars["String"]["output"]>;
-  /**
-   * Path segments identifying the input field associated with the error; null when the error is not
-   * tied to a specific field.
-   */
   field?: Maybe<Array<Scalars["String"]["output"]>>;
-  /** Human-readable error message. */
   message: Scalars["String"]["output"];
 };
 
@@ -3472,17 +2284,6 @@ export type ApiIntFilter = {
   _neq?: InputMaybe<Scalars["Int"]["input"]>;
   /** Not in array */
   _notIn?: InputMaybe<Array<Scalars["Int"]["input"]>>;
-};
-
-/** Locale configuration for the project. */
-export type ApiLocale = {
-  __typename?: "Locale";
-  /** BCP 47 locale code. */
-  code: LocaleCode;
-  /** Whether this locale is currently active for the project. */
-  isActive: Scalars["Boolean"]["output"];
-  /** Display name of the locale. */
-  name: Scalars["String"]["output"];
 };
 
 /** Language/Locale codes based on ISO 639-1 and BCP 47 */
@@ -3770,125 +2571,12 @@ export type ApiMediaDimensions = {
   width: Scalars["Int"]["output"];
 };
 
-export type ApiMediaMutation = {
-  __typename?: "MediaMutation";
-  bucketCreate: ApiBucketCreatePayload;
-  cdnConfigurationCreate: ApiCdnConfigurationCreatePayload;
-  cdnConfigurationDelete: ApiCdnConfigurationDeletePayload;
-  cdnConfigurationTest: ApiCdnConfigurationTestPayload;
-  cdnConfigurationUpdate: ApiCdnConfigurationUpdatePayload;
-  fileCreateExternal: ApiFileCreateExternalPayload;
-  fileDelete: ApiFileDeletePayload;
-  fileUpdate: ApiFileUpdatePayload;
-  fileUpload: ApiFileUploadPayload;
-  fileUploadFromUrl: ApiFileUploadFromUrlPayload;
-  fileUploadPrivateEvidence: ApiPrivateEvidenceUploadPayload;
-};
-
-export type ApiMediaMutationBucketCreateArgs = {
-  input: ApiBucketCreateInput;
-};
-
-export type ApiMediaMutationCdnConfigurationCreateArgs = {
-  input: ApiCdnConfigurationCreateInput;
-};
-
-export type ApiMediaMutationCdnConfigurationDeleteArgs = {
-  cdnConfigurationId: Scalars["ID"]["input"];
-};
-
-export type ApiMediaMutationCdnConfigurationTestArgs = {
-  input: ApiCdnConfigurationTestInput;
-};
-
-export type ApiMediaMutationCdnConfigurationUpdateArgs = {
-  cdnConfigurationId: Scalars["ID"]["input"];
-  operations: ApiCdnConfigurationUpdateInput;
-};
-
-export type ApiMediaMutationFileCreateExternalArgs = {
-  input: ApiFileCreateExternalInput;
-};
-
-export type ApiMediaMutationFileDeleteArgs = {
-  fileId: Scalars["ID"]["input"];
-  permanent?: Scalars["Boolean"]["input"];
-};
-
-export type ApiMediaMutationFileUpdateArgs = {
-  fileId: Scalars["ID"]["input"];
-  operations: ApiFileUpdateInput;
-};
-
-export type ApiMediaMutationFileUploadArgs = {
-  input: ApiFileUploadInput;
-};
-
-export type ApiMediaMutationFileUploadFromUrlArgs = {
-  input: ApiFileUploadFromUrlInput;
-};
-
-export type ApiMediaMutationFileUploadPrivateEvidenceArgs = {
-  input: ApiFileUploadInput;
-};
-
 export enum MediaProcessingStatus {
   Failed = "FAILED",
   Pending = "PENDING",
   Processing = "PROCESSING",
   Ready = "READY",
 }
-
-export type ApiMediaQuery = {
-  __typename?: "MediaQuery";
-  /** Registered transform strategies and signing modes that can be selected in CDN configuration. */
-  cdnAdapterCapabilities: ApiCdnAdapterCapabilities;
-  /** Resolve and inspect the CDN route for a current-project file. */
-  cdnDeliveryPreview: ApiCdnDeliveryPreview;
-  /** Returns a file by ID. */
-  file?: Maybe<ApiFile>;
-  fileUploadFromUrlJob?: Maybe<ApiFileUploadFromUrlJob>;
-  /**
-   * Returns files owned by the selected project, with filtering, sorting, and cursor pagination. The
-   * state argument controls whether active files, deleted files, or both are included. A project without
-   * a media asset group returns an empty connection.
-   */
-  files: ApiFileConnection;
-  /** Media delivery settings for the current project. */
-  mediaSettings?: Maybe<ApiMediaSettings>;
-};
-
-export type ApiMediaQueryCdnDeliveryPreviewArgs = {
-  configurationId?: InputMaybe<Scalars["ID"]["input"]>;
-  country?: InputMaybe<Scalars["String"]["input"]>;
-  fileId: Scalars["ID"]["input"];
-  transform?: InputMaybe<ApiImageTransformInput>;
-};
-
-export type ApiMediaQueryFileArgs = {
-  id: Scalars["ID"]["input"];
-};
-
-export type ApiMediaQueryFileUploadFromUrlJobArgs = {
-  id: Scalars["ID"]["input"];
-};
-
-export type ApiMediaQueryFilesArgs = {
-  after?: InputMaybe<Scalars["String"]["input"]>;
-  before?: InputMaybe<Scalars["String"]["input"]>;
-  first?: InputMaybe<Scalars["Int"]["input"]>;
-  last?: InputMaybe<Scalars["Int"]["input"]>;
-  orderBy?: InputMaybe<Array<ApiFileOrderByInput>>;
-  state?: InputMaybe<FileStateScope>;
-  where?: InputMaybe<ApiFileWhereInput>;
-};
-
-export type ApiMediaSettings = {
-  __typename?: "MediaSettings";
-  assetGroupId: Scalars["ID"]["output"];
-  cdnConfigurations: Array<ApiCdnConfiguration>;
-  cdnRoutingRules: Array<ApiCdnRoutingRule>;
-};
 
 export type ApiMediaSource = {
   __typename?: "MediaSource";
@@ -3949,18 +2637,19 @@ export type ApiMember = {
   user: ApiUser;
 };
 
+/** Grant the first role in this domain to an existing organization member. */
+export type ApiMemberAccessGrantInput = {
+  domain: Scalars["String"]["input"];
+  role: Scalars["String"]["input"];
+  userId: Scalars["ID"]["input"];
+};
+
 /** Input for removing member's access. */
 export type ApiMemberAccessRemoveInput = {
   /** Domain to remove access from. */
   domain: Scalars["String"]["input"];
   /** User ID. */
   userId: Scalars["ID"]["input"];
-};
-
-export type ApiMemberAccessRemovePayload = {
-  __typename?: "MemberAccessRemovePayload";
-  success: Scalars["Boolean"]["output"];
-  userErrors: Array<ApiGenericUserError>;
 };
 
 /** Input for inviting a member to organization. */
@@ -3971,22 +2660,10 @@ export type ApiMemberInviteInput = {
   roles: Array<ApiRoleAssignment>;
 };
 
-export type ApiMemberInvitePayload = {
-  __typename?: "MemberInvitePayload";
-  member?: Maybe<ApiMember>;
-  userErrors: Array<ApiGenericUserError>;
-};
-
 /** Input for removing a member from organization. */
 export type ApiMemberRemoveInput = {
   /** User ID of the member to remove. */
   userId: Scalars["ID"]["input"];
-};
-
-export type ApiMemberRemovePayload = {
-  __typename?: "MemberRemovePayload";
-  removedMemberId?: Maybe<Scalars["ID"]["output"]>;
-  userErrors: Array<ApiGenericUserError>;
 };
 
 /** Input for changing member's role. */
@@ -3997,12 +2674,6 @@ export type ApiMemberRoleChangeInput = {
   role: Scalars["String"]["input"];
   /** User ID. */
   userId: Scalars["ID"]["input"];
-};
-
-export type ApiMemberRoleChangePayload = {
-  __typename?: "MemberRoleChangePayload";
-  member?: Maybe<ApiMember>;
-  userErrors: Array<ApiGenericUserError>;
 };
 
 /**
@@ -4026,31 +2697,189 @@ export type ApiMembership = {
 
 export type ApiMutation = {
   __typename?: "Mutation";
-  /** Application realm management mutations. */
-  applicationMutation: ApiApplicationMutation;
-  /** Apps control-plane mutations for the current project. */
-  appsMutation: ApiAppsMutation;
-  auditMutation: ApiAuditMutation;
-  /** Authentication mutations. */
-  authMutation: ApiAuthMutation;
-  mediaMutation: ApiMediaMutation;
-  notificationsMutation: ApiNotificationsMutation;
-  /** Organization management mutations. */
-  organizationMutation: ApiOrganizationMutation;
+  /** Re-checks the current application configuration without creating a domain account. */
+  appInstallationCheckReadiness: ApiAppInstallationCheckReadinessPayload;
+  /** Create an App installation in the current project. */
+  appInstallationCreate: ApiAppInstallationCreatePayload;
+  /**
+   * Delete an App installation from the current project.
+   *
+   * The current domain implementation may perform this as a soft delete, but it remains a distinct
+   * aggregate delete command and is not an AppInstallationUpdate operation.
+   */
+  appInstallationDelete: ApiAppInstallationDeletePayload;
+  /** Apply an ordered set of operations to an existing App installation. */
+  appInstallationUpdate: ApiAppInstallationUpdatePayload;
+  /** Create an application realm. */
+  applicationCreate: ApiApplicationCreatePayload;
+  /** Update application metadata. */
+  applicationUpdate: ApiApplicationUpdatePayload;
+  auditCommentCreate: ApiAuditCommentCreatePayload;
+  billingCheckout: ApiBillingSession;
+  billingPortal: ApiBillingSession;
+  billingRefresh: Scalars["Boolean"]["output"];
+  fileCreate: ApiFileCreatePayload;
+  fileDelete: ApiFileDeletePayload;
+  fileUpdate: ApiFileUpdatePayload;
+  fileUploadFromUrl: ApiFileUploadFromUrlPayload;
+  notificationConfigurationUpdate: ApiNotificationConfigurationUpdatePayload;
+  notificationSendTest: ApiNotificationSendTestPayload;
+  /** Create an organization owned by the current user or accept an owner invitation. */
+  organizationCreate: ApiOrganizationCreatePayload;
+  /** Request organization deletion with a 30-day recovery period. */
+  organizationDelete: ApiOrganizationDeletePayload;
+  /** Uploads an image that the selected organization can use as its logo. Requires org.profile:write. */
+  organizationLogoUpload: ApiFileUploadPayload;
+  /**
+   * Update organization.
+   * All operations commit together. Fields require org.profile:write.
+   * Ownership requires a reauthenticated recipient with the system admin role. Invite, grant and change
+   * require org.members:write and delegation. Removals require org.members:admin.
+   * Roles run last. Creation and editing require org.roles:write, deletion requires org.roles:admin.
+   */
+  organizationUpdate: ApiOrganizationUpdatePayload;
   profileAvatarUpload: ApiFileUploadPayload;
-  /** Project-related mutations. */
-  projectMutation: ApiProjectMutation;
-  /** Role management mutations. */
-  roleMutation: ApiRoleMutation;
-  smtpAppMutation: ApiSmtpAppMutation;
-  /** User management mutations. */
-  userMutation: ApiUserMutation;
-  /** DBOS commands authorized by the current Admin context, with the immediate executor response. */
-  workflowControlMutation: ApiWorkflowControlMutation;
+  /** Create a new project. */
+  projectCreate: ApiProjectCreatePayload;
+  /** Request project deletion with a 30-day recovery period. */
+  projectDelete: ApiProjectDeletePayload;
+  /** Replace the name and display name of the selected project together. */
+  projectUpdate: ApiProjectUpdatePayload;
+  /** Propose a transfer to an active organization administrator without changing the owner. */
+  proposeOwnership: ApiOwnershipProposalPayload;
+  smtpConfigurationCreate: ApiSmtpConfigurationCreatePayload;
+  smtpConfigurationDelete: ApiSmtpConfigurationDeletePayload;
+  smtpConfigurationUpdate: ApiSmtpConfigurationUpdatePayload;
+  userUpdate: ApiUserUpdatePayload;
+};
+
+export type ApiMutationAppInstallationCheckReadinessArgs = {
+  appInstallationId: Scalars["ID"]["input"];
+  capability?: InputMaybe<Scalars["String"]["input"]>;
+};
+
+export type ApiMutationAppInstallationCreateArgs = {
+  input: ApiAppInstallationCreateInput;
+};
+
+export type ApiMutationAppInstallationDeleteArgs = {
+  appInstallationId: Scalars["ID"]["input"];
+};
+
+export type ApiMutationAppInstallationUpdateArgs = {
+  appInstallationId: Scalars["ID"]["input"];
+  operations: ApiAppInstallationUpdateInput;
+};
+
+export type ApiMutationApplicationCreateArgs = {
+  input: ApiApplicationCreateInput;
+};
+
+export type ApiMutationApplicationUpdateArgs = {
+  applicationId: Scalars["ID"]["input"];
+  operations: ApiApplicationUpdateInput;
+  organizationId: Scalars["ID"]["input"];
+};
+
+export type ApiMutationAuditCommentCreateArgs = {
+  input: ApiAuditCommentCreateInput;
+};
+
+export type ApiMutationBillingCheckoutArgs = {
+  billingEmail?: InputMaybe<Scalars["String"]["input"]>;
+  orgName?: InputMaybe<Scalars["String"]["input"]>;
+  price: Scalars["String"]["input"];
+  requestId: Scalars["ID"]["input"];
+};
+
+export type ApiMutationBillingPortalArgs = {
+  orgName?: InputMaybe<Scalars["String"]["input"]>;
+};
+
+export type ApiMutationFileCreateArgs = {
+  input: ApiFileCreateInput;
+};
+
+export type ApiMutationFileDeleteArgs = {
+  fileId: Scalars["ID"]["input"];
+  permanent?: Scalars["Boolean"]["input"];
+};
+
+export type ApiMutationFileUpdateArgs = {
+  fileId: Scalars["ID"]["input"];
+  operations: ApiFileUpdateInput;
+};
+
+export type ApiMutationFileUploadFromUrlArgs = {
+  input: ApiFileUploadFromUrlInput;
+};
+
+export type ApiMutationNotificationConfigurationUpdateArgs = {
+  operations: ApiNotificationConfigurationUpdateInput;
+};
+
+export type ApiMutationNotificationSendTestArgs = {
+  input: ApiNotificationTestMessageInput;
+};
+
+export type ApiMutationOrganizationCreateArgs = {
+  input: ApiOrganizationCreateInput;
+};
+
+export type ApiMutationOrganizationDeleteArgs = {
+  commandKey: Scalars["String"]["input"];
+  handle: Scalars["String"]["input"];
+  organizationId: Scalars["ID"]["input"];
+};
+
+export type ApiMutationOrganizationLogoUploadArgs = {
+  input: ApiFileUploadInput;
+};
+
+export type ApiMutationOrganizationUpdateArgs = {
+  operations: ApiOrganizationUpdateInput;
+  organizationId: Scalars["ID"]["input"];
 };
 
 export type ApiMutationProfileAvatarUploadArgs = {
   input: ApiFileUploadInput;
+};
+
+export type ApiMutationProjectCreateArgs = {
+  input: ApiProjectCreateInput;
+};
+
+export type ApiMutationProjectDeleteArgs = {
+  commandKey: Scalars["String"]["input"];
+  projectId: Scalars["ID"]["input"];
+};
+
+export type ApiMutationProjectUpdateArgs = {
+  operations: ApiProjectUpdateInput;
+  projectId: Scalars["ID"]["input"];
+};
+
+export type ApiMutationProposeOwnershipArgs = {
+  commandKey: Scalars["String"]["input"];
+  organizationId: Scalars["ID"]["input"];
+  recipientId: Scalars["ID"]["input"];
+};
+
+export type ApiMutationSmtpConfigurationCreateArgs = {
+  input: ApiSmtpConfigurationCreateInput;
+};
+
+export type ApiMutationSmtpConfigurationDeleteArgs = {
+  smtpConfigurationId: Scalars["ID"]["input"];
+};
+
+export type ApiMutationSmtpConfigurationUpdateArgs = {
+  operations: ApiSmtpConfigurationUpdateInput;
+  smtpConfigurationId: Scalars["ID"]["input"];
+};
+
+export type ApiMutationUserUpdateArgs = {
+  operations: ApiUserUpdateInput;
 };
 
 /**
@@ -4140,12 +2969,19 @@ export type ApiNotificationDefinition = {
   activeChannels: Array<NotificationChannel>;
   allowedChannels: Array<NotificationChannel>;
   audience: NotificationAudience;
+  channelSettings: Array<ApiNotificationChannelSetting>;
   defaultChannels: Array<NotificationChannel>;
   enabled: Scalars["Boolean"]["output"];
   key: Scalars["String"]["output"];
   optional: Scalars["Boolean"]["output"];
+  template: ApiNotificationEffectiveTemplate;
   title: Scalars["String"]["output"];
   variables: Array<ApiNotificationTemplateVariable>;
+};
+
+export type ApiNotificationDefinitionTemplateArgs = {
+  channel: NotificationChannel;
+  locale: LocaleCode;
 };
 
 export type ApiNotificationDefinitionOperationInput = {
@@ -4268,49 +3104,13 @@ export type ApiNotificationWorkflowPayload = {
   workflowId: Scalars["String"]["output"];
 };
 
-export type ApiNotificationsMutation = {
-  __typename?: "NotificationsMutation";
-  notificationConfigurationUpdate: ApiNotificationConfigurationUpdatePayload;
-  notificationPreview: ApiNotificationPreviewPayload;
-  notificationSendTest: ApiNotificationSendTestPayload;
-};
-
-export type ApiNotificationsMutationNotificationConfigurationUpdateArgs = {
-  operations: ApiNotificationConfigurationUpdateInput;
-};
-
-export type ApiNotificationsMutationNotificationPreviewArgs = {
-  input: ApiNotificationPreviewInput;
-};
-
-export type ApiNotificationsMutationNotificationSendTestArgs = {
-  input: ApiNotificationTestMessageInput;
-};
-
-export type ApiNotificationsQuery = {
-  __typename?: "NotificationsQuery";
-  channelSettings: Array<ApiNotificationChannelSetting>;
-  definitions: Array<ApiNotificationDefinition>;
-  staffRecipients: Array<ApiStaffNotificationRecipient>;
-  template: ApiNotificationEffectiveTemplate;
-};
-
-export type ApiNotificationsQueryChannelSettingsArgs = {
-  key: Scalars["String"]["input"];
-};
-
-export type ApiNotificationsQueryTemplateArgs = {
-  channel: NotificationChannel;
-  key: Scalars["String"]["input"];
-  locale: LocaleCode;
-};
-
 /**
  * Organization - top level entity for multi-tenancy.
  * Users belong to organizations, organizations contain projects.
  */
 export type ApiOrganization = ApiNode & {
   __typename?: "Organization";
+  application?: Maybe<ApiApplication>;
   /** Applications owned by this organization. */
   applications: ApiApplicationConnection;
   /** Timestamp when the organization was created. */
@@ -4321,12 +3121,22 @@ export type ApiOrganization = ApiNode & {
   id: Scalars["ID"]["output"];
   /** Organization logo (from Media service). */
   logo?: Maybe<ApiFile>;
+  /** All memberships, including users without assignments. Requires org.members:read. */
+  members: ApiOrganizationMemberConnection;
   /** Membership info (members + roles). Domain = orgId. */
   membership: ApiMembership;
   /** URL-friendly unique identifier. */
   name: Scalars["String"]["output"];
   /** Timestamp when the organization was last updated. */
   updatedAt?: Maybe<Scalars["DateTime"]["output"]>;
+};
+
+/**
+ * Organization - top level entity for multi-tenancy.
+ * Users belong to organizations, organizations contain projects.
+ */
+export type ApiOrganizationApplicationArgs = {
+  id: Scalars["ID"]["input"];
 };
 
 /**
@@ -4340,6 +3150,17 @@ export type ApiOrganizationApplicationsArgs = {
   last?: InputMaybe<Scalars["Int"]["input"]>;
   orderBy?: InputMaybe<Array<ApiApplicationOrderByInput>>;
   where?: InputMaybe<ApiApplicationWhereInput>;
+};
+
+/**
+ * Organization - top level entity for multi-tenancy.
+ * Users belong to organizations, organizations contain projects.
+ */
+export type ApiOrganizationMembersArgs = {
+  after?: InputMaybe<Scalars["String"]["input"]>;
+  before?: InputMaybe<Scalars["String"]["input"]>;
+  first?: InputMaybe<Scalars["Int"]["input"]>;
+  last?: InputMaybe<Scalars["Int"]["input"]>;
 };
 
 /** A connection to a list of Organization items. */
@@ -4358,8 +3179,12 @@ export type ApiOrganizationConnection = {
 
 /** Input for creating an organization. */
 export type ApiOrganizationCreateInput = {
+  /** Optional retry key of 1 to 200 characters after trimming. */
+  commandKey?: InputMaybe<Scalars["String"]["input"]>;
   /** Display name. */
   displayName: Scalars["String"]["input"];
+  /** Invitation accepted by the verified recipient. */
+  invitationId?: InputMaybe<Scalars["ID"]["input"]>;
   /** URL-friendly unique identifier. */
   name: Scalars["String"]["input"];
 };
@@ -4372,7 +3197,12 @@ export type ApiOrganizationCreatePayload = {
 
 export type ApiOrganizationDeletePayload = {
   __typename?: "OrganizationDeletePayload";
-  deletedOrganizationId?: Maybe<Scalars["ID"]["output"]>;
+  cutoffAt?: Maybe<Scalars["String"]["output"]>;
+  lifecycleGeneration?: Maybe<Scalars["Int"]["output"]>;
+  organizationId?: Maybe<Scalars["ID"]["output"]>;
+  purgeDeadlineAt?: Maybe<Scalars["String"]["output"]>;
+  requestId?: Maybe<Scalars["ID"]["output"]>;
+  state?: Maybe<Scalars["String"]["output"]>;
   userErrors: Array<ApiGenericUserError>;
 };
 
@@ -4397,8 +3227,35 @@ export type ApiOrganizationFieldsInput = {
   name?: InputMaybe<Scalars["String"]["input"]>;
 };
 
+/** Supply exactly one non-empty organization key. */
+export type ApiOrganizationLookupInput = {
+  id?: InputMaybe<Scalars["ID"]["input"]>;
+  name?: InputMaybe<Scalars["String"]["input"]>;
+};
+
+export type ApiOrganizationMember = {
+  __typename?: "OrganizationMember";
+  id: Scalars["ID"]["output"];
+  isOwner: Scalars["Boolean"]["output"];
+  user: ApiUser;
+};
+
+export type ApiOrganizationMemberConnection = {
+  __typename?: "OrganizationMemberConnection";
+  edges: Array<ApiOrganizationMemberEdge>;
+  pageInfo: ApiPageInfo;
+  totalCount: Scalars["Int"]["output"];
+};
+
+export type ApiOrganizationMemberEdge = {
+  __typename?: "OrganizationMemberEdge";
+  cursor: Scalars["String"]["output"];
+  node: ApiOrganizationMember;
+};
+
 export enum OrganizationMemberOperationAction {
   ChangeRole = "CHANGE_ROLE",
+  GrantAccess = "GRANT_ACCESS",
   Invite = "INVITE",
   Remove = "REMOVE",
   RemoveAccess = "REMOVE_ACCESS",
@@ -4407,42 +3264,10 @@ export enum OrganizationMemberOperationAction {
 export type ApiOrganizationMemberOperationInput = {
   action: OrganizationMemberOperationAction;
   changeRole?: InputMaybe<ApiMemberRoleChangeInput>;
+  grantAccess?: InputMaybe<ApiMemberAccessGrantInput>;
   invite?: InputMaybe<ApiMemberInviteInput>;
   remove?: InputMaybe<ApiMemberRemoveInput>;
   removeAccess?: InputMaybe<ApiMemberAccessRemoveInput>;
-};
-
-/** Organization mutations. */
-export type ApiOrganizationMutation = {
-  __typename?: "OrganizationMutation";
-  /**
-   * Create a new organization.
-   * Current user becomes the owner.
-   */
-  organizationCreate: ApiOrganizationCreatePayload;
-  /** Delete organization. Requires: org owner only. */
-  organizationDelete: ApiOrganizationDeletePayload;
-  /**
-   * Update organization.
-   * Requires: org admin or owner.
-   */
-  organizationUpdate: ApiOrganizationUpdatePayload;
-};
-
-/** Organization mutations. */
-export type ApiOrganizationMutationOrganizationCreateArgs = {
-  input: ApiOrganizationCreateInput;
-};
-
-/** Organization mutations. */
-export type ApiOrganizationMutationOrganizationDeleteArgs = {
-  organizationId: Scalars["ID"]["input"];
-};
-
-/** Organization mutations. */
-export type ApiOrganizationMutationOrganizationUpdateArgs = {
-  operations: ApiOrganizationUpdateInput;
-  organizationId: Scalars["ID"]["input"];
 };
 
 export type ApiOrganizationOperationResult = {
@@ -4451,6 +3276,8 @@ export type ApiOrganizationOperationResult = {
   entityId?: Maybe<Scalars["ID"]["output"]>;
   errors: Array<ApiGenericUserError>;
   member?: Maybe<ApiMember>;
+  position: Scalars["Int"]["output"];
+  role?: Maybe<ApiRole>;
   type: OrganizationOperationType;
 };
 
@@ -4458,6 +3285,7 @@ export enum OrganizationOperationType {
   Fields = "FIELDS",
   Member = "MEMBER",
   Ownership = "OWNERSHIP",
+  Role = "ROLE",
 }
 
 /** Ordering configuration for Organization. */
@@ -4481,43 +3309,33 @@ export enum OrganizationOrderField {
 }
 
 export type ApiOrganizationOwnershipOperationInput = {
-  newOwnerId: Scalars["ID"]["input"];
+  /** Stable retry key for the entire atomic update. */
+  commandKey: Scalars["String"]["input"];
+  /** Open proposal addressed to the authenticated recipient. */
+  proposalId: Scalars["ID"]["input"];
 };
 
-/** Organization queries. */
-export type ApiOrganizationQuery = {
-  __typename?: "OrganizationQuery";
-  /**
-   * Returns organization by ID or name (if user has access).
-   * Provide either id or name, not both.
-   */
-  organization?: Maybe<ApiOrganization>;
-  organizationByName?: Maybe<ApiOrganization>;
-  /**
-   * Returns all organizations the current user has access to with cursor pagination.
-   * Returns empty connection if not authenticated.
-   */
-  organizations: ApiOrganizationConnection;
+export type ApiOrganizationRoleDeleteInput = {
+  roleId: Scalars["ID"]["input"];
 };
 
-/** Organization queries. */
-export type ApiOrganizationQueryOrganizationArgs = {
-  id: Scalars["ID"]["input"];
+export enum OrganizationRoleOperationAction {
+  Create = "CREATE",
+  Delete = "DELETE",
+  Update = "UPDATE",
+}
+
+/** Supply exactly the branch matching action. Role IDs must already exist. */
+export type ApiOrganizationRoleOperationInput = {
+  action: OrganizationRoleOperationAction;
+  create?: InputMaybe<ApiRoleCreateInput>;
+  delete?: InputMaybe<ApiOrganizationRoleDeleteInput>;
+  update?: InputMaybe<ApiOrganizationRoleUpdateInput>;
 };
 
-/** Organization queries. */
-export type ApiOrganizationQueryOrganizationByNameArgs = {
-  name: Scalars["String"]["input"];
-};
-
-/** Organization queries. */
-export type ApiOrganizationQueryOrganizationsArgs = {
-  after?: InputMaybe<Scalars["String"]["input"]>;
-  before?: InputMaybe<Scalars["String"]["input"]>;
-  first?: InputMaybe<Scalars["Int"]["input"]>;
-  last?: InputMaybe<Scalars["Int"]["input"]>;
-  orderBy?: InputMaybe<Array<ApiOrganizationOrderByInput>>;
-  where?: InputMaybe<ApiOrganizationWhereInput>;
+export type ApiOrganizationRoleUpdateInput = {
+  operations: ApiRoleUpdateInput;
+  roleId: Scalars["ID"]["input"];
 };
 
 /** Input for updating organization. */
@@ -4525,6 +3343,7 @@ export type ApiOrganizationUpdateInput = {
   fields?: InputMaybe<ApiOrganizationFieldsInput>;
   members?: InputMaybe<Array<ApiOrganizationMemberOperationInput>>;
   ownership?: InputMaybe<ApiOrganizationOwnershipOperationInput>;
+  roles?: InputMaybe<Array<ApiOrganizationRoleOperationInput>>;
 };
 
 export type ApiOrganizationUpdatePayload = {
@@ -4554,16 +3373,17 @@ export type ApiOrganizationWhereInput = {
   updatedAt?: InputMaybe<ApiDateTimeFilter>;
 };
 
-/** Input for transferring organization ownership. */
-export type ApiOwnershipTransferInput = {
-  /** User ID of the new owner. Must be an admin of the organization. */
-  newOwnerId: Scalars["ID"]["input"];
+export type ApiOwnershipOffer = {
+  __typename?: "OwnershipOffer";
+  displayName: Scalars["String"]["output"];
+  handle: Scalars["String"]["output"];
+  id: Scalars["ID"]["output"];
+  kind: Scalars["String"]["output"];
 };
 
-export type ApiOwnershipTransferPayload = {
-  __typename?: "OwnershipTransferPayload";
-  /** Whether the transfer was successful. */
-  success: Scalars["Boolean"]["output"];
+export type ApiOwnershipProposalPayload = {
+  __typename?: "OwnershipProposalPayload";
+  proposalId?: Maybe<Scalars["ID"]["output"]>;
   userErrors: Array<ApiGenericUserError>;
 };
 
@@ -4580,104 +3400,18 @@ export type ApiPageInfo = {
   startCursor?: Maybe<Scalars["String"]["output"]>;
 };
 
-export type ApiPrivateEvidenceUploadPayload = {
-  __typename?: "PrivateEvidenceUploadPayload";
-  fileId?: Maybe<Scalars["ID"]["output"]>;
-  userErrors: Array<ApiGenericUserError>;
-};
-
-/** A project owned by an organization, with its own locales, branding, and operational settings. */
+/** An organization-owned tenant and authorization domain. */
 export type ApiProject = ApiNode & {
   __typename?: "Project";
-  /** Project address. */
-  address?: Maybe<ApiProjectAddress>;
-  /** Project brand assets, colors, copy, and social links. */
-  brand: ApiProjectBrand;
-  /** Project contact details and ordered phone numbers. */
-  contactDetails: ApiProjectContactDetails;
-  /** Timestamp when the project was created. */
   createdAt: Scalars["DateTime"]["output"];
-  dbosWorkflows: ApiDbosWorkflowConnection;
-  /** Default locale for new content. */
-  defaultLocale: LocaleCode;
-  /** Regional defaults. */
-  defaults: ApiProjectDefaults;
-  /** Display name of the project. */
   displayName: Scalars["String"]["output"];
-  /** Contact email address for the project. */
-  email?: Maybe<Scalars["Email"]["output"]>;
-  /** Unique identifier of the project. */
   id: Scalars["ID"]["output"];
-  /** All configured languages, including inactive drafts. */
-  languageSettings: Array<ApiLocale>;
-  /** List of enabled locale codes for the project. */
-  locales: Array<LocaleCode>;
-  /** Membership and permissions for the current user in this project, resolved by IAM. */
   membership: ApiMembership;
-  /** URL-friendly unique identifier. */
+  /** Globally unique slug of a non-deleted project. */
   name: Scalars["String"]["output"];
-  /** Organization that owns this project (federation reference). */
   organization?: Maybe<ApiOrganization>;
-  /** Current operational status of the project. */
   status: ProjectStatus;
-  /** IANA timezone identifier for the project. */
-  timezone: Scalars["String"]["output"];
-  /** Timestamp when the project was last updated. */
   updatedAt: Scalars["DateTime"]["output"];
-};
-
-/** A project owned by an organization, with its own locales, branding, and operational settings. */
-export type ApiProjectDbosWorkflowsArgs = {
-  after?: InputMaybe<Scalars["String"]["input"]>;
-  before?: InputMaybe<Scalars["String"]["input"]>;
-  first?: InputMaybe<Scalars["Int"]["input"]>;
-  last?: InputMaybe<Scalars["Int"]["input"]>;
-  orderBy?: InputMaybe<Array<ApiDbosWorkflowOrderByInput>>;
-  where?: InputMaybe<ApiDbosWorkflowWhereInput>;
-};
-
-export type ApiProjectAddress = {
-  __typename?: "ProjectAddress";
-  addressLine1?: Maybe<Scalars["String"]["output"]>;
-  addressLine2?: Maybe<Scalars["String"]["output"]>;
-  administrativeArea?: Maybe<Scalars["String"]["output"]>;
-  city?: Maybe<Scalars["String"]["output"]>;
-  companyName?: Maybe<Scalars["String"]["output"]>;
-  countryCode: Scalars["String"]["output"];
-  postalCode?: Maybe<Scalars["String"]["output"]>;
-};
-
-export type ApiProjectAddressUpdateInput = {
-  addressLine1?: InputMaybe<Scalars["String"]["input"]>;
-  addressLine2?: InputMaybe<Scalars["String"]["input"]>;
-  administrativeArea?: InputMaybe<Scalars["String"]["input"]>;
-  city?: InputMaybe<Scalars["String"]["input"]>;
-  companyName?: InputMaybe<Scalars["String"]["input"]>;
-  countryCode: Scalars["String"]["input"];
-  postalCode?: InputMaybe<Scalars["String"]["input"]>;
-};
-
-export type ApiProjectBrand = {
-  __typename?: "ProjectBrand";
-  coverImage?: Maybe<ApiFile>;
-  defaultLogo?: Maybe<ApiFile>;
-  primaryColor: Scalars["String"]["output"];
-  secondaryColor: Scalars["String"]["output"];
-  shortDescription?: Maybe<Scalars["String"]["output"]>;
-  slogan?: Maybe<Scalars["String"]["output"]>;
-  socialLinks: Array<ApiProjectSocialLink>;
-  squareLogo?: Maybe<ApiFile>;
-};
-
-export type ApiProjectBrandUpdateInput = {
-  coverImageId?: InputMaybe<Scalars["ID"]["input"]>;
-  defaultLogoId?: InputMaybe<Scalars["ID"]["input"]>;
-  primaryColor: Scalars["String"]["input"];
-  secondaryColor: Scalars["String"]["input"];
-  shortDescription?: InputMaybe<Scalars["String"]["input"]>;
-  slogan?: InputMaybe<Scalars["String"]["input"]>;
-  socialLinks: Array<ApiProjectSocialLinkInput>;
-  squareLogoId?: InputMaybe<Scalars["ID"]["input"]>;
 };
 
 export type ApiProjectConnection = {
@@ -4687,63 +3421,27 @@ export type ApiProjectConnection = {
   totalCount: Scalars["Int"]["output"];
 };
 
-export type ApiProjectContactDetails = {
-  __typename?: "ProjectContactDetails";
-  email?: Maybe<Scalars["Email"]["output"]>;
-  name: Scalars["String"]["output"];
-  phoneNumbers: Array<Scalars["String"]["output"]>;
-  slug: Scalars["String"]["output"];
-};
-
-export type ApiProjectContactDetailsUpdateInput = {
-  email?: InputMaybe<Scalars["Email"]["input"]>;
-  name: Scalars["String"]["input"];
-  phoneNumbers: Array<Scalars["String"]["input"]>;
-  slug: Scalars["String"]["input"];
-};
-
-/** Input for creating a new project. */
 export type ApiProjectCreateInput = {
-  /** Display name of the project. */
   displayName: Scalars["String"]["input"];
-  /** Contact email address. */
-  email?: InputMaybe<Scalars["Email"]["input"]>;
-  /** Initial list of locale codes to enable. */
-  locales: Array<LocaleCode>;
-  /** URL-friendly unique identifier. */
   name: Scalars["String"]["input"];
-  /** ID of the organization where the project will be created. */
   organizationId: Scalars["ID"]["input"];
-  /** Initial status of the project. */
   status?: InputMaybe<ProjectStatus>;
-  /** IANA timezone identifier. */
-  timezone?: InputMaybe<Scalars["String"]["input"]>;
 };
 
-/** Payload returned after creating a project. */
 export type ApiProjectCreatePayload = {
   __typename?: "ProjectCreatePayload";
-  /** The newly created project, null if creation failed. */
   project?: Maybe<ApiProject>;
-  /** List of errors that occurred during creation. */
   userErrors: Array<ApiGenericUserError>;
 };
 
-export type ApiProjectDefaults = {
-  __typename?: "ProjectDefaults";
-  timezone: Scalars["String"]["output"];
-};
-
-export type ApiProjectDefaultsUpdateInput = {
-  timezone: Scalars["String"]["input"];
-};
-
-/** Payload returned after deleting a project. */
 export type ApiProjectDeletePayload = {
   __typename?: "ProjectDeletePayload";
-  /** ID of the deleted project, null if deletion failed. */
-  deletedProjectId?: Maybe<Scalars["ID"]["output"]>;
-  /** List of errors that occurred during deletion. */
+  cutoffAt?: Maybe<Scalars["String"]["output"]>;
+  lifecycleGeneration?: Maybe<Scalars["Int"]["output"]>;
+  projectId?: Maybe<Scalars["ID"]["output"]>;
+  purgeDeadlineAt?: Maybe<Scalars["String"]["output"]>;
+  requestId?: Maybe<Scalars["ID"]["output"]>;
+  state?: Maybe<Scalars["String"]["output"]>;
   userErrors: Array<ApiGenericUserError>;
 };
 
@@ -4753,62 +3451,182 @@ export type ApiProjectEdge = {
   node: ApiProject;
 };
 
-export enum ProjectLocaleOperationAction {
-  Create = "CREATE",
-  Delete = "DELETE",
-  SetActive = "SET_ACTIVE",
-  SetDefault = "SET_DEFAULT",
+export type ApiProjectIdentityInput = {
+  displayName: Scalars["String"]["input"];
+  name: Scalars["String"]["input"];
+};
+
+export enum ProjectStatus {
+  Active = "ACTIVE",
+  Inactive = "INACTIVE",
 }
 
-/**
- * Operation on a locale owned by the project. The order of items in this list is
- * preserved by projectUpdate.
- */
-export type ApiProjectLocaleOperationInput = {
-  action: ProjectLocaleOperationAction;
-  code: LocaleCode;
-  /** Required for CREATE and SET_ACTIVE; ignored by DELETE and SET_DEFAULT. */
-  isActive?: InputMaybe<Scalars["Boolean"]["input"]>;
+export type ApiProjectUpdateInput = {
+  identity: ApiProjectIdentityInput;
 };
 
-/** Mutations for project management. */
-export type ApiProjectMutation = {
-  __typename?: "ProjectMutation";
-  /** Create a new project. */
-  projectCreate: ApiProjectCreatePayload;
-  /** Delete a project. */
-  projectDelete: ApiProjectDeletePayload;
-  /** Unified project update composed from independent settings operations. */
-  projectUpdate: ApiProjectUpdatePayload;
+export type ApiProjectUpdateOperationResult = {
+  __typename?: "ProjectUpdateOperationResult";
+  applied: Scalars["Boolean"]["output"];
+  entityId?: Maybe<Scalars["ID"]["output"]>;
+  errors: Array<ApiGenericUserError>;
+  type: ProjectUpdateOperationType;
 };
 
-/** Mutations for project management. */
-export type ApiProjectMutationProjectCreateArgs = {
-  input: ApiProjectCreateInput;
+export enum ProjectUpdateOperationType {
+  IdentityUpdate = "IDENTITY_UPDATE",
+}
+
+export type ApiProjectUpdatePayload = {
+  __typename?: "ProjectUpdatePayload";
+  operationResults: Array<ApiProjectUpdateOperationResult>;
+  project?: Maybe<ApiProject>;
+  userErrors: Array<ApiGenericUserError>;
 };
 
-/** Mutations for project management. */
-export type ApiProjectMutationProjectDeleteArgs = {
-  projectId: Scalars["ID"]["input"];
-};
-
-/** Mutations for project management. */
-export type ApiProjectMutationProjectUpdateArgs = {
-  operations: ApiProjectUpdateInput;
-  projectId: Scalars["ID"]["input"];
-};
-
-/** Queries for project management. */
-export type ApiProjectQuery = {
-  __typename?: "ProjectQuery";
+export type ApiQuery = {
+  __typename?: "Query";
+  /**
+   * Admin extensions available to the current user in the current project or organization: UI of services for which
+   * the user has all required permissions, and UI of Apps with an active installation in the project. Sorted
+   * by `key`.
+   */
+  adminExtensions: Array<ApiAdminExtension>;
+  /** Returns an App installation by its global ID. */
+  appInstallation?: Maybe<ApiAppInstallation>;
+  /** List bundled Apps and their installation state for the current project. */
+  apps: ApiAppConnection;
+  auditActivityLog: ApiAuditActivityConnection;
+  auditEntries: ApiAuditEntryConnection;
+  /**
+   * Check authorization for current user.
+   * Used for server-side permission checks.
+   * A decision does not authorize later operations.
+   */
+  authorizationCheck: ApiAuthorizePayload;
+  billingAccount?: Maybe<ApiBillingAccount>;
+  billingCheckoutResult: BillingCheckoutStatus;
+  billingPricing: Array<ApiBillingOffer>;
   /** Returns the current project from context. */
   currentProject?: Maybe<ApiProject>;
+  /** Returns current authenticated admin user. */
+  currentUser?: Maybe<ApiUser>;
+  /** Returns a file by ID. */
+  file?: Maybe<ApiFile>;
+  fileUploadFromUrlJob?: Maybe<ApiFileUploadFromUrlJob>;
+  /**
+   * Returns files owned by the selected project, with filtering, sorting, and cursor pagination. The
+   * state argument controls whether active files, deleted files, or both are included. A project without
+   * a media asset group returns an empty connection.
+   */
+  files: ApiFileConnection;
+  notificationDefinitions: Array<ApiNotificationDefinition>;
+  notificationPreview: ApiNotificationPreviewPayload;
+  notificationStaffRecipients: Array<ApiStaffNotificationRecipient>;
+  organization?: Maybe<ApiOrganization>;
+  organizationAuditEntries: ApiAuditEntryConnection;
+  organizationCapacity: Array<ApiCapacity>;
+  /**
+   * Returns all organizations the current user has access to with cursor pagination.
+   * Returns empty connection if not authenticated.
+   */
+  organizations: ApiOrganizationConnection;
+  ownershipOffers: Array<ApiOwnershipOffer>;
   /** Returns all projects accessible to the current user in the organization. */
   projects: ApiProjectConnection;
+  smtpConfiguration?: Maybe<ApiSmtpConfiguration>;
+  smtpConfigurations: ApiSmtpConfigurationConnection;
+  smtpProviderPresets: Array<ApiSmtpProviderPreset>;
+  tenantInstance?: Maybe<ApiTenantInstance>;
 };
 
-/** Queries for project management. */
-export type ApiProjectQueryProjectsArgs = {
+export type ApiQueryAppInstallationArgs = {
+  id: Scalars["ID"]["input"];
+};
+
+export type ApiQueryAppsArgs = {
+  after?: InputMaybe<Scalars["String"]["input"]>;
+  before?: InputMaybe<Scalars["String"]["input"]>;
+  first?: InputMaybe<Scalars["Int"]["input"]>;
+  last?: InputMaybe<Scalars["Int"]["input"]>;
+  orderBy?: InputMaybe<Array<ApiAppOrderByInput>>;
+  where?: InputMaybe<ApiAppWhereInput>;
+};
+
+export type ApiQueryAuditActivityLogArgs = {
+  after?: InputMaybe<Scalars["String"]["input"]>;
+  before?: InputMaybe<Scalars["String"]["input"]>;
+  entityId: Scalars["ID"]["input"];
+  first?: InputMaybe<Scalars["Int"]["input"]>;
+  last?: InputMaybe<Scalars["Int"]["input"]>;
+};
+
+export type ApiQueryAuditEntriesArgs = {
+  after?: InputMaybe<Scalars["String"]["input"]>;
+  before?: InputMaybe<Scalars["String"]["input"]>;
+  first?: InputMaybe<Scalars["Int"]["input"]>;
+  last?: InputMaybe<Scalars["Int"]["input"]>;
+  where?: InputMaybe<ApiAuditEntryWhereInput>;
+};
+
+export type ApiQueryAuthorizationCheckArgs = {
+  input: ApiAuthorizeInput;
+};
+
+export type ApiQueryBillingCheckoutResultArgs = {
+  checkoutId: Scalars["ID"]["input"];
+  price: Scalars["String"]["input"];
+  requestId: Scalars["ID"]["input"];
+};
+
+export type ApiQueryFileArgs = {
+  id: Scalars["ID"]["input"];
+};
+
+export type ApiQueryFileUploadFromUrlJobArgs = {
+  id: Scalars["ID"]["input"];
+};
+
+export type ApiQueryFilesArgs = {
+  after?: InputMaybe<Scalars["String"]["input"]>;
+  before?: InputMaybe<Scalars["String"]["input"]>;
+  first?: InputMaybe<Scalars["Int"]["input"]>;
+  last?: InputMaybe<Scalars["Int"]["input"]>;
+  orderBy?: InputMaybe<Array<ApiFileOrderByInput>>;
+  state?: InputMaybe<FileStateScope>;
+  where?: InputMaybe<ApiFileWhereInput>;
+};
+
+export type ApiQueryNotificationDefinitionsArgs = {
+  key?: InputMaybe<Scalars["String"]["input"]>;
+};
+
+export type ApiQueryNotificationPreviewArgs = {
+  input: ApiNotificationPreviewInput;
+};
+
+export type ApiQueryOrganizationArgs = {
+  by: ApiOrganizationLookupInput;
+};
+
+export type ApiQueryOrganizationAuditEntriesArgs = {
+  after?: InputMaybe<Scalars["String"]["input"]>;
+  before?: InputMaybe<Scalars["String"]["input"]>;
+  first?: InputMaybe<Scalars["Int"]["input"]>;
+  last?: InputMaybe<Scalars["Int"]["input"]>;
+  where?: InputMaybe<ApiAuditEntryWhereInput>;
+};
+
+export type ApiQueryOrganizationsArgs = {
+  after?: InputMaybe<Scalars["String"]["input"]>;
+  before?: InputMaybe<Scalars["String"]["input"]>;
+  first?: InputMaybe<Scalars["Int"]["input"]>;
+  last?: InputMaybe<Scalars["Int"]["input"]>;
+  orderBy?: InputMaybe<Array<ApiOrganizationOrderByInput>>;
+  where?: InputMaybe<ApiOrganizationWhereInput>;
+};
+
+export type ApiQueryProjectsArgs = {
   after?: InputMaybe<Scalars["String"]["input"]>;
   before?: InputMaybe<Scalars["String"]["input"]>;
   first?: InputMaybe<Scalars["Int"]["input"]>;
@@ -4816,91 +3634,15 @@ export type ApiProjectQueryProjectsArgs = {
   organizationId: Scalars["ID"]["input"];
 };
 
-export type ApiProjectSocialLink = {
-  __typename?: "ProjectSocialLink";
-  platform: Scalars["String"]["output"];
-  url: Scalars["String"]["output"];
+export type ApiQuerySmtpConfigurationArgs = {
+  id: Scalars["ID"]["input"];
 };
 
-export type ApiProjectSocialLinkInput = {
-  platform: Scalars["String"]["input"];
-  url: Scalars["String"]["input"];
-};
-
-/** Status of a project. */
-export enum ProjectStatus {
-  /** Project is active and operational */
-  Active = "ACTIVE",
-  /** Project is inactive and not processing requests */
-  Inactive = "INACTIVE",
-}
-
-/** Independent sections accepted by the unified project update mutation. */
-export type ApiProjectUpdateInput = {
-  address?: InputMaybe<ApiProjectAddressUpdateInput>;
-  brand?: InputMaybe<ApiProjectBrandUpdateInput>;
-  contactDetails?: InputMaybe<ApiProjectContactDetailsUpdateInput>;
-  defaults?: InputMaybe<ApiProjectDefaultsUpdateInput>;
-  locales?: InputMaybe<Array<ApiProjectLocaleOperationInput>>;
-};
-
-export type ApiProjectUpdateOperationResult = {
-  __typename?: "ProjectUpdateOperationResult";
-  applied: Scalars["Boolean"]["output"];
-  /** Global ID of the affected owned entity when the operation addresses one. */
-  entityId?: Maybe<Scalars["ID"]["output"]>;
-  errors: Array<ApiGenericUserError>;
-  type: ProjectUpdateOperationType;
-};
-
-export enum ProjectUpdateOperationType {
-  AddressUpdate = "ADDRESS_UPDATE",
-  BrandUpdate = "BRAND_UPDATE",
-  ContactDetailsUpdate = "CONTACT_DETAILS_UPDATE",
-  DefaultsUpdate = "DEFAULTS_UPDATE",
-  Locale = "LOCALE",
-}
-
-/** Payload returned after updating a project. */
-export type ApiProjectUpdatePayload = {
-  __typename?: "ProjectUpdatePayload";
-  /** Result of every requested operation in deterministic input order. */
-  operationResults: Array<ApiProjectUpdateOperationResult>;
-  /** The updated project, null if update failed. */
-  project?: Maybe<ApiProject>;
-  /** Aggregated errors from all operations. */
-  userErrors: Array<ApiGenericUserError>;
-};
-
-export type ApiQuery = {
-  __typename?: "Query";
-  /**
-   * Admin extensions available to the current user in the current project: UI of services for which
-   * the user has all required permissions, and UI of Apps with an active installation in the project. Sorted
-   * by `key`.
-   */
-  adminExtensions: Array<ApiAdminExtension>;
-  /** Application realm management queries. */
-  applicationQuery: ApiApplicationQuery;
-  /** Apps control-plane queries for the current project. */
-  appsQuery: ApiAppsQuery;
-  auditQuery: ApiAuditQuery;
-  mediaQuery: ApiMediaQuery;
-  notificationsQuery: ApiNotificationsQuery;
-  /** Organization queries namespace. */
-  organizationQuery: ApiOrganizationQuery;
-  /** Project-related queries. */
-  projectQuery: ApiProjectQuery;
-  smtpAppQuery: ApiSmtpAppQuery;
-  /** User management queries. */
-  userQuery: ApiUserQuery;
-  /**
-   * DBOS control-plane queries visible in the current IAM and project context.
-   *
-   * Authorization and tenant scope are resolved from the trusted Admin request context. This API
-   * does not own users, organizations, memberships, roles, permissions, or API tokens.
-   */
-  workflowControlQuery: ApiWorkflowControlQuery;
+export type ApiQuerySmtpConfigurationsArgs = {
+  after?: InputMaybe<Scalars["String"]["input"]>;
+  before?: InputMaybe<Scalars["String"]["input"]>;
+  first?: InputMaybe<Scalars["Int"]["input"]>;
+  last?: InputMaybe<Scalars["Int"]["input"]>;
 };
 
 /** Resource definition for role editor UI. */
@@ -4988,77 +3730,9 @@ export type ApiRoleCreateInput = {
   domain: Scalars["String"]["input"];
   /** Unique role name (slug). */
   name: Scalars["String"]["input"];
-  /** Organization ID where the role will be created. */
-  organizationId: Scalars["ID"]["input"];
   /** Role permissions. */
   permissions: Array<ApiRolePermissionInput>;
 };
-
-export type ApiRoleCreatePayload = {
-  __typename?: "RoleCreatePayload";
-  role?: Maybe<ApiRole>;
-  userErrors: Array<ApiGenericUserError>;
-};
-
-export type ApiRoleDeletePayload = {
-  __typename?: "RoleDeletePayload";
-  deletedRoleId?: Maybe<Scalars["ID"]["output"]>;
-  userErrors: Array<ApiGenericUserError>;
-};
-
-/** Role mutations. */
-export type ApiRoleMutation = {
-  __typename?: "RoleMutation";
-  /**
-   * Create custom role.
-   * Requires: project:admin permission.
-   */
-  roleCreate: ApiRoleCreatePayload;
-  /**
-   * Delete custom role.
-   * Requires: project:admin permission.
-   * System roles cannot be deleted.
-   * Assigned users lose this role atomically when it is deleted.
-   */
-  roleDelete: ApiRoleDeletePayload;
-  /**
-   * Update role.
-   * Requires: project:admin permission.
-   * System roles cannot be modified.
-   */
-  roleUpdate: ApiRoleUpdatePayload;
-};
-
-/** Role mutations. */
-export type ApiRoleMutationRoleCreateArgs = {
-  input: ApiRoleCreateInput;
-};
-
-/** Role mutations. */
-export type ApiRoleMutationRoleDeleteArgs = {
-  organizationId: Scalars["ID"]["input"];
-  roleId: Scalars["ID"]["input"];
-};
-
-/** Role mutations. */
-export type ApiRoleMutationRoleUpdateArgs = {
-  operations: ApiRoleUpdateInput;
-  organizationId: Scalars["ID"]["input"];
-  roleId: Scalars["ID"]["input"];
-};
-
-export type ApiRoleOperationResult = {
-  __typename?: "RoleOperationResult";
-  applied: Scalars["Boolean"]["output"];
-  entityId?: Maybe<Scalars["ID"]["output"]>;
-  errors: Array<ApiGenericUserError>;
-  type: RoleOperationType;
-};
-
-export enum RoleOperationType {
-  Fields = "FIELDS",
-  Permissions = "PERMISSIONS",
-}
 
 /** Role permission - access to resource with specific actions. */
 export type ApiRolePermission = {
@@ -5087,13 +3761,6 @@ export type ApiRoleUpdateInput = {
   permissions?: InputMaybe<Array<ApiRolePermissionInput>>;
 };
 
-export type ApiRoleUpdatePayload = {
-  __typename?: "RoleUpdatePayload";
-  operationResults: Array<ApiRoleOperationResult>;
-  role?: Maybe<ApiRole>;
-  userErrors: Array<ApiGenericUserError>;
-};
-
 /** S3-specific file data. */
 export type ApiS3ObjectData = {
   __typename?: "S3ObjectData";
@@ -5105,93 +3772,6 @@ export type ApiS3ObjectData = {
   objectKey: Scalars["String"]["output"];
   /** Storage class (STANDARD, GLACIER, etc). */
   storageClass: Scalars["String"]["output"];
-};
-
-/** User session representing an active login. */
-export type ApiSession = {
-  __typename?: "Session";
-  /** The date and time when the session was created. */
-  createdAt: Scalars["DateTime"]["output"];
-  /** When the session expires. */
-  expiresAt: Scalars["DateTime"]["output"];
-  /** The globally unique ID of the session. */
-  id: Scalars["ID"]["output"];
-  /** IP address from which the session was created. */
-  ipAddress?: Maybe<Scalars["String"]["output"]>;
-  /** Whether this is the current session making the request. */
-  isCurrent: Scalars["Boolean"]["output"];
-  /** The date and time when the session was last updated. */
-  updatedAt: Scalars["DateTime"]["output"];
-  /** User agent string (browser/device info). */
-  userAgent?: Maybe<Scalars["String"]["output"]>;
-};
-
-/** Payload for revoking all sessions. */
-export type ApiSessionRevokeAllPayload = {
-  __typename?: "SessionRevokeAllPayload";
-  /** Number of sessions revoked. */
-  revokedCount: Scalars["Int"]["output"];
-  /**
-   * Validation and business errors reported by the mutation. An empty list indicates that no such
-   * errors were reported.
-   */
-  userErrors: Array<ApiGenericUserError>;
-};
-
-/** Input for revoking a specific session. */
-export type ApiSessionRevokeInput = {
-  /** The ID of the session to revoke. */
-  sessionId: Scalars["ID"]["input"];
-};
-
-/** Payload for session revoke operation. */
-export type ApiSessionRevokePayload = {
-  __typename?: "SessionRevokePayload";
-  /** Whether the session was successfully revoked. */
-  success: Scalars["Boolean"]["output"];
-  /**
-   * Validation and business errors reported by the mutation. An empty list indicates that no such
-   * errors were reported.
-   */
-  userErrors: Array<ApiGenericUserError>;
-};
-
-export type ApiSmtpAppMutation = {
-  __typename?: "SmtpAppMutation";
-  smtpConfigurationCreate: ApiSmtpConfigurationCreatePayload;
-  smtpConfigurationDelete: ApiSmtpConfigurationDeletePayload;
-  smtpConfigurationUpdate: ApiSmtpConfigurationUpdatePayload;
-};
-
-export type ApiSmtpAppMutationSmtpConfigurationCreateArgs = {
-  input: ApiSmtpConfigurationCreateInput;
-};
-
-export type ApiSmtpAppMutationSmtpConfigurationDeleteArgs = {
-  smtpConfigurationId: Scalars["ID"]["input"];
-};
-
-export type ApiSmtpAppMutationSmtpConfigurationUpdateArgs = {
-  operations: ApiSmtpConfigurationUpdateInput;
-  smtpConfigurationId: Scalars["ID"]["input"];
-};
-
-export type ApiSmtpAppQuery = {
-  __typename?: "SmtpAppQuery";
-  smtpConfiguration?: Maybe<ApiSmtpConfiguration>;
-  smtpConfigurations: ApiSmtpConfigurationConnection;
-  smtpProviderPresets: Array<ApiSmtpProviderPreset>;
-};
-
-export type ApiSmtpAppQuerySmtpConfigurationArgs = {
-  id: Scalars["ID"]["input"];
-};
-
-export type ApiSmtpAppQuerySmtpConfigurationsArgs = {
-  after?: InputMaybe<Scalars["String"]["input"]>;
-  before?: InputMaybe<Scalars["String"]["input"]>;
-  first?: InputMaybe<Scalars["Int"]["input"]>;
-  last?: InputMaybe<Scalars["Int"]["input"]>;
 };
 
 export type ApiSmtpConfiguration = ApiNode & {
@@ -5384,6 +3964,10 @@ export type ApiStringFilter = {
   _contains?: InputMaybe<Scalars["String"]["input"]>;
   /** Contains substring (case-insensitive) */
   _containsi?: InputMaybe<Scalars["String"]["input"]>;
+  /** Ends with (case-sensitive) */
+  _endsWith?: InputMaybe<Scalars["String"]["input"]>;
+  /** Ends with (case-insensitive) */
+  _endsWithi?: InputMaybe<Scalars["String"]["input"]>;
   /** Equals */
   _eq?: InputMaybe<Scalars["String"]["input"]>;
   /** In array */
@@ -5394,6 +3978,10 @@ export type ApiStringFilter = {
   _isNot?: InputMaybe<Scalars["Boolean"]["input"]>;
   /** Not equals */
   _neq?: InputMaybe<Scalars["String"]["input"]>;
+  /** Does not contain substring (case-sensitive) */
+  _notContains?: InputMaybe<Scalars["String"]["input"]>;
+  /** Does not contain substring (case-insensitive) */
+  _notContainsi?: InputMaybe<Scalars["String"]["input"]>;
   /** Not in array */
   _notIn?: InputMaybe<Array<Scalars["String"]["input"]>>;
   /** Starts with (case-sensitive) */
@@ -5402,14 +3990,13 @@ export type ApiStringFilter = {
   _startsWithi?: InputMaybe<Scalars["String"]["input"]>;
 };
 
-export type ApiSubscription = {
-  __typename?: "Subscription";
-  /** The current snapshot and subsequent changes; completes after COMPLETED. */
-  fileUploadFromUrlJobActivity?: Maybe<ApiFileUploadFromUrlJob>;
-};
-
-export type ApiSubscriptionFileUploadFromUrlJobActivityArgs = {
-  id: Scalars["ID"]["input"];
+export type ApiTenantInstance = {
+  __typename?: "TenantInstance";
+  banner: Scalars["String"]["output"];
+  defaultLocale: Scalars["String"]["output"];
+  maintenance: Scalars["Boolean"]["output"];
+  name: Scalars["String"]["output"];
+  registration: Scalars["String"]["output"];
 };
 
 /** User type representing admin users (CMS/backoffice). */
@@ -5427,8 +4014,6 @@ export type ApiUser = {
   firstName?: Maybe<Scalars["String"]["output"]>;
   /** The globally unique ID of the user. */
   id: Scalars["ID"]["output"];
-  /** Whether the user has admin privileges. */
-  isAdmin?: Maybe<Scalars["Boolean"]["output"]>;
   /** Whether the user account is deleted. */
   isDeleted?: Maybe<Scalars["Boolean"]["output"]>;
   /** Whether the user account is forbidden/banned. */
@@ -5456,184 +4041,20 @@ export type ApiUserError = {
   message: Scalars["String"]["output"];
 };
 
-export type ApiUserMutation = {
-  __typename?: "UserMutation";
-  userUpdate: ApiUserUpdatePayload;
-};
-
-export type ApiUserMutationUserUpdateArgs = {
-  operations: ApiUserUpdateInput;
-};
-
 export type ApiUserOperationResult = {
   __typename?: "UserOperationResult";
   applied: Scalars["Boolean"]["output"];
   entityId?: Maybe<Scalars["ID"]["output"]>;
   errors: Array<ApiGenericUserError>;
-  revokedSessionCount?: Maybe<Scalars["Int"]["output"]>;
   type: UserOperationType;
 };
 
 export enum UserOperationType {
-  Email = "EMAIL",
-  Password = "PASSWORD",
   Profile = "PROFILE",
-  Session = "SESSION",
 }
-
-export type ApiUserQuery = {
-  __typename?: "UserQuery";
-  /**
-   * Check authorization for current user.
-   * Used for server-side permission checks.
-   * For client-side checks, use project.roles + user.role.
-   */
-  authorize: ApiAuthorizePayload;
-  /** Returns current authenticated admin user. */
-  current?: Maybe<ApiUser>;
-  /** Returns all active sessions for the current user. */
-  mySessions: Array<ApiSession>;
-};
-
-export type ApiUserQueryAuthorizeArgs = {
-  input: ApiAuthorizeInput;
-};
-
-export enum UserSessionOperationAction {
-  Revoke = "REVOKE",
-  RevokeAll = "REVOKE_ALL",
-}
-
-export type ApiUserSessionOperationInput = {
-  action: UserSessionOperationAction;
-  sessionId?: InputMaybe<Scalars["ID"]["input"]>;
-};
-
-/** Input for admin user authentication. */
-export type ApiUserSignInInput = {
-  /** Email address. */
-  email: Scalars["Email"]["input"];
-  /** Password. */
-  password: Scalars["String"]["input"];
-};
-
-/** Payload for admin user sign in. */
-export type ApiUserSignInPayload = {
-  __typename?: "UserSignInPayload";
-  /** Authentication tokens. */
-  token?: Maybe<ApiAuthTokenPayload>;
-  /** The authenticated user. */
-  user?: Maybe<ApiUser>;
-  /**
-   * Validation and business errors reported by the mutation. An empty list indicates that no such
-   * errors were reported.
-   */
-  userErrors: Array<ApiGenericUserError>;
-};
-
-/** Input for admin user sign out. */
-export type ApiUserSignOutInput = {
-  /** Sign out from all sessions. */
-  allSessions?: InputMaybe<Scalars["Boolean"]["input"]>;
-};
-
-/** Payload for admin user sign out. */
-export type ApiUserSignOutPayload = {
-  __typename?: "UserSignOutPayload";
-  /** Whether sign out was successful. */
-  success: Scalars["Boolean"]["output"];
-  /**
-   * Validation and business errors reported by the mutation. An empty list indicates that no such
-   * errors were reported.
-   */
-  userErrors: Array<ApiGenericUserError>;
-};
-
-/** Input for admin user sign up. */
-export type ApiUserSignUpInput = {
-  /** Email address. */
-  email: Scalars["Email"]["input"];
-  /** Password. */
-  password: Scalars["String"]["input"];
-};
-
-/** Payload for admin user sign up. */
-export type ApiUserSignUpPayload = {
-  __typename?: "UserSignUpPayload";
-  /** Authentication tokens. */
-  token?: Maybe<ApiAuthTokenPayload>;
-  /** The created user. */
-  user?: Maybe<ApiUser>;
-  /**
-   * Validation and business errors reported by the mutation. An empty list indicates that no such
-   * errors were reported.
-   */
-  userErrors: Array<ApiGenericUserError>;
-};
-
-/** Input for refreshing admin user access token. */
-export type ApiUserTokenRefreshInput = {
-  /** Refresh token to use for obtaining new access token. */
-  refreshToken: Scalars["String"]["input"];
-};
-
-/** Payload for admin user token refresh. */
-export type ApiUserTokenRefreshPayload = {
-  __typename?: "UserTokenRefreshPayload";
-  /** New authentication tokens. */
-  token?: Maybe<ApiAuthTokenPayload>;
-  /**
-   * Validation and business errors reported by the mutation. An empty list indicates that no such
-   * errors were reported.
-   */
-  userErrors: Array<ApiGenericUserError>;
-};
-
-/** Input for updating user email. */
-export type ApiUserUpdateEmailInput = {
-  /** Current password, required to change the platform login email. */
-  currentPassword: Scalars["String"]["input"];
-  /** New email address. */
-  newEmail: Scalars["Email"]["input"];
-};
-
-/** Payload for user email update. */
-export type ApiUserUpdateEmailPayload = {
-  __typename?: "UserUpdateEmailPayload";
-  /** The updated user. */
-  user?: Maybe<ApiUser>;
-  /**
-   * Validation and business errors reported by the mutation. An empty list indicates that no such
-   * errors were reported.
-   */
-  userErrors: Array<ApiGenericUserError>;
-};
 
 export type ApiUserUpdateInput = {
-  email?: InputMaybe<ApiUserUpdateEmailInput>;
-  password?: InputMaybe<ApiUserUpdatePasswordInput>;
-  profile?: InputMaybe<ApiUserUpdateProfileInput>;
-  sessions?: InputMaybe<Array<ApiUserSessionOperationInput>>;
-};
-
-/** Input for updating user password. */
-export type ApiUserUpdatePasswordInput = {
-  /** Current password. */
-  currentPassword: Scalars["String"]["input"];
-  /** New password. */
-  newPassword: Scalars["String"]["input"];
-};
-
-/** Payload for user password update. */
-export type ApiUserUpdatePasswordPayload = {
-  __typename?: "UserUpdatePasswordPayload";
-  /** Whether the password was changed successfully. */
-  success: Scalars["Boolean"]["output"];
-  /**
-   * Validation and business errors reported by the mutation. An empty list indicates that no such
-   * errors were reported.
-   */
-  userErrors: Array<ApiGenericUserError>;
+  profile: ApiUserUpdateProfileInput;
 };
 
 export type ApiUserUpdatePayload = {
@@ -5655,88 +4076,15 @@ export type ApiUserUpdateProfileInput = {
   locale?: InputMaybe<LocaleCode>;
 };
 
-/** Payload for user profile update. */
-export type ApiUserUpdateProfilePayload = {
-  __typename?: "UserUpdateProfilePayload";
-  /** The updated user. */
-  user?: Maybe<ApiUser>;
-  /**
-   * Validation and business errors reported by the mutation. An empty list indicates that no such
-   * errors were reported.
-   */
-  userErrors: Array<ApiGenericUserError>;
-};
-
-export type ApiWorkflowControlMutation = {
-  __typename?: "WorkflowControlMutation";
-  /** Requests recovery of workflows owned by a executor incarnation declared dead after its timeout. */
-  executorRecover: ApiDbosCommandPayload;
-  /** Requests cancellation of a workflow. */
-  workflowCancel: ApiDbosCommandPayload;
-  /** Requests creation of a new workflow execution forked from an existing workflow. */
-  workflowFork: ApiDbosCommandPayload;
-  /** Requests resumption of a cancelled or interrupted workflow. */
-  workflowResume: ApiDbosCommandPayload;
-};
-
-export type ApiWorkflowControlMutationExecutorRecoverArgs = {
-  input: ApiDbosExecutorRecoverInput;
-};
-
-export type ApiWorkflowControlMutationWorkflowCancelArgs = {
-  input: ApiDbosWorkflowCancelInput;
-};
-
-export type ApiWorkflowControlMutationWorkflowForkArgs = {
-  input: ApiDbosWorkflowForkInput;
-};
-
-export type ApiWorkflowControlMutationWorkflowResumeArgs = {
-  input: ApiDbosWorkflowResumeInput;
-};
-
-export type ApiWorkflowControlQuery = {
-  __typename?: "WorkflowControlQuery";
-  /** Returns a DBOS application source by its global ID when it is visible to the caller. */
-  application?: Maybe<ApiDbosApplication>;
-  /** Lists DBOS application sources visible to the caller. */
-  applications: ApiDbosApplicationConnection;
-  /** Returns an executor incarnation by its global ID. */
-  executor?: Maybe<ApiDbosExecutor>;
-  /** Returns an observed workflow by its global ID. */
-  workflow?: Maybe<ApiDbosWorkflow>;
-};
-
-export type ApiWorkflowControlQueryApplicationArgs = {
-  id: Scalars["ID"]["input"];
-};
-
-export type ApiWorkflowControlQueryApplicationsArgs = {
-  after?: InputMaybe<Scalars["String"]["input"]>;
-  before?: InputMaybe<Scalars["String"]["input"]>;
-  first?: InputMaybe<Scalars["Int"]["input"]>;
-  last?: InputMaybe<Scalars["Int"]["input"]>;
-  orderBy?: InputMaybe<Array<ApiDbosApplicationOrderByInput>>;
-  where?: InputMaybe<ApiDbosApplicationWhereInput>;
-};
-
-export type ApiWorkflowControlQueryExecutorArgs = {
-  id: Scalars["ID"]["input"];
-};
-
-export type ApiWorkflowControlQueryWorkflowArgs = {
-  id: Scalars["ID"]["input"];
-};
-
 export enum Join__Graph {
   AppsAdmin = "APPS_ADMIN",
   AppsZaytraSmtpAdmin = "APPS_ZAYTRA_SMTP_ADMIN",
   AuditAdmin = "AUDIT_ADMIN",
+  BillingAdmin = "BILLING_ADMIN",
   IamAdmin = "IAM_ADMIN",
   MediaAdmin = "MEDIA_ADMIN",
   NotificationsAdmin = "NOTIFICATIONS_ADMIN",
-  ProjectAdmin = "PROJECT_ADMIN",
-  WorkflowControlAdmin = "WORKFLOW_CONTROL_ADMIN",
+  OperationsAdmin = "OPERATIONS_ADMIN",
 }
 
 export enum Link__Purpose {

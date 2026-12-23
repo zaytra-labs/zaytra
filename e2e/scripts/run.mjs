@@ -1,19 +1,68 @@
 import { randomBytes } from "node:crypto";
 import { createServer as createHttpServer } from "node:http";
+import { pathToFileURL } from "node:url";
 import { spawn } from "node:child_process";
-import { createWriteStream, readFileSync, rmSync } from "node:fs";
+import { cpSync, createWriteStream, readFileSync, rmSync } from "node:fs";
 import { createServer } from "node:net";
 import { resolve } from "node:path";
 import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
+import { OPS_ROUTES, startAdmin } from "../fixtures/admin-shell.mjs";
 import { environment } from "../fixtures/environment.mjs";
+import { POSTGRES_PORT, standPort } from "../fixtures/stand.ts";
 
 const [topology, spec, ...args] = process.argv.slice(2);
 if (!spec?.endsWith(".spec.ts")) {
   throw new Error("Pass one .spec.ts file, not a directory");
 }
 const { config, env, tokens, directory, databases, runtimeConfigs } = environment(topology);
+env.ZAYTRA_COVERAGE_TOPOLOGY = topology;
+// Keep the test gateway health listener separate from a running development gateway.
+env.ZAYTRA_ADMIN_HEALTH_PORT = env.E2E_GATEWAY_HEALTH_PORT || String(standPort(14101));
+env.ZAYTRA_HEALTH_HOST = "127.0.0.1";
+env.ZAYTRA_COVERAGE_FULL_RUN = "0";
+env.ZAYTRA_COVERAGE_MODE =
+  [
+    env.E2E_CACHE === "1" && "cache",
+    env.E2E_RUNTIME_CONTROL === "1" && "recovery",
+    env.E2E_SCHEDULE_CLOCK === "1" && "schedule",
+    env.E2E_RETAINED === "1" && "retained",
+  ]
+    .filter(Boolean)
+    .join("+") || "default";
 rmSync(resolve(directory, "tests.log"), { force: true });
+// Do not inherit an operator transport for synthetic users. Only the mail spec
+// starts an SMTP sink, in the same process that checks the received messages.
+for (const key of [
+  "IAM_PLATFORM_SMTP_URL",
+  "IAM_PLATFORM_EMAIL_FROM",
+  "IAM_PLATFORM_EMAIL_NAME",
+  "IAM_LOCAL_MAILPIT",
+  "IAM_REQUIRE_EMAIL_VERIFICATION",
+  "OPS_GATEWAY_TOKEN",
+  "OPS_AUTH_CLIENT_SECRET",
+  "OPS_AUTH_CALLBACK_URLS",
+]) {
+  delete env[key];
+}
+const adminBrowser = [spec, ...args].some(
+  (file) => file.includes("/browser/") && file.endsWith(".spec.ts"),
+);
+const platformMail =
+  adminBrowser || [spec, ...args].some((file) => file.endsWith("platform-mail.spec.ts"));
+let adminIngress;
+if (platformMail) {
+  env.IAM_PLATFORM_SMTP_URL = `smtp://127.0.0.1:${standPort(15125)}`;
+  env.IAM_PLATFORM_EMAIL_FROM = "iam@example.test";
+  env.IAM_LOCAL_MAILPIT = "true";
+}
+if (adminBrowser) {
+  const origin = config.admin.ops.public_base_url;
+  env.E2E_OPS_ORIGIN = origin;
+  env.OPS_AUTH_CLIENT_SECRET = randomBytes(32).toString("base64url");
+  env.OPS_AUTH_CALLBACK_URLS = JSON.stringify([origin + "/api/auth/callback"]);
+  env.OPS_GATEWAY_TOKEN = randomBytes(32).toString("base64url");
+}
 const children = [];
 const runtimes = new Map();
 let control;
@@ -25,10 +74,10 @@ async function kill(child) {
   child.kill("SIGKILL");
   await exited;
 }
-function start(name, argv, overrides = {}) {
+function start(name, argv, overrides = {}, baseEnv = env) {
   const log = createWriteStream(resolve(directory, `${name}.log`));
   const child = spawn(process.execPath, argv, {
-    env: { ...env, ...overrides },
+    env: { ...baseEnv, ...overrides },
     stdio: ["ignore", "pipe", "pipe"],
   });
   child.stdout.pipe(log);
@@ -63,22 +112,58 @@ async function ready(url, child) {
 }
 const admin = new pg.Client({
   host: "127.0.0.1",
-  port: 15432,
+  port: POSTGRES_PORT,
   user: "postgres",
   password: "postgres",
   database: "postgres",
 });
+// Own the registered callback so a browser redirect never reaches another
+// local process. The listener serves no application code and logs no URL.
+const authCallback = createHttpServer((request, response) => {
+  if (request.method !== "GET" || !request.url?.startsWith("/api/auth/callback?")) {
+    response.writeHead(404).end();
+    return;
+  }
+  response
+    .writeHead(200, {
+      "content-type": "text/plain",
+      "cache-control": "no-store",
+      "referrer-policy": "no-referrer",
+    })
+    .end("Code received");
+});
 const ownedDatabases = [];
+/** Stands share the build directory, so they compose the schema and start the gateway in turn. */
+async function exclusively(work) {
+  await admin.query("SELECT pg_advisory_lock(hashtext('zaytra-e2e-build'))");
+  try {
+    return await work();
+  } finally {
+    await admin.query("SELECT pg_advisory_unlock(hashtext('zaytra-e2e-build'))");
+  }
+}
 try {
+  await new Promise((accept, reject) =>
+    authCallback.once("error", reject).listen(0, "127.0.0.1", accept),
+  );
+  env.ADMIN_AUTH_CALLBACK_URLS = JSON.stringify([
+    "http://127.0.0.1:" + authCallback.address().port + "/api/auth/callback",
+    ...(adminBrowser ? [config.admin.public_base_url + "/api/auth/callback"] : []),
+  ]);
   const ports = new Set([
+    ...(platformMail ? [standPort(15125)] : []),
+    ...(adminBrowser
+      ? [config.admin.server.port, config.admin.server.port + 1, config.admin.ingress.port]
+      : []),
     config.gateway.admin.port,
+    ...(env.E2E_SCHEDULE_CLOCK === "1" ? [] : [Number(env.ZAYTRA_ADMIN_HEALTH_PORT)]),
     config.services.apps.public_http.port,
     ...Object.values(config.services).flatMap((service) => Object.values(service.ports ?? {})),
     ...Object.values(config.runtimes).map((runtime) => runtime.health_port),
     ...Object.values(config.runtimes)
       .filter((runtime) => runtime.broker)
       .map((runtime) => Number(new URL(runtime.broker.base_url).port)),
-    ...(topology === "distributed" ? [13044] : []),
+    ...(topology === "distributed" ? [standPort(13044)] : []),
   ]);
   for (const port of ports) {
     await new Promise((accept, reject) => {
@@ -92,18 +177,18 @@ try {
     await admin.query(`CREATE DATABASE "${database}"`);
     ownedDatabases.push(database);
   }
-  const portal = new pg.Client({
+  const business = new pg.Client({
     host: "127.0.0.1",
-    port: 15432,
+    port: POSTGRES_PORT,
     user: "postgres",
     password: "postgres",
-    database: databases.portal,
+    database: databases.business,
   });
-  await portal.connect();
+  await business.connect();
   try {
-    await portal.query(readFileSync("infra/postgres/init.sql", "utf8").split("\\c portal")[1]);
+    await business.query(readFileSync("infra/postgres/init.sql", "utf8"));
   } finally {
-    await portal.end();
+    await business.end();
   }
   await finished(
     start("migrate", [
@@ -115,18 +200,24 @@ try {
       "migrate",
     ]),
   );
-  await finished(
-    start("schema", [
-      "--import",
-      "tsx",
-      "--conditions=zaytra-source",
-      "packages/cli/src/cli.ts",
-      "schema",
-      "build",
-      "--config",
-      env.CONFIG_FILE,
-    ]),
-  );
+  await exclusively(async () => {
+    await finished(
+      start("schema", [
+        "--import",
+        "tsx",
+        "--conditions=zaytra-source",
+        "packages/cli/src/cli.ts",
+        "schema",
+        "build",
+        "--config",
+        env.CONFIG_FILE,
+      ]),
+    );
+    // The routes name the ports of this stand, and the next stand overwrites the build output.
+    if (adminBrowser) {
+      cpSync(resolve(".zaytra/build", OPS_ROUTES), resolve(directory, OPS_ROUTES));
+    }
+  });
   const scheduleClock = process.env.E2E_SCHEDULE_CLOCK === "1";
   if (scheduleClock) {
     const tick = Date.parse("2030-01-01T03:00:00.000Z");
@@ -151,14 +242,26 @@ try {
     await ready(`http://127.0.0.1:${assignment.health_port}/ready`, child);
   }
   if (!scheduleClock) {
-    const gateway = start("gateway", [
-      "--import",
-      "tsx",
-      "--conditions=zaytra-source",
-      "packages/cli/src/cli.ts",
-      "gateway",
-    ]);
-    await ready("http://127.0.0.1:14001/healthcheck", gateway);
+    env.E2E_ADMISSION_CLOCK = resolve(directory, databases.business + ".clock");
+    await exclusively(async () => {
+      const gateway = start(
+        "gateway",
+        ["--import", "tsx", "--conditions=zaytra-source", "packages/cli/src/cli.ts", "gateway"],
+        {
+          NODE_OPTIONS: [
+            env.NODE_OPTIONS,
+            "--import=" + pathToFileURL(resolve("e2e/fixtures/admission-clock.mjs")).href,
+          ]
+            .filter(Boolean)
+            .join(" "),
+        },
+      );
+      await ready(`http://127.0.0.1:${standPort(14001)}/healthcheck`, gateway);
+    });
+  }
+  if (adminBrowser) {
+    env.E2E_ADMIN_ORIGIN = config.admin.public_base_url;
+    adminIngress = await startAdmin({ config, env, directory, start, ready });
   }
   if (process.env.E2E_RUNTIME_CONTROL === "1") {
     const token = randomBytes(32).toString("hex");
@@ -208,6 +311,17 @@ try {
   );
   console.log(`Passed ${topology}: ${spec}`);
 } finally {
+  if (adminIngress) {
+    adminIngress.closeAllConnections();
+    await new Promise((accept) => adminIngress.close(accept));
+  }
+  if (authCallback.listening) {
+    authCallback.closeAllConnections();
+    await new Promise((accept) => authCallback.close(accept));
+  }
+  if (env.E2E_ADMISSION_CLOCK) {
+    rmSync(env.E2E_ADMISSION_CLOCK, { force: true });
+  }
   if (control) {
     await new Promise((accept) => control.close(accept));
   }

@@ -7,14 +7,14 @@ import { z } from "zod";
 export const completeProfileSchema = z.object({
   firstName: z
     .string()
+    .trim()
     .min(1, "admin.auth.schemas.completeProfileSchema.firstNameIsRequired")
-    .max(50, "admin.auth.schemas.completeProfileSchema.firstNameMustBe50CharactersOrLess")
-    .trim(),
+    .max(50, "admin.auth.schemas.completeProfileSchema.firstNameMustBe50CharactersOrLess"),
   lastName: z
     .string()
+    .trim()
     .min(1, "admin.auth.schemas.completeProfileSchema.lastNameIsRequired")
-    .max(50, "admin.auth.schemas.completeProfileSchema.lastNameMustBe50CharactersOrLess")
-    .trim(),
+    .max(50, "admin.auth.schemas.completeProfileSchema.lastNameMustBe50CharactersOrLess"),
 });
 
 export type CompleteProfileFormValues = z.infer<typeof completeProfileSchema>;

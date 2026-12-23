@@ -67,17 +67,19 @@ export function appsHttpConfiguration() {
     origin.hash ||
     origin.pathname !== "/" ||
     !["http:", "https:"].includes(origin.protocol)
-  )
+  ) {
     throw new KernelError("APP_HTTP_ORIGIN_INVALID", "APP_HTTP_ORIGIN_INVALID");
+  }
   if (
     isLive(global) &&
     (!process.env.APPS_SECRET_MASTER_KEY ||
       !process.env.APPS_PUBLIC_BASE_URL ||
       origin.protocol !== "https:")
-  )
+  ) {
     throw new KernelError(
       "APP_HTTP_LIVE_CONFIGURATION_REQUIRED",
       "APP_HTTP_LIVE_CONFIGURATION_REQUIRED",
     );
+  }
   return { ...config, public_base_url: origin.origin };
 }

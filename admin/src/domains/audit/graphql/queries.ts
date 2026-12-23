@@ -7,7 +7,21 @@ const AUDIT_ENTRY_FIELDS = gql`
     action
     command
     occurredAt
-    payload
+    commandId
+    groupId
+    eventType
+    scope
+    recordedAt
+    applications {
+      appliedAt
+      applicationSequence
+      positions
+      groupId
+      subject {
+        id
+        type
+      }
+    }
     aggregate {
       id
       type
@@ -48,28 +62,27 @@ const AUDIT_ENTRY_FIELDS = gql`
     }
     source {
       service
+      correlationId
     }
   }
 `;
 
 export const AUDIT_ENTRIES_QUERY = gql`
   query AuditEntries($first: Int!, $after: String, $where: AuditEntryWhereInput) {
-    auditQuery {
-      auditEntries(first: $first, after: $after, where: $where) {
-        edges {
-          cursor
-          node {
-            ...AuditTimelineEntryFields
-          }
+    auditEntries(first: $first, after: $after, where: $where) {
+      edges {
+        node {
+          ...AuditTimelineEntryFields
         }
-        pageInfo {
-          hasNextPage
-          hasPreviousPage
-          startCursor
-          endCursor
-        }
-        totalCount
+        cursor
       }
+      pageInfo {
+        hasNextPage
+        hasPreviousPage
+        startCursor
+        endCursor
+      }
+      totalCount
     }
   }
   ${AUDIT_ENTRY_FIELDS}
@@ -77,46 +90,45 @@ export const AUDIT_ENTRIES_QUERY = gql`
 
 export const AUDIT_TIMELINE_QUERY = gql`
   query AuditActivityLog($entityId: ID!, $first: Int!, $after: String) {
-    auditQuery {
-      activityLog(entityId: $entityId, first: $first, after: $after) {
-        edges {
-          cursor
-          node {
-            __typename
-            ... on AuditEntry {
-              ...AuditTimelineEntryFields
-            }
-            ... on AuditComment {
+    auditActivityLog(entityId: $entityId, first: $first, after: $after) {
+      canComment
+      edges {
+        node {
+          __typename
+          ... on AuditEntry {
+            ...AuditTimelineEntryFields
+          }
+          ... on AuditComment {
+            id
+            message
+            createdAt
+            entity {
               id
-              message
-              createdAt
-              entity {
+              type
+            }
+            author {
+              id
+              type
+              user {
                 id
-                type
-              }
-              author {
-                id
-                type
-                user {
-                  id
-                  firstName
-                  lastName
-                  avatar {
-                    url
-                  }
+                firstName
+                lastName
+                avatar {
+                  url
                 }
               }
             }
           }
         }
-        pageInfo {
-          hasNextPage
-          hasPreviousPage
-          startCursor
-          endCursor
-        }
-        totalCount
+        cursor
       }
+      pageInfo {
+        hasNextPage
+        hasPreviousPage
+        startCursor
+        endCursor
+      }
+      totalCount
     }
   }
   ${AUDIT_ENTRY_FIELDS}
@@ -124,17 +136,36 @@ export const AUDIT_TIMELINE_QUERY = gql`
 
 export const AUDIT_COMMENT_CREATE_MUTATION = gql`
   mutation AuditCommentCreate($input: AuditCommentCreateInput!) {
-    auditMutation {
-      commentCreate(input: $input) {
-        comment {
-          id
-        }
-        userErrors {
-          code
-          field
-          message
-        }
+    auditCommentCreate(input: $input) {
+      comment {
+        id
+      }
+      userErrors {
+        code
+        field
+        message
       }
     }
   }
+`;
+
+export const ORGANIZATION_AUDIT_QUERY = gql`
+  query OrganizationAuditEntries($first: Int!, $after: String, $where: AuditEntryWhereInput) {
+    auditEntries: organizationAuditEntries(first: $first, after: $after, where: $where) {
+      edges {
+        node {
+          ...AuditTimelineEntryFields
+        }
+        cursor
+      }
+      pageInfo {
+        hasNextPage
+        hasPreviousPage
+        startCursor
+        endCursor
+      }
+      totalCount
+    }
+  }
+  ${AUDIT_ENTRY_FIELDS}
 `;

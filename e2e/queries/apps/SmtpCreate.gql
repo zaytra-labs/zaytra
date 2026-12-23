@@ -1,0 +1,22 @@
+mutation SmtpCreate($name: String!) {
+  smtpConfigurationCreate(
+    input: {
+      displayName: $name
+      provider: CUSTOM
+      host: "smtp.example.test"
+      port: 587
+      security: STARTTLS
+    }
+  ) {
+    smtpConfiguration {
+      id
+      displayName
+      status
+      hasPassword
+    }
+    userErrors {
+      code
+      field
+    }
+  }
+}

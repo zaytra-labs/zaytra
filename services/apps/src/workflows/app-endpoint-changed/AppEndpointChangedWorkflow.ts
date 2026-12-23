@@ -39,10 +39,16 @@ export class AppEndpointChangedWorkflow extends BrokerWorkflows<
   }
   @Workflow("appEndpointChanged", { idempotencyStrategy: "workflow" })
   async run(input: AppEndpointChangedWorkflowInput) {
-    if (!(await this.isCurrent(input))) return { endpointConfirmed: true };
+    if (!(await this.isCurrent(input))) {
+      return { endpointConfirmed: true };
+    }
     for (let attempt = 0; attempt < 3; attempt++) {
-      if (attempt) await DBOS.sleep(attempt === 1 ? 1000 : 5000);
-      if (!(await this.isCurrent(input))) return { endpointConfirmed: true };
+      if (attempt) {
+        await DBOS.sleep(attempt === 1 ? 1000 : 5000);
+      }
+      if (!(await this.isCurrent(input))) {
+        return { endpointConfirmed: true };
+      }
       if (await this.invoke(input)) {
         await this.confirm(input);
         return { endpointConfirmed: true };
@@ -62,9 +68,13 @@ export class AppEndpointChangedWorkflow extends BrokerWorkflows<
   }
   @WorkflowStep({ timeoutMs: 11000 }) private async invoke(input: AppEndpointChangedWorkflowInput) {
     const runtime = this.runtimes.get(input.appCode);
-    if (!runtime || runtime.status !== "READY") return false;
+    if (!runtime || runtime.status !== "READY") {
+      return false;
+    }
     const action = runtime?.definition.manifest.lifecycle.endpointChangedAction;
-    if (!action) return true;
+    if (!action) {
+      return true;
+    }
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       await Promise.race([
@@ -82,19 +92,23 @@ export class AppEndpointChangedWorkflow extends BrokerWorkflows<
     } catch {
       return false;
     } finally {
-      if (timer) clearTimeout(timer);
+      if (timer) {
+        clearTimeout(timer);
+      }
     }
   }
   @TransactionalStep() private async confirm(input: AppEndpointChangedWorkflowInput) {
-    if ((await this.tokens.confirmEndpoint(input.installationId, input.tokenId)) !== "confirmed")
+    if ((await this.tokens.confirmEndpoint(input.installationId, input.tokenId)) !== "confirmed") {
       return;
+    }
     const installation = await this.repository.installation.findById(input.installationId);
-    if (installation?.lastErrorCode === "APP_ENDPOINT_CHANGE_FAILED")
+    if (installation?.lastErrorCode === "APP_ENDPOINT_CHANGE_FAILED") {
       await this.repository.installation.update(input.installationId, {
         healthStatus: "HEALTHY",
         lastErrorCode: null,
         lastErrorMessage: null,
       });
+    }
   }
   @TransactionalStep() private markFailed(input: AppEndpointChangedWorkflowInput) {
     return this.repository.installation.update(input.installationId, {
@@ -124,7 +138,9 @@ export class AppEndpointRepairWorkflow extends BrokerWorkflows<
         alerted = true;
       }
       const result = await this.repair(input, attempt);
-      if (result.endpointConfirmed) return;
+      if (result.endpointConfirmed) {
+        return;
+      }
     }
   }
   @WorkflowStep() private alert(input: AppEndpointChangedWorkflowInput) {
@@ -142,6 +158,7 @@ export class AppEndpointRepairWorkflow extends BrokerWorkflows<
         callId: String(attempt),
       },
       {
+        workflowContext: this.workflowExecution,
         queueName: "aggregate_mutations",
         enqueueOptions: {
           queuePartitionKey: buildAppInstallationQueuePartitionKey({
@@ -174,6 +191,7 @@ export class AppEndpointRepairAttemptWorkflow extends BrokerWorkflows<
         stepId: "endpointChanged",
         callId: input.tokenId,
       },
+      { workflowContext: this.workflowExecution },
     );
   }
 }

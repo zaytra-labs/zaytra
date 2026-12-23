@@ -3,32 +3,18 @@
 import { formatAdminMessage } from "@/localization";
 import { useIntl } from "react-intl";
 
-import { Flex, Button, Typography } from "antd";
 import { LuPencil as EditOutlined } from "react-icons/lu";
-import { createStyles } from "antd-style";
 import { PanelBase } from "../components";
+import { Text, Button } from "zaytra/admin";
 
 // ============================================================================
 // Styles
 // ============================================================================
 
-const useStyles = createStyles(({ token, css }) => ({
-  label: css`
-    color: ${token.colorText};
-    font-weight: 500;
-    white-space: nowrap;
-  `,
-  icon: css`
-    font-size: 16px;
-    color: ${token.colorWarning};
-  `,
-  divider: css`
-    width: 1px;
-    height: 24px;
-    background: ${token.colorBorderSecondary};
-    margin: 0 ${token.marginXS}px;
-  `,
-}));
+const styles = {
+  label: "font-medium whitespace-nowrap text-foreground",
+  icon: "text-base text-warning",
+};
 
 // ============================================================================
 // Component
@@ -72,25 +58,23 @@ export function EditingPanel({
   const label = formatAdminMessage(adminIntl, labelMessage);
   const saveLabel = formatAdminMessage(adminIntl, saveLabelMessage);
   const discardLabel = formatAdminMessage(adminIntl, discardLabelMessage);
-  const { styles } = useStyles();
 
   const displayLabel =
     changesCount !== undefined && changesCount > 0 ? `${label} (${changesCount})` : label;
 
   return (
     <PanelBase width={width} className={className}>
-      <Flex align="center" gap="small" style={{ flex: 1 }}>
+      <div className="flex flex-1 items-center gap-2 pr-4 pl-3">
         <EditOutlined className={styles.icon} />
-        <Typography.Text className={styles.label} data-testid="editing-panel-changes-label">
+        <Text className={styles.label} data-testid="editing-panel-changes-label">
           {displayLabel}
-        </Typography.Text>
-      </Flex>
+        </Text>
+      </div>
 
-      <div className={styles.divider} />
-
-      <Flex align="center" gap="small">
+      <div className="flex gap-2 items-center">
         <Button
-          size="middle"
+          variant="outline"
+          type="button"
           onClick={onCancel}
           disabled={saving}
           data-testid="editing-panel-discard-button"
@@ -98,15 +82,14 @@ export function EditingPanel({
           {discardLabel}
         </Button>
         <Button
-          type="primary"
-          size="middle"
+          type="button"
           onClick={onSave}
           loading={saving}
           data-testid="editing-panel-save-button"
         >
           {saveLabel}
         </Button>
-      </Flex>
+      </div>
     </PanelBase>
   );
 }

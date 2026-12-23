@@ -1,0 +1,36 @@
+# Merge these fields into their corresponding sections of a development project.
+# Keep the existing ports, API bindings, database settings and built-in runtime members.
+integrationAdmission:
+  maxConcurrentMutations: 8
+
+services:
+  iam:
+    billingService: billing
+    billingOwnerContactRead: true
+  operations:
+    integrations: [billing]
+    ceilings:
+      media.maxFileBytes: 52428800
+  reports:
+    ports:
+      admin_graphql: 10100
+    db:
+      <<: *db_default
+  billing:
+    ports:
+      admin_graphql: 10101
+      ops_graphql: 10102
+      mock: 10103
+    db:
+      <<: *db_default
+    mockOrigin: http://127.0.0.1:10103
+    webhookSecret: ${MOCK_WEBHOOK_SECRET}
+    prices:
+      pro-monthly:
+        profileCode: pro
+        overrides:
+          - key: reports.exports
+            term: { kind: GATE, value: true }
+
+# Append reports and billing to runtimes.monolith.services.
+# Split processes need both services on api, worker and scheduler.

@@ -8,12 +8,6 @@ export const isDefinedNonNullAny = (v: any): v is definedNonNullAny => v !== und
 
 export const definedNonNullAnySchema = z.any().refine((v) => isDefinedNonNullAny(v));
 
-export const CdnConfigurationLifecycleActionSchema: z.ZodType<types.CdnConfigurationLifecycleAction, types.CdnConfigurationLifecycleAction> = z.enum(types.CdnConfigurationLifecycleAction);
-
-export const CdnConfigurationOperationTypeSchema: z.ZodType<types.CdnConfigurationOperationType, types.CdnConfigurationOperationType> = z.enum(types.CdnConfigurationOperationType);
-
-export const CdnRoutingRuleOperationActionSchema: z.ZodType<types.CdnRoutingRuleOperationAction, types.CdnRoutingRuleOperationAction> = z.enum(types.CdnRoutingRuleOperationAction);
-
 export const FileLifecycleActionSchema: z.ZodType<types.FileLifecycleAction, types.FileLifecycleAction> = z.enum(types.FileLifecycleAction);
 
 export const FileOperationTypeSchema: z.ZodType<types.FileOperationType, types.FileOperationType> = z.enum(types.FileOperationType);
@@ -55,100 +49,6 @@ export function BooleanFilterSchema(): z.ZodType<types.BooleanFilter> {
   })
 }
 
-export function BucketCreateInputSchema(): z.ZodType<types.BucketCreateInput> {
-  return z.object({
-    bucketName: z.string(),
-    endpointUrl: z.string().nullish(),
-    priority: z.number().nullish(),
-    region: z.string().nullish(),
-    status: z.string().nullish()
-  })
-}
-
-export function CdnConfigurationCreateInputSchema(): z.ZodType<types.CdnConfigurationCreateInput> {
-  return z.object({
-    baseUrl: z.string(),
-    enabled: z.boolean().nullish(),
-    name: z.string(),
-    pathPrefix: z.string().nullish(),
-    provider: z.string(),
-    providerConfig: z.record(z.string(), z.unknown()).nullish(),
-    secretRef: z.string().nullish(),
-    signingMode: z.string().nullish(),
-    transformConfig: z.record(z.string(), z.unknown()).nullish(),
-    transformStrategy: z.string().nullish(),
-    urlTemplate: z.string().nullish()
-  })
-}
-
-export function CdnConfigurationFieldsInputSchema(): z.ZodType<types.CdnConfigurationFieldsInput> {
-  return z.object({
-    baseUrl: z.string().nullish(),
-    enabled: z.boolean().nullish(),
-    isDefault: z.boolean().nullish(),
-    name: z.string().nullish(),
-    pathPrefix: z.string().nullish(),
-    provider: z.string().nullish(),
-    providerConfig: z.record(z.string(), z.unknown()).nullish(),
-    secretRef: z.string().nullish(),
-    signingMode: z.string().nullish(),
-    transformConfig: z.record(z.string(), z.unknown()).nullish(),
-    transformStrategy: z.string().nullish(),
-    urlTemplate: z.string().nullish()
-  })
-}
-
-export function CdnConfigurationLifecycleOperationInputSchema(): z.ZodType<types.CdnConfigurationLifecycleOperationInput> {
-  return z.object({
-    action: CdnConfigurationLifecycleActionSchema
-  })
-}
-
-export function CdnConfigurationTestInputSchema(): z.ZodType<types.CdnConfigurationTestInput> {
-  return z.object({
-    configuration: z.lazy(() => CdnConfigurationCreateInputSchema()),
-    objectPath: z.string(),
-    transform: z.lazy(() => ImageTransformInputSchema().nullish())
-  })
-}
-
-export function CdnConfigurationUpdateInputSchema(): z.ZodType<types.CdnConfigurationUpdateInput> {
-  return z.object({
-    fields: z.lazy(() => CdnConfigurationFieldsInputSchema().nullish()),
-    lifecycle: z.lazy(() => CdnConfigurationLifecycleOperationInputSchema().nullish()),
-    routingRules: z.array(z.lazy(() => CdnRoutingRuleOperationInputSchema())).nullish()
-  })
-}
-
-export function CdnRoutingRuleCreateInputSchema(): z.ZodType<types.CdnRoutingRuleCreateInput> {
-  return z.object({
-    conditions: z.record(z.string(), z.unknown()).nullish(),
-    enabled: z.boolean().nullish(),
-    name: z.string(),
-    priority: z.number().nullish(),
-    transformOverrides: z.record(z.string(), z.unknown()).nullish()
-  })
-}
-
-export function CdnRoutingRuleOperationInputSchema(): z.ZodType<types.CdnRoutingRuleOperationInput> {
-  return z.object({
-    action: CdnRoutingRuleOperationActionSchema,
-    create: z.lazy(() => CdnRoutingRuleCreateInputSchema().nullish()),
-    routingRuleId: z.string().nullish(),
-    update: z.lazy(() => CdnRoutingRuleUpdateInputSchema().nullish())
-  })
-}
-
-export function CdnRoutingRuleUpdateInputSchema(): z.ZodType<types.CdnRoutingRuleUpdateInput> {
-  return z.object({
-    conditions: z.record(z.string(), z.unknown()).nullish(),
-    enabled: z.boolean().nullish(),
-    name: z.string().nullish(),
-    priority: z.number().nullish(),
-    transformOverrides: z.record(z.string(), z.unknown()).nullish()
-  })
-}
-
 export function DateTimeFilterSchema(): z.ZodType<types.DateTimeFilter> {
   return z.object({
     _between: z.array(z.string()).nullish(),
@@ -177,6 +77,13 @@ export function FileCreateExternalInputSchema(): z.ZodType<types.FileCreateExter
     thumbnailUrl: z.string().nullish(),
     url: z.string(),
     width: z.number().nullish()
+  })
+}
+
+export function FileCreateInputSchema(): z.ZodType<types.FileCreateInput> {
+  return z.object({
+    external: z.lazy(() => FileCreateExternalInputSchema().nullish()),
+    upload: z.lazy(() => FileUploadInputSchema().nullish())
   })
 }
 
@@ -249,30 +156,19 @@ export function FileWhereInputSchema(): z.ZodType<types.FileWhereInput> {
     _and: z.array(z.lazy(() => FileWhereInputSchema())).nullish(),
     _not: z.lazy(() => FileWhereInputSchema().nullish()),
     _or: z.array(z.lazy(() => FileWhereInputSchema())).nullish(),
-    altText: z.lazy(() => StringFilterSchema().nullish()),
-    assetGroupId: z.lazy(() => IdFilterSchema().nullish()),
-    contentHash: z.lazy(() => StringFilterSchema().nullish()),
     createdAt: z.lazy(() => DateTimeFilterSchema().nullish()),
     durationMs: z.lazy(() => IntFilterSchema().nullish()),
     ext: z.lazy(() => StringFilterSchema().nullish()),
     height: z.lazy(() => IntFilterSchema().nullish()),
     id: z.lazy(() => IdFilterSchema().nullish()),
-    idempotencyKey: z.lazy(() => StringFilterSchema().nullish()),
     isProcessed: z.lazy(() => BooleanFilterSchema().nullish()),
     mediaType: z.lazy(() => StringFilterSchema().nullish()),
-    meta: z.lazy(() => StringFilterSchema().nullish()),
     mimeType: z.lazy(() => StringFilterSchema().nullish()),
     originalName: z.lazy(() => StringFilterSchema().nullish()),
-    previewFileId: z.lazy(() => IdFilterSchema().nullish()),
-    processedAt: z.lazy(() => DateTimeFilterSchema().nullish()),
-    processingError: z.lazy(() => StringFilterSchema().nullish()),
     processingStatus: z.lazy(() => StringFilterSchema().nullish()),
     provider: z.lazy(() => StringFilterSchema().nullish()),
     sizeBytes: z.lazy(() => IntFilterSchema().nullish()),
-    sourceUrl: z.lazy(() => StringFilterSchema().nullish()),
-    thumbhash: z.lazy(() => StringFilterSchema().nullish()),
     updatedAt: z.lazy(() => DateTimeFilterSchema().nullish()),
-    url: z.lazy(() => StringFilterSchema().nullish()),
     usage: z.lazy(() => FileUsageWhereInputSchema().nullish()),
     width: z.lazy(() => IntFilterSchema().nullish())
   })

@@ -2,7 +2,6 @@
 id: "k3m8"
 type: shared
 title: Contract for composing services in a runtime
-status: draft
 owners:
   - bootstrap
 depends_on:

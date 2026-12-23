@@ -1,5 +1,6 @@
 export {
   ConfirmError,
+  ConfirmProvider,
   useConfirm,
   type ConfirmFn,
   type ConfirmKind,

@@ -31,7 +31,6 @@ runtimes:
       - notifications
       - audit
       - media
-      - project
       - iam
       - events
       - workflow-control
@@ -70,11 +69,10 @@ ZAYTRA_BROKER_TOKEN=...
 | `apps`             | Management of applications and their config   |
 | `audit`            | Change history and audit log                  |
 | `events`           | Event storage and dispatching                 |
-| `iam`              | Identity and access management                |
+| `iam`              | Identity, projects and access management      |
 | `media`            | Storage of files and media resources          |
 | `notifications`    | Notification definitions, templates, delivery |
-| `project`          | Project settings and locales                  |
-| `workflow-control` | Control plane DBOS workflows                  |
+| `workflow-control` | DBOS worker orchestration                     |
 
 Applications are enabled by the `services.apps.applications.<code>` entry, where the code is the
 name of the App directory in `apps/` (for example, `zaytra-smtp`, `test-twilio`); the App module is

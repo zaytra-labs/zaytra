@@ -1,3 +1,4 @@
+import { InvalidFilterError } from "@zaytra/drizzle-query";
 import {
   decodeGlobalId,
   encodeGlobalId,
@@ -43,16 +44,22 @@ export function decodeAuditActorIdentity(globalId: string): AuditActorIdentity {
   }
 }
 
-export function encodeAuditEntryId(eventId: string): string {
-  return encodeGlobalId(GLOBAL_ID_NAMESPACE, GlobalIdEntity.AuditEntry, eventId);
+export function encodeAuditEntryId(eventId: string, scope: "PROJECT" | "ORGANIZATION"): string {
+  return encodeGlobalId(GLOBAL_ID_NAMESPACE, GlobalIdEntity.AuditEntry, scope + ":" + eventId);
 }
 
-export function decodeAuditEntryId(globalId: string): string {
+export function decodeAuditEntryId(globalId: string) {
   const decoded = decodeGlobalId(globalId);
   if (decoded.namespace !== GLOBAL_ID_NAMESPACE || decoded.typeName !== GlobalIdEntity.AuditEntry) {
     throw new Error("Expected an AuditEntry Global ID");
   }
-  return decoded.id;
+  const delimiter = decoded.id.indexOf(":");
+  const scope = decoded.id.slice(0, delimiter);
+  const eventId = decoded.id.slice(delimiter + 1);
+  if (delimiter < 1 || !eventId || (scope !== "PROJECT" && scope !== "ORGANIZATION")) {
+    throw new Error("Expected a scoped AuditEntry Global ID");
+  }
+  return { scope, eventId };
 }
 
 export function encodeAuditCommentId(commentId: string): string {
@@ -80,18 +87,25 @@ export function encodeAuditIdentity(type: string, id: string): string {
 }
 
 export function encodeAuditActorId(type: "USER" | "SERVICE" | "SYSTEM", id: string): string {
-  const globalIdType =
-    type === "USER"
-      ? GlobalIdEntity.User
-      : type === "SERVICE"
-        ? GlobalIdEntity.AuditServiceActor
-        : GlobalIdEntity.AuditSystemActor;
-  return encodeGlobalId(GLOBAL_ID_NAMESPACE, globalIdType, id);
+  const types = {
+    USER: GlobalIdEntity.User,
+    SERVICE: GlobalIdEntity.AuditServiceActor,
+    SYSTEM: GlobalIdEntity.AuditSystemActor,
+  };
+  return encodeGlobalId(GLOBAL_ID_NAMESPACE, types[type], id);
 }
 
 /** Platform types and types registered by services and Apps through `registerGlobalIdTypes`. */
 function assertGlobalIdType(type: string): asserts type is GlobalIdType {
   if (!isGlobalIdType(type)) {
     throw new Error(`Unknown Global ID type: ${type}`);
+  }
+}
+
+export function auditFilterId<T>(field: string, value: string, decode: (id: string) => T): T {
+  try {
+    return decode(value);
+  } catch {
+    throw new InvalidFilterError(field, "Expected a compatible global ID");
   }
 }

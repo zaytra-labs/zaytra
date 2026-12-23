@@ -1,0 +1,81 @@
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.7", import: ["@key", "@shareable"])
+
+type Query {
+  billingAccount: BillingAccount
+  billingPricing: [BillingOffer!]!
+  billingCheckoutResult(checkoutId: ID!, price: String!, requestId: ID!): BillingCheckoutStatus!
+}
+
+type Mutation {
+  billingCheckout(
+    price: String!
+    requestId: ID!
+    orgName: String
+    billingEmail: String
+  ): BillingSession!
+  billingPortal(orgName: String): BillingSession!
+  billingRefresh: Boolean!
+}
+
+enum BillingCheckoutStatus {
+  SUCCESS
+  CANCELED
+  PENDING
+}
+type BillingOffer {
+  price: String!
+  description: String
+  features: [String!]!
+  featured: Boolean!
+  quote: BillingQuote
+}
+type BillingQuote {
+  amount: String!
+  currency: String!
+  interval: String
+  frequency: Int
+}
+type BillingSession {
+  checkoutId: ID
+  url: String
+  transactionId: String
+  clientToken: String
+  sandbox: Boolean
+}
+type BillingAccount {
+  email: String
+  ownerName: String
+  provider: String!
+  sandbox: Boolean!
+  connected: Boolean!
+  platform: String!
+  credits: String!
+  overdue: Boolean!
+  needsReview: Boolean!
+  checkoutMismatch: Boolean!
+  awaitingDelivery: Boolean!
+  syncedAt: String
+  plans: [BillingPlan!]!
+  subscriptions: [BillingSubscription!]!
+  purchases: [BillingPurchase!]!
+}
+type BillingPlan {
+  price: String!
+  label: String!
+  kind: String!
+  availableForCheckout: Boolean!
+}
+type BillingSubscription {
+  id: ID!
+  status: String!
+  prices: [String!]!
+  endsAt: String
+  cancelAtEnd: Boolean!
+}
+type BillingPurchase {
+  id: ID!
+  amount: String!
+  currency: String!
+  paidAt: String
+  refunded: String!
+}

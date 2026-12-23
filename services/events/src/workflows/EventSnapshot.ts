@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { canonicalJson, type DomainEvent } from "@zaytra/event-contracts";
+import { scopeContext, canonicalJson, type DomainEvent } from "@zaytra/event-contracts";
 import type { DomainEventRecord } from "../repositories/models/domainEvents.js";
 import { computePayloadHash } from "../utils/hash.js";
 
@@ -8,9 +8,14 @@ export interface EventReference {
   readonly eventId: string;
   readonly eventType: string;
   readonly source: string;
-  readonly context: { readonly organizationId: string; readonly correlationId: string };
+  readonly context: {
+    readonly instanceId?: string;
+    readonly organizationId?: string;
+    readonly correlationId: string;
+  };
   readonly subject: { readonly type: string; readonly id: string };
   readonly payloadHash: string;
+  readonly redelivery?: number;
   readonly snapshotHash: string;
   /** UTF-8 size of the canonical event snapshot; bounds the request size of a batch delivery. */
   readonly snapshotBytes: number;
@@ -29,7 +34,7 @@ export function toDomainEvent(record: DomainEventRecord): DomainEvent {
     emitKey: record.emitKey,
     parentWorkflowId: record.parentWorkflowId ?? undefined,
     context: {
-      organizationId: record.organizationId,
+      ...scopeContext(record),
       userId: record.userId ?? undefined,
       correlationId: record.correlationId,
       causationId: record.causationId ?? undefined,
@@ -53,9 +58,10 @@ export function toEventReference(record: DomainEventRecord): SelectedEventRefere
     eventId: record.eventId,
     eventType: record.eventType,
     source: record.source,
-    context: { organizationId: record.organizationId, correlationId: record.correlationId },
+    context: { ...scopeContext(record), correlationId: record.correlationId },
     subject: { type: record.subjectType, id: record.subjectId },
     payloadHash: record.payloadHash,
+    ...(record.redelivery ? { redelivery: record.redelivery } : {}),
     snapshotHash: eventSnapshotHash(event),
     snapshotBytes: Buffer.byteLength(canonicalJson(event)),
   };
@@ -74,6 +80,7 @@ export function resolveEventSnapshots(
     }
     const event = toDomainEvent(record);
     if (
+      event.context.instanceId !== ref.context.instanceId ||
       event.context.organizationId !== ref.context.organizationId ||
       event.context.correlationId !== ref.context.correlationId ||
       event.source !== ref.source ||

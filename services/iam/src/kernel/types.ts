@@ -5,17 +5,25 @@ import type {
 } from "@zaytra/service-runtime";
 import type { WorkflowRegistry } from "@zaytra/service-runtime";
 import type { Repository } from "../repositories/Repository.js";
-import type { NameResolver } from "../cache/index.js";
 import type { ApplicationAuthAdminManagementService } from "../services/ApplicationAuthAdminManagementService.js";
 import type { ApplicationOAuthClientManagementService } from "../services/ApplicationOAuthClientManagementService.js";
 
-export interface IamRunScriptContext {
+export interface IamRequestContext {
   readonly requestId: string;
   readonly requestTimestamp: number;
-  readonly userId: string;
-  readonly organizationId: string;
-  readonly projectId: string;
   readonly locale: string;
+}
+
+export interface IamAccountScriptContext extends IamRequestContext {
+  readonly userId: string;
+}
+
+export interface IamOrganizationScriptContext extends IamAccountScriptContext {
+  readonly organizationId: string;
+}
+
+export interface IamRunScriptContext extends IamOrganizationScriptContext {
+  readonly projectId: string;
 }
 
 /**
@@ -33,7 +41,7 @@ export interface Logger {
  */
 export interface IamKernelServices extends BaseKernelServices {
   readonly repository: Repository;
-  readonly nameResolver: NameResolver;
+  readonly applicationTokenValidation: import("../services/ApplicationTokenValidationService.js").ApplicationTokenValidationService;
   readonly workflow: WorkflowRegistry;
   readonly applicationAuthAdminManagement: ApplicationAuthAdminManagementService;
   readonly applicationOAuthClientManagement: ApplicationOAuthClientManagementService;

@@ -26,10 +26,7 @@ export interface RunScriptContext {
   projectId: string;
   organizationId: string;
   locale?: string;
-  defaultLocale?: string;
   userId?: string;
   requestId?: string;
   displayName?: string;
-  timezone?: string;
-  email?: string | null;
 }

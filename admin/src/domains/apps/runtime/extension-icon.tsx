@@ -1,13 +1,6 @@
-import { createStyles } from "antd-style";
-
-const useStyles = createStyles(({ token }) => ({
-  icon: {
-    borderRadius: token.borderRadiusSM,
-    display: "block",
-    flex: "none",
-    objectFit: "contain",
-  },
-}));
+const styles = {
+  icon: "rounded-sm block flex-none object-contain",
+};
 
 export interface ExtensionIconMetadata {
   readonly url: string;
@@ -23,8 +16,6 @@ export function ExtensionIcon({
   size: number;
   decorative?: boolean;
 }) {
-  const { styles } = useStyles();
-
   return (
     <img
       alt={decorative ? "" : icon.alt}

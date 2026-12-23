@@ -1,4 +1,3 @@
-import { readAuditApplications } from "../../domain/AuditEvent.js";
 import type { ServiceContext } from "../../context/types.js";
 import {
   encodeAuditActorId,
@@ -15,12 +14,12 @@ export async function mapAuditEntry(
   const entryOperations =
     operations ?? (await context.kernel.repository.entries.findOperations(entry.eventId));
   return {
-    id: encodeAuditEntryId(entry.eventId),
+    id: encodeAuditEntryId(entry.eventId, entry.scope),
     eventId: entry.eventId,
     sequence: entry.eventSequence,
     eventType: entry.eventType,
     occurredAt: entry.occurredAt,
-    applications: readAuditApplications(entry.payload).map((application) => ({
+    applications: entry.applications.map((application) => ({
       ...application,
       subject: {
         type: application.subject.type,
@@ -30,7 +29,9 @@ export async function mapAuditEntry(
     recordedAt: entry.recordedAt,
     action: entry.action,
     command: entry.command,
-    payload: entry.payload,
+    scope: entry.scope,
+    commandId: entry.commandId,
+    groupId: entry.groupId,
     aggregate: {
       type: entry.aggregateType,
       id: encodeAuditIdentity(entry.aggregateType, entry.aggregateId),
@@ -46,23 +47,27 @@ export async function mapAuditEntry(
             }
           : null,
     },
-    operations: entryOperations.map((operation) => ({
-      position: operation.position,
-      type: operation.operationType,
-      action: operation.action,
-      target:
-        operation.targetType && operation.targetId
-          ? {
-              type: operation.targetType,
-              id: encodeAuditIdentity(operation.targetType, operation.targetId),
-            }
-          : null,
-      changes: operation.changes,
-    })),
+    operations: mapAuditOperations(entryOperations),
     source: {
       service: entry.sourceService,
       workflowId: entry.parentWorkflowId,
       correlationId: entry.correlationId,
     },
   };
+}
+
+export function mapAuditOperations(entryOperations: readonly AuditOperationRecord[]) {
+  return entryOperations.map((operation) => ({
+    position: operation.position,
+    type: operation.operationType,
+    action: operation.action,
+    target:
+      operation.targetType && operation.targetId
+        ? {
+            type: operation.targetType,
+            id: encodeAuditIdentity(operation.targetType, operation.targetId),
+          }
+        : null,
+    changes: operation.changes,
+  }));
 }

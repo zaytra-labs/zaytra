@@ -1,8 +1,9 @@
 "use client";
 
-import { createStyles } from "antd-style";
-import { createContext, ReactNode, useContext, useEffect, useId, useRef } from "react";
-import { useIntl } from "react-intl";
+import { createContext, ReactNode, useContext } from "react";
+
+import { cn, SectionVariantProvider } from "zaytra/admin";
+import { useDialogTitle } from "./use-dialog-title";
 
 export type ModalFrameSize = "sm" | "md" | "lg" | "full";
 
@@ -30,64 +31,20 @@ interface IModalLayoutProps {
   footer?: ReactNode;
   name?: string;
   size?: ModalFrameSize;
-  /** Body without padding and gaps: for grids and editors filling the whole area */
+  /** Body without the card, padding and gaps: for grids and editors filling the whole area */
   bleed?: boolean;
   bodyClassName?: string;
 }
 
-const useStyles = createStyles(({ token }) => ({
-  container: {
-    width: "100%",
-    height: "100%",
-    boxSizing: "border-box",
-    display: "flex",
-    flexDirection: "column",
-    borderRadius: 8,
-    overflow: "hidden",
-  },
-  body: {
-    background: token.colorBgLayout,
-    overflowY: "auto",
-    flex: 1,
-    minHeight: 0,
-    display: "flex",
-    flexDirection: "column",
-  },
-  content: {
-    marginInline: "auto",
-    width: "100%",
-    display: "flex",
-    gap: 16,
-    flexDirection: "column",
-    paddingBlock: 16,
-    flex: "1 0 auto",
-    minHeight: 0,
-  },
-  contentFull: {
-    marginInline: "auto",
-    maxWidth: "none",
-    display: "flex",
-    gap: 16,
-    flexDirection: "column",
-    flex: 1,
-    minHeight: 0,
-    width: "100%",
-  },
-  contentBleed: {
-    gap: 0,
-    paddingBlock: 0,
-    flex: 1,
-  },
-  footer: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "flex-end",
-    gap: 8,
-    padding: "12px 16px",
-    background: token.colorBgContainer,
-    borderTop: `1px solid ${token.colorBorderSecondary}`,
-  },
-}));
+const styles = {
+  container: "w-full h-full box-border flex flex-col rounded-lg overflow-hidden",
+  body: "bg-muted overflow-y-auto flex-1 min-h-0 flex flex-col",
+  content: "mx-auto w-full py-4",
+  card: "flex flex-col gap-5 rounded-xl border border-border bg-card p-6 shadow-xs",
+  contentFull: "mx-auto max-w-none flex gap-4 flex-col flex-1 min-h-0 w-full",
+  contentBleed: "gap-0 py-0 flex-1 min-h-0 flex flex-col",
+  footer: "flex items-center justify-end gap-2 py-3 px-4 bg-card border-t border-t-border",
+};
 
 export const ModalLayout = ({
   header,
@@ -98,32 +55,8 @@ export const ModalLayout = ({
   bleed = false,
   bodyClassName,
 }: IModalLayoutProps) => {
-  const { styles, cx } = useStyles();
-  const adminIntl = useIntl();
-  const titleId = useId();
-  const rootRef = useRef<HTMLDivElement>(null);
+  const { rootRef, titleId } = useDialogTitle();
   const isFull = size === "full";
-
-  // antd renders `role="dialog"` itself and does not give it a name: link it to the header title,
-  // and if the title is not text (`rawTitle`), use a generic label.
-  useEffect(() => {
-    const dialog = rootRef.current?.closest<HTMLElement>('[role="dialog"]');
-    if (!dialog) {
-      return;
-    }
-    if (document.getElementById(titleId)) {
-      dialog.setAttribute("aria-labelledby", titleId);
-    } else {
-      dialog.setAttribute(
-        "aria-label",
-        adminIntl.formatMessage({ id: "admin.core.modalFrame.regionLabel" }),
-      );
-    }
-    return () => {
-      dialog.removeAttribute("aria-labelledby");
-      dialog.removeAttribute("aria-label");
-    };
-  });
 
   return (
     <ModalLayoutContext.Provider value={{ name, titleId }}>
@@ -133,15 +66,21 @@ export const ModalLayout = ({
         className={styles.container}
       >
         {header}
-        <div className={cx(styles.body, bodyClassName)}>
+        <div className={cn(styles.body, bodyClassName)}>
           <div
-            className={cx(
+            className={cn(
               isFull ? styles.contentFull : styles.content,
               bleed && styles.contentBleed,
             )}
             style={isFull ? undefined : { maxWidth: MODAL_SIZE_WIDTH[size] }}
           >
-            {children}
+            {isFull || bleed ? (
+              children
+            ) : (
+              <SectionVariantProvider value="group">
+                <div className={styles.card}>{children}</div>
+              </SectionVariantProvider>
+            )}
           </div>
         </div>
         {footer ? <div className={styles.footer}>{footer}</div> : null}

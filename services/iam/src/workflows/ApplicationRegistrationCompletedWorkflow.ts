@@ -40,7 +40,9 @@ export class ApplicationRegistrationCompletedWorkflow extends BrokerWorkflows<In
   @Workflow("applicationRegistrationCompleted")
   async run(input: Input, workflowContext?: WorkflowExecutionContext): Promise<void> {
     const confirmation = await this.confirm(input);
-    if (!confirmation) return;
+    if (!confirmation) {
+      return;
+    }
     await emitPlatformEvent(
       this.broker,
       {
@@ -71,22 +73,26 @@ export class ApplicationRegistrationCompletedWorkflow extends BrokerWorkflows<In
         sql`SELECT id, application_id AS "applicationId", application_user_id AS "applicationUserId", organization_id AS "organizationId", policy_revision AS "policyRevision", completed_at::text AS "completedAt" FROM iam.application_registration_confirmation WHERE application_id = ${input.applicationId} AND application_user_id = ${input.applicationUserId} AND organization_id = ${input.organizationId}`,
       )
     ).rows;
-    if (previous[0]) return previous[0];
+    if (previous[0]) {
+      return previous[0];
+    }
     const proof = (
-      await db.execute<{ revision: number; completedAt: string }>(sql`
-      SELECT c.revision, s.created_at::text AS "completedAt" FROM iam.application_session s
-      JOIN iam.application_user u ON u.id = s.user_id AND u.application_id = s.application_id
-      JOIN iam.application a ON a.id = s.application_id
-      JOIN iam.application_auth_configuration c ON c.application_id = a.id
-      WHERE s.id = ${input.sessionId} AND s.application_id = ${input.applicationId} AND s.user_id = ${input.applicationUserId}
+      await db.execute<{ realmId: string; revision: number; completedAt: string }>(sql`
+      SELECT s.realm_id AS "realmId", c.revision, s.created_at::text AS "completedAt" FROM iam.auth_session s
+      JOIN iam.application_identity u ON u.id = s.user_id AND u.realm_id = s.realm_id
+      JOIN iam.application a ON a.id = u.application_id AND a.deleted_at IS NULL
+      JOIN iam.application_policy c ON c.realm_id = s.realm_id
+      WHERE s.id = ${input.sessionId} AND s.expires_at > now() AND u.application_id = ${input.applicationId} AND s.user_id = ${input.applicationUserId}
         AND a.organization_id = ${input.organizationId} AND u.status = 'active' AND c.realm_enabled
         AND (NOT c.email_verification_required OR u.email_verified OR (u.synthetic_email AND u.phone_number_verified))
     `)
     ).rows;
-    if (!proof[0]) return null;
+    if (!proof[0]) {
+      return null;
+    }
     const rows = (
       await db.execute<Confirmation>(
-        sql`INSERT INTO iam.application_registration_confirmation (application_id, application_user_id, organization_id, policy_revision, completed_at) VALUES (${input.applicationId}, ${input.applicationUserId}, ${input.organizationId}, ${proof[0].revision}, ${proof[0].completedAt}) RETURNING id, application_id AS "applicationId", application_user_id AS "applicationUserId", organization_id AS "organizationId", policy_revision AS "policyRevision", completed_at::text AS "completedAt"`,
+        sql`INSERT INTO iam.application_registration_confirmation (realm_id, application_id, application_user_id, organization_id, policy_revision, completed_at) VALUES (${proof[0].realmId}, ${input.applicationId}, ${input.applicationUserId}, ${input.organizationId}, ${proof[0].revision}, ${proof[0].completedAt}) RETURNING id, application_id AS "applicationId", application_user_id AS "applicationUserId", organization_id AS "organizationId", policy_revision AS "policyRevision", completed_at::text AS "completedAt"`,
       )
     ).rows;
     return rows[0]!;

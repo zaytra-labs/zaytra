@@ -1,4 +1,13 @@
-import { check, index, integer, jsonb, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import {
+  primaryKey,
+  check,
+  index,
+  integer,
+  jsonb,
+  pgTable,
+  text,
+  timestamp,
+} from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 export interface EventDeliveryOutcomeError {
@@ -14,17 +23,27 @@ export interface EventDeliveryOutcomeError {
 export const eventDeliveryOutcomes = pgTable(
   "event_delivery_outcomes",
   {
-    workflowId: text("workflow_id").primaryKey(),
-    organizationId: text("organization_id").notNull(),
+    workflowId: text("workflow_id").notNull(),
+    scopeType: text("scope_type").$type<"organization" | "instance">().notNull(),
+    scopeId: text("scope_id").notNull(),
     succeededEventIds: text("succeeded_event_ids").array().notNull(),
     failedEventIds: text("failed_event_ids").array().notNull(),
     attempts: integer("attempts").notNull(),
+    failures:
+      jsonb("failures").$type<
+        readonly (import("@zaytra/event-contracts").EventFailure & { attempts: number })[]
+      >(),
     error: jsonb("error").$type<EventDeliveryOutcomeError>(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
+    primaryKey({ columns: [table.scopeType, table.scopeId, table.workflowId] }),
     check("event_delivery_outcomes_attempts_chk", sql`${table.attempts} > 0`),
-    index("idx_event_delivery_outcomes_created").on(table.createdAt),
+    index("idx_event_delivery_outcomes_created").on(
+      table.createdAt,
+      table.scopeType,
+      table.scopeId,
+    ),
   ],
 );
 

@@ -54,7 +54,8 @@ export {
   type WorkflowResult,
   type WorkflowStatusSimple,
   type WorkflowHandle,
-  type WorkflowAdminAuthorizationContext,
+  type WorkflowAuthorizationContext,
+  type WorkflowServiceScope,
   type WorkflowExecutionContext,
   type WorkflowTenantContext,
   type WorkflowTenantInput,
@@ -91,6 +92,11 @@ export {
   withTimeout,
   DEFAULT_STEP_TIMEOUT_MS,
 } from "./core/errors.js";
+
+export {
+  normalizeWorkflowExecutionContext,
+  assertWorkflowInputScope,
+} from "./core/executionContext.js";
 
 export { WorkflowCompensationError, type CompensationFailure } from "./saga/compensation.js";
 
@@ -244,3 +250,6 @@ export {
   retryCheckpointedOperation,
   isTransientOperationFailure,
 } from "./step/retryOperation.js";
+
+export { CommandResults, type CommandTransactions } from "./registry/CommandResults.js";
+export { createCommandEffects, type CommandEffects } from "./registry/CommandEffects.js";

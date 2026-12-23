@@ -1,35 +1,31 @@
+/**
+ * @e2eScope Session
+ * @e2e UI-ssmn — Name the account and open its pages
+ */
 "use client";
 
-import { Avatar, Dropdown, Typography, Flex } from "antd";
-import { createStyles } from "antd-style";
-import { MdLogout, MdOutlineAccountCircle, MdBusiness } from "react-icons/md";
-import type { MenuProps } from "antd";
+import { LuBuilding2, LuCircleUserRound, LuLogOut } from "react-icons/lu";
 import { useRouter } from "next/navigation";
 
 import { useSession, useSignOut } from "@/domains/auth";
 import { FormattedMessage } from "react-intl";
+import {
+  Text,
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+  cn,
+  ActionMenu,
+  type ActionMenuItem,
+} from "zaytra/admin";
 
-const useStyles = createStyles(({ css, token }) => ({
-  trigger: css`
-    cursor: pointer;
-    border-radius: 50%;
-    transition: box-shadow 0.2s ease;
-
-    &:hover {
-      box-shadow: 0 0 0 2px ${token.colorPrimaryBg};
-    }
-  `,
-  dropdownContent: css`
-    min-width: 200px;
-  `,
-  userEmail: css`
-    color: ${token.colorTextSecondary};
-    font-size: ${token.fontSizeSM}px;
-  `,
-}));
+const styles = {
+  trigger: "ml-1 cursor-pointer",
+  dropdownContent: "min-w-50",
+  userEmail: "text-muted-foreground text-xs",
+};
 
 export function UserMenu() {
-  const { styles } = useStyles();
   const router = useRouter();
   const { user } = useSession();
   const { signOut } = useSignOut();
@@ -40,15 +36,17 @@ export function UserMenu() {
   const userEmail = user?.email ?? "";
   const initials = user?.firstName?.[0]?.toUpperCase() ?? user?.email?.[0]?.toUpperCase() ?? "U";
 
-  const items: MenuProps["items"] = [
+  const items: ActionMenuItem[] = [
     {
       key: "user-info",
       type: "group",
       label: (
-        <Flex vertical>
-          <Typography.Text strong>{userName}</Typography.Text>
-          <Typography.Text className={styles.userEmail}>{userEmail}</Typography.Text>
-        </Flex>
+        <div className="flex flex-col">
+          <Text strong className="text-foreground">
+            {userName}
+          </Text>
+          <Text className={styles.userEmail}>{userEmail}</Text>
+        </div>
       ),
     },
     {
@@ -58,26 +56,14 @@ export function UserMenu() {
     {
       key: "workspace",
       onClick: () => router.push("/workspace"),
-      label: (
-        <Flex gap="small" align="center">
-          <MdBusiness />
-          <Typography.Text>
-            <FormattedMessage id="admin.workspace.userMenu.workspace" />
-          </Typography.Text>
-        </Flex>
-      ),
+      icon: <LuBuilding2 />,
+      label: <FormattedMessage id="admin.workspace.userMenu.workspace" />,
     },
     {
       key: "account",
       onClick: () => router.push("/profile"),
-      label: (
-        <Flex gap="small" align="center">
-          <MdOutlineAccountCircle />
-          <Typography.Text>
-            <FormattedMessage id="admin.workspace.userMenu.account" />
-          </Typography.Text>
-        </Flex>
-      ),
+      icon: <LuCircleUserRound />,
+      label: <FormattedMessage id="admin.workspace.userMenu.account" />,
     },
     {
       type: "divider",
@@ -86,26 +72,27 @@ export function UserMenu() {
     {
       key: "logout",
       onClick: () => signOut(),
-      label: (
-        <Flex gap="small" align="center">
-          <MdLogout />
-          <Typography.Text>
-            <FormattedMessage id="admin.workspace.userMenu.logout" />
-          </Typography.Text>
-        </Flex>
-      ),
+      icon: <LuLogOut />,
+      label: <FormattedMessage id="admin.workspace.userMenu.logout" />,
     },
   ];
 
   return (
-    <Dropdown
-      trigger={["click"]}
-      menu={{ items, className: styles.dropdownContent }}
-      placement="bottomRight"
-    >
-      <Avatar size={36} className={styles.trigger} src={user?.avatar?.url}>
-        {initials}
-      </Avatar>
-    </Dropdown>
+    <ActionMenu items={items} contentClassName={styles.dropdownContent} align="end">
+      <button
+        type="button"
+        className={cn(
+          "rounded-full outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+          styles.trigger,
+        )}
+        aria-label={userName}
+        data-testid="workspace-user-menu"
+      >
+        <Avatar className="size-8 border">
+          <AvatarImage src={user?.avatar?.url} />
+          <AvatarFallback className="text-xs font-medium">{initials}</AvatarFallback>
+        </Avatar>
+      </button>
+    </ActionMenu>
   );
 }

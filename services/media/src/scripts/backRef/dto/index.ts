@@ -19,6 +19,7 @@ export const fileLinkItemSchema = z.object({
 });
 
 export const fileLinkSchema = z.object({
+  attachmentId: z.string().min(1).max(128).optional(),
   fileId: z.string().uuid(),
   entityRef: entityRefSchema,
   owner: fileOwnerRefSchema,
@@ -34,6 +35,7 @@ export const validateOwnedFileSchema = z.object({
 });
 
 export const fileUnlinkSchema = z.object({
+  attachmentId: z.string().min(1).max(128).optional(),
   fileId: z.string().uuid(),
   entityRef: entityRefSchema,
   role: z.string().min(1).max(32),
@@ -75,6 +77,8 @@ export interface FileOwnerRef {
 }
 
 export interface FileLinkParams {
+  /** Identifies one attachment across retries and subsequent reuse of the same file. */
+  attachmentId?: string;
   fileId: string;
   entityRef: EntityRef;
   owner: FileOwnerRef;
@@ -102,6 +106,8 @@ export interface ValidateOwnedFileResult {
 }
 
 export interface FileUnlinkParams {
+  /** Identifies one attachment across retries and subsequent reuse of the same file. */
+  attachmentId?: string;
   fileId: string;
   entityRef: EntityRef;
   role: string;

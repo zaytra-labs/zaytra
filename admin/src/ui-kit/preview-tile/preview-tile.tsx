@@ -1,71 +1,21 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { createStyles } from "antd-style";
 
-const useStyles = createStyles(({ token }) => ({
-  tile: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    gap: token.marginSM,
-    minHeight: 60,
-    padding: "10px 12px",
-    background: token.colorFillQuaternary,
-    borderRadius: token.borderRadius,
-    "@media (max-width: 680px)": {
-      alignItems: "flex-start",
-      flexDirection: "column",
-      gap: token.marginXS,
-    },
-  },
-  tileError: {
-    background: token.colorErrorBg,
-  },
-  copy: {
-    display: "flex",
-    flexDirection: "column",
-    gap: 1,
-    minWidth: 0,
-  },
-  label: {
-    color: token.colorTextSecondary,
-    fontSize: 11,
-    fontWeight: 600,
-    lineHeight: "17px",
-  },
-  value: {
-    fontSize: 15,
-    fontWeight: 600,
-    lineHeight: "21px",
-    overflowWrap: "anywhere",
-  },
-  valueChip: {
-    alignSelf: "flex-start",
-    padding: "2px 6px",
-    color: token.colorPrimary,
-    fontSize: 12,
-    fontWeight: 600,
-    lineHeight: "18px",
-    background: token.colorPrimaryBg,
-    borderRadius: token.borderRadiusSM,
-  },
-  empty: {
-    color: token.colorTextTertiary,
-    fontSize: 13,
-    lineHeight: "21px",
-  },
-  error: {
-    color: token.colorError,
-    fontSize: 13,
-    lineHeight: "21px",
-  },
-  caption: {
-    color: token.colorTextSecondary,
-    fontSize: 12,
-    lineHeight: "18px",
-  },
-}));
+import { cn } from "zaytra/admin";
+
+const styles = {
+  tile: "flex items-center justify-between gap-3 min-h-15 py-2.5 px-3 bg-muted/60 rounded-md max-[681px]:items-start max-[681px]:flex-col max-[681px]:gap-2",
+  tileError: "bg-destructive/10",
+  copy: "flex flex-col gap-px min-w-0",
+  label: "text-muted-foreground text-[11px] font-semibold leading-[17px]",
+  value: "text-[15px] font-semibold leading-[21px] wrap-anywhere",
+  valueChip:
+    "self-start py-0.5 px-1.5 text-primary text-xs font-semibold leading-[18px] bg-primary/5 rounded-sm",
+  empty: "text-muted-foreground/80 text-[13px] leading-[21px]",
+  error: "text-destructive text-[13px] leading-[21px]",
+  caption: "text-muted-foreground text-xs leading-[18px]",
+};
 
 export type PreviewTileStatus = "ready" | "empty" | "error";
 export type PreviewTileValueVariant = "text" | "chip";
@@ -104,8 +54,6 @@ export const PreviewTile = ({
   className,
   testId,
 }: IPreviewTileProps) => {
-  const { styles, cx } = useStyles();
-
   const body =
     status === "error" ? (
       <span className={styles.error} role="alert">
@@ -119,7 +67,7 @@ export const PreviewTile = ({
 
   return (
     <div
-      className={cx(styles.tile, status === "error" && styles.tileError, className)}
+      className={cn(styles.tile, status === "error" && styles.tileError, className)}
       data-testid={testId}
     >
       <div className={styles.copy}>

@@ -4,6 +4,7 @@ import type {
   OAuthClientConnection,
 } from "../../services/ApplicationOAuthClientManagementService.js";
 import { IAMType } from "./IAMType.js";
+import { readOAuthClients } from "./oauthClientRead.js";
 
 export type ApplicationOAuthClientConnectionResolverInput = ListOAuthClientsConnectionInput;
 
@@ -33,10 +34,12 @@ export class ApplicationOAuthClientConnectionResolver extends IAMType<
   OAuthClientConnection
 > {
   async $preload() {
-    return this.$ctx.kernel.applicationOAuthClientManagement.getConnection(this.$props, {
-      id: this.$ctx.currentUser?.id ?? "",
-      requestId: this.$ctx.requestId,
-    });
+    return readOAuthClients(
+      this.$ctx.kernel.applicationOAuthClientManagement.getConnection(this.$props, {
+        id: this.$ctx.currentUser?.id ?? "",
+        requestId: this.$ctx.requestId,
+      }),
+    );
   }
 
   async edges() {

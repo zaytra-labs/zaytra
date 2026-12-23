@@ -130,7 +130,9 @@ export class BrokerHttpClient {
           code: "BROKER_INVALID_RESPONSE",
         });
       }
-      if (!responseBody.ok) throw reviveRemoteError(responseBody.error);
+      if (!responseBody.ok) {
+        throw reviveRemoteError(responseBody.error);
+      }
       if (!response.ok) {
         throw new BrokerTransportError(`Broker returned HTTP ${response.status}`, {
           code: "BROKER_HTTP_ERROR",
@@ -197,15 +199,23 @@ function encodeJson(value: unknown): string {
     assertJsonCompatible(value, new Set(), false);
     return JSON.stringify(value);
   } catch (error) {
-    if (error instanceof BrokerProtocolError) throw error;
+    if (error instanceof BrokerProtocolError) {
+      throw error;
+    }
     throw new BrokerProtocolError("Broker payload must contain only JSON-compatible values");
   }
 }
 
 function assertJsonCompatible(value: unknown, ancestors: Set<object>, arrayElement: boolean): void {
-  if (value === null || typeof value === "string" || typeof value === "boolean") return;
-  if (typeof value === "number" && Number.isFinite(value)) return;
-  if (value === undefined && !arrayElement) return;
+  if (value === null || typeof value === "string" || typeof value === "boolean") {
+    return;
+  }
+  if (typeof value === "number" && Number.isFinite(value)) {
+    return;
+  }
+  if (value === undefined && !arrayElement) {
+    return;
+  }
   if (typeof value !== "object") {
     throw new BrokerProtocolError("Broker payload must contain only JSON-compatible values");
   }
@@ -220,7 +230,9 @@ function assertJsonCompatible(value: unknown, ancestors: Set<object>, arrayEleme
   }
   ancestors.add(value);
   if (Array.isArray(value)) {
-    for (const item of value) assertJsonCompatible(item, ancestors, true);
+    for (const item of value) {
+      assertJsonCompatible(item, ancestors, true);
+    }
   } else {
     for (const item of Object.values(value as Record<string, unknown>)) {
       assertJsonCompatible(item, ancestors, false);
@@ -230,6 +242,9 @@ function assertJsonCompatible(value: unknown, ancestors: Set<object>, arrayEleme
 }
 
 function reviveRemoteError(error: BrokerRemoteError["wire"]): Error {
+  if (error.category === "transport" && error.code === "AUTH_UNAVAILABLE") {
+    return new BrokerTransportError(error.message, { code: error.code, outcome: "not-applied" });
+  }
   if (error.category === "validation" && error.errors) {
     return new ValidationError(
       error.errors.map((item) => ({ ...item, field: item.field ? [...item.field] : null })),
@@ -242,9 +257,10 @@ function reviveRemoteError(error: BrokerRemoteError["wire"]): Error {
       error.action,
     );
   }
-  if (error.category === "domain")
+  if (error.category === "domain") {
     return new KernelError(error.message, error.code, error.details, {
       retryable: error.retryable,
     });
+  }
   return new BrokerRemoteError(error);
 }

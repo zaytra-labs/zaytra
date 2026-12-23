@@ -7,9 +7,32 @@ import { ServiceBroker } from "../ServiceBroker";
 import type { ActionCallContext, ActionHandler } from "../ActionRegistry";
 import { BrokerActions } from "../BrokerActions";
 import { Action } from "../../decorators/Action";
-import { AuthorizationError, Policy } from "../../decorators/Authorize";
+import {
+  AuthorizationError,
+  authorizePoliciesWithAdminContext,
+  Policy,
+} from "../../decorators/Authorize";
 import { ZodSchema } from "../../decorators/ZodSchema";
 import type { BrokerAdminContext } from "../WorkflowAuthorization";
+
+const grant = {
+  id: "018f8f6d-7980-7000-9000-000000000001",
+  scopes: ["openid"],
+  expiresAt: 4_102_444_800_000,
+  expirySource: "token" as const,
+};
+const tenantScope = {
+  kind: "organization" as const,
+  instanceId: "test",
+  organizationId: "organization-id",
+};
+const serviceOnly = { policies: [], serviceAccess: { callers: ["reports"], scope: "instance" } };
+const secured = {
+  policies: [
+    { resource: "org.projects", action: "read", organizationPath: "organizationId", domain: "org" },
+    { resource: "org.roles", action: "write", organizationPath: "organizationId", domain: "org" },
+  ],
+};
 
 class SecuredBrokerActions extends BrokerActions {
   readonly authProvider = {
@@ -159,9 +182,14 @@ describe("ServiceBroker", () => {
     const registry = new ActionRegistry();
     const workflow = {};
     const workflowRegistry = {
+      instanceId: "test",
       getDescriptor: jest.fn(() => ({
         instance: workflow,
         metadata: { name: "emit" },
+        declaration: {
+          policies: [],
+          serviceAccess: { callers: "registered", scope: "organization" },
+        },
       })),
       start: jest.fn(async () => ({
         workflowId: "workflow-id",
@@ -174,10 +202,12 @@ describe("ServiceBroker", () => {
       workflowRegistry as never,
     );
 
+    registry.register("iam.verifyWorkflowScope", async () => ({ status: "allowed" }));
     await broker.runWorkflow(
       "events.emit",
       { eventType: "documentCreated", source: "forged" },
       { source: "workflow", workflowId: "parent", stepId: "emit" },
+      { workflowContext: { scope: { kind: "organization", organizationId: "organization-id" } } },
     );
 
     expect(workflowRegistry.start).toHaveBeenCalledWith(
@@ -185,7 +215,7 @@ describe("ServiceBroker", () => {
       { eventType: "documentCreated", source: "documents" },
       expect.any(Object),
       { attributes: { zaytraSourceService: "documents" } },
-      undefined,
+      { callerService: "documents", scope: tenantScope },
     );
   });
 
@@ -193,11 +223,14 @@ describe("ServiceBroker", () => {
     "checks every workflow policy before %s starts DBOS",
     async (method) => {
       const registry = new ActionRegistry();
+      registry.register("iam.verifyWorkflowAuthorization", async () => ({ status: "allowed" }));
       const workflow = new SecuredWorkflow();
       const workflowRegistry = {
+        instanceId: "test",
         getDescriptor: jest.fn(() => ({
           instance: workflow,
           metadata: { name: "secured" },
+          declaration: secured,
         })),
         start: jest.fn(async () => ({
           workflowId: "workflow-id",
@@ -236,8 +269,14 @@ describe("ServiceBroker", () => {
         idempotency,
         { attributes: { zaytraSourceService: "reports" } },
         {
+          callerService: "reports",
+          scope: tenantScope,
           authorization: {
-            kind: "admin",
+            kind: "tenant",
+            mode: "TENANT",
+            sessionId: "session",
+            grant,
+            admittedAt: expect.any(Number),
             subject: "platform-user",
             organizationId: "organization-id",
           },
@@ -249,6 +288,7 @@ describe("ServiceBroker", () => {
   it("SC-r9w4: reports an accepted workflow without history as WORKFLOW_RESULT_UNAVAILABLE", async () => {
     const getResult = jest.fn(async () => "result");
     const workflowRegistry = {
+      instanceId: "test",
       retrieve: jest.fn(() => ({ getStatus: async () => null, getResult })),
     };
     const broker = new ServiceBroker(
@@ -286,8 +326,13 @@ describe("ServiceBroker", () => {
       complete: jest.fn(async () => undefined),
     };
     const workflowRegistry = {
+      instanceId: "test",
       scheduledTasks,
-      getDescriptor: jest.fn(() => ({ instance: {}, metadata: { name: "cleanup" } })),
+      getDescriptor: jest.fn(() => ({
+        instance: {},
+        declaration: serviceOnly,
+        metadata: { name: "cleanup" },
+      })),
       start: jest.fn(async () => ({ workflowId: "accepted", getResult: async () => undefined })),
     };
     const broker = new ServiceBroker(
@@ -313,7 +358,7 @@ describe("ServiceBroker", () => {
       { run },
       { source: "workflow", workflowId: run.workflowId, stepId: "scheduled" },
       expect.any(Object),
-      undefined,
+      { callerService: "reports", scope: { kind: "instance", instanceId: "test" } },
     );
     await broker.completeScheduledTask(run);
     expect(scheduledTasks.complete).toHaveBeenCalledWith(run);
@@ -343,8 +388,13 @@ describe("ServiceBroker", () => {
 
     const create = () => {
       const workflowRegistry = {
+        instanceId: "test",
         scheduledTasks: { start: jest.fn(), complete: jest.fn(async () => undefined) },
-        getDescriptor: jest.fn(() => ({ instance: {}, metadata: { name: "build" } })),
+        getDescriptor: jest.fn(() => ({
+          instance: {},
+          declaration: serviceOnly,
+          metadata: { name: "build" },
+        })),
         start: jest.fn(async () => ({ workflowId: "child", getResult: async () => undefined })),
       };
       const broker = new ServiceBroker(
@@ -392,9 +442,11 @@ describe("ServiceBroker", () => {
     const registry = new ActionRegistry();
     const workflow = new SecuredWorkflow();
     const workflowRegistry = {
+      instanceId: "test",
       getDescriptor: jest.fn(() => ({
         instance: workflow,
         metadata: { name: "secured" },
+        declaration: secured,
       })),
       start: jest.fn(),
     };
@@ -424,45 +476,24 @@ describe("ServiceBroker", () => {
   });
 
   it("does not bind an organizationName-only policy to the current organization ID", async () => {
-    const registry = new ActionRegistry();
-    const workflowRegistry = {
-      getDescriptor: jest.fn(() => ({
-        instance: new OrganizationNameScopedWorkflow(),
-        metadata: { name: "nameScoped" },
-      })),
-      start: jest.fn(),
-    };
-    const broker = new ServiceBroker(
-      registry,
-      { serviceName: "reports" },
-      workflowRegistry as never,
-    );
-
     await expect(
-      broker.runWorkflow(
-        "reports.nameScoped",
+      authorizePoliciesWithAdminContext(
+        new OrganizationNameScopedWorkflow(),
+        "run",
         undefined,
-        {
-          source: "workflow",
-          workflowId: "parent",
-          stepId: "name-scoped",
-        },
-        {
-          adminContext: createAdminContext([
-            { domain: "org", resource: "org.projects", action: "read" },
-          ]),
-        },
+        createAdminContext([{ domain: "org", resource: "org.projects", action: "read" }]),
       ),
     ).rejects.toBeInstanceOf(AuthorizationError);
-    expect(workflowRegistry.start).not.toHaveBeenCalled();
   });
 
   it("revalidates nested workflow policies at the API owner", async () => {
     const registry = new ActionRegistry();
     const workflowRegistry = {
+      instanceId: "test",
       getDescriptor: jest.fn(() => ({
         instance: new SecuredWorkflow(),
         metadata: { name: "secured" },
+        declaration: secured,
       })),
       start: jest.fn(async () => ({
         workflowId: "nested-id",
@@ -475,9 +506,18 @@ describe("ServiceBroker", () => {
       workflowRegistry as never,
     );
     registry.register("iam.authorize", async () => ({ allowed: true }));
+    registry.register("iam.verifyWorkflowAuthorization", async () => ({ status: "allowed" }));
     const workflowContext = {
+      callerService: "documents",
+      scope: tenantScope,
+      commandId: "original",
+      requestHash: "original-digest",
       authorization: {
-        kind: "admin" as const,
+        kind: "tenant" as const,
+        mode: "TENANT" as const,
+        sessionId: "session",
+        grant,
+        admittedAt: 1000,
         subject: "platform-user",
         organizationId: "organization-id",
         permissions: ["must-not-reach-dbos"],
@@ -498,13 +538,119 @@ describe("ServiceBroker", () => {
       expect.any(Object),
       { attributes: { zaytraSourceService: "reports" } },
       {
+        callerService: "reports",
+        scope: tenantScope,
         authorization: {
-          kind: "admin",
+          kind: "tenant",
+          mode: "TENANT",
+          sessionId: "session",
+          grant,
+          admittedAt: 1000,
           subject: "platform-user",
           organizationId: "organization-id",
         },
       },
     );
+  });
+
+  it.each(["denied", "unavailable"])(
+    "SC-m0a2 returns a distinct error for %s IAM checks",
+    async (status) => {
+      const registry = new ActionRegistry();
+      registry.register("iam.verifyWorkflowAuthorization", async () => ({ status }));
+      const start = jest.fn();
+      const broker = new ServiceBroker(registry, { serviceName: "reports" }, {
+        instanceId: "test",
+        getDescriptor: () => ({ declaration: { policies: [] } }),
+        start,
+      } as never);
+      const attempt = broker.startWorkflow(
+        "reports.export",
+        {},
+        {
+          source: "workflow",
+          workflowId: "parent",
+          stepId: "export",
+        },
+        { adminContext: createAdminContext([]) },
+      );
+      if (status === "denied") {
+        await expect(attempt).rejects.toBeInstanceOf(AuthorizationError);
+      } else {
+        await expect(attempt).rejects.toMatchObject({
+          code: "AUTH_UNAVAILABLE",
+          retryable: true,
+          outcome: "not-applied",
+        });
+      }
+      expect(start).not.toHaveBeenCalled();
+    },
+  );
+
+  it("SC-m0c1 requires a live session to retrieve the same actor's historical result", async () => {
+    const registry = new ActionRegistry();
+    const adminContext = createAdminContext([]);
+    const getResult = jest.fn(async () => "original");
+    const verify = jest
+      .fn<() => Promise<{ status: string }>>()
+      .mockResolvedValueOnce({ status: "denied" })
+      .mockResolvedValueOnce({ status: "allowed" });
+    registry.register("iam.verifyWorkflowAuthorization", verify);
+    const broker = new ServiceBroker(registry, { serviceName: "reports" }, {
+      instanceId: "test",
+      getDescriptor: () => ({ declaration: { authorization: "account", policies: [] } }),
+      retrieve: () => ({
+        getResult,
+        getStatus: async () => ({
+          status: "SUCCESS",
+          attributes: {
+            zaytraOperation: "reports.edit",
+            zaytraSourceService: "reports",
+            zaytraInstanceId: "test",
+            zaytraScope: "instance",
+            zaytraAuthorization: "account",
+            zaytraSubject: adminContext.user.id,
+          },
+        }),
+      }),
+    } as never);
+    await expect(
+      broker.getWorkflowResult("reports.edit", "existing", { adminContext }),
+    ).rejects.toBeInstanceOf(AuthorizationError);
+    expect(getResult).not.toHaveBeenCalled();
+    await expect(
+      broker.getWorkflowResult("reports.edit", "existing", { adminContext }),
+    ).resolves.toEqual({ pending: false, result: "original" });
+    expect(verify).toHaveBeenLastCalledWith(
+      expect.objectContaining({ checkMembership: false }),
+      expect.anything(),
+    );
+  });
+
+  it("SC-m0a1 refuses a forged service caller or a project from another organization", async () => {
+    const registry = new ActionRegistry();
+    const start = jest.fn();
+    const broker = new ServiceBroker(registry, { serviceName: "reports" }, {
+      instanceId: "test",
+      getDescriptor: () => ({
+        declaration: { policies: [], serviceAccess: { callers: ["media"], scope: "project" } },
+      }),
+      start,
+    } as never);
+    registry.register("iam.verifyWorkflowScope", async () => ({ status: "denied" }));
+    const identity = { source: "workflow" as const, workflowId: "parent", stepId: "process" };
+    const options = {
+      workflowContext: {
+        scope: { kind: "organization" as const, organizationId: "org", projectId: "outside" },
+      },
+    };
+    await expect(
+      broker.startWorkflow("reports.process", { callerService: "media" }, identity, options),
+    ).rejects.toBeInstanceOf(AuthorizationError);
+    await expect(
+      broker.dispatchWorkflowStart("reports.process", {}, identity, options, "media"),
+    ).rejects.toBeInstanceOf(AuthorizationError);
+    expect(start).not.toHaveBeenCalled();
   });
 
   it("throws when call action lacks prefix", async () => {
@@ -561,10 +707,11 @@ describe("ServiceBroker", () => {
 function createAdminContext(permissions: BrokerAdminContext["permissions"]): BrokerAdminContext {
   return {
     user: { id: "platform-user" },
+    sessionId: "session",
+    grant,
     organizationId: "organization-id",
     project: null,
     permissions,
-    isSiteAdmin: false,
     isOrganizationOwner: false,
   };
 }

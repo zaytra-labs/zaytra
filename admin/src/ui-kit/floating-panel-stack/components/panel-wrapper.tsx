@@ -1,7 +1,6 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { createStyles } from "antd-style";
 import type { PanelPosition, PanelAnimationState } from "../core/types";
 import { DEFAULT_STACK_CONFIG } from "../core";
 
@@ -9,15 +8,9 @@ import { DEFAULT_STACK_CONFIG } from "../core";
 // Styles
 // ============================================================================
 
-const useStyles = createStyles(({ css }) => ({
-  wrapper: css`
-    position: absolute;
-    bottom: 0;
-    left: 50%;
-    transform-origin: bottom center;
-    pointer-events: auto;
-  `,
-}));
+const styles = {
+  wrapper: "absolute bottom-0 left-1/2 [transform-origin:bottom_center] pointer-events-auto",
+};
 
 // ============================================================================
 // Component
@@ -36,8 +29,6 @@ export function PanelWrapper({
   animationState,
   animationDuration = DEFAULT_STACK_CONFIG.animationDuration,
 }: PanelWrapperProps) {
-  const { styles } = useStyles();
-
   const { scale, translateY, zIndex, isVisible } = position;
 
   // Calculate styles based on animation state

@@ -46,6 +46,13 @@ gateway:
 # Admin interface.
 admin:
   enabled: true
+  public_base_url: ${ADMIN_PUBLIC_BASE_URL}
+  auth:
+    internal_url: ${ADMIN_AUTH_INTERNAL_URL}
+    issuer: ${IAM_PUBLIC_BASE_URL}/auth/platform
+    client_id: zaytra-admin
+    resource: urn:zaytra:admin
+    client_ip_header: x-forwarded-for
 
   server:
     host: 0.0.0.0
@@ -75,6 +82,12 @@ services:
     applications:
       zaytra-smtp:
         <<: *application_required
+        # Staging and production start only an approved App. Review it again for a new version.
+        approval:
+          owner: platform-operations
+          supplier: Zaytra
+          version: 1.0.0
+          data: recipient address, message subject and body
       test-twilio:
         <<: *application_disabled
 
@@ -92,6 +105,22 @@ services:
       <<: *db_default
       schema: null
 
+  billing:
+    ports:
+      admin_graphql: 10047
+      ops_graphql: 10048
+    webhook:
+      port: 10049
+    db:
+      <<: *db_default
+    # Add payments to activate Stripe or Paddle. See the Billing service guide.
+
+  operations:
+    ports:
+      admin_graphql: 10045
+      ops_graphql: 10046
+    db:
+      <<: *db_default
   media:
     ports:
       admin_graphql: 10007
@@ -100,12 +129,6 @@ services:
     s3:
       <<: *s3_default
       bucket: ${MEDIA_BUCKET}
-
-  project:
-    ports:
-      admin_graphql: 10009
-    db:
-      <<: *db_default
 
   iam:
     ports:
@@ -118,9 +141,9 @@ services:
       trusted_proxy_cidrs:
         - ${TUNNEL_POD_CIDR}
       external_paths:
+        - /auth/platform/*
+        - /.well-known/oauth-authorization-server/auth/platform
         - /auth/applications/:applicationId/*
-        - /.well-known/oauth-authorization-server/auth/applications/:applicationId
-    super_admin_domains: ""
 
   events:
     db:
@@ -130,13 +153,10 @@ services:
   workflow-control:
     ports:
       conductor: 10031
-      admin_graphql: 10032
     control_plane:
       database_ref: workflows
       request_timeout_ms: 15000
       executor_timeout_seconds: 60
-      retention_seconds: 2592000
-      retention_batch_size: 500
 
 # Business DB pool sizes per runtime process.
 database:
@@ -145,10 +165,14 @@ database:
 
 # Shared DBOS and queue configuration.
 workflows:
+  history_retention_batch_size: 500
+  history_retention_seconds: 2592000
   dbos_database_url: ${DBOS_DATABASE_URL}
+  # Stable across all processes in one deployment. Assign a unique value per deployment.
+  instance_id: ${ZAYTRA_WORKFLOW_INSTANCE_ID}
   app_name: zaytra
   admission_secret: ${ZAYTRA_WORKFLOW_ADMISSION_SECRET}
-  execution_version: roles-v1
+  execution_version: contexts-v2
   drain_timeout_ms: 30000
   schema: dbos
   system_database_pool_size: 12
@@ -177,8 +201,9 @@ runtimes:
       - notifications
       - audit
       - media
-      - project
       - iam
+      - operations
+      - billing
       - events
       - workflow-control
     roles:
@@ -195,8 +220,8 @@ runtimes:
     services:
       - apps
       - iam
+      - operations
       - media
-      - project
     worker_groups:
       - mutations
     provenance: [apps]
@@ -207,6 +232,8 @@ runtimes:
       - apps
       - events
       - iam
+      - operations
+      - billing
       - media
       - notifications
     worker_groups:

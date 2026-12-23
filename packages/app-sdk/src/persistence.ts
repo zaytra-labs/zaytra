@@ -38,8 +38,9 @@ function adapter(client: AppSqlClient): AppQueryClient {
 }
 export function requireAppSqlPool(host: Pick<AppHostContext, "databaseClient">): AppSqlPool {
   const client = host.databaseClient as Partial<AppSqlPool> | null;
-  if (!client || typeof client.query !== "function" || typeof client.connect !== "function")
+  if (!client || typeof client.query !== "function" || typeof client.connect !== "function") {
     throw new TypeError("APP_DATABASE_POOL_REQUIRED");
+  }
   return client as AppSqlPool;
 }
 export function requireAppTransactionDataSource(
@@ -48,8 +49,9 @@ export function requireAppTransactionDataSource(
   const source = host.transactionDataSource as Partial<
     DrizzleDataSource<AppTransactionDatabase>
   > | null;
-  if (!source || typeof source.runTransaction !== "function")
+  if (!source || typeof source.runTransaction !== "function") {
     throw new TypeError("APP_TRANSACTION_DATASOURCE_REQUIRED");
+  }
   return source as DrizzleDataSource<AppTransactionDatabase>;
 }
 
@@ -65,7 +67,9 @@ export class AppDatabase {
     database: AppTransactionDatabase,
     callback: () => Promise<T>,
   ): Promise<T> {
-    if (this.current.getStore()) throw new Error("APP_TRANSACTION_ALREADY_ACTIVE");
+    if (this.current.getStore()) {
+      throw new Error("APP_TRANSACTION_ALREADY_ACTIVE");
+    }
     return this.current.run(
       {
         query: async <Row extends object>(statement: SQL) => {
@@ -79,7 +83,9 @@ export class AppDatabase {
             for (const field of timestampFields ?? []) {
               const values = row as Record<string, unknown>;
               const value = values[field.name];
-              if (typeof value === "string") values[field.name] = new Date(value);
+              if (typeof value === "string") {
+                values[field.name] = new Date(value);
+              }
             }
           }
           return result;
@@ -90,7 +96,9 @@ export class AppDatabase {
   }
   protected async run<T>(callback: (tx: AppQueryClient) => Promise<T>): Promise<T> {
     const active = this.current.getStore();
-    if (active) return callback(active);
+    if (active) {
+      return callback(active);
+    }
     const connection = await this.client.connect();
     const tx = adapter(connection);
     try {

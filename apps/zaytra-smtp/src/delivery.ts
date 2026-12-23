@@ -203,11 +203,18 @@ export function normalizeSmtpError(
     ? "SMTP_AUTH_OR_TLS_CONFIGURATION"
     : (originalCode ?? (responseCode ? `SMTP_${responseCode}` : "SMTP_FAILED"));
 
+  let kind = "TEMPORARY";
+  if (unknown) {
+    kind = "UNKNOWN";
+  } else if (configuration) {
+    kind = "CONFIGURATION";
+  }
+
   return {
     error: Object.assign(new Error("SMTP delivery failed"), {
       code,
       details: Object.freeze({
-        kind: unknown ? "UNKNOWN" : configuration ? "CONFIGURATION" : "TEMPORARY",
+        kind,
         safeToRetry: retryable,
         acceptedByProvider: unknown,
         ...(responseCode ? { responseCode } : {}),

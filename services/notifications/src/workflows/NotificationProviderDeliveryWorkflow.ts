@@ -7,6 +7,7 @@ import {
   ServiceBroker,
   Workflow,
   WorkflowStep,
+  SideEffectStep,
 } from "@zaytra/service-runtime";
 import { Kernel } from "../kernel/Kernel.js";
 import type { OpenProviderAttempt } from "../repositories/deliveries/DeliveryRepository.js";
@@ -66,7 +67,8 @@ export class NotificationProviderDeliveryWorkflow extends BrokerWorkflows {
     if (input.orderingKey !== JSON.stringify([delivery.deliveryId, route.installationId])) {
       throw new Error("Invalid notification provider delivery ordering key");
     }
-    const delays = RETRY_DELAYS_MS[claimed.channel];
+    const protectedContent = claimed.input.metadata.protectedContent;
+    const delays = protectedContent ? [5000, 30000, 60000] : RETRY_DELAYS_MS[claimed.channel];
     // One key for every attempt of the pair: a provider that supports idempotent sends does not
     // send the message twice even when the send step runs again.
     const providerDelivery: Notifications.NotificationDeliveryInput = {
@@ -183,10 +185,11 @@ export class NotificationProviderDeliveryWorkflow extends BrokerWorkflows {
 
         const delay =
           failure.retryAfterMs ?? delays[Math.min(providerAttemptNumber - 1, delays.length - 1)];
-        const retryScheduled = failure.retryable && providerAttemptNumber <= delays.length;
-        const nextAttemptAt = retryScheduled
-          ? new Date((await DBOS.now()) + delay).toISOString()
-          : undefined;
+        const retryable = failure.retryable && providerAttemptNumber <= delays.length;
+        const next = retryable ? (await DBOS.now()) + delay : 0;
+        const retryScheduled =
+          retryable && (!protectedContent || next < Date.parse(protectedContent.expiresAt));
+        const nextAttemptAt = retryScheduled ? new Date(next).toISOString() : undefined;
         await this.recordProviderFailure(delivery, {
           attemptId: attempt.attemptId,
           route,
@@ -197,12 +200,9 @@ export class NotificationProviderDeliveryWorkflow extends BrokerWorkflows {
         });
 
         if (!retryScheduled) {
+          const terminal = failure.blocked ? "BLOCKED_NO_PROVIDER" : "FAILED_PERMANENT";
           return {
-            status: failure.retryable
-              ? "DEAD"
-              : failure.blocked
-                ? "BLOCKED_NO_PROVIDER"
-                : "FAILED_PERMANENT",
+            status: failure.retryable ? "DEAD" : terminal,
             errorKind: failure.kind,
             errorCode: failure.code,
             providerCode: route.appCode,
@@ -253,8 +253,8 @@ export class NotificationProviderDeliveryWorkflow extends BrokerWorkflows {
     return this.kernel.runScript(DeliveryExecutionScript, params, context);
   }
 
-  @WorkflowStep({ retriesAllowed: false })
-  private stepDeliver(input: {
+  @SideEffectStep({ retriesAllowed: false })
+  private async stepDeliver(input: {
     projectId: string;
     delivery: Notifications.NotificationDeliveryInput;
     route: Apps.CapabilityRoute;
@@ -263,20 +263,62 @@ export class NotificationProviderDeliveryWorkflow extends BrokerWorkflows {
     installationId: string;
     receipt: Notifications.NotificationDeliveryReceipt;
   }> {
-    return this.broker
-      .call<Apps.ExecuteCapabilityResult>("apps.executeCapability", {
-        projectId: input.projectId,
-        capability: "notifications",
-        operation: "deliver",
-        installationId: input.route.installationId,
-        input: input.delivery,
-        correlationId: input.delivery.idempotencyKey,
-      } satisfies Apps.ExecuteCapabilityParams)
-      .then((result) => ({
-        providerCode: result.appCode,
-        installationId: result.installationId,
-        receipt: result.data as Notifications.NotificationDeliveryReceipt,
-      }));
+    return deliverToProvider(this.broker, input);
+  }
+}
+
+/** Keep provider diagnostics outside DBOS even when a transport echoes the body. */
+export async function deliverToProvider(
+  broker: Pick<ServiceBroker, "call">,
+  input: {
+    projectId: string;
+    delivery: Notifications.NotificationDeliveryInput;
+    route: Apps.CapabilityRoute;
+  },
+): Promise<{
+  providerCode: string;
+  installationId: string;
+  receipt: Notifications.NotificationDeliveryReceipt;
+}> {
+  const protectedContent = input.delivery.metadata.protectedContent;
+  try {
+    if (protectedContent && !(Date.parse(protectedContent.expiresAt) > Date.now())) {
+      throw new Error("Protected notification expired");
+    }
+    const result = await broker.call<Apps.ExecuteCapabilityResult>("apps.executeCapability", {
+      projectId: input.projectId,
+      capability: "notifications",
+      operation: "deliver",
+      installationId: input.route.installationId,
+      input: input.delivery,
+      correlationId: input.delivery.idempotencyKey,
+    } satisfies Apps.ExecuteCapabilityParams);
+    const receipt = result.data as Notifications.NotificationDeliveryReceipt;
+    if (!protectedContent) {
+      return { providerCode: result.appCode, installationId: result.installationId, receipt };
+    }
+    // Neither provider metadata nor free-form diagnostics are durable for protected messages.
+    const state = ["ACCEPTED", "DELIVERED", "UNKNOWN", "UNSUPPORTED", "REJECTED"].includes(
+      receipt?.state,
+    )
+      ? receipt.state
+      : "UNKNOWN";
+    return {
+      providerCode: input.route.appCode,
+      installationId: input.route.installationId,
+      receipt: { state, providerCode: input.route.appCode },
+    };
+  } catch (error) {
+    if (!protectedContent) {
+      throw error;
+    }
+    const failure = classifyProviderError(error);
+    const retryKind = failure.retryable ? "TEMPORARY" : "PERMANENT";
+    const kind = failure.unknown ? "UNKNOWN" : retryKind;
+    throw Object.assign(new Error("PROTECTED_NOTIFICATION_FAILED"), {
+      code: "PROTECTED_NOTIFICATION_FAILED",
+      details: { kind, safeToRetry: kind === "TEMPORARY" },
+    });
   }
 }
 
@@ -324,34 +366,53 @@ interface ProviderFailure {
   diagnostics: Record<string, unknown>;
 }
 
-function classifyProviderError(error: unknown): ProviderFailure {
+function providerErrorKind(code: unknown) {
+  switch (code) {
+    case "RATE_LIMIT":
+      return "RATE_LIMIT";
+    case "TIMEOUT":
+    case "STEP_TIMEOUT":
+    case "BROKER_INTERNAL_ERROR":
+    case "BROKER_DEADLINE_EXCEEDED":
+    case "BROKER_INVALID_RESPONSE":
+    case "BROKER_HTTP_ERROR":
+      return "UNKNOWN";
+    case "CIRCUIT_OPEN":
+      return "TEMPORARY";
+    default:
+      return "CONFIGURATION";
+  }
+}
+
+export function classifyProviderError(error: unknown): ProviderFailure {
   const value = error && typeof error === "object" ? (error as Record<string, unknown>) : {};
   const details =
     value.details && typeof value.details === "object"
       ? (value.details as Record<string, unknown>)
       : {};
-  const kind =
-    typeof details.kind === "string"
-      ? details.kind
-      : value.code === "RATE_LIMIT"
-        ? "RATE_LIMIT"
-        : value.code === "TIMEOUT"
-          ? "UNKNOWN"
-          : value.code === "CIRCUIT_OPEN"
-            ? "TEMPORARY"
-            : "CONFIGURATION";
   const code = typeof value.code === "string" ? value.code : "PROVIDER_EXECUTION_FAILED";
-  const accepted = details.acceptedByProvider === true;
+  const transport = code === "BROKER_TRANSPORT_ERROR" || code === "BROKER_UNAVAILABLE";
+  const outcome = value.outcome ?? details.outcome;
+  let kind = typeof details.kind === "string" ? details.kind : providerErrorKind(code);
+  if (transport) {
+    // Missing outcome on the wire is ambiguous. A second call may duplicate a send.
+    kind = outcome === "not-applied" ? "TEMPORARY" : "UNKNOWN";
+  }
+  if (details.acceptedByProvider === true || providerErrorKind(code) === "UNKNOWN") {
+    kind = "UNKNOWN";
+  }
+  const unknown = kind === "UNKNOWN";
   return {
     kind,
     code,
-    retryable: details.safeToRetry === true || kind === "RATE_LIMIT" || kind === "TEMPORARY",
+    retryable:
+      !unknown && (details.safeToRetry === true || kind === "RATE_LIMIT" || kind === "TEMPORARY"),
     blocked:
       kind === "CONFIGURATION" &&
       (code === AppsCapabilityErrorCodes.routeUnavailable ||
         code === AppsCapabilityErrorCodes.operationUndeclared ||
         (typeof value.message === "string" && value.message.includes("No active provider"))),
-    unknown: accepted || kind === "UNKNOWN" || value.code === "TIMEOUT",
+    unknown,
     retryAfterMs: typeof details.retryAfterMs === "number" ? details.retryAfterMs : undefined,
     diagnostics: {
       code,

@@ -1,38 +1,34 @@
 "use client";
 
-import { Avatar, Button, Flex, Popover, Typography } from "antd";
-import { createStyles } from "antd-style";
 import { AuditAction, AuditActorType } from "@/graphql/types";
 import { useLatestAuditEntry } from "../hooks/use-latest-audit-entry";
-import { FormattedMessage } from "react-intl";
+import { LuHistory } from "react-icons/lu";
+import { useIntl, FormattedMessage } from "react-intl";
 import { IntlScopeBoundary } from "@/localization";
+import { useAuditActor } from "./use-audit-event";
 
-const useStyles = createStyles(({ token }) => ({
-  metadata: {
-    fontSize: token.fontSizeSM,
-  },
-  actorButton: {
-    height: "auto",
-    padding: 0,
-    fontSize: "inherit",
-  },
-  popover: {
-    minWidth: 220,
-    paddingBlock: token.paddingXXS,
-  },
-  avatar: {
-    flexShrink: 0,
-    backgroundColor: token.purple2,
-    color: token.purple6,
-  },
-  actorName: {
-    display: "block",
-  },
-  actorDetail: {
-    display: "block",
-    fontSize: token.fontSizeSM,
-  },
-}));
+import {
+  cn,
+  Text,
+  Button,
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "zaytra/admin";
+
+const styles = {
+  metadata: "text-xs",
+  icon: "mr-1.5 inline size-3.5 align-[-2px]",
+  actorButton:
+    "h-auto p-0 text-[length:inherit] text-primary hover:bg-transparent hover:text-primary/80",
+  popover: "min-w-55 py-1",
+  avatar: "shrink-0",
+  actorName: "block",
+  actorDetail: "block text-xs",
+};
 
 export interface EntityAuditMetadataProps {
   entityId: string | null | undefined;
@@ -41,94 +37,98 @@ export interface EntityAuditMetadataProps {
   className?: string;
 }
 
-function formatDate(value: Date | string): string {
+function formatDate(value: Date | string, locale: string): string {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) {
     return String(value);
   }
-  return new Intl.DateTimeFormat("en-US", {
+  return new Intl.DateTimeFormat(locale, {
     month: "short",
     day: "numeric",
     year: "numeric",
+    hour: "numeric",
+    minute: "2-digit",
   }).format(date);
-}
-
-function humanize(value: string): string {
-  return value
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/[._/-]+/g, " ")
-    .replace(/\s+/g, " ")
-    .trim()
-    .toLowerCase();
 }
 
 function EntityAuditMetadataContent({
   entityId,
   fallbackOccurredAt,
-  fallbackVerb = "Updated",
+  fallbackVerb,
   className,
 }: EntityAuditMetadataProps) {
-  const { styles, cx } = useStyles();
+  const intl = useIntl();
+  const describeActor = useAuditActor();
   const { entry } = useLatestAuditEntry(entityId);
   const auditEntry = entry?.__typename === "AuditEntry" ? entry : null;
-  const occurredAt = auditEntry?.occurredAt ?? fallbackOccurredAt;
+  const occurredAt =
+    auditEntry?.applications[0]?.appliedAt ?? auditEntry?.occurredAt ?? fallbackOccurredAt;
 
   if (!occurredAt) {
     return null;
   }
 
+  const created = intl.formatMessage({ id: "admin.system.page.created" });
+  const updated = intl.formatMessage({ id: "admin.system.page.updated" });
   const verb = auditEntry
     ? auditEntry.action === AuditAction.Create
-      ? "Created"
-      : "Updated"
-    : fallbackVerb;
+      ? created
+      : updated
+    : (fallbackVerb ?? updated);
   if (!auditEntry) {
     return (
-      <Typography.Text type="secondary" className={cx(styles.metadata, className)}>
-        {verb} {formatDate(occurredAt)}
-      </Typography.Text>
+      <Text tone="secondary" className={cn(styles.metadata, className)}>
+        <LuHistory aria-hidden className={styles.icon} />
+        {verb} {formatDate(occurredAt, intl.locale)}
+      </Text>
     );
   }
 
   const user = auditEntry.actor.user;
-  const userName = [user?.firstName, user?.lastName].filter(Boolean).join(" ").trim();
-  const actorLabel =
-    auditEntry.actor.type === AuditActorType.User
-      ? userName || "Administrator"
-      : auditEntry.actor.type === AuditActorType.Service
-        ? `${humanize(auditEntry.source.service)} service`
-        : "System";
+  const actorLabel = describeActor(auditEntry);
   const actorDetail =
     auditEntry.actor.type === AuditActorType.User
-      ? user?.email || "Admin user"
+      ? user?.email
       : auditEntry.actor.type === AuditActorType.Service
         ? auditEntry.source.service
-        : "Automated system action";
+        : null;
   const actor = (
-    <Flex align="center" gap={12} className={styles.popover}>
-      <Avatar size={40} src={user?.avatar?.url} className={styles.avatar}>
-        {actorLabel.slice(0, 1).toUpperCase()}
+    <div className={cn("flex gap-3 items-center", styles.popover)}>
+      <Avatar className={cn("size-10", styles.avatar)}>
+        <AvatarImage src={user?.avatar?.url} />
+        <AvatarFallback className="text-xs font-medium">
+          {actorLabel.slice(0, 1).toUpperCase()}
+        </AvatarFallback>
       </Avatar>
       <div>
-        <Typography.Text strong className={styles.actorName}>
+        <Text strong className={styles.actorName}>
           {actorLabel}
-        </Typography.Text>
-        <Typography.Text type="secondary" className={styles.actorDetail}>
-          {actorDetail}
-        </Typography.Text>
+        </Text>
+        {actorDetail ? (
+          <Text tone="secondary" className={styles.actorDetail}>
+            {actorDetail}
+          </Text>
+        ) : null}
       </div>
-    </Flex>
+    </div>
   );
 
   return (
-    <Typography.Text type="secondary" className={cx(styles.metadata, className)}>
-      {verb} {formatDate(occurredAt)} <FormattedMessage id="admin.system.entityAuditMetadata.by" />{" "}
-      <Popover content={actor} placement="bottom" arrow={false}>
-        <Button variant="text" color="primary" className={styles.actorButton}>
-          {actorLabel}
-        </Button>
+    <Text tone="secondary" className={cn(styles.metadata, className)}>
+      <LuHistory aria-hidden className={styles.icon} />
+      {verb} {formatDate(occurredAt, intl.locale)}{" "}
+      <FormattedMessage id="admin.system.entityAuditMetadata.by" />{" "}
+      <Popover>
+        <PopoverTrigger asChild>
+          <Button variant="ghost" type="button" className={styles.actorButton}>
+            {actorLabel}
+          </Button>
+        </PopoverTrigger>
+        <PopoverContent side="bottom" className={cn("w-auto", styles.popover)}>
+          {actor}
+        </PopoverContent>
       </Popover>
-    </Typography.Text>
+    </Text>
   );
 }
 

@@ -8,6 +8,7 @@ import {
   ServiceBroker,
   Workflow,
   WorkflowStep,
+  SideEffectStep,
 } from "@zaytra/service-runtime";
 import { Kernel } from "../kernel/Kernel.js";
 import {
@@ -29,6 +30,18 @@ type ProviderFailureOutcome = Extract<
     status: "UNKNOWN" | "FAILED_PERMANENT" | "DEAD" | "BLOCKED_NO_PROVIDER";
   }
 >;
+
+export function protectedCompletion(
+  input: DeliveryWorkflowInput,
+  result: "unbound" | "delivered" | "failed",
+) {
+  return {
+    reference: input.protectedContent!.reference,
+    projectId: input.projectId,
+    ...(result === "unbound" ? {} : { deliveryId: input.deliveryId }),
+    delivered: result === "delivered",
+  };
+}
 
 const logger = new Logger("NotificationDeliveryWorkflow");
 
@@ -57,13 +70,67 @@ export class NotificationDeliveryWorkflow extends BrokerWorkflows {
         errorKind: "VALIDATION",
         errorCode: toErrorCode(error),
       });
+      if (input.protectedContent) {
+        // Only cancel content still awaiting its first binding. A replay may own it already.
+        await this.finishContent(input, "unbound");
+      }
       return { status: "FAILED_PERMANENT" };
     }
     if (!("claimed" in claimed) || !claimed.claimed) {
       return { status: "not-runnable" };
     }
-    const rendered = claimed;
+    if (!input.protectedContent) {
+      return this.deliverClaimed(input, claimed);
+    }
+    const protectedContent = input.protectedContent;
+    const delivery = claimed.input;
+    const binding: Notifications.NotificationContentBinding = {
+      ...protectedContent,
+      projectId: input.projectId,
+      organizationId: input.organizationId,
+      deliveryId: input.deliveryId,
+      notificationKey: delivery.notificationKey,
+      channel: delivery.channel,
+      recipient: delivery.channel === "EMAIL" ? delivery.to[0]!.email : delivery.to,
+    };
+    const rendered = {
+      ...claimed,
+      input: { ...delivery, metadata: { ...delivery.metadata, protectedContent } },
+    };
+    return runProtectedDelivery({
+      bind: () => this.bindContent(binding),
+      deliver: (onDispatch) => this.deliverClaimed(input, rendered, onDispatch),
+      fail: (status, errorCode) =>
+        this.stepScript(input, {
+          operation: "finalizeFailure",
+          deliveryId: input.deliveryId,
+          status,
+          errorKind: status === "UNKNOWN" ? "UNKNOWN" : "VALIDATION",
+          errorCode,
+        }),
+      finish: (delivered) => this.finishContent(input, delivered ? "delivered" : "failed"),
+    });
+  }
 
+  @SideEffectStep({ retry: { maxAttempts: 3, intervalSeconds: 2, backoffRate: 2 } })
+  private async bindContent(binding: Notifications.NotificationContentBinding) {
+    const result = await this.broker.call<{ accepted: boolean }>("iam.bindAuthDelivery", binding);
+    return result.accepted === true;
+  }
+
+  @SideEffectStep({ retry: { maxAttempts: 3, intervalSeconds: 2, backoffRate: 2 } })
+  private async finishContent(
+    input: DeliveryWorkflowInput,
+    result: "unbound" | "delivered" | "failed",
+  ) {
+    await this.broker.call("iam.finishAuthDelivery", protectedCompletion(input, result));
+  }
+
+  private async deliverClaimed(
+    input: DeliveryWorkflowInput,
+    rendered: Extract<DeliveryExecutionResult, { claimed: true }>,
+    onDispatch?: () => void,
+  ): Promise<{ status: string }> {
     let routes: Apps.CapabilityRoute[];
     try {
       routes = await this.stepListRoutes({
@@ -135,6 +202,7 @@ export class NotificationDeliveryWorkflow extends BrokerWorkflows {
     if (!workflowId) {
       throw new Error("NOTIFICATION_DELIVERY_WORKFLOW_ID_MISSING");
     }
+    onDispatch?.();
     const outcomes = await Promise.all(
       channelRoutes.map((route) =>
         this.broker.runWorkflow<ProviderOutcome, NotificationProviderDeliveryInput>(
@@ -154,7 +222,11 @@ export class NotificationDeliveryWorkflow extends BrokerWorkflows {
           },
           {
             workflowContext: {
-              service: { organizationId: input.organizationId, projectId: input.projectId },
+              scope: {
+                kind: "organization",
+                organizationId: input.organizationId,
+                projectId: input.projectId,
+              },
             },
           },
         ),
@@ -308,6 +380,46 @@ export function providerAcceptsChannel(
   const channels = (capabilities as Partial<Notifications.NotificationProviderCapabilities> | null)
     ?.channels;
   return !Array.isArray(channels) || channels.includes(channel);
+}
+
+/** Only release content bound to this delivery. Preserve the proof after a possible send. */
+export async function runProtectedDelivery(steps: {
+  bind(): Promise<boolean>;
+  deliver(onDispatch: () => void): Promise<{ status: string }>;
+  fail(status: "UNKNOWN" | "FAILED_PERMANENT", code: string): Promise<unknown>;
+  finish(delivered: boolean): Promise<void>;
+}): Promise<{ status: string }> {
+  const interrupted = async (dispatched: boolean, errorCode: string) => {
+    const status = dispatched ? "UNKNOWN" : "FAILED_PERMANENT";
+    try {
+      await steps.fail(status, errorCode);
+    } finally {
+      await steps.finish(dispatched);
+    }
+    return { status };
+  };
+  let bound: boolean;
+  try {
+    bound = await steps.bind();
+  } catch {
+    // A reply can be lost after binding. IAM checks this exact delivery ID.
+    return interrupted(false, "PROTECTED_BIND_FAILED");
+  }
+  if (!bound) {
+    await steps.fail("FAILED_PERMANENT", "PROTECTED_CONTENT_UNAVAILABLE");
+    return { status: "FAILED_PERMANENT" };
+  }
+  let dispatched = false;
+  let result: { status: string };
+  try {
+    result = await steps.deliver(() => {
+      dispatched = true;
+    });
+  } catch {
+    return interrupted(dispatched, "PROTECTED_DELIVERY_INTERRUPTED");
+  }
+  await steps.finish(["ACCEPTED", "DELIVERED", "UNKNOWN"].includes(result.status));
+  return result;
 }
 
 function selectAggregateFailure(

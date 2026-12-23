@@ -10,6 +10,8 @@ export type ActionHandler<TParams = unknown, TResult = unknown> = (
 ) => Promise<TResult> | TResult;
 
 export interface ActionMetadata {
+  /** Receiver-only admission. Functions are never sent in the JSON manifest. */
+  allowCaller?: (context: BrokerCallContext) => boolean;
   /**
    * Explicitly marks an action as safe for pure/read-only execution contexts.
    * Actions are treated as mutating unless this flag is true.

@@ -1,3 +1,4 @@
+import { moveToTrash } from "../../../lifecycle/FileLifecycle.js";
 import {
   BaseScript,
   ZodSchema,
@@ -13,6 +14,7 @@ import {
 export class FileDeleteScript extends BaseScript<FileDeleteParams, FileDeleteResult> {
   @ZodSchema(fileDeleteSchema)
   protected async execute(params: FileDeleteParams): Promise<FileDeleteResult> {
+    await this.repository.file.lockById(params.id);
     const file = await this.findProjectFile(params.id, true);
     if (!file) {
       return {
@@ -28,32 +30,19 @@ export class FileDeleteScript extends BaseScript<FileDeleteParams, FileDeleteRes
       };
     }
 
-    const deletionState = await this.repository.fileDeletionState.findByFileId(params.id);
-
-    if (deletionState?.deletionState === "DELETING") {
+    const result = await moveToTrash(this.repository, params.id, !!params.permanent);
+    if (!result.ok) {
       return {
         deletedFileId: null,
         changed: false,
-        userErrors: [
-          {
-            message: "File is currently being deleted",
-            field: ["id"],
-            code: "FILE_BEING_DELETED",
-          },
-        ],
+        usage: result.usage,
+        userErrors: [{ field: ["id"], code: result.code, message: result.message }],
       };
     }
-
-    // Soft delete: set deletedAt on file and state on deletion state
-    const changed = !deletionState || deletionState.deletionState === "ACTIVE";
-    if (changed) {
-      await this.repository.file.softDelete(params.id);
-      await this.repository.fileDeletionState.softDeleteIfEligible(params.id);
-    }
-
     return {
       deletedFileId: file.id,
-      changed,
+      generation: result.generation,
+      changed: result.changed,
       userErrors: [],
     };
   }

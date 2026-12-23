@@ -20,14 +20,31 @@ afterEach(() => jest.restoreAllMocks());
 
 function health(outcomeUnknownDeadLetters: number): DispatchHealthSnapshot {
   return {
+    oldestUnfinishedSeconds: 0,
     staleClaimed: 0,
     staleDispatching: 0,
-    organizationsWithFullWindow: 0,
+    scopesWithFullWindow: 0,
+    auditFailed: 0,
+    auditOldestPendingSeconds: 0,
     outcomeUnknownDeadLetters,
   };
 }
 
 describe("DispatchScheduler health snapshot", () => {
+  it("SC-z4d3: takes the first snapshot at startup", () => {
+    const readDispatchHealth = jest.fn(async () => health(0));
+    jest.spyOn(Kernel, "isInitialized").mockReturnValue(true);
+    jest
+      .spyOn(Kernel, "getInstance")
+      .mockReturnValue({ repository: { readDispatchHealth } } as unknown as InstanceType<
+        typeof Kernel
+      >);
+
+    new DispatchScheduler({} as ServiceBroker).onModuleInit();
+
+    expect(readDispatchHealth).toHaveBeenCalledTimes(1);
+  });
+
   it("SC-z4d2: logs an error only when outcome-unknown dead letters grow", async () => {
     const counts = [0, 1, 1, 3, 2, 2];
     const readDispatchHealth = jest.fn(async () => health(counts.shift() ?? 0));

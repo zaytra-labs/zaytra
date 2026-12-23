@@ -20,7 +20,7 @@ const SDK_SPECIFIERS = new Set([
 
 /**
  * Node replacement of the SDK for `extension.ts`. The real `zaytra/admin` is a browser bundle with React and
- * antd; the module config only needs `defineAdminModule` and the contract constants from it.
+ * the UI kit; the module config only needs `defineAdminModule` and the contract constants from it.
  */
 function sdkStubSource(): string {
   const lines = ["export function defineAdminModule(config) { return config; }"];

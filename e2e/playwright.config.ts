@@ -1,11 +1,13 @@
 import { defineConfig } from "@playwright/test";
+import { STAND_SUFFIX } from "./fixtures/stand.js";
 
 export default defineConfig({
-  testDir: "./tests/v.1",
+  testDir: "./tests",
   testMatch: "**/*.spec.ts",
   workers: 1,
   retries: 0,
   timeout: 30_000,
-  reporter: "list",
-  outputDir: "../.zaytra/migration/results",
+  reporter: [["list"], ["./fixtures/coverage-reporter.ts"]],
+  use: { trace: "retain-on-failure" },
+  outputDir: `../.zaytra/migration/results${STAND_SUFFIX}`,
 });

@@ -1,0 +1,25 @@
+query FilePage($first: Int, $after: String, $last: Int, $before: String, $where: FileWhereInput) {
+  files(
+    first: $first
+    after: $after
+    last: $last
+    before: $before
+    where: $where
+    orderBy: [{ field: originalName, direction: asc }, { field: createdAt, direction: desc }]
+  ) {
+    edges {
+      node {
+        id
+        originalName
+      }
+      cursor
+    }
+    totalCount
+    pageInfo {
+      hasNextPage
+      hasPreviousPage
+      startCursor
+      endCursor
+    }
+  }
+}

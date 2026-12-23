@@ -68,6 +68,12 @@ function convertRelayToBase<F extends FieldsDef, Defs extends FluentFieldsDef>(
     throw new InvalidCursorError("Either 'first' or 'last' must be provided");
   }
 
+  if (
+    input.orderBy &&
+    new Set(input.orderBy.map(({ field }) => field)).size !== input.orderBy.length
+  ) {
+    throw new InvalidCursorError("Duplicate orderBy field");
+  }
   const isForward = hasFirst;
   const limit = isForward ? input.first! : input.last!;
 

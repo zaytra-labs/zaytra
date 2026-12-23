@@ -14,11 +14,14 @@ export function createWorkflowAdapter(
   };
   return {
     onDefinition(definition) {
-      if (workflows.get(definition.workflow) === definition.service)
+      if (workflows.get(definition.workflow) === definition.service) {
         steps.set(definition.workflow, new Set(definition.steps));
+      }
     },
     onStart(event) {
-      if (event.boundary !== "workflow" || event.phase !== "body") return;
+      if (event.boundary !== "workflow" || event.phase !== "body") {
+        return;
+      }
       metrics.workflowStarted.inc(labels(event));
       metrics.workflowActive.inc(labels(event));
     },
@@ -27,9 +30,11 @@ export function createWorkflowAdapter(
       const duration = Math.max(0, event.finishedAt - event.startedAt) / 1000;
       const outcome = event.outcome;
       if (event.boundary === "workflow" && event.phase === "durable") {
-        if (event.disposition === "replayed") metrics.workflowReplay.inc(base);
-        else if (event.disposition === "committed")
+        if (event.disposition === "replayed") {
+          metrics.workflowReplay.inc(base);
+        } else if (event.disposition === "committed") {
           metrics.workflowTerminal.inc({ ...base, outcome });
+        }
         return;
       }
       if (event.boundary === "workflow" && event.phase === "body") {
@@ -56,7 +61,9 @@ export function createDependencyAdapter(
   const operations = new Set(descriptor.operations);
   return {
     onComplete(event) {
-      if (event.boundary !== "dependency") return;
+      if (event.boundary !== "dependency") {
+        return;
+      }
       const values = {
         service: descriptor.service,
         dependency: descriptor.dependency,
@@ -93,8 +100,9 @@ export function publishQueueSnapshot(
       row.depth < 0 ||
       !Number.isFinite(row.oldestAgeSeconds) ||
       row.oldestAgeSeconds < 0
-    )
+    ) {
       throw new Error("Invalid queue snapshot");
+    }
   }
   for (const row of selected) {
     metrics.workflowQueueDepth.set({ queue: row.queue }, row.depth);

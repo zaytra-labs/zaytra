@@ -149,7 +149,9 @@ export function assertEventHandlerTypes(eventTypes: readonly unknown[], method: 
  * `emptyList: "skip"`: there is no subscription.
  */
 export function resolveEventHandlerTypes(metadata: EventHandlerMetadata): string[] | null {
-  if (Array.isArray(metadata.eventTypes)) return metadata.eventTypes;
+  if (Array.isArray(metadata.eventTypes)) {
+    return metadata.eventTypes;
+  }
   const source = metadata.eventTypes as ContributedEventTypes;
   const types = [
     ...new Set(
@@ -171,13 +173,9 @@ function defineEventHandlerMetadata(
     propertyKey: string | symbol,
     descriptor: TypedPropertyDescriptor<TMethod>,
   ): TypedPropertyDescriptor<TMethod> {
+    const listed = typeof eventTypes === "string" ? [eventTypes] : eventTypes;
     const metadata: EventHandlerMetadata = {
-      eventTypes:
-        typeof eventTypes === "string"
-          ? [eventTypes]
-          : Array.isArray(eventTypes)
-            ? [...eventTypes]
-            : (eventTypes as ContributedEventTypes),
+      eventTypes: Array.isArray(listed) ? [...listed] : (listed as ContributedEventTypes),
       ...(options.emptyList ? { emptyList: options.emptyList } : {}),
       retryPolicy: {
         maxAttempts: options.retry?.maxAttempts ?? 3,

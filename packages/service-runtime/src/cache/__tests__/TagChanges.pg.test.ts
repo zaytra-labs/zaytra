@@ -82,6 +82,28 @@ describePg("cache.tag_versions and cache.tag_changes", () => {
     );
   });
 
+  test("SC-ou40 replaying a receipt after revocation does not bump access versions", async () => {
+    const manager = TransactionManager.forService("test", db);
+    const key = randomUUID();
+    const grant = () =>
+      manager.run(async () => {
+        const rows = await manager
+          .getConnection()
+          .execute(
+            sql`INSERT INTO public.cache_probe VALUES (${key}) ON CONFLICT DO NOTHING RETURNING id`,
+          );
+        if (rows.rows.length) {
+          InvalidationScope.touch("test:access");
+        }
+      });
+    await grant();
+    await manager.run(async () => InvalidationScope.touch("test:access"));
+    const after = await versionOf("test:access");
+    await grant();
+    expect(await versionOf("test:access")).toBe(after);
+    expect(await journal()).toHaveLength(2);
+  });
+
   test("run: the bump and the journal row are committed and rolled back together with the edit", async () => {
     const manager = TransactionManager.forService("test", db);
     await manager.run(async () => {

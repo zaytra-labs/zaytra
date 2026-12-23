@@ -44,7 +44,12 @@ test("SC-a7n8: an unregistered identity type is rejected before the event is pub
 
 test("SC-a7n5, SC-a7n6: a registered project type and an empty operation list are accepted", () => {
   const audit = aggregateMutationAudit("monitorCreated", envelope);
-  assert.deepEqual(audit, { kind: "aggregate-mutation", schemaVersion: 1, ...envelope });
+  assert.deepEqual(audit, {
+    kind: "aggregate-mutation",
+    schemaVersion: 1,
+    scope: "PROJECT",
+    ...envelope,
+  });
   assert.equal(aggregateMutationAuditSchema.safeParse(audit).success, true);
 });
 

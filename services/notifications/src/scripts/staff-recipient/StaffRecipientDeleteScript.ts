@@ -5,6 +5,7 @@ import {
   recordAdminAudit,
   type AdminUserError,
 } from "../shared/adminScriptSupport.js";
+import { RequireNotificationsAccess } from "../shared/notificationsAccess.js";
 
 export interface StaffRecipientDeleteResult {
   deletedStaffRecipientId?: string;
@@ -15,6 +16,7 @@ export class StaffRecipientDeleteScript extends BaseScript<
   { id: string },
   StaffRecipientDeleteResult
 > {
+  @RequireNotificationsAccess("write")
   @Transactional()
   protected async execute(params: { id: string }) {
     const deleted = await this.repository.staff.delete(params.id);

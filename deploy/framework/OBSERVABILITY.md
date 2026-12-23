@@ -7,6 +7,9 @@ the `extensions` branch. If the section is absent, the application configuration
 is kept. `mode: disabled` explicitly turns off the application adapters and does not generate
 monitoring services.
 
+Load the security rules from [security-alerts.yml](../observability/security-alerts.yml) and connect
+their receivers as described in the [on-call runbook](../observability/SECURITY_RUNBOOK.md).
+
 ## Inputs
 
 Add the following section to the environment YAML. Replace the endpoints and tenant IDs with

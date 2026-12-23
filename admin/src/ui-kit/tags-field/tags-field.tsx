@@ -1,7 +1,8 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Alert, Flex, Select } from "antd";
+import { LuTriangleAlert } from "react-icons/lu";
+import { Alert, AlertTitle, SelectField } from "zaytra/admin";
 
 export interface ITagsFieldOption {
   value: string;
@@ -54,27 +55,29 @@ export function TagsField({
   maxTagCount,
 }: ITagsFieldProps) {
   return (
-    <Flex vertical gap={8}>
+    <div className="flex flex-col gap-2">
       {truncated && truncatedMessage ? (
-        <Alert type="warning" showIcon message={truncatedMessage} />
+        <Alert variant="warning">
+          <LuTriangleAlert />
+          <AlertTitle>{truncatedMessage}</AlertTitle>
+        </Alert>
       ) : null}
-      <Select<string[]>
+      <SelectField
+        multiple
+        creatable={mode === "tags"}
+        invalid={status === "error"}
         id={id}
-        mode={mode}
         value={value}
         onChange={onChange}
         onBlur={onBlur}
-        options={options ? [...options] : undefined}
+        options={options ?? []}
         loading={loading}
         disabled={disabled || truncated}
-        status={status}
         placeholder={placeholder}
         maxTagCount={maxTagCount}
         showSearch
-        optionFilterProp="label"
-        style={{ width: "100%" }}
         data-testid={testId}
       />
-    </Flex>
+    </div>
   );
 }

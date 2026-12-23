@@ -11,15 +11,6 @@ enum ApplicationAuthProviderName {
 }
 
 """
-Result status of a safe provider configuration validation.
-"""
-enum ApplicationAuthProviderValidationStatus {
-  VALID
-  INVALID
-  UNAVAILABLE
-}
-
-"""
 Non-secret status of a social authentication provider.
 """
 type ApplicationAuthProvider {
@@ -40,20 +31,6 @@ type ApplicationAuthProvider {
   revision: Int!
   updatedAt: DateTime
   updatedBy: ID
-}
-
-"""
-Safe validation result for a social provider configuration.
-"""
-type ApplicationAuthProviderValidation {
-  provider: ApplicationAuthProviderName!
-  status: ApplicationAuthProviderValidationStatus!
-  """
-  Stable non-secret reason code when validation did not succeed.
-  """
-  reasonCode: String
-  revision: Int!
-  checkedAt: DateTime!
 }
 
 # ============================================================================
@@ -95,13 +72,6 @@ input ApplicationAuthProviderCredentialsDeleteInput {
   provider: ApplicationAuthProviderName!
 }
 
-"""
-Input for safely validating a social provider configuration.
-"""
-input ApplicationAuthProviderValidateInput {
-  provider: ApplicationAuthProviderName!
-}
-
 enum ApplicationAuthProviderOperationAction {
   CONFIGURE
   UPDATE
@@ -126,13 +96,5 @@ Result of changing a social provider configuration.
 """
 type ApplicationAuthProviderPayload {
   provider: ApplicationAuthProvider
-  userErrors: [GenericUserError!]!
-}
-
-"""
-Result of validating a social provider configuration.
-"""
-type ApplicationAuthProviderValidationPayload {
-  validation: ApplicationAuthProviderValidation
   userErrors: [GenericUserError!]!
 }

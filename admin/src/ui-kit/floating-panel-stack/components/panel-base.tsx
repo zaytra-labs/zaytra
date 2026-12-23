@@ -1,26 +1,17 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { createStyles } from "antd-style";
+
+import { cn } from "zaytra/admin";
 
 // ============================================================================
 // Styles
 // ============================================================================
 
-const useStyles = createStyles(({ token, css }) => ({
-  panel: css`
-    background: ${token.colorBgElevated};
-    border: 1px solid ${token.colorBorderSecondary};
-    border-radius: ${token.borderRadiusLG}px;
-    box-shadow: ${token.boxShadowSecondary};
-    padding: ${token.paddingSM}px ${token.paddingMD}px;
-    backdrop-filter: blur(8px);
-    height: 64px;
-    display: flex;
-    align-items: center;
-    box-sizing: border-box;
-  `,
-}));
+const styles = {
+  panel:
+    "box-border flex h-13 max-w-[calc(100vw-32px)] items-center gap-3 rounded-xl border border-border bg-popover px-2 text-popover-foreground shadow-lg",
+};
 
 // ============================================================================
 // Component
@@ -33,11 +24,9 @@ export interface PanelBaseProps {
   style?: React.CSSProperties;
 }
 
-export function PanelBase({ children, className, width = 600, style }: PanelBaseProps) {
-  const { styles, cx } = useStyles();
-
+export function PanelBase({ children, className, width = "max-content", style }: PanelBaseProps) {
   return (
-    <div className={cx(styles.panel, className)} style={{ width, ...style }}>
+    <div className={cn(styles.panel, className)} style={{ width, ...style }}>
       {children}
     </div>
   );

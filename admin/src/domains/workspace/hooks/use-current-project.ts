@@ -35,7 +35,7 @@ interface UseCurrentProjectReturn {
 
 /**
  * Hook for fetching the current project from context.
- * The current project is set via request headers (typically from cookies/localStorage).
+ * The current project is selected after resolving the organization for this route.
  * Returns full project details including membership.
  *
  * @example
@@ -50,7 +50,7 @@ export function useCurrentProject(options: UseCurrentProjectOptions = {}): UseCu
   const { skip = false, fetchPolicy = "cache-and-network" } = options;
 
   const { data, loading, error, refetch } = useQuery<{
-    projectQuery: { currentProject: ApiProject | null };
+    currentProject: ApiProject | null;
   }>(CURRENT_PROJECT_QUERY, {
     skip,
     fetchPolicy,
@@ -60,7 +60,7 @@ export function useCurrentProject(options: UseCurrentProjectOptions = {}): UseCu
   }, [refetch]);
 
   return {
-    project: data?.projectQuery.currentProject ?? null,
+    project: data?.currentProject ?? null,
     loading,
     error: error ?? null,
     refetch: refetchCurrentProject,

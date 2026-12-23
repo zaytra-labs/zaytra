@@ -50,7 +50,6 @@ export namespace ProjectEvents {
     organizationId: string;
     name: string;
     displayName: string;
-    defaultLocale: string;
   }
 
   /** Emitted when a project is deleted */

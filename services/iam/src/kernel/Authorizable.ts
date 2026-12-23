@@ -1,13 +1,11 @@
-import type {
-  AuthProvider as IAuthProvider,
-  AuthorizeParams,
-  BrokerAuthorizeResult,
-} from "@zaytra/service-runtime";
+import type { AuthProvider as IAuthProvider, AuthorizeParams } from "@zaytra/service-runtime";
 import { authorizeAdminContext } from "@zaytra/request-context";
 import {
+  normalizeReadDomain,
   ServiceLinkedResourceAuthorizationError,
   type ProtectedResourceAuthorizeParams,
 } from "@zaytra/rbac";
+import { authorize } from "../services/authorize.js";
 import type { IamKernelServices } from "./types.js";
 import { getContext } from "../context/index.js";
 import {
@@ -39,9 +37,9 @@ export class AuthProvider implements IAuthProvider {
    * Authorization check bound to the gateway JWT subject and organization.
    */
   async authorize(params: AuthorizeParams): Promise<boolean> {
-    const domain = params.domain ?? "org";
-    const subject = params.subject || this.subject;
-    if (!subject) {
+    const domain = normalizeReadDomain(params.domain === undefined ? "org" : params.domain);
+    const subject = params.subject ?? this.subject;
+    if (!subject || !domain) {
       return false;
     }
 
@@ -49,18 +47,20 @@ export class AuthProvider implements IAuthProvider {
     const workflowAuthorization = context.workflowAuthorization;
     if (workflowAuthorization) {
       if (
-        workflowAuthorization.kind !== "admin" ||
+        workflowAuthorization.kind !== "tenant" ||
         workflowAuthorization.subject !== subject ||
+        !params.organizationId ||
         workflowAuthorization.organizationId !== params.organizationId ||
         (domain !== "org" && domain !== `project:${workflowAuthorization.projectId}`)
       ) {
         return false;
       }
-      const result = await this.services.broker.call<BrokerAuthorizeResult, AuthorizeParams>(
-        "iam.authorize",
-        { ...params, subject, domain },
+      const [allowed] = await authorize(
+        this.services.repository.authorization,
+        { organizationId: params.organizationId, organizationName: params.organizationName },
+        [{ userId: subject, domain, resource: params.resource, action: params.action }],
       );
-      return result.allowed;
+      return allowed === true;
     }
 
     return authorizeAdminContext(context.adminContext, {

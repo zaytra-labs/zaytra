@@ -1,56 +1,39 @@
 "use client";
 
-import { Flex, Skeleton, Spin } from "antd";
-import { createStyles } from "antd-style";
-import { Section } from "zaytra/admin";
+import { Section, Spinner, cn, SkeletonParagraph } from "zaytra/admin";
 import { useIntl } from "react-intl";
 
-const useStyles = createStyles(({ token }) => ({
-  loading: {
-    flex: 1,
-    minHeight: 360,
-    position: "relative",
-  },
-  skeletons: {
-    display: "flex",
-    flexDirection: "column",
-    gap: token.padding,
-  },
-  indicator: {
-    inset: 0,
-    pointerEvents: "none",
-    position: "absolute",
-  },
-}));
+const styles = {
+  loading: "flex-1 min-h-90 relative",
+  skeletons: "flex flex-col gap-4",
+  indicator: "inset-0 pointer-events-none absolute",
+};
 
 export function ExtensionLoadingContent() {
   const adminIntl = useIntl();
-  const { styles } = useStyles();
 
   return (
     <div className={styles.loading}>
       <div aria-hidden className={styles.skeletons}>
         <Section>
-          <Skeleton active paragraph={{ rows: 2 }} />
+          <SkeletonParagraph rows={2} />
         </Section>
         <Section>
-          <Skeleton active paragraph={{ rows: 4 }} />
+          <SkeletonParagraph rows={4} />
         </Section>
         <Section>
-          <Skeleton active paragraph={{ rows: 3 }} />
+          <SkeletonParagraph rows={3} />
         </Section>
       </div>
-      <Flex
-        align="center"
+      <div
+        className={cn("flex items-center justify-center", styles.indicator)}
         aria-label={adminIntl.formatMessage({
           id: "admin.apps.sdk.ui.adminAppLoadingContent.loadingAppPage",
         })}
-        className={styles.indicator}
-        justify="center"
         role="status"
       >
-        <Spin size="small" />
-      </Flex>
+        <Spinner className="size-3.5 text-muted-foreground" />
+      </div>
     </div>
   );
 }

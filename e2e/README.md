@@ -1,45 +1,106 @@
-# Characterization before service migration
+# Platform end-to-end tests
 
-The step 0b suite from `plans/service-migration-define-service.md` captures the observable behaviour
-of unmigrated services. The tests use the gateway, HTTP/broker, PostgreSQL and S3; they do not
-instantiate internal service classes and do not call scheduler methods directly.
+The suite exercises the platform through the gateway, HTTP, broker, PostgreSQL and S3. It also covers
+Admin and Ops browser flows, tenant isolation, billing and workflow recovery.
 
 ## Running
 
 Node.js 24, Yarn 4.10.3, Docker and Go 1.24.3 (to build MinIO) are required:
 
 ```sh
-git submodule update --init --recursive
-yarn install
+yarn install --immutable
+yarn --cwd admin install --immutable
+yarn playwright install chromium
 yarn zaytra build --no-typecheck --no-prettier --no-eslint
+yarn --cwd admin build:runtime
 docker compose -p zaytra-migration -f e2e/compose.yml up -d --wait
 yarn e2e:migration:s3
 ```
 
-The last command occupies its own terminal. It builds real MinIO from the pinned commit
-`0d7408fc9969caf07de6a8c3a84f9fbb10a6739e` (release `RELEASE.2025-04-22T22-12-26Z`) and starts S3 on
-`127.0.0.1:19000`. This is not a mock. `GO_BINARY` lets you specify the path to Go; the sources, the
-binary and the data live in the ignored `.zaytra/migration/minio/`. An already built binary is
-reused; the first build requires access to GitHub and Go modules. After the tests, stop the process
-with Ctrl+C and Docker with `docker compose -p zaytra-migration -f  e2e/compose.yml down`.
+CI uses RustFS on port 19000. For local runs, the last command occupies its own terminal. It builds
+real MinIO from the pinned commit `0d7408fc9969caf07de6a8c3a84f9fbb10a6739e` (release
+`RELEASE.2025-04-22T22-12-26Z`) and starts S3 on `127.0.0.1:19000`. This is not a mock. `GO_BINARY`
+lets you specify the path to Go; the sources, the binary and the data live in the ignored
+`.zaytra/migration/minio/`. An already built binary is reused; the first build requires access to
+GitHub and Go modules. After the tests, stop the process with Ctrl+C and Docker with
+`docker compose -p zaytra-migration -f e2e/compose.yml down`.
 
-Each spec is run **separately**, first in one topology, then in the other:
+Review the batch plan with `--dry-run` first. The suite writes a separate report per topology. Run
+local batches sequentially when they share ports.
 
 ```sh
-yarn e2e:migration monolith migration/http.spec.ts
-yarn e2e:migration distributed migration/http.spec.ts
+yarn e2e:migration:suite monolith --dry-run
+yarn e2e:migration:suite monolith
+yarn zaytra test check --topology monolith --require-complete
+yarn e2e:migration:suite distributed
+yarn zaytra test check --topology distributed --require-complete
 ```
 
-Regular files: `http`, `graphql`, `notifications`, `project`, `contracts`, `context`, `delivery`,
-`ingress`, `media`, `oauth`, `retry`, `workflows` (suffix `.spec.ts`). The runner does not accept a
-directory instead of a file. Playwright uses one worker and zero retries.
+The suite starts a new stand for every batch of up to six files. Browser files, modes and files that
+change the whole installation do not mix (`scripts/batches.ts`). The default profile and extra
+cache, recovery, schedule and retained variants are defined by `zaytra.testing.yml`. Keep those
+paths up to date. A failed batch leaves a partial report, and its logs and Playwright traces stay in
+`.zaytra/migration/failures/`. CI splits the suite with `--shard=<n>/<total>` and joins the reports
+with `--merge=<directory>`. The optional billing browser and load tests require the
+[billing overlay](../examples/billing/README.md#test-fixtures). A platform-only run skips them and
+cannot satisfy `--require-complete`.
+
+Run `yarn zaytra test check --static` to check links and layout without reading local results. After
+a suite run, use `yarn zaytra test coverage --topology monolith` or select `distributed`. To
+reproduce the CI scenario calculation, unpack the same revision's `unit-results` artifact into an
+empty directory and pass it to both commands.
+
+```sh
+yarn zaytra test coverage --topology monolith --results .zaytra/spec-results/unit
+yarn zaytra test check --topology monolith --results .zaytra/spec-results/unit
+```
+
+[Scenario coverage](../specs/docs/architecture/test-coverage-framework.md) combines Node.js, Jest,
+Vitest and Playwright passes. A failure in any runner overrides passes for the same scenario.
+Observed operations and UI interactions still come from Playwright.
+
+Run each spec in both topologies. Additional spec paths can share the same run.
+
+```sh
+yarn e2e:migration monolith platform/admin-context.spec.ts
+yarn e2e:migration distributed platform/admin-context.spec.ts
+# The platform mail test uses a loopback SMTP sink on port 15125.
+yarn e2e:migration monolith platform/platform-mail.spec.ts
+```
+
+Use `E2E_CACHE=1` to enable versioned IAM queries in a per-run namespace. Each authenticated Admin
+request still resolves the access token through IAM. The project and context suites exercise name
+changes, dependency reporting, grant revocation and tenant closure.
+
+Use the suite dry run to list the canonical paths under `e2e/tests` and their execution modes.
+Service tests target individual operations, app tests cover installation and provider capabilities,
+and platform tests exercise contracts spanning multiple components. The runner accepts spec files
+and uses one Playwright worker with zero retries.
+
+Browser tests cover the Admin and the Ops console. Build the Admin standalone shell to exercise its
+real forms and cookie handling. The runner serves two Next.js replicas on ports 13000 and 13001
+behind port 18088, alternating authentication requests between them: `http://127.0.0.1:18088` is the
+Admin and `http://localhost:18088` is Ops, each with its own client and cookies. The shell receives
+only its own configuration and newly generated secrets. Its project root under the run directory
+isolates it from the local `.env.admin` file. The browser test starts its own SMTP sink on
+port 15125.
+
+```sh
+yarn --cwd admin build:runtime
+yarn e2e:migration monolith services/iam/browser/admin-auth.spec.ts
+E2E_CACHE=1 yarn e2e:migration distributed services/iam/browser/admin-auth.spec.ts
+```
+
+`fixtures/admin-browser.ts` holds the shared steps: `openAdmin`, `openWorkspace` and `openOps` sign
+a fresh account in, and `withMailbox` receives the mail of the platform. A scenario of a page is
+declared in its component with `@e2e` and linked from the test by the same ID.
 
 Recovery and schedules require the control fixtures to be enabled explicitly:
 
 ```sh
-E2E_RUNTIME_CONTROL=1 yarn e2e:migration monolith migration/recovery.spec.ts
-E2E_SCHEDULE_CLOCK=1 yarn e2e:migration monolith migration/schedules.spec.ts
-E2E_SCHEDULE_CLOCK=1 E2E_RETAINED=1 yarn e2e:migration monolith migration/schedules.spec.ts
+E2E_RUNTIME_CONTROL=1 yarn e2e:migration monolith platform/recovery.spec.ts
+E2E_SCHEDULE_CLOCK=1 yarn e2e:migration monolith platform/schedules.spec.ts
+E2E_SCHEDULE_CLOCK=1 E2E_RETAINED=1 yarn e2e:migration monolith platform/schedules.spec.ts
 ```
 
 The same three commands are run with `distributed`. Recovery forcibly terminates only its own worker
@@ -52,11 +113,14 @@ interval are observed with no new jobs. The gateway is not required for these ch
 started.
 
 The runner creates two new databases with random names, applies the real migrations, builds the
-supergraph, starts bootstrap and the gateway, waits for readiness and runs one spec. After the run
-it stops its own processes and drops only the databases it created. Existing databases are not
-reset. HTTP ports are fixed: runs are sequential, and busy ports are rejected before startup.
-Secrets are generated anew. Logs and temporary credentials are stored in
-`.zaytra/migration/<topology>/`; they must not be committed. Media deletes the verified S3 object.
+supergraph, starts bootstrap and the gateway, waits for readiness and runs the selected specs. After
+the run it stops its own processes and drops only the databases it created. Existing databases are
+not reset. The gateway health port defaults to `14101` (override with `E2E_GATEWAY_HEALTH_PORT`).
+Busy ports are rejected before startup. `E2E_STAND=1` to `4` starts another stand next to the
+default one: it moves every port by 10000 per stand and has its own run directory. Five stands need
+a PostgreSQL with more connections; pass its port in `E2E_POSTGRES_PORT`. Secrets are generated
+anew. Logs and temporary credentials are stored in `.zaytra/migration/<topology>/`; they must not be
+committed. Media deletes the verified S3 object.
 
 Both topologies are derived from `zaytra.e2e.yml` with the same set of services and Apps
 (`zaytra-smtp`, `test-twilio`). The monolith combines the API/worker/scheduler roles; the
@@ -67,42 +131,39 @@ config.
 
 ## What is captured
 
-The baseline was taken from the PR #16 branch at `d29a63ecc840ebb615dc515b66bf2d789b1ad1a7`, before
-the service migration; for final acceptance the branch was synced with `main` at
-`9dbf8e72c4f697ef0b9fdc34ef54f0e1741c6843`. The only change to the SDL baseline is the required
-`UserUpdateEmailInput.currentPassword`, added in main PR #18. The transport error baseline also
-reflects the removal of the diagnostic `serviceName` by gateway masking from the same PR. The other
-snapshots did not change. The 0b changes themselves do not touch runtime code or migrations.
+The snapshots track the platform contracts. The platform OAuth transition removes the GraphQL login,
+credential and session operations from the Admin SDL. Device revocation runs through IAM's account
+API. The broker and declaration snapshots exclude the retired session workflow. The business schema
+snapshot also captures grant invalidation when a client, resource or consent changes.
 
-| File                                 | Source and normalization                                                                                                                                                                                     |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| `snapshots/declarations.json`        | Bootstrap loader, all eight runtime declarations; Apps are loaded from the platform manifest with a fixed configuration. The built-in test service is excluded. Object keys are sorted, array order is kept. |
-| `snapshots/broker.json`              | Real authenticated HTTP manifest; actions, `readOnly`, handler retry metadata and workflow names. Only the runtime name and the derived version hash are removed. The manifest contains no Zod schemas.      |
-| `snapshots/admin-schema.graphql`     | `zaytra schema build`, including the shared SDL and the App subgraph. Only the `join__graph` directive URLs are changed so that topologies can be compared; the rest of the AST is kept.                     |
-| `snapshots/database-portal.sql`      | `pg_dump --schema-only --no-owner --no-privileges` after migrations and startup; including `iam`, `apps`, `app_zaytra_smtp`, `dbos`, `notifications` and the other schemas.                                  |
-| `snapshots/database-zaytra_dbos.sql` | The equivalent dump of the system database: `dbos` and `workflow_control`. PostgreSQL 18 random restrict keys and pg_dump version comments are removed.                                                      |
+| File                                 | Source and normalization                                                                                                                                                                                |
+| ------------------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `snapshots/declarations.json`        | The bootstrap loader reads all configured declarations. Apps use the platform manifest with a fixed configuration. The built-in test service is excluded. Object keys are sorted, array order is kept.  |
+| `snapshots/broker.json`              | Real authenticated HTTP manifest; actions, `readOnly`, handler retry metadata and workflow names. Only the runtime name and the derived version hash are removed. The manifest contains no Zod schemas. |
+| `snapshots/admin-schema.graphql`     | `zaytra schema build`, including the shared SDL and the App subgraph. Only the `join__graph` directive URLs are changed so that topologies can be compared; the rest of the AST is kept.                |
+| `snapshots/database-business.sql`    | `pg_dump --schema-only --no-owner --no-privileges` after migrations and startup; including `iam`, `apps`, `app_zaytra_smtp`, `dbos`, `notifications` and the other schemas.                             |
+| `snapshots/database-zaytra_dbos.sql` | The equivalent dump of the system database: `dbos`, `workflow_runtime` and `workflow_control`. PostgreSQL 18 random restrict keys and pg_dump version comments are removed.                             |
 
 Snapshots are compared byte for byte. A missing snapshot is an error, not an automatic acceptance.
 Updating is done only explicitly, after checking the reason for the contract change:
 
 ```sh
-E2E_UPDATE_CONTRACTS=1 yarn e2e:migration monolith migration/contracts.spec.ts
-yarn e2e:migration distributed migration/contracts.spec.ts
+E2E_UPDATE_CONTRACTS=1 yarn e2e:migration monolith platform/contracts.spec.ts
+yarn e2e:migration distributed platform/contracts.spec.ts
 ```
 
-`contracts.ts` uses the shared bootstrap loader instead of listing service class paths; after a
-service moves to `defineService`, the same check will read the new declaration.
+`contracts.ts` reads service declarations through the shared bootstrap loader.
 
 ## Scenarios and proof boundaries
 
 | Boundary from §2.4                           | Check                                                                                                                                                                                                                                 |
 | -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| GraphQL queries/mutations/errors             | IAM current/sessions (`SC-bzqg`, `SC-a50t`), project creation and update, `userErrors`, transport error, real JPEG upload (`SC-u4p8`)                                                                                                 |
+| GraphQL queries/mutations/errors             | IAM current/sessions (`SC-bzqg`, `SC-a5d1`), project creation, rename and deletion, malformed organization ID (`SC-r2d8`), concurrent first uploads (`SC-u4p8`) and closure                                                           |
 | Broker results/caller/retry                  | Rejection of a foreign caller (`SC-nd2a`); enqueueing and reading the SMS outbox via an Apps capability; a transient Audit transport failure followed by delivery and a single UPDATE record                                          |
 | Workflow idempotency/policy/queues/partition | Repeated project creation (`SC-p7l4`), hidden foreign project (`SC-v5c9`), rejection without a trusted admin context before enqueue, `aggregate_mutations` and partition; notification retry with the same workflowId                 |
 | Schedules/retained executor                  | Real Events DLQ and Media GC crons: fixed workflowId, `background_maintenance`, global partition, correct runtime; no runs on the retained executor                                                                                   |
-| HTTP IAM                                     | OIDC discovery, PKCE authorization code, hosted consent with CSRF, ID token signature via JWKS, nonce/audience/issuer, userinfo, one-time code; an application token is rejected by the admin resolver                                |
-| Admin context                                | Confirmed tenant and cache envelope; rejection for a foreign project and for invalid credentials/payload/token                                                                                                                        |
+| HTTP IAM                                     | OIDC discovery, PKCE authorization code, headless registration and scoped session management, ID token signature via JWKS, nonce/audience/issuer, userinfo, one-time code; an application token is rejected by the admin resolver     |
+| Admin context                                | Signed project identity, cache dependencies and invalidation on rename or closure, rejection of foreign tenants and invalid credentials                                                                                               |
 | Conductor and Apps                           | Health/root/readiness, operator protocol with and without the key; SMTP App subgraph via the gateway, direct ingress and an unknown App, public ingress                                                                               |
 | Recovery and effects                         | SIGKILL of the worker between Events → Audit attempts, the same workflow is completed by a new executor without a duplicate record; SMS outbox isolated per project; S3 bytes match the upload, a foreign tenant cannot read the File |
 | Static contracts                             | Declarations, broker manifest, supergraph and the schemas of both databases are compared with the immutable baseline                                                                                                                  |
@@ -114,14 +175,15 @@ invented canonical IDs. Public HTTP routes are disabled for the fixed set of App
 its rejection are checked, not a non-existent public handler. Retry uses the existing test action
 proxy, but the outcome is checked through the gateway and real Events delivery.
 
-Known baseline quirks:
+The current project and authentication contracts include these responses.
 
-- A corrupted organization ID produces a GraphQL `INTERNAL_SERVER_ERROR` with `data: null`, whereas
-  draft `SC-r2d8` requires `userErrors.INVALID_ID`. Fulfilment of `SC-r2d8` is not claimed.
+- A malformed organization ID produces `userErrors.INVALID_ID` on `input.organizationId`.
 - The project resolver returns `NOT_FOUND` for a foreign tenant before the workflow starts.
-- A successful admin-context with project scope returns `cache.complete: false`; such an envelope
-  does not allow the gateway to cache the response as fully covered by dependencies.
-- Reusing an OAuth code returns HTTP 401 with `invalid_grant`.
+- In both cache modes a successful context returns `cache.complete: false`. With `E2E_CACHE=1` the
+  envelope also reports the identity, grant and selected tenant dependencies.
+- A missing Admin bearer preserves anonymous operations. An invalid bearer returns HTTP 401.
+  Unavailable organization and project selections return HTTP 403 after authentication.
+- Reusing an OAuth code returns HTTP 400 with `invalid_grant`.
 
 GraphQL operations live in `queries/`; documents and types are generated from the supergraph:
 

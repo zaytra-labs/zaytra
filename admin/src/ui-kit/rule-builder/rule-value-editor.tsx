@@ -1,10 +1,9 @@
 "use client";
 
-import { DatePicker, Input, InputNumber, Select } from "antd";
-import dayjs from "dayjs";
 import { useIntl } from "react-intl";
 import { isMultipleOperator } from "./rule-tree";
 import type { IRuleValueContext } from "./types";
+import { DatePicker, SelectField, NumberInput, Input } from "zaytra/admin";
 
 /** Value editor by field `type`; for complex types the domain passes `renderValue`. */
 export function RuleValueEditor({
@@ -32,12 +31,12 @@ export function RuleValueEditor({
     const list = Array.isArray(value) ? value : [];
     if (field.type === "enum" && options) {
       return (
-        <Select
-          mode="multiple"
+        <SelectField
+          multiple
+          invalid={status === "error"}
           value={list as Array<string | number | boolean>}
           options={options}
           disabled={disabled}
-          status={status}
           placeholder={placeholder}
           onChange={onChange}
           data-testid={testId}
@@ -45,13 +44,13 @@ export function RuleValueEditor({
       );
     }
     return (
-      <Select
-        mode="tags"
+      <SelectField
+        multiple
+        creatable
+        invalid={status === "error"}
         value={list.map(String)}
-        open={false}
-        tokenSeparators={[","]}
+        options={[]}
         disabled={disabled}
-        status={status}
         placeholder={placeholder}
         onChange={(values: string[]) => {
           const items = values.map((item) => item.trim()).filter(Boolean);
@@ -65,12 +64,12 @@ export function RuleValueEditor({
   switch (field.type) {
     case "number":
       return (
-        <InputNumber
+        <NumberInput
+          aria-invalid={status === "error" || undefined}
           value={typeof value === "number" ? value : null}
           min={field.min}
           max={field.max}
           disabled={disabled}
-          status={status}
           placeholder={placeholder}
           style={{ width: "100%" }}
           onChange={(next) => onChange(typeof next === "number" ? next : null)}
@@ -79,7 +78,8 @@ export function RuleValueEditor({
       );
     case "boolean":
       return (
-        <Select
+        <SelectField
+          invalid={status === "error"}
           value={typeof value === "boolean" ? value : undefined}
           options={
             options ?? [
@@ -88,18 +88,17 @@ export function RuleValueEditor({
             ]
           }
           disabled={disabled}
-          status={status}
           onChange={onChange}
           data-testid={testId}
         />
       );
     case "enum":
       return (
-        <Select
+        <SelectField
+          invalid={status === "error"}
           value={(value as string | number | boolean | null | undefined) ?? undefined}
-          options={options}
+          options={options ?? []}
           disabled={disabled}
-          status={status}
           placeholder={placeholder}
           onChange={onChange}
           data-testid={testId}
@@ -108,10 +107,9 @@ export function RuleValueEditor({
     case "date":
       return (
         <DatePicker
-          value={typeof value === "string" && value ? dayjs(value) : null}
+          value={typeof value === "string" && value ? new Date(value) : null}
           disabled={disabled}
-          status={status}
-          style={{ width: "100%" }}
+          invalid={status === "error"}
           onChange={(next) => onChange(next ? next.toISOString() : null)}
           data-testid={testId}
         />
@@ -119,9 +117,9 @@ export function RuleValueEditor({
     default:
       return (
         <Input
+          aria-invalid={status === "error" || undefined}
           value={typeof value === "string" ? value : ""}
           disabled={disabled}
-          status={status}
           placeholder={placeholder}
           onChange={(event) => onChange(event.target.value)}
           data-testid={testId}

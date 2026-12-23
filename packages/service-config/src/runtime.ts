@@ -14,7 +14,9 @@ function configuredName(config: Config, name: string): string {
   const matches = Object.entries(config.services).filter(
     ([key, service]) => key === name || service.broker_name === name,
   );
-  if (matches.length !== 1) throw new Error(`Service "${name}" is unknown or ambiguous`);
+  if (matches.length !== 1) {
+    throw new Error(`Service "${name}" is unknown or ambiguous`);
+  }
   return matches[0]![0];
 }
 
@@ -23,7 +25,9 @@ export function getRuntimeAssignment(
   runtime = config.global.runtime,
 ): RuntimeConfig {
   const assignment = config.runtimes[runtime];
-  if (!assignment) throw new Error(`Runtime "${runtime}" has no assignment`);
+  if (!assignment) {
+    throw new Error(`Runtime "${runtime}" has no assignment`);
+  }
   return assignment;
 }
 
@@ -48,10 +52,11 @@ export function resolveServiceRuntime(config: Config, serviceName: string): Reso
     ([, assignment]) =>
       assignment.roles.includes("api") && assignment.services.includes(configuredServiceName),
   );
-  if (owners.length !== 1 || !owners[0]![1].broker)
+  if (owners.length !== 1 || !owners[0]![1].broker) {
     throw new Error(
       `Service "${serviceName}" must have exactly one API owner with a broker endpoint`,
     );
+  }
   const [targetRuntime, assignment] = owners[0]!;
   return {
     serviceName,
@@ -77,7 +82,9 @@ export function getRemoteServiceNames(config: Config): string[] {
   return Object.keys(config.services).filter((name) => !isLocalService(config, name));
 }
 export function getServiceBrokerEndpoint(runtime: RuntimeConfig): URL {
-  if (!runtime.broker) throw new Error("Runtime has no API endpoint");
+  if (!runtime.broker) {
+    throw new Error("Runtime has no API endpoint");
+  }
   return new URL(runtime.broker.base_url);
 }
 export interface RuntimeTopology {
@@ -93,18 +100,22 @@ export function validateRuntimeTopology(config: Config): RuntimeTopology {
   const brokerEndpoints = new Map<string, string>();
   for (const [name, runtime] of Object.entries(config.runtimes)) {
     for (const service of runtime.services) {
-      if (!config.services[service])
+      if (!config.services[service]) {
         throw new Error(`Runtime "${name}" references unknown service "${service}"`);
+      }
     }
-    if (runtime.broker) brokerEndpoints.set(name, runtime.broker.base_url);
+    if (runtime.broker) {
+      brokerEndpoints.set(name, runtime.broker.base_url);
+    }
   }
   for (const [name, service] of Object.entries(config.services)) {
     for (const identity of new Set([name, service.broker_name ?? name])) {
       const previous = brokerNames.get(identity);
-      if (previous && previous !== name)
+      if (previous && previous !== name) {
         throw new Error(
           `Broker service name "${identity}" belongs to both "${previous}" and "${name}"`,
         );
+      }
       brokerNames.set(identity, name);
     }
     resolveServiceRuntime(config, name);

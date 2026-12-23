@@ -1,0 +1,77 @@
+---
+id: "rel1"
+type: shared
+title: Publication authority and release evidence
+owners:
+  - release
+tags:
+  - release
+  - soc2-ready
+related:
+  - "[[specs/canonical/shared/soc2-ready/s02-release-checks]]"
+implementation:
+  - .github/workflows/release.yml
+  - .github/workflows/security.yml
+  - packages/zaytra/scripts/release.ts
+  - scripts/releases/required-checks.mjs
+  - scripts/releases/evidence.mjs
+  - scripts/security/audit.mjs
+  - scripts/security/exceptions.json
+---
+
+## Requirements
+
+### BR-rl01 — Only checked source is published
+
+The release job must start only after CI, Smoke and Specs have succeeded for the same commit of the
+main branch of the public repository. Only this job may have the right to publish. The registry must
+accept it through trusted publishing, and no long-lived registry token may exist. Other workflows
+must have read access only. Actions must be pinned to a commit.
+
+#### SC-rl01 — Smoke fails after a merge
+
+A version pull request is merged. CI and Specs succeed and Smoke fails. The release job does not
+start, and no package, tag or release appears. A later commit with three successful checks is
+published.
+
+### BR-rl02 — A published package leads back to its source and checks
+
+Every published version must have evidence with the source commit, the previous release, the
+check results, the package integrity and its provenance. It must have a bill of materials of the
+packages that npm installs for this version. Both must be attached to the release of the package.
+A gap in the evidence must be reported and must not undo or repeat the publication.
+
+#### SC-rl02 — Trace a deployed package
+
+A reviewer takes the version and integrity of `zaytra` from the lockfile of an image. The evidence
+of that release shows the same integrity and identifies the commit and its successful checks.
+Missing check results or missing npm provenance trigger a warning in the release run.
+
+### BR-rl04 — Interrupted evidence can be completed
+
+A rerun of the release workflow or a manual start without pending changesets must complete the
+current versions whose release lacks the evidence or the bill of materials. It must not publish a
+package again or change a complete release. The evidence must describe the tagged commit even when
+main has moved on. A version without a Git tag, such as the first manual publication of a package,
+must not stop the evidence of the other packages.
+
+#### SC-rl04 — The bill of materials fails after publication
+
+Three packages are on the registry, and one of them was published by hand without a tag. The run
+publishes the other two and fails while it writes the second bill of materials. A manual start on a
+later commit publishes nothing, skips the untagged package and the complete release, and attaches
+both files of the second package with its own commit.
+
+### BR-rl03 — Known vulnerabilities have a deadline
+
+The production dependencies of both lockfiles and the runtime image must be scanned every day and on
+each change to them. A high or critical finding must fail the scan. An exception must name the
+advisory, the package, an owner, a reason and an expiry date within the limit of its severity. It
+must apply only to that advisory and package and must stop working after its expiry. A scan without
+findings must pass, and a scan without a readable result must fail.
+
+#### SC-rl03 — An exception expires
+
+A high advisory has no usable fix, and the team approves an exception for 30 days. The scan reports
+the finding as accepted. On the day after the expiry the scan fails again. An exception for a longer
+time or without an owner is rejected.

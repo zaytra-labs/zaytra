@@ -1,11 +1,9 @@
 import { z } from "zod";
-import type { ApplicationAuthConfigurationRecord } from "../repositories/models/application-auth.js";
 import {
   APPLICATION_AUTH_PROVIDER_ID_MAX_LENGTH,
   assertApplicationSocialProviderScopes,
   isApplicationAuthProviderName,
   parseApplicationAuthProviderName,
-  type ApplicationAuthProviderName,
 } from "./applicationSocialProviders.js";
 import {
   NOTIFICATIONS_EMAIL_TEMPLATE_IDS,
@@ -32,31 +30,6 @@ export const APPLICATION_AUTH_TTL = {
 export const APPLICATION_AUTH_UI_LOCALES = ["en"] as const;
 export type ApplicationAuthUiLocale = (typeof APPLICATION_AUTH_UI_LOCALES)[number];
 
-export const APPLICATION_AUTH_PRIMARY_COLOR_TOKENS = [
-  "blue",
-  "indigo",
-  "violet",
-  "emerald",
-] as const;
-export const APPLICATION_AUTH_BACKGROUND_COLOR_TOKENS = ["white", "slate"] as const;
-
-export const applicationAuthBrandingSchema = z
-  .object({
-    displayName: z.string().trim().min(1).max(80).optional(),
-    headline: z.string().trim().min(1).max(160).optional(),
-    logoUrl: z
-      .string()
-      .url()
-      .max(2048)
-      .refine((value) => new URL(value).protocol === "https:", {
-        message: "Branding logoUrl must use HTTPS",
-      })
-      .optional(),
-    primaryColor: z.enum(APPLICATION_AUTH_PRIMARY_COLOR_TOKENS).optional(),
-    backgroundColor: z.enum(APPLICATION_AUTH_BACKGROUND_COLOR_TOKENS).optional(),
-  })
-  .strict();
-
 export const applicationAuthLocaleSchema = z.enum(APPLICATION_AUTH_UI_LOCALES);
 
 /**
@@ -75,7 +48,6 @@ const applicationAuthMutableConfigurationFieldsSchema = z
     emailOtpSignUpEnabled: z.boolean(),
     phoneOtpSignInEnabled: z.boolean(),
     phoneOtpSignUpEnabled: z.boolean(),
-    consentMode: z.literal("explicit"),
     accessTokenTtlSeconds: z
       .number()
       .int()
@@ -96,7 +68,6 @@ const applicationAuthMutableConfigurationFieldsSchema = z
       .int()
       .min(APPLICATION_AUTH_TTL.session.min)
       .max(APPLICATION_AUTH_TTL.session.max),
-    brandingJson: applicationAuthBrandingSchema,
     defaultLocale: applicationAuthLocaleSchema,
   })
   .strict();
@@ -239,80 +210,12 @@ export const DEFAULT_APPLICATION_AUTH_CONFIGURATION: ApplicationAuthMutableConfi
   emailOtpSignUpEnabled: false,
   phoneOtpSignInEnabled: false,
   phoneOtpSignUpEnabled: false,
-  consentMode: "explicit",
   accessTokenTtlSeconds: APPLICATION_AUTH_TTL.accessToken.default,
   idTokenTtlSeconds: APPLICATION_AUTH_TTL.idToken.default,
   refreshTokenTtlSeconds: APPLICATION_AUTH_TTL.refreshToken.default,
   sessionTtlSeconds: APPLICATION_AUTH_TTL.session.default,
-  brandingJson: {},
   defaultLocale: "en",
 };
-
-export interface EffectiveApplicationAuthPolicy {
-  realmEnabled: boolean;
-  passwordSignInAllowed: boolean;
-  passwordSignUpAllowed: boolean;
-  passwordResetAllowed: boolean;
-  emailOtpSignInAllowed: boolean;
-  emailOtpSignUpAllowed: boolean;
-  phoneOtpSignInAllowed: boolean;
-  phoneOtpSignUpAllowed: boolean;
-  socialProviders: readonly EffectiveApplicationSocialProviderPolicy[];
-}
-
-export interface EffectiveApplicationSocialProviderPolicy {
-  provider: ApplicationAuthProviderName;
-  configured: true;
-  enabled: boolean;
-  signInAllowed: boolean;
-  signUpAllowed: boolean;
-}
-
-export function calculateEffectiveApplicationAuthPolicy(
-  configuration: Pick<
-    ApplicationAuthConfigurationRecord,
-    | "realmEnabled"
-    | "registrationMode"
-    | "passwordSignInEnabled"
-    | "passwordSignUpEnabled"
-    | "passwordResetEnabled"
-    | "emailOtpSignInEnabled"
-    | "emailOtpSignUpEnabled"
-    | "phoneOtpSignInEnabled"
-    | "phoneOtpSignUpEnabled"
-  >,
-  providers: readonly {
-    provider: ApplicationAuthProviderName;
-    enabled: boolean;
-  }[],
-): EffectiveApplicationAuthPolicy {
-  const realmEnabled = configuration.realmEnabled;
-  const signUpAllowed = realmEnabled && configuration.registrationMode === "open";
-  if (new Set(providers.map(({ provider }) => provider)).size !== providers.length) {
-    throw new Error("Application social provider configuration is duplicated");
-  }
-  return {
-    realmEnabled,
-    passwordSignInAllowed: realmEnabled && configuration.passwordSignInEnabled,
-    passwordSignUpAllowed: signUpAllowed && configuration.passwordSignUpEnabled,
-    passwordResetAllowed: realmEnabled && configuration.passwordResetEnabled,
-    emailOtpSignInAllowed: realmEnabled && configuration.emailOtpSignInEnabled,
-    emailOtpSignUpAllowed: signUpAllowed && configuration.emailOtpSignUpEnabled,
-    phoneOtpSignInAllowed: realmEnabled && configuration.phoneOtpSignInEnabled,
-    phoneOtpSignUpAllowed: signUpAllowed && configuration.phoneOtpSignUpEnabled,
-    socialProviders: Object.freeze(
-      providers.map(({ provider, enabled }) =>
-        Object.freeze({
-          provider,
-          configured: true as const,
-          enabled,
-          signInAllowed: realmEnabled && enabled,
-          signUpAllowed: signUpAllowed && enabled,
-        }),
-      ),
-    ),
-  };
-}
 
 export function createApplicationResource(applicationId: string): string {
   const validApplicationId = z.string().uuid().parse(applicationId);

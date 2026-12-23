@@ -11,9 +11,9 @@ import CodeMirror, {
   type ViewUpdate,
   ViewPlugin,
 } from "@uiw/react-codemirror";
-import { theme as antdTheme } from "antd";
-import { createStyles } from "antd-style";
 import { useMemo } from "react";
+
+import { cn } from "zaytra/admin";
 
 const handlebarsMatcher = new MatchDecorator({
   regexp: /\{\{\{?.+?}\}\}?/g,
@@ -41,40 +41,12 @@ const singleLine = EditorState.transactionFilter.of((transaction) =>
   transaction.newDoc.lines > 1 ? [] : transaction,
 );
 
-const useStyles = createStyles(({ token }) => ({
-  editor: {
-    boxSizing: "border-box",
-    position: "relative",
-    minHeight: 200,
-    overflow: "hidden",
-    border: `1px solid ${token.colorBorder}`,
-    borderRadius: token.borderRadius,
-    outline: "2px solid transparent",
-    transition: `all ${token.motionDurationMid}`,
-    "&:focus-within": {
-      borderColor: token.colorPrimary,
-      outline: `2px solid ${token.colorPrimaryBorder}`,
-    },
-    "&:hover": {
-      borderColor: token.colorBorder,
-    },
-    "& > div": {
-      height: "100%",
-    },
-  },
-  borderless: {
-    border: 0,
-    borderRadius: 0,
-    outline: 0,
-    "&:focus-within": {
-      borderColor: "transparent",
-      outline: 0,
-    },
-    "&:hover": {
-      borderColor: "transparent",
-    },
-  },
-}));
+const styles = {
+  editor:
+    "box-border relative min-h-50 overflow-hidden border border-input rounded-md [outline:2px_solid_transparent] transition-all duration-200 focus-within:border-primary focus-within:[outline:2px_solid_color-mix(in_oklab,_var(--primary)_30%,_transparent)] hover:border-input [&_>_div]:h-full",
+  borderless:
+    "border-0 rounded-none outline-0 focus-within:border-transparent focus-within:outline-0 hover:border-transparent",
+};
 
 export type CodeEditorLanguage = "handlebars" | "handlebars-inline" | "json";
 
@@ -121,9 +93,6 @@ export const CodeEditor = ({
   theme = "light",
   wordWrap = true,
 }: CodeEditorProps) => {
-  const { styles, cx } = useStyles();
-  const { token } = antdTheme.useToken();
-
   const extensions = useMemo(() => {
     const languageExtensions =
       language === "json"
@@ -135,8 +104,8 @@ export const CodeEditor = ({
       {
         "&": {
           height: "100%",
-          color: theme === "dark" ? "#d4d4d4" : token.colorText,
-          backgroundColor: theme === "dark" ? "#1e1e1e" : token.colorBgContainer,
+          color: theme === "dark" ? "#d4d4d4" : "var(--foreground)",
+          backgroundColor: theme === "dark" ? "#1e1e1e" : "var(--card)",
           fontSize: `${fontSize}px`,
         },
         "&.cm-focused": {
@@ -144,36 +113,36 @@ export const CodeEditor = ({
         },
         ".cm-scroller": {
           overflow: "auto",
-          fontFamily: token.fontFamilyCode,
+          fontFamily: "var(--font-mono)",
           lineHeight: "20px",
         },
         ".cm-content": {
           minHeight: isSingleLine ? "32px" : "100%",
           padding: isSingleLine ? "6px 0" : "10px 0",
-          caretColor: token.colorPrimary,
+          caretColor: "var(--primary)",
         },
         ".cm-line": {
           paddingInline: lineNumbers ? "6px" : "10px",
         },
         ".cm-gutters": {
-          color: token.colorTextQuaternary,
-          backgroundColor: token.colorFillQuaternary,
-          borderRight: `1px solid ${token.colorBorderSecondary}`,
+          color: "color-mix(in oklab, var(--muted-foreground) 60%, transparent)",
+          backgroundColor: "color-mix(in oklab, var(--muted) 60%, transparent)",
+          borderRight: "1px solid var(--border)",
         },
         ".cm-activeLine, .cm-activeLineGutter": {
           backgroundColor: "transparent",
         },
         ".cm-selectionBackground, &.cm-focused .cm-selectionBackground": {
-          backgroundColor: `${token.colorPrimaryBgHover} !important`,
+          backgroundColor: "color-mix(in oklab, var(--primary) 10%, transparent) !important",
         },
         ".cm-handlebars-expression": {
-          color: token.colorPrimaryText,
+          color: "var(--primary)",
           fontWeight: "600",
-          backgroundColor: token.colorPrimaryBg,
+          backgroundColor: "color-mix(in oklab, var(--primary) 5%, transparent)",
           borderRadius: "3px",
         },
         ".cm-placeholder": {
-          color: token.colorTextPlaceholder,
+          color: "var(--muted-foreground)",
         },
       },
       { dark: theme === "dark" },
@@ -210,7 +179,6 @@ export const CodeEditor = ({
     language,
     lineNumbers,
     theme,
-    token,
     wordWrap,
   ]);
 
@@ -226,7 +194,7 @@ export const CodeEditor = ({
 
   return (
     <div
-      className={cx(styles.editor, !bordered && styles.borderless)}
+      className={cn(styles.editor, !bordered && styles.borderless)}
       data-testid={dataTestId}
       style={{ height, minHeight }}
     >

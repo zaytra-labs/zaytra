@@ -3,6 +3,38 @@
 The Media service owns uploaded and external media metadata, S3 object locations, prepared video/3D
 sources, previews, and CDN delivery policy.
 
+## Registration and retention
+
+IAM binds each project library to one organization. Closing the owner blocks admission and keeps the
+group until its jobs, upload reservations, files and event receipts are settled. An application
+installation owns its generated private documents. They have no public URL. Authenticated reads
+require an unexpired document and the matching role and entity link. An expired document stays in
+storage while a live reference protects it.
+
+Multipart, URL and generated writes reserve a unique key in `media.upload_attempt`. Object I/O runs
+outside SQL. Registration commits the catalog entry, storage location, lifecycle and required link
+in one transaction. Reconciliation removes abandoned keys. Shared configured buckets survive group
+closure.
+
+Permanent deletion requires the current lifecycle generation and attempt. A lost storage response
+leaves the file in `DELETING` until the worker is known to have stopped. The database keeps
+`media.deletion_receipt` through file and group removal. Operators can locate outstanding
+publication work without logging object keys.
+
+```sql
+SELECT file_id, generation, workflow_id, created_at
+FROM media.deletion_receipt WHERE accepted_at IS NULL ORDER BY created_at;
+
+SELECT file_id, workflow_id, attempt_id, deleting_started_at, storage_pending
+FROM media.file_deletion_states WHERE deletion_state = 'DELETING'
+ORDER BY deleting_started_at;
+```
+
+GC retries pending receipts through the hard-delete workflow. A matching receipt skips object
+removal. For an unknown workflow status, retain the claim and investigate the worker before resuming
+the original operation. A user profile without a verified organization cannot emit an
+organization-scoped deletion event.
+
 ## Persisted media data
 
 The `media.files` row is the canonical record for every original, preview, and prepared source file.
@@ -81,12 +113,14 @@ A `url_template`, when used, can reference these normalized values:
 {quality} {query}
 ```
 
-Missing optional transform values are omitted before the template is rendered. The adapter must
-URL-encode object paths and parameter values. The final URL must always use the configured
-`base_url`; a template cannot override the host. Generic transform limits can be declared with
-`minWidth`, `maxWidth`, `minHeight`, `maxHeight`, `minScale`, `maxScale`, `minQuality`,
-`maxQuality`, `allowedFormats`, `allowedFits`, and `allowedGravities` in `transform_config`.
-Per-field value remapping (e.g. normalized `"COVER"` → provider-specific `"fill"`) is declared with
+A template contains `{objectPath}` exactly once. Any other placeholder, an unclosed brace, or a
+fragment is refused with `INVALID_URL_TEMPLATE`. A transform value that the request does not set
+becomes an empty string, so use `{query}` for optional values. The service URL-encodes object paths
+and parameter values. The final URL must always use the origin of the configured `base_url`; a
+template cannot override the host. Generic transform limits can be declared with `minWidth`,
+`maxWidth`, `minHeight`, `maxHeight`, `minScale`, `maxScale`, `minQuality`, `maxQuality`,
+`allowedFormats`, `allowedFits`, and `allowedGravities` in `transform_config`. Per-field value
+remapping (e.g. normalized `"COVER"` → provider-specific `"fill"`) is declared with
 `transform_config.valueMap`, independent of the key remapping in `parameterMap`.
 
 Example provider-neutral profile shape:
@@ -112,8 +146,6 @@ Example provider-neutral profile shape:
 
 These five providers are reachable with the built-in adapters (`hmac-v1`, `composed-options-v1`,
 `bunny-v1`) and configuration alone — no provider-specific code branch in `CdnDeliveryService`.
-Query the `cdnAdapterCapabilities` admin query to confirm which adapter keys are actually registered
-in a given environment.
 
 **imgix** — flat query string, `transformStrategy: "NONE"`:
 
@@ -261,12 +293,20 @@ Supported normalized conditions are:
 
 Arrays use OR semantics inside one property; different properties use AND semantics. MIME values
 ending in `/*` are prefix matches. Missing properties do not restrict the request. Empty conditions
-match every request.
+match every request. The commands store the normalized form: upper-case media types, providers and
+countries, lower-case MIME types and extensions without a leading dot. An unknown key, a wrong type
+or a duplicate is refused with `INVALID_ROUTING_CONDITIONS`, and delivery skips a stored rule with
+such conditions.
 
 `transform_overrides` applies rule-specific defaults or limits after the CDN profile's
 `transform_config`. Request arguments are applied last but must remain inside configured limits. For
 example, one rule can route images through one configured delivery profile, large videos through
 another, and all remaining objects through the default profile.
+
+Use `preferredContentType` in requests and rule overrides. Width and height are integers from 1
+through 16384, scale from 1 through 4 (default 1), and quality from 1 through 100. Provider
+constraints can narrow these limits. The composed adapter writes one options block and keeps the
+base path and unrelated query parameters. Signing runs last.
 
 ## URL resolution order
 
@@ -279,5 +319,21 @@ another, and all remaining objects through the default profile.
 6. Invoke the selected transform and signing adapters.
 7. Return the generated URL. Generated rendition URLs are not written to the database.
 
-CDN profile and rule IDs are UUIDv7 values created by the application. Routing results may be
-cached, but configuration changes must invalidate the cache for the affected asset group.
+The GraphQL loader caches routing rules and configurations per request and group. Each file and
+transform gets its own routing decision. Private grants bypass this cache entirely.
+
+## Recovery during owner closure
+
+IAM keeps polling a closed project while Media finishes uploads and deletion receipts. Inspect the
+stored failure and correct the storage configuration before clearing a fatal rejection. As the
+database owner or an operator with explicit execute permission, use the observed group, file,
+generation and full-precision failure timestamp as parameters.
+
+```sql
+SELECT media.clear_closed_failure($1, $2, $3, $4);
+```
+
+A false result leaves the state unchanged. Read the current failure before retrying. This operation
+cannot reopen an owner or reset an uncertain storage operation. The next closure pass retries a
+cleared rejection. A platform avatar with no tenant has a separate local deletion receipt. No
+organization event is emitted for it.

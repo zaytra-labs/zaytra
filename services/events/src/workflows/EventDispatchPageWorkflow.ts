@@ -1,3 +1,5 @@
+import { type EventScope } from "@zaytra/event-contracts";
+import { AUDIT_FACT } from "@zaytra/event-contracts/platform";
 import { Injectable } from "@nestjs/common";
 import {
   BrokerWorkflows,
@@ -33,7 +35,7 @@ import { retryMechanismStep } from "./EventMechanismRetry.js";
 import type { SettlePageInput } from "./EventSettlePageWorkflow.js";
 
 export interface DispatchPageInput {
-  readonly organizationId: string;
+  readonly scope: EventScope;
   /** Injected by the broker; only Events may run a dispatch page. */
   readonly callerService?: string;
 }
@@ -59,7 +61,7 @@ export interface PlannedDelivery extends EventDeliveryInput {
 const MECHANISM_STEP = { retry: { maxAttempts: 1, intervalSeconds: 0, backoffRate: 1 } };
 
 /**
- * One page of an organization: accept, snapshot subscriptions, plan, enqueue deliveries, start
+ * One page of a scope: accept, snapshot subscriptions, plan, enqueue deliveries, start
  * the page settlement and mark the page. Steps 1–3 replay from checkpoints and steps 4–6 are
  * idempotent, so every gap closes by continuing this same workflow; `locked_by` never moves.
  */
@@ -83,7 +85,7 @@ export class EventDispatchPageWorkflow extends BrokerWorkflows<
     }
     const pageId = DBOS.workflowID!;
     const acceptance = await retryMechanismStep("events.dispatchPage", "accept", () =>
-      this.acceptPage(input.organizationId, pageId),
+      this.acceptPage(input.scope, pageId),
     );
     if (acceptance.kind !== "claimed") {
       return acceptance;
@@ -97,13 +99,13 @@ export class EventDispatchPageWorkflow extends BrokerWorkflows<
       this.planPage(records, subscriptions),
     );
     await retryMechanismStep("events.dispatchPage", "enqueueDeliveries", () =>
-      this.enqueueDeliveries(input.organizationId, deliveries),
+      this.enqueueDeliveries(input.scope, deliveries),
     );
 
     const delivered = new Set(deliveries.flatMap((group) => group.eventRefs.map((e) => e.eventId)));
     if (deliveries.length) {
       const settle: SettlePageInput = {
-        organizationId: input.organizationId,
+        scope: input.scope,
         pageId,
         deliveries: deliveries.map((group) => ({
           workflowId: group.workflowId,
@@ -124,6 +126,7 @@ export class EventDispatchPageWorkflow extends BrokerWorkflows<
 
     await retryMechanismStep("events.dispatchPage", "markDispatching", () =>
       this.markDispatching({
+        scope: input.scope,
         pageId,
         delivered: records.filter((r) => delivered.has(r.eventId)).map((r) => r.eventId),
         unsubscribed: records.filter((r) => !delivered.has(r.eventId)).map((r) => r.eventId),
@@ -143,22 +146,19 @@ export class EventDispatchPageWorkflow extends BrokerWorkflows<
         source: "workflow",
         workflowId: input.pageId,
         stepId: "settlePage",
-        organizationId: input.organizationId,
+        organizationId: input.scope.scopeType === "organization" ? input.scope.scopeId : undefined,
       },
       {
         workflowId: settlePageWorkflowId(input.pageId),
-        workflowContext: eventWorkflowContext(input.organizationId),
+        workflowContext: eventWorkflowContext(input.scope),
       },
     );
   }
 
   @TransactionalStep()
-  private acceptPage(
-    organizationId: string,
-    pageId: string,
-  ): Promise<DispatchPageAcceptanceResult> {
+  private acceptPage(scope: EventScope, pageId: string): Promise<DispatchPageAcceptanceResult> {
     return this.transactionKernel.executeScript(AcceptDispatchPageScript, {
-      organizationId,
+      scope,
       pageId,
     });
   }
@@ -169,11 +169,24 @@ export class EventDispatchPageWorkflow extends BrokerWorkflows<
     const services = Object.entries(getConfig().services ?? {}).map(
       ([name, service]) => service.broker_name ?? name,
     );
-    return eventTypes.map((eventType) => ({
-      eventType,
-      singles: this.handlers(services, eventType, ""),
-      batches: this.handlers(services, eventType, BATCH_EVENT_ACTION_SUFFIX),
-    }));
+    return eventTypes.map((eventType) => {
+      if (eventType === AUDIT_FACT) {
+        const batches = this.handlers(
+          [getConfig().services?.audit?.broker_name ?? "audit"],
+          eventType,
+          BATCH_EVENT_ACTION_SUFFIX,
+        );
+        if (batches.length !== 1) {
+          throw new Error("Missing mandatory Audit subscription");
+        }
+        return { eventType, singles: [], batches };
+      }
+      return {
+        eventType,
+        singles: this.handlers(services, eventType, ""),
+        batches: this.handlers(services, eventType, BATCH_EVENT_ACTION_SUFFIX),
+      };
+    });
   }
 
   /** Deterministic over checkpointed inputs; the checkpoint fixes the delivery IDs for resume. */
@@ -192,7 +205,7 @@ export class EventDispatchPageWorkflow extends BrokerWorkflows<
    */
   @WorkflowStep({ ...MECHANISM_STEP, timeoutMs: 120_000 })
   private async enqueueDeliveries(
-    organizationId: string,
+    scope: EventScope,
     deliveries: PlannedDelivery[],
   ): Promise<number> {
     const byKey = new Map<string, PlannedDelivery[]>();
@@ -214,9 +227,9 @@ export class EventDispatchPageWorkflow extends BrokerWorkflows<
               workflowId: pageId,
               stepId: "deliver",
               callId: workflowId,
-              organizationId,
+              organizationId: scope.scopeType === "organization" ? scope.scopeId : undefined,
             },
-            { workflowId, workflowContext: eventWorkflowContext(organizationId) },
+            { workflowId, workflowContext: eventWorkflowContext(scope) },
           );
         }
       }
@@ -233,6 +246,7 @@ export class EventDispatchPageWorkflow extends BrokerWorkflows<
 
   @TransactionalStep()
   private markDispatching(input: {
+    scope: EventScope;
     pageId: string;
     delivered: string[];
     unsubscribed: string[];
@@ -275,6 +289,15 @@ export function planDispatchPage(
   records: readonly SelectedEventReference[],
   subscriptions: readonly EventSubscriptions[],
 ): PlannedDelivery[] {
+  if (
+    records.some(
+      (r) =>
+        r.context.instanceId !== records[0]?.context.instanceId ||
+        r.context.organizationId !== records[0]?.context.organizationId,
+    )
+  ) {
+    throw new Error("Mixed scope page");
+  }
   const byType = new Map(
     subscriptions.map((subscription) => [subscription.eventType, subscription]),
   );

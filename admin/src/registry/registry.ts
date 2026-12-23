@@ -1,7 +1,9 @@
 import type { ComponentType, ReactNode } from "react";
 import { match, type MatchFunction, type ParamData } from "path-to-regexp";
+import type { AdminSurface } from "@/runtime-config/types";
 
 export type { ParamData };
+export type { AdminSurface };
 
 /**
  * Props contract for module page components.
@@ -21,6 +23,11 @@ export interface SidebarConfig {
   order?: number;
   /** Additional route patterns that should keep this sidebar item selected. */
   activePaths?: string[];
+  /**
+   * Operator capability the item needs on the Ops surface. It only hides the item: every Ops
+   * operation checks the capability again on the server.
+   */
+  capability?: string;
 }
 
 /**
@@ -35,6 +42,7 @@ export interface SidebarItem {
   iconKey?: string;
   order?: number;
   activePaths?: string[];
+  capability?: string;
   type?: "group";
   children?: SidebarItem[];
 }
@@ -63,6 +71,11 @@ export interface DomainSidebarConfig {
  */
 export interface DomainConfig {
   key: string;
+  /**
+   * Host surface that serves the domain: the tenant Admin (default) or the operator console. A
+   * page of one surface never matches on the other, so their paths may overlap.
+   */
+  surface?: AdminSurface;
   /** Layout component that wraps all pages in this domain */
   layout: DomainLayoutComponent;
   /** Sidebar configuration. If not provided, domain is hidden from sidebar */
@@ -150,8 +163,15 @@ export class ModuleRegistry {
     }
   }
 
-  matchPath(pathname: string): ModuleMatchResult | undefined {
+  private surfaceOf(domain: string): AdminSurface {
+    return this.domains.get(domain)?.surface ?? "tenant";
+  }
+
+  matchPath(pathname: string, surface: AdminSurface = "tenant"): ModuleMatchResult | undefined {
     for (const record of this.pages) {
+      if (this.surfaceOf(record.domain) !== surface) {
+        continue;
+      }
       const result = record.matcher(pathname);
       if (result) {
         const domainConfig = this.domains.get(record.domain);
@@ -169,8 +189,9 @@ export class ModuleRegistry {
     return this.domains.get(key);
   }
 
-  getSidebarRuntimeComponents(): SidebarRuntimeComponent[] {
+  getSidebarRuntimeComponents(surface: AdminSurface = "tenant"): SidebarRuntimeComponent[] {
     return Array.from(this.domains.values())
+      .filter((domain) => (domain.surface ?? "tenant") === surface)
       .map((domain) => domain.sidebarRuntime)
       .filter((component): component is SidebarRuntimeComponent => Boolean(component));
   }
@@ -179,7 +200,7 @@ export class ModuleRegistry {
     return this.pages.map((r) => r.path);
   }
 
-  getSidebarItems(): SidebarItem[] {
+  getSidebarItems(surface: AdminSurface = "tenant"): SidebarItem[] {
     const result: SidebarItem[] = [];
 
     // Group modules by domain
@@ -192,7 +213,7 @@ export class ModuleRegistry {
 
     // Build sidebar items from domains (only those with sidebar config)
     const sortedDomains = Array.from(this.domains.values())
-      .filter((d) => d.sidebar)
+      .filter((d) => d.sidebar && (d.surface ?? "tenant") === surface)
       .sort((a, b) => (a.sidebar!.order ?? 0) - (b.sidebar!.order ?? 0));
 
     for (const domain of sortedDomains) {
@@ -211,6 +232,7 @@ export class ModuleRegistry {
               order: item.sidebar!.order,
               path: item.path,
               activePaths: item.sidebar!.activePaths,
+              capability: item.sidebar!.capability,
               disabled: item.disabled,
             }));
 
@@ -224,6 +246,8 @@ export class ModuleRegistry {
             icon: mod.sidebar!.icon,
             order: mod.sidebar!.order,
             path: modulePath,
+            activePaths: mod.sidebar!.activePaths,
+            capability: mod.sidebar!.capability,
             disabled: modulePath ? mod.items[0]?.disabled : undefined,
             children: moduleChildren.length > 0 ? moduleChildren : undefined,
           };

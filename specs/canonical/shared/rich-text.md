@@ -2,7 +2,6 @@
 id: "rct1"
 type: shared
 title: Consistent representation of rich text
-status: draft
 owners:
   - admin
 ---

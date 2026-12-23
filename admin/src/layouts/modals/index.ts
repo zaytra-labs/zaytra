@@ -7,6 +7,7 @@ export { ModalStackProvider } from "./components/provider";
 export { ModalLayout } from "./components/modal-layout";
 export { ModalHeader } from "./components/modal-header";
 export { ModalFrame } from "./components/modal-frame";
+export { ModalDialog, type IModalDialogProps } from "./components/modal-dialog";
 export { EntityDetailModalShell } from "./components/entity-detail-modal-shell";
 export type { IEntityDetailModalShellProps } from "./components/entity-detail-modal-shell";
 export { EntitySectionModal, REVISION_CONFLICT_CODE } from "./components/entity-section-modal";
@@ -51,23 +52,7 @@ export { useModalStackContext } from "./hooks/use-modal-context";
 export { useCopyAdminUrl } from "./hooks/use-copy-admin-url";
 export { useModalStack, useModalStackItem, createModalStackHook } from "./hooks/use-modal";
 export { useModalForm } from "./hooks/use-modal-form";
-export type {
-  IModalFormErrors,
-  IModalFormResult,
-  ModalFormSuccessMessage,
-  IUseModalFormOptions,
-  IUseModalFormReturn,
-} from "./hooks/use-modal-form";
-
-// ============================================================================
-// Forms
-// ============================================================================
-export { mapServerErrors } from "./forms/server-errors";
-export type {
-  IMapServerErrorsOptions,
-  IMappedServerErrors,
-  IServerUserError,
-} from "./forms/server-errors";
+export type { IUseModalFormOptions, IUseModalFormReturn } from "./hooks/use-modal-form";
 
 // ============================================================================
 // Types

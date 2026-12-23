@@ -1,4 +1,4 @@
-import type { MenuProps } from "antd";
+import { type ActionMenuItem } from "zaytra/admin";
 import type { ReactNode } from "react";
 import type { ApiFile } from "@/graphql/types";
 
@@ -54,7 +54,7 @@ export interface IMediaGalleryProps {
   /** Optional metadata rendered in list mode */
   renderListMeta?: (file: ApiFile, index: number) => ReactNode;
   /** Optional domain-specific menu items appended to built-in item actions */
-  getItemMenuItems?: (file: ApiFile, index: number) => MenuProps["items"];
+  getItemMenuItems?: (file: ApiFile, index: number) => ActionMenuItem[];
   /** Optional domain-specific item editor */
   onEditItem?: (file: ApiFile, index: number) => void;
   /** Label for the domain-specific item editor */

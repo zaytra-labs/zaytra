@@ -36,11 +36,8 @@ export class NotificationIngestEventWorkflow extends MaterializationWorkflowBase
       projectId: snapshot.projectId,
       organizationId: event.context.organizationId,
       locale: snapshot.locale,
-      defaultLocale: project.defaultLocale,
       requestId: `notification-event-${event.eventId}`,
       displayName: project.displayName,
-      timezone: project.timezone,
-      email: project.email,
     };
     const result: MaterializationWorkflowResult = {
       occurrenceIds: [],

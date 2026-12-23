@@ -2,7 +2,6 @@
 id: "x8d2"
 type: shared
 title: Admin list filter expression
-status: draft
 owners:
   - admin
 depends_on:

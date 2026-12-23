@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { Typography, Flex, Tag } from "antd";
 import { LuFile as FileOutlined } from "react-icons/lu";
 import type { ColDef } from "ag-grid-community";
 import type { CustomCellRendererProps } from "ag-grid-react";
@@ -12,7 +11,8 @@ import { useFiles } from "@/domains/media/hooks";
 import type { ApiFile } from "@/graphql/types";
 import { FileProvider } from "@/graphql/types";
 import { TableCoverImage } from "@/shared/components/table-cover-image";
-import { useIntl } from "react-intl";
+import { FormattedMessage } from "react-intl";
+import { Text, Badge } from "zaytra/admin";
 
 /**
  * Media entity adapted for picker
@@ -58,61 +58,35 @@ const FileCellRenderer = (props: CustomCellRendererProps<IMediaPickerEntity>) =>
   const isImage = data.mimeType?.startsWith("image/");
 
   return (
-    <Flex align="center" gap="small">
+    <div className="flex gap-2 items-center">
       <TableCoverImage
         src={isImage ? data.url : null}
         alt={data.originalName ?? "File"}
         fallbackIcon={<FileOutlined />}
       />
-      <Typography.Text strong ellipsis style={{ maxWidth: 200 }}>
+      <Text strong truncate style={{ maxWidth: 200 }}>
         {data.originalName ?? "Untitled"}
-      </Typography.Text>
-    </Flex>
+      </Text>
+    </div>
   );
 };
 
-const ProviderCellRenderer = (props: CustomCellRendererProps<IMediaPickerEntity>) => {
-  const adminIntl = useIntl();
-  const { value } = props;
-  const config: Record<string, { color: string; label: string }> = {
-    [FileProvider.S3]: {
-      color: "orange",
-      label: adminIntl.formatMessage({
-        id: "admin.core.entityPickerModal.configs.mediaPickerConfig.s3",
-      }),
-    },
-    [FileProvider.Youtube]: {
-      color: "red",
-      label: adminIntl.formatMessage({
-        id: "admin.core.entityPickerModal.configs.mediaPickerConfig.youtube",
-      }),
-    },
-    [FileProvider.Vimeo]: {
-      color: "blue",
-      label: adminIntl.formatMessage({
-        id: "admin.core.entityPickerModal.configs.mediaPickerConfig.vimeo",
-      }),
-    },
-    [FileProvider.Url]: {
-      color: "purple",
-      label: adminIntl.formatMessage({
-        id: "admin.core.entityPickerModal.configs.mediaPickerConfig.url",
-      }),
-    },
-    [FileProvider.Local]: {
-      color: "default",
-      label: adminIntl.formatMessage({
-        id: "admin.core.entityPickerModal.configs.mediaPickerConfig.local",
-      }),
-    },
-  };
-  const { color, label } = config[value] || config[FileProvider.Local];
-  return (
-    <Tag variant="outlined" color={color}>
-      {label}
-    </Tag>
-  );
+const providerLabels: Record<FileProvider, string> = {
+  [FileProvider.S3]: "admin.core.entityPickerModal.configs.mediaPickerConfig.s3",
+  [FileProvider.Youtube]: "admin.core.entityPickerModal.configs.mediaPickerConfig.youtube",
+  [FileProvider.Vimeo]: "admin.core.entityPickerModal.configs.mediaPickerConfig.vimeo",
+  [FileProvider.Url]: "admin.core.entityPickerModal.configs.mediaPickerConfig.url",
+  [FileProvider.Local]: "admin.core.entityPickerModal.configs.mediaPickerConfig.local",
 };
+
+const ProviderCellRenderer = ({
+  value,
+}: CustomCellRendererProps<IMediaPickerEntity, FileProvider>) =>
+  value ? (
+    <Badge variant="outline">
+      <FormattedMessage id={providerLabels[value]} />
+    </Badge>
+  ) : null;
 
 /**
  * Data hook for media picker

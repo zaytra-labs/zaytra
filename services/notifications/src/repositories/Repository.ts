@@ -1,3 +1,4 @@
+import { CommandResults } from "@zaytra/service-runtime";
 import { TransactionManager } from "@zaytra/service-runtime";
 import type { Database } from "../infrastructure/db/database.js";
 import type { DataProtectionService } from "../infrastructure/secrets/DataProtectionService.js";
@@ -9,6 +10,7 @@ import { StaffRepository } from "./staff/StaffRepository.js";
 import { TemplateRepository } from "./templates/TemplateRepository.js";
 
 export class Repository {
+  readonly commandResults: CommandResults;
   readonly txManager: TransactionManager<Database>;
   readonly settings: SettingsRepository;
   readonly templates: TemplateRepository;
@@ -23,6 +25,7 @@ export class Repository {
     protection: DataProtectionService,
   ) {
     this.txManager = txManager;
+    this.commandResults = new CommandResults("notifications", txManager);
     this.settings = new SettingsRepository(db, txManager, protection);
     this.templates = new TemplateRepository(db, txManager, protection);
     this.staff = new StaffRepository(db, txManager, protection);

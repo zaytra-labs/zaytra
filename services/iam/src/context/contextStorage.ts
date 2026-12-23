@@ -16,9 +16,11 @@ export function setContext(ctx: ServiceContext): void {
       user: ctx.adminContext?.user.id,
     }),
   );
-  for (const loader of Object.values(ctx.loaders))
-    if (loader && typeof loader === "object" && "clearAll" in loader)
+  for (const loader of Object.values(ctx.loaders)) {
+    if (loader && typeof loader === "object" && "clearAll" in loader) {
       session.loaders.add(loader as { clearAll(): unknown });
+    }
+  }
   storage.enterWith(ctx);
 }
 
@@ -52,9 +54,11 @@ export async function runWithContext<T>(context: ServiceContext, fn: () => Promi
       try {
         const work = () => {
           const session = CacheSession.current()!;
-          for (const loader of Object.values(context.loaders))
-            if (loader && typeof loader === "object" && "clearAll" in loader)
+          for (const loader of Object.values(context.loaders)) {
+            if (loader && typeof loader === "object" && "clearAll" in loader) {
               session.loaders.add(loader as { clearAll(): unknown });
+            }
+          }
           return fn();
         };
         const result = await (CacheSession.current() ? work() : CacheSession.run(work));

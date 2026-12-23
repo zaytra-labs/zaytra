@@ -1,0 +1,9 @@
+mutation SmtpDisconnect($id: ID!) {
+  smtpConfigurationDelete(smtpConfigurationId: $id) {
+    deletedSmtpConfigurationId
+    userErrors {
+      code
+      field
+    }
+  }
+}

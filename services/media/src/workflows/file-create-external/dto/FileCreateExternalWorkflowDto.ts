@@ -14,4 +14,4 @@ export interface FileCreateExternalWorkflowInput {
   };
 }
 
-export type FileCreateExternalWorkflowResult = FileCreateExternalResult;
+export type FileCreateExternalWorkflowResult = Omit<FileCreateExternalResult, "created">;

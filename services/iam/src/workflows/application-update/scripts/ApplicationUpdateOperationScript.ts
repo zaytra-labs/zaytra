@@ -60,8 +60,8 @@ export class ApplicationUpdateOperationScript extends BaseScript<
         const result = await admin.deleteProviderCredentials(operation.command, actor);
         return { entityId: result.applicationId, provider: result.provider };
       }
-      case "oauthClientCreate": {
-        const result = await oauth.create(operation.command, actor);
+      case "webClientProvision": {
+        const result = await oauth.provisionWebClient(operation.command, actor);
         return {
           entityId: result.client.clientId,
           oauthClient: result.client,
@@ -76,10 +76,6 @@ export class ApplicationUpdateOperationScript extends BaseScript<
         const client = await oauth.setEnabled(operation.command, actor);
         return { entityId: client.clientId, oauthClient: client };
       }
-      case "oauthClientSkipConsentSet": {
-        const client = await oauth.setSkipConsent(operation.command, actor);
-        return { entityId: client.clientId, oauthClient: client };
-      }
       case "oauthClientSecretRotate": {
         const result = await oauth.rotateSecret(operation.command, actor);
         return {
@@ -87,10 +83,6 @@ export class ApplicationUpdateOperationScript extends BaseScript<
           oauthClient: result.client,
           clientSecret: result.clientSecret,
         };
-      }
-      case "oauthClientArchive": {
-        const client = await oauth.archive(operation.command, actor);
-        return { entityId: client.clientId, oauthClient: client };
       }
       case "userBlock":
       case "userUnblock": {

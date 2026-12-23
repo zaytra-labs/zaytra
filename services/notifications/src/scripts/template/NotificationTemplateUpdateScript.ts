@@ -9,6 +9,7 @@ import type {
   NotificationEffectiveTemplateView,
   NotificationTemplateUpdateParams,
 } from "./dto/index.js";
+import { RequireNotificationsAccess } from "../shared/notificationsAccess.js";
 
 export interface NotificationTemplateUpdateResult {
   template?: NotificationEffectiveTemplateView;
@@ -19,6 +20,7 @@ export class NotificationTemplateUpdateScript extends BaseScript<
   NotificationTemplateUpdateParams,
   NotificationTemplateUpdateResult
 > {
+  @RequireNotificationsAccess("write")
   @Transactional()
   protected async execute(params: NotificationTemplateUpdateParams) {
     if (params.channel !== "EMAIL" && params.channel !== "SMS") {

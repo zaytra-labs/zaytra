@@ -1,4 +1,8 @@
 import {
+  ADMIN_SLOTS,
+  type AdminSlotName,
+  type AdminExtensionScope,
+  type AdminExtensionSlot,
   adminExtensionKey,
   adminRemoteName,
   AdminUiContributionSchema,
@@ -23,8 +27,9 @@ export interface AdminExtensionPermission {
  */
 export interface AdminExtensionCatalogEntry extends Omit<
   AdminExtensionDescriptor,
-  "installationId" | "grantedScopes"
+  "scope" | "slots" | "installationId" | "grantedScopes"
 > {
+  readonly slots: readonly AdminExtensionDefinition["slots"][number][];
   readonly requiredPermissions: readonly AdminExtensionPermission[];
 }
 
@@ -68,6 +73,7 @@ export interface AdminExtensionSources {
   /** Services with a loaded declaration, that is, configured in the deployment. */
   readonly configuredServices: ReadonlySet<string>;
   /** Permission check against the RBAC catalog: an unknown permission is a startup error. */
+  readonly ownsCapability?: (service: string, capability: string) => boolean;
   readonly isKnownPermission: (permission: AdminExtensionPermission) => boolean;
   readonly warn: (message: string) => void;
 }
@@ -158,7 +164,21 @@ export function buildAdminExtensionCatalog(
         `Admin module "${value.module}" is defined both by ${existing} and by ${origin}; keep one definition`,
       );
     }
-    for (const permission of value.requiredPermissions) {
+    for (const slot of value.slots) {
+      const scope = ADMIN_SLOTS[slot.slot as AdminSlotName]?.scope;
+      if (!scope || (value.owner.kind === "app" && scope !== "project")) {
+        throw Error(`Invalid scope for ${value.key}: ${slot.slot}`);
+      }
+      for (const capability of slot.requiredCapabilities ?? []) {
+        if (!sources.ownsCapability?.(value.owner.code, capability)) {
+          throw Error(`Unknown operator capability ${capability} for ${value.key}`);
+        }
+      }
+    }
+    for (const permission of [
+      ...value.requiredPermissions,
+      ...value.slots.flatMap((s) => s.requiredPermissions ?? []),
+    ]) {
       if (!sources.isKnownPermission(permission)) {
         throw new Error(
           `Admin extension "${value.key}" (${origin}) requires unknown RBAC permission ${permission.resource}:${permission.action}`,
@@ -307,6 +327,9 @@ export interface AdminExtensionInstallation {
 
 /** Access of the current user in the current project. */
 export interface AdminExtensionAccess {
+  readonly scope?: AdminExtensionScope;
+  readonly isOwner?: boolean;
+  readonly capabilities?: readonly string[];
   authorize(permission: AdminExtensionPermission): Promise<boolean>;
   /** A non-deleted App installation in the current project. */
   installation(appCode: string): Promise<AdminExtensionInstallation | null>;
@@ -321,6 +344,7 @@ export async function resolveAdminExtensions(
   catalog: readonly AdminExtensionCatalogEntry[],
   access: AdminExtensionAccess,
 ): Promise<AdminExtensionDescriptor[]> {
+  const scope = access.scope ?? "project";
   const decisions = new Map<string, Promise<boolean>>();
   const allowed = (permission: AdminExtensionPermission) => {
     const key = `${permission.resource}:${permission.action}`;
@@ -334,18 +358,68 @@ export async function resolveAdminExtensions(
 
   const resolved = await Promise.all(
     catalog.map(async (value): Promise<AdminExtensionDescriptor | null> => {
-      const { requiredPermissions, ...descriptor } = value;
+      const { requiredPermissions, slots, ...descriptor } = value;
+      if (scope !== "project" && value.owner.kind !== "service") {
+        return null;
+      }
+      const visible: AdminExtensionSlot[] = [];
+      for (const slot of slots) {
+        if (ADMIN_SLOTS[slot.slot as AdminSlotName]?.scope !== scope) {
+          continue;
+        }
+        const {
+          ownerOnly,
+          requiredPermissions: permissions,
+          requiredCapabilities,
+          ...publicSlot
+        } = slot;
+        if (
+          scope === "operator" &&
+          (!requiredCapabilities?.length ||
+            !requiredCapabilities.every((capability) => access.capabilities?.includes(capability)))
+        ) {
+          continue;
+        }
+        if (
+          scope === "organization" &&
+          ((!ownerOnly && !permissions?.length) ||
+            (ownerOnly && !access.isOwner) ||
+            (await Promise.all((permissions ?? []).map(allowed))).includes(false))
+        ) {
+          continue;
+        }
+        visible.push(publicSlot);
+      }
+      if (scope !== "project") {
+        if (!visible.length) {
+          return null;
+        }
+        return {
+          ...descriptor,
+          scope,
+          slots: visible,
+          installationId: null,
+          grantedScopes: [],
+          navigation: [],
+          page: null,
+          modals: [],
+        };
+      }
+      if (!visible.length && slots.length && !descriptor.page && !descriptor.modals.length) {
+        return null;
+      }
       const installation =
         value.owner.kind === "app" ? await access.installation(value.owner.code) : null;
       if (value.owner.kind === "app" && installation?.status !== "ACTIVE") {
         return null;
       }
-      const permitted = await Promise.all(requiredPermissions.map(allowed));
-      if (permitted.includes(false)) {
+      if ((await Promise.all(requiredPermissions.map(allowed))).includes(false)) {
         return null;
       }
       return {
         ...descriptor,
+        scope,
+        slots: visible,
         installationId: installation?.id ?? null,
         version: installation?.installedVersion ?? value.version,
         grantedScopes: installation ? [...installation.grantedScopes].sort() : [],

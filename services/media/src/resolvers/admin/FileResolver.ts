@@ -1,19 +1,22 @@
+import { GraphQLError } from "graphql";
 import { PreloadNotFoundError, SubgraphReference, TypePolicy } from "@zaytra/graphql-resolver";
 import { MediaType } from "./MediaType.js";
-import { S3DataResolver } from "./S3DataResolver.js";
-import { ExternalDataResolver } from "./ExternalDataResolver.js";
 import type { File, MediaSource } from "../../repositories/models/index.js";
 import { encodeGlobalIdByType, GlobalIdEntity } from "@zaytra/graphql-global-id";
 import { CdnDeliveryService, type ImageTransformOptions } from "../../infrastructure/cdn/index.js";
 
-abstract class FileResolverBase extends MediaType<string, File> {
-  protected abstract loadFile(fileId: string): Promise<File | null>;
+abstract class FileResolverBase<T extends string | File = string> extends MediaType<T, File> {
+  protected abstract loadFile(fileId: T): Promise<File | null>;
+  protected get fileId() {
+    return typeof this.$props === "string" ? this.$props : this.$props.id;
+  }
 
   async $preload() {
     const file = await this.loadFile(this.$props);
 
-    if (file && (file.meta?.privateEvidence === true || file.meta?.appPrivate === true))
+    if (file && file.access !== "PUBLIC") {
       throw new PreloadNotFoundError("File not found");
+    }
     if (!file) {
       throw new PreloadNotFoundError(`File not found: ${this.$props}`);
     }
@@ -22,19 +25,32 @@ abstract class FileResolverBase extends MediaType<string, File> {
   }
 
   id() {
-    return encodeGlobalIdByType(this.$props, GlobalIdEntity.File);
+    return encodeGlobalIdByType(this.fileId, GlobalIdEntity.File);
+  }
+
+  private async resolveDelivery(args?: {
+    transform?: ImageTransformOptions | null;
+    country?: string | null;
+  }) {
+    const file = await this.$data;
+    const loaders = this.$ctx.loaders;
+    const object = file.provider === "S3" ? await loaders.s3Object.load(file.id) : null;
+    const profiles = object
+      ? await loaders.delivery.load(file.assetGroupId)
+      : { rules: [], configurations: [] };
+    return new CdnDeliveryService().resolve(
+      file,
+      { ...profiles, objectPath: object?.objectKey },
+      args,
+    );
   }
 
   async url(args?: { transform?: ImageTransformOptions | null; country?: string | null }) {
-    const file = await this.$data;
-    if (file.meta?.privateEvidence === true || file.meta?.appPrivate === true)
-      throw new PreloadNotFoundError("File not found");
-    const delivery = await new CdnDeliveryService(this.$ctx.kernel.repository).resolve(file, args);
-    return delivery.url;
+    return (await this.resolveDelivery(args)).url;
   }
 
   async originUrl() {
-    return this.url();
+    return (await this.resolveDelivery()).originUrl;
   }
 
   async mimeType() {
@@ -88,11 +104,7 @@ abstract class FileResolverBase extends MediaType<string, File> {
     if (!previewFileId) {
       return null;
     }
-    const preview = await this.$ctx.kernel.repository.file.findAccessibleById(previewFileId, {
-      projectId: this.$ctx.project.id,
-      organizationId: this.$ctx.project.organizationId,
-      userId: this.$ctx.user.id,
-    });
+    const preview = await this.$ctx.loaders.file.load(previewFileId);
     return preview ? this.resolvers.file(preview.id) : null;
   }
 
@@ -113,7 +125,7 @@ abstract class FileResolverBase extends MediaType<string, File> {
   }
 
   async sources() {
-    const sources = await this.$ctx.kernel.repository.mediaSource.getByMediaFileId(this.$props);
+    const sources = await this.$ctx.loaders.sources.load(this.fileId);
     return sources.map((source) => this.resolvers.mediaSource(source));
   }
 
@@ -146,22 +158,25 @@ abstract class FileResolverBase extends MediaType<string, File> {
   }
 
   async deletionState() {
-    const state = await this.$ctx.kernel.repository.fileDeletionState.findByFileId(this.$props);
-    return state?.deletionState ?? "ACTIVE";
+    const state = await this.$ctx.loaders.state.load(this.fileId);
+    if (!state) {
+      throw new Error("MEDIA_MISSING_LIFECYCLE");
+    }
+    return state.deletionState;
   }
 
   async deletionErrorCode() {
-    const state = await this.$ctx.kernel.repository.fileDeletionState.findByFileId(this.$props);
+    const state = await this.$ctx.loaders.state.load(this.fileId);
     return state?.deletionErrorCode ?? null;
   }
 
   async lastDeletionError() {
-    const state = await this.$ctx.kernel.repository.fileDeletionState.findByFileId(this.$props);
+    const state = await this.$ctx.loaders.state.load(this.fileId);
     return state?.lastDeletionError ?? null;
   }
 
   async failedAt() {
-    const state = await this.$ctx.kernel.repository.fileDeletionState.findByFileId(this.$props);
+    const state = await this.$ctx.loaders.state.load(this.fileId);
     return state?.failedAt ? new Date(state.failedAt) : null;
   }
 
@@ -173,7 +188,7 @@ abstract class FileResolverBase extends MediaType<string, File> {
     if (provider !== "S3") {
       return null;
     }
-    return this.resolvers.s3Data(this.$props);
+    return this.resolvers.s3Data(this.fileId);
   }
 
   /**
@@ -184,7 +199,7 @@ abstract class FileResolverBase extends MediaType<string, File> {
     if (!["YOUTUBE", "VIMEO", "URL"].includes(provider ?? "")) {
       return null;
     }
-    return this.resolvers.externalData(this.$props);
+    return this.resolvers.externalData(this.fileId);
   }
 
   async usage() {
@@ -193,14 +208,18 @@ abstract class FileResolverBase extends MediaType<string, File> {
       return { totalCount: 0, byEntity: [], fileActive: false };
     }
 
-    const usage = await this.$ctx.loaders.fileUsage.load(this.$props);
+    const usage = await this.$ctx.loaders.fileUsage.load(this.fileId);
     return { ...usage, fileActive: true };
   }
 }
 
-/**
- * File resolver - resolves File type
- */
+/** Only constructed from the authorized parent's same-group source join. */
+export class PreparedFileResolver extends FileResolverBase<File> {
+  protected async loadFile(file: File) {
+    return file;
+  }
+}
+
 @SubgraphReference()
 @TypePolicy<FileResolver>({
   when: (resolver) => resolver.$ctx.hasProject,
@@ -223,13 +242,23 @@ export class FileResolver extends FileResolverBase {
   domain: (resolver) => `project:${resolver.$ctx.project.id}`,
   onDeny: "null",
 })
-export class MediaSourceResolver extends MediaType<MediaSource, MediaSource> {
+export class MediaSourceResolver extends MediaType<
+  MediaSource & { preparedFile?: File | null },
+  MediaSource
+> {
   async $preload() {
     return this.$props;
   }
 
   sourceFile() {
-    return this.resolvers.file(this.$props.sourceFileId);
+    if (this.$props.preparedFile === null) {
+      throw new GraphQLError("The source file of this media is unavailable", {
+        extensions: { code: "MEDIA_SOURCE_INTEGRITY" },
+      });
+    }
+    return this.$props.preparedFile
+      ? this.resolvers.preparedFile(this.$props.preparedFile)
+      : this.resolvers.file(this.$props.sourceFileId);
   }
 
   async kind() {
@@ -248,14 +277,6 @@ export class MediaSourceResolver extends MediaType<MediaSource, MediaSource> {
 
 export class FileAnyResolver extends FileResolverBase {
   protected loadFile(fileId: string): Promise<File | null> {
-    return this.$ctx.kernel.repository.file.findAccessibleById(
-      fileId,
-      {
-        projectId: this.$ctx.hasProject ? this.$ctx.project.id : "",
-        organizationId: this.$ctx.hasProject ? this.$ctx.project.organizationId : null,
-        userId: this.$ctx.user.id,
-      },
-      true,
-    );
+    return this.$ctx.loaders.fileAny.load(fileId);
   }
 }

@@ -1,395 +1,109 @@
-import { createStyles } from "antd-style";
-
-/** Number of filter list rows visible without scrolling. */
-const VISIBLE_ROWS = 10;
-const OPERATOR_FONT = "var(--font-ubuntu-mono), monospace";
-
 /** Display of an empty or unselected filter value. */
 export const EMPTY_VALUE_PLACEHOLDER = '""';
 
 /**
- * Fields inside the filter bar without their own focus outline: focus is shown by the token and the container.
- * Passed to `styles.root` so that focus stays on the token and the container.
+ * Geometry of the filter bar: controls are 32px (`h-8`), the inner token rows 30px (the token has a
+ * 1px border), value fields and the operator 24px (`h-6`). Lists scroll after 420px.
  */
-export const fieldRootStyle = { outline: "none", paddingInline: 2 } as const;
+const LIST_MAX_HEIGHT = "max-h-[min(420px,calc(100dvh-200px))]";
 
-export const useStyles = createStyles(({ css, token, isDarkMode }) => {
-  // Rows are separated by a 1px border.
-  const listMaxHeight = `min(${token.controlHeight * VISIBLE_ROWS + VISIBLE_ROWS - 1}px, calc(100dvh - 200px))`;
-  const tokenHeight = token.controlHeight - 2;
-  const fieldCss = (activeBg: string) => css`
-    border-radius: ${token.borderRadiusSM}px;
-    transition: background-color ${token.motionDurationMid};
+/** Width follows the entered text (`field-sizing`), with a fixed fallback. */
+const autoWidthInput =
+  "w-auto min-w-4 [field-sizing:content] not-supports-[field-sizing:content]:w-[12ch]";
 
-    /* A field selected with arrows (focus on the wrapper) is highlighted the same way as on hover. */
-    &:is(:hover, :focus-within),
-    [data-filter-field]:focus & {
-      background-color: ${activeBg};
-    }
+/**
+ * Text field inside the filter bar (borderless): focus is shown by the token and the container, so
+ * the field has no ring of its own.
+ */
+export const fieldInputClass =
+  "h-[30px] rounded-sm border-0 bg-transparent px-0.5 py-0 text-sm shadow-none outline-none focus-visible:ring-0 dark:bg-transparent";
 
-    /* The \`""\` hint marks an empty value; while typing, only the cursor remains. */
-    &:focus::placeholder,
-    & input:focus::placeholder {
-      color: transparent;
-    }
-  `;
-  const autoWidthInput = css`
-    field-sizing: content;
-    width: auto;
-    min-width: 16px;
+/**
+ * Background on hover and focus; a field selected with arrows (focus on its wrapper) looks the same.
+ * The `""` hint marks an empty value; while typing, only the cursor remains.
+ */
+const fieldBase =
+  "rounded-sm transition-colors duration-200 focus:placeholder:text-transparent [&_input:focus]:placeholder:text-transparent";
 
-    @supports not (field-sizing: content) {
-      width: 12ch;
-    }
-  `;
+export const filterStyles = {
+  widgetContainer:
+    "box-border flex min-h-9 w-fit max-w-full min-w-60 cursor-text flex-wrap items-center gap-1 rounded-md border border-input bg-card p-px shadow-xs transition-[border-color] duration-200 has-[[data-filter-query-input]:focus]:border-foreground data-[invalid=true]:border-destructive",
 
-  return {
-    widgetContainer: css`
-      align-items: center;
-      background-color: ${token.colorBgContainer};
-      border: 1px solid ${token.colorBorder};
-      border-radius: ${token.borderRadius}px;
-      box-sizing: border-box;
-      cursor: text;
-      display: flex;
-      flex-wrap: wrap;
-      gap: ${token.paddingXXS}px;
-      min-height: ${token.controlHeightLG}px;
-      padding: 3px;
-      transition: border-color ${token.motionDurationMid};
-      width: 100%;
+  error: "flex-[0_1_auto] px-2",
 
-      &:has([data-filter-query-input]:focus) {
-        border-color: ${token.colorText};
-      }
+  /** AND / OR connective: arrow focus is highlighted with a background, like hover, without a focus ring. */
+  linkButton:
+    "h-6 shrink-0 px-1 uppercase text-muted-foreground outline-none focus:bg-muted focus-visible:ring-0",
 
-      &[data-invalid="true"] {
-        border-color: ${token.colorError};
-      }
-    `,
+  searchIcon: "box-content size-4 shrink-0 px-2 text-muted-foreground",
 
-    error: css`
-      flex: 0 1 auto;
-      padding-inline: ${token.paddingXS}px;
-    `,
+  searchInput: "w-0 min-w-[180px] flex-[1_1_0] ps-2.5",
 
-    /** AND / OR connective: arrow focus is highlighted with a background, like hover, without a focus ring. */
-    linkButton: css`
-      color: ${token.colorTextSecondary};
-      flex-shrink: 0;
-      padding-inline: ${token.paddingXXS}px;
-      text-transform: uppercase;
+  rawSearchInput: `${autoWidthInput} h-[30px] max-w-full flex-none`,
 
-      &&& {
-        outline: none;
-      }
+  autoWidthInput,
 
-      &&&:focus {
-        background-color: ${token.colorFillTertiary};
-      }
-    `,
+  list: `min-h-0 overflow-y-auto ${LIST_MAX_HEIGHT}`,
 
-    searchIcon: css`
-      box-sizing: content-box;
-      color: ${token.colorTextSecondary};
-      flex-shrink: 0;
-      font-size: ${token.fontSizeLG}px;
-      padding-inline: ${token.paddingXS}px;
-    `,
+  autocomplete: "w-[min(360px,calc(100vw-32px))]",
 
-    searchInput: css`
-      flex: 1 1 0;
-      min-width: 200px;
-      width: 0;
-    `,
+  picker: "w-[min(380px,calc(100vw-32px))]",
 
-    rawSearchInput: css`
-      ${autoWidthInput};
-      flex: none;
-      height: ${tokenHeight}px;
-      max-width: 100%;
-    `,
+  option:
+    "flex cursor-pointer flex-col gap-0.5 rounded-sm px-2 py-1.5 hover:bg-muted data-[active=true]:bg-muted",
 
-    autoWidthInput,
+  row: "box-border flex h-8 cursor-pointer items-center gap-2 overflow-hidden px-2 py-1 [&+&]:border-t [&+&]:border-border hover:bg-muted data-[active=true]:bg-muted aria-disabled:cursor-default aria-disabled:opacity-60",
 
-    filterColumns: css`
-      display: grid;
-      grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-      grid-template-rows: minmax(0, 1fr);
-      max-height: ${listMaxHeight};
-      min-height: ${token.controlHeight * 5}px;
-    `,
+  rowLabel: "min-w-0 flex-1",
 
-    list: css`
-      max-height: ${listMaxHeight};
-      min-height: 0;
-      overflow-y: auto;
-    `,
+  rowType: "ms-auto shrink-0 text-end text-xs text-muted-foreground",
 
-    filterList: css`
-      padding-inline-end: ${token.paddingXS}px;
-    `,
+  token:
+    "box-border flex h-8 shrink-0 cursor-default items-center overflow-hidden rounded-md border-[0.5px] border-muted-foreground/60 bg-card outline-none focus:border-foreground",
 
-    filterDescription: css`
-      border-inline-start: 1px solid ${token.colorBorderSecondary};
-      display: flex;
-      flex-direction: column;
-      gap: ${token.paddingXXS}px;
-      overflow-wrap: anywhere;
-      overflow-y: auto;
-      padding: ${token.paddingXS}px ${token.padding}px;
-    `,
+  tokenLabel: "flex h-[30px] items-center ps-1",
 
-    descriptionBody: css`
-      margin-top: ${token.marginSM}px;
-    `,
+  tokenOperator: "flex h-[30px] items-center ps-1",
 
-    descriptionText: css`
-      display: block;
-      margin-top: ${token.marginXS}px;
-    `,
+  /** On the right, the same offset from the token edge as on the left of the filter field. */
+  tokenValue:
+    "flex h-[30px] items-center px-1 [&_[data-filter-editable-value]]:cursor-pointer [&_[data-filter-editable-value]_input]:cursor-pointer",
 
-    autocomplete: css`
-      width: min(360px, calc(100vw - 32px));
-    `,
+  /** The operator is always neutral; hover and focus are shown with a background, without a focus ring. */
+  operatorButton:
+    "h-6 min-w-6 border-input px-1.5 font-normal text-foreground shadow-none outline-none focus-visible:ring-0 data-[filter-stop]:hover:bg-muted data-[filter-stop]:focus:bg-muted data-[filter-stop]:active:bg-muted",
 
-    footerDivider: css`
-      margin-block: ${token.marginXS}px;
-    `,
+  operatorMenu: "min-w-40",
 
-    footer: css`
-      display: flex;
-      padding: ${token.paddingXXS}px ${token.paddingXS}px;
-    `,
+  optionsMenu: `min-w-50 overflow-y-auto ${LIST_MAX_HEIGHT}`,
 
-    row: css`
-      align-items: center;
-      box-sizing: border-box;
-      cursor: pointer;
-      display: flex;
-      gap: ${token.paddingXS}px;
-      height: ${token.controlHeight}px;
-      overflow: hidden;
-      padding: ${token.paddingXXS}px ${token.paddingXS}px;
+  optionsTrigger: "inline-flex",
 
-      & + & {
-        border-top: 1px solid ${token.colorSplit};
-      }
+  symbolicOperator: "font-mono",
 
-      &:hover,
-      &[data-active="true"] {
-        background-color: ${token.colorBgLayout};
-      }
+  /** Filter removal; arrow focus is highlighted with a background, like hover, without a focus ring. */
+  removeButton:
+    "ms-1 h-6 w-auto min-w-0 px-0 text-muted-foreground outline-none hover:text-foreground focus:bg-muted focus:text-foreground focus-visible:ring-0",
 
-      &[aria-disabled="true"] {
-        cursor: default;
-        opacity: 0.6;
-      }
-    `,
+  /** Text field wrapper as a cursor stop; it is not visible itself, the field inside is highlighted. */
+  fieldStop: "inline-flex rounded-sm outline-none",
 
-    rowLabel: css`
-      flex: 1;
-      min-width: 0;
-    `,
+  /** Filter bar field: the background appears on hover and focus. */
+  field: `${fieldBase} hover:bg-muted focus-within:bg-muted focus:bg-muted [[data-filter-field]:focus_&]:bg-muted`,
 
-    typeColor: css`
-      &[data-filter-type="String"] {
-        color: ${isDarkMode ? token.orange5 : token.orange7};
-      }
-      &[data-filter-type="Number"] {
-        color: ${isDarkMode ? token.pink5 : token.pink7};
-      }
-      &[data-filter-type="Date"] {
-        color: ${isDarkMode ? token.blue5 : token.blue7};
-      }
-      &[data-filter-type="Boolean"] {
-        color: ${isDarkMode ? token.green5 : token.green7};
-      }
-      &[data-filter-type="Enum"] {
-        color: ${isDarkMode ? token.gold5 : token.gold7};
-      }
-      &[data-filter-type="Relation"] {
-        color: ${isDarkMode ? token.purple5 : token.purple6};
-      }
-      &[data-filter-type="Translatable"] {
-        color: ${isDarkMode ? token.lime5 : token.lime8};
-      }
-      &[data-filter-type="Locale"] {
-        color: ${isDarkMode ? token.cyan5 : token.cyan7};
-      }
-    `,
+  /** The left part of the token opens the filter picker rather than positioning the cursor with the mouse. */
+  keyField: "cursor-pointer [&_input]:cursor-pointer",
 
-    rowType: css`
-      flex-shrink: 0;
-      margin-inline-start: auto;
-      text-align: end;
-    `,
+  /** Filter value field: background in the value color, like tags; the empty hint uses the value color. */
+  valueField: `${fieldBase} hover:bg-primary/5 focus-within:bg-primary/5 focus:bg-primary/5 [[data-filter-field]:focus_&]:bg-primary/5 text-primary placeholder:text-primary [&_input]:text-primary [&_input]:placeholder:text-primary`,
 
-    descriptionType: css`
-      align-self: flex-start;
-    `,
+  valueTrigger:
+    "inline-flex h-6 min-w-4 cursor-pointer items-center whitespace-nowrap px-0.5 text-primary outline-none",
 
-    token: css`
-      align-items: center;
-      background-color: ${token.colorBgContainer};
-      border: 0.5px solid ${token.colorTextQuaternary};
-      border-radius: ${token.borderRadius}px;
-      box-sizing: border-box;
-      cursor: default;
-      display: flex;
-      flex-shrink: 0;
-      height: ${token.controlHeight}px;
-      outline: none;
-      overflow: hidden;
+  valueTag:
+    "box-border inline-flex h-6 items-center whitespace-nowrap rounded-sm px-1.5 text-primary transition-colors duration-200 hover:bg-primary/5 focus:bg-primary/5 focus:outline-none",
 
-      &:focus {
-        border-color: ${token.colorText};
-      }
-    `,
+  valueTags: "inline-flex items-center gap-1",
 
-    tokenLabel: css`
-      align-items: center;
-      display: flex;
-      height: ${tokenHeight}px;
-      padding-inline-start: ${token.paddingXXS}px;
-    `,
-
-    tokenOperator: css`
-      align-items: center;
-      display: flex;
-      height: ${tokenHeight}px;
-      padding-inline-start: ${token.paddingXXS}px;
-    `,
-
-    /** On the right, the same offset from the token edge as on the left of the filter field. */
-    tokenValue: css`
-      align-items: center;
-      display: flex;
-      height: ${tokenHeight}px;
-      padding-inline: ${token.paddingXXS}px;
-
-      & [data-filter-editable-value],
-      & [data-filter-editable-value] input {
-        cursor: pointer;
-      }
-    `,
-
-    /**
-     * The operator is always gray: antd button states (hover, active) color the text and border with
-     * `colorPrimaryHover`. Hover and focus are shown with a background, as for the filter field, without a focus ring.
-     */
-    operatorButton: css`
-      &&& {
-        border-color: ${token.colorBorder};
-        color: ${token.colorText};
-        font-weight: 400;
-        min-width: ${token.controlHeightSM}px;
-        outline: none;
-      }
-
-      &&&[data-filter-stop]:is(:hover, :focus, :active) {
-        background-color: ${token.colorFillTertiary};
-      }
-    `,
-
-    operatorMenu: css`
-      min-width: 160px;
-    `,
-
-    optionsMenu: css`
-      max-height: ${listMaxHeight};
-      min-width: 200px;
-      overflow-y: auto;
-    `,
-
-    optionsTrigger: css`
-      display: inline-flex;
-    `,
-
-    symbolicOperator: css`
-      font-family: ${OPERATOR_FONT};
-    `,
-
-    /** Filter removal; arrow focus is highlighted with a background, like hover, without a focus ring. */
-    removeButton: css`
-      color: ${token.colorIcon};
-      /* The spacing left and right of the button is equal: to the value and to the token edge. */
-      margin-inline-start: ${token.paddingXXS}px;
-
-      &:hover {
-        color: ${token.colorText} !important;
-      }
-
-      &&& {
-        outline: none;
-      }
-
-      &&&:focus {
-        background-color: ${token.colorFillTertiary};
-        color: ${token.colorText};
-      }
-    `,
-
-    /** Text field wrapper as a cursor stop; it is not visible itself, the field inside is highlighted. */
-    fieldStop: css`
-      border-radius: ${token.borderRadiusSM}px;
-      display: inline-flex;
-      outline: none;
-    `,
-
-    /** Filter bar field (`variant="borderless"`): the background appears on hover and focus. */
-    field: fieldCss(token.colorFillTertiary),
-
-    /** The left part of the token opens the filter picker rather than positioning the cursor with the mouse. */
-    keyField: css`
-      cursor: pointer;
-
-      & input {
-        cursor: pointer;
-      }
-    `,
-
-    /** Filter value field: background in the value color, like tags. */
-    valueField: fieldCss(token.colorPrimaryBg),
-
-    valueTrigger: css`
-      align-items: center;
-      color: ${token.colorPrimary};
-      cursor: pointer;
-      display: inline-flex;
-      height: ${token.controlHeightSM}px;
-      min-width: 16px;
-      outline: none;
-      padding-inline: 2px;
-      white-space: nowrap;
-    `,
-
-    valueTag: css`
-      align-items: center;
-      border-radius: ${token.borderRadiusSM}px;
-      box-sizing: border-box;
-      color: ${token.colorPrimary};
-      display: inline-flex;
-      height: ${token.controlHeightSM}px;
-      padding-inline: ${token.paddingXXS + 2}px;
-      transition: background-color ${token.motionDurationMid};
-      white-space: nowrap;
-
-      &:is(:hover, :focus) {
-        background-color: ${token.colorPrimaryBg};
-        outline: none;
-      }
-    `,
-
-    valueTags: css`
-      align-items: center;
-      display: inline-flex;
-      gap: ${token.paddingXXS}px;
-    `,
-
-    valueSeparator: css`
-      margin-inline: 2px;
-      white-space: nowrap;
-    `,
-  };
-});
+  valueSeparator: "mx-0.5 whitespace-nowrap",
+};

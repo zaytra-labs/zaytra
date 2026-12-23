@@ -1,0 +1,34 @@
+mutation UpdateMembers($id: ID!, $operations: OrganizationUpdateInput!) {
+  organizationUpdate(organizationId: $id, operations: $operations) {
+    organization {
+      id
+      displayName
+    }
+    operationResults {
+      type
+      applied
+      entityId
+      member {
+        id
+        role
+        user {
+          id
+        }
+        grantedBy {
+          id
+        }
+        grantedAt
+      }
+      errors {
+        code
+        field
+        message
+      }
+    }
+    userErrors {
+      code
+      field
+      message
+    }
+  }
+}

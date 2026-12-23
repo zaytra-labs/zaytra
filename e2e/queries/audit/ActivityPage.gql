@@ -1,0 +1,41 @@
+query ActivityPage($entityId: ID!, $first: Int, $after: String, $last: Int, $before: String) {
+  auditActivityLog(
+    entityId: $entityId
+    first: $first
+    after: $after
+    last: $last
+    before: $before
+  ) {
+    canComment
+    edges {
+      node {
+        __typename
+        ... on AuditEntry {
+          id
+          eventId
+        }
+        ... on AuditComment {
+          id
+          message
+          createdAt
+          entity {
+            type
+            id
+          }
+          author {
+            type
+            id
+          }
+        }
+      }
+      cursor
+    }
+    pageInfo {
+      hasNextPage
+      hasPreviousPage
+      startCursor
+      endCursor
+    }
+    totalCount
+  }
+}

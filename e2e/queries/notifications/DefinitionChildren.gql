@@ -1,0 +1,25 @@
+query NotificationDefinitionChildren($first: LocaleCode!, $second: LocaleCode!) {
+  notificationDefinitions {
+    key
+    defaultChannels
+    channelSettings {
+      definitionKey
+      channel
+      enabled
+    }
+    first: template(channel: EMAIL, locale: $first) {
+      key
+      channel
+      locale
+      source
+      bodyTemplate
+    }
+    second: template(channel: EMAIL, locale: $second) {
+      key
+      channel
+      locale
+      source
+      bodyTemplate
+    }
+  }
+}

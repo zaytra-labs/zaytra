@@ -8,17 +8,32 @@ const AUTH_TAG_BYTES = 16;
 
 export type ApplicationAuthEncryptionContext =
   | {
-      applicationId: string;
+      realmId: string;
       model: "provider";
       provider: ApplicationAuthProviderName;
       field: "clientId" | "clientSecret";
     }
   | {
-      applicationId: string;
+      realmId: string;
+      model: "delivery" | "email-change" | "password-reset" | "phone-otp" | "two-factor";
+      rowId: string;
+      field: "payload";
+    }
+  | {
+      realmId: string;
       model: "jwks";
       rowId: string;
       field: "privateKey";
     };
+
+/** Issuance, reads and root rotation must authenticate the same row and realm. */
+export function authPayloadContext(
+  model: "delivery" | "phone-otp" | "two-factor",
+  realmId: string,
+  rowId: string,
+) {
+  return { realmId, rowId, model, field: "payload" } as const;
+}
 
 export interface ApplicationAuthRootKeyProvider {
   readonly activeVersion: number;
@@ -101,7 +116,7 @@ export class EnvironmentApplicationAuthRootKeyProvider implements ApplicationAut
   }
 }
 
-/** AES-256-GCM application secret envelope with versioned root keys. */
+/** AES-256-GCM realm secret envelope with versioned root keys. */
 export class ApplicationAuthKeyring {
   public readonly activeVersion: number;
 
@@ -118,6 +133,10 @@ export class ApplicationAuthKeyring {
       const key = this.getRequiredKey(version);
       key.fill(0);
     }
+  }
+
+  versions(): readonly number[] {
+    return this.rootKeys.versions();
   }
 
   hasVersion(version: number): boolean {
@@ -209,10 +228,13 @@ export class ApplicationAuthKeyring {
 }
 
 function serializeContext(context: ApplicationAuthEncryptionContext): Buffer {
+  if (!context.realmId) {
+    throw new Error("Missing encryption realm");
+  }
   const entries =
     context.model === "provider"
-      ? [context.applicationId, context.model, context.provider, context.field]
-      : [context.applicationId, context.model, context.rowId, context.field];
+      ? [context.realmId, context.model, context.provider, context.field]
+      : [context.realmId, context.model, context.rowId, context.field];
   return Buffer.from(JSON.stringify(entries), "utf8");
 }
 

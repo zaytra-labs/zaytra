@@ -17,7 +17,7 @@ export class HandlebarsTemplateEngine {
 
   constructor() {
     // `{{date value}}`, `{{date value "date"}}` or `{{date value "time"}}`: the locale of the
-    // selected template and the project time zone.
+    // selected template and UTC.
     this.handlebars.registerHelper("date", (value: string, ...rest: unknown[]) => {
       const options = rest.pop() as Handlebars.HelperOptions;
       const style = rest[0] ?? "datetime";
@@ -27,7 +27,7 @@ export class HandlebarsTemplateEngine {
       return new Intl.DateTimeFormat(renderLocale(options), {
         ...(style !== "time" ? { dateStyle: "medium" as const } : {}),
         ...(style !== "date" ? { timeStyle: "short" as const } : {}),
-        timeZone: projectTimezone(options),
+        timeZone: "UTC",
       }).format(new Date(value));
     });
     this.handlebars.registerHelper("number", (value: number, options: Handlebars.HelperOptions) =>
@@ -51,7 +51,7 @@ export class HandlebarsTemplateEngine {
     this.handlebars.registerHelper("lowercase", (value) => String(value).toLowerCase());
   }
 
-  /** `locale` is the locale of the selected template; dates use the project time zone. */
+  /** `locale` is the locale of the selected template; dates use UTC. */
   render(
     source: string,
     data: Record<string, unknown>,
@@ -96,9 +96,4 @@ export class HandlebarsTemplateEngine {
 
 function renderLocale(options: Handlebars.HelperOptions): string {
   return (options.data as { locale?: string } | undefined)?.locale ?? "en";
-}
-
-function projectTimezone(options: Handlebars.HelperOptions): string {
-  const root = (options.data as { root?: { project?: { timezone?: unknown } } } | undefined)?.root;
-  return typeof root?.project?.timezone === "string" ? root.project.timezone : "UTC";
 }

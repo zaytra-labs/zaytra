@@ -60,7 +60,9 @@ export class Cache {
    * broker call.
    */
   static liveReason(definition?: Pick<CachedQuery<never>, "workflowRead">): CacheLiveReason | null {
-    if (process.env.CACHE_FORCE_NO_STORE === "1") return "no-store";
+    if (process.env.CACHE_FORCE_NO_STORE === "1") {
+      return "no-store";
+    }
     const scoped = liveStorage.getStore();
     if (scoped === "no-store") {
       return "no-store";
@@ -473,14 +475,13 @@ export class Cache {
     if (this.bypass(storeFree, def)) {
       return bypass();
     }
-    const scope =
-      def.scope === "global"
-        ? null
-        : def.scope === "organization"
-          ? context.organizationId
-          : context.projectId;
-    if (def.scope !== "global" && !scope) {
-      throw new Error("CACHE_SCOPE_REQUIRED");
+    let scope: string | null = null;
+    if (def.scope !== "global") {
+      const id = def.scope === "organization" ? context.organizationId : context.projectId;
+      if (!id) {
+        throw new Error("CACHE_SCOPE_REQUIRED");
+      }
+      scope = id;
     }
     const vary = def.vary.map((k) => {
       if (!context[k]) {
@@ -491,13 +492,23 @@ export class Cache {
     if (!tags) {
       return bypass("tags");
     }
-    const key = `${def.service}:${def.name}:v${def.version}:${argsHash([scope, vary, args])}`;
+    const key = `${def.service}:${def.name}:v${def.version}:${argsHash(context.instanceId ? [context.instanceId, scope, vary, args] : [scope, vary, args])}`;
     const queryKey = `${def.service}:${def.name}`;
     let processCache = this.l1.get(queryKey);
     if (!processCache) {
       processCache = new ProcessCache(def.l1?.maxBytes ?? 8 * 1024 * 1024);
       this.l1.set(queryKey, processCache);
     }
+    const compatible = (entry: CacheEntry) => {
+      if (!def.compatibleHit) {
+        return true;
+      }
+      try {
+        return def.compatibleHit(args, entry.v, entry) === true;
+      } catch {
+        return false;
+      }
+    };
     const accept = (entry: CacheEntry, level: string): T => {
       metric("cache_requests_total", 1, {
         ...labels,
@@ -535,7 +546,8 @@ export class Cache {
       if (
         memo &&
         this.fresh(memo) &&
-        (!memo.complete || (await this.valid(memo, session, lease)))
+        (!memo.complete || (await this.valid(memo, session, lease))) &&
+        compatible(memo)
       ) {
         return accept(memo, "L0");
       }
@@ -547,7 +559,7 @@ export class Cache {
         });
       }
       const local = processCache.get(key);
-      if (local && (await this.valid(local, session, lease))) {
+      if (local && (await this.valid(local, session, lease)) && compatible(local)) {
         // Second read of an entry loaded by this process: now it is admitted to L2.
         if (this.pendingAdmission.delete(local)) {
           this.writeL2(key, local);
@@ -569,7 +581,7 @@ export class Cache {
           this.values.read(l2Key).catch(() => null),
           this.versions(session, tags, lease),
         ]);
-        if (remote && (await this.valid(remote, session, lease))) {
+        if (remote && (await this.valid(remote, session, lease)) && compatible(remote)) {
           processCache.set(key, remote, Buffer.byteLength(encode(remote)));
           return accept(remote, "L2");
         }
@@ -658,8 +670,8 @@ export class Cache {
         }
       }
     }
-    // A conflict must not even be memoized: a repeated read gets its own load.
-    if (!entry.conflict) {
+    // Transaction reads may be rolled back before the next read in this same request.
+    if (!entry.conflict && entry.r !== "transaction") {
       session.put(key, entry, generation);
     }
     parent?.merge(entry);

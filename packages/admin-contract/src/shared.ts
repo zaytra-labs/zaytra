@@ -13,9 +13,6 @@ import { ADMIN_SHARED_PACKAGE_VERSIONS } from "./generated/shared-versions";
 export const ADMIN_SHARED_MODULES = [
   "react",
   "react-dom",
-  "antd",
-  "antd-style",
-  "@ant-design/cssinjs",
   "@apollo/client",
   "@apollo/client/react",
   "ag-grid-react",

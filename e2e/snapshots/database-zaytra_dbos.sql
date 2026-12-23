@@ -31,6 +31,13 @@ CREATE SCHEMA workflow_control;
 
 
 --
+-- Name: workflow_runtime; Type: SCHEMA; Schema: -; Owner: -
+--
+
+CREATE SCHEMA workflow_runtime;
+
+
+--
 -- Name: enqueue_workflow(text, text, json[], json, text, text, text, text, bigint, bigint, text, integer, text, text, text, bigint, text); Type: FUNCTION; Schema: dbos; Owner: -
 --
 
@@ -499,33 +506,6 @@ CREATE TABLE workflow_control.application (
 
 
 --
--- Name: application_policy; Type: TABLE; Schema: workflow_control; Owner: -
---
-
-CREATE TABLE workflow_control.application_policy (
-    application_id uuid NOT NULL,
-    retention_seconds integer,
-    retention_batch_size integer DEFAULT 500 NOT NULL,
-    workflow_timeout_seconds integer,
-    interval_seconds integer DEFAULT 300 NOT NULL,
-    next_run_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-    alert_pending_threshold integer,
-    target_queue_depth integer,
-    min_executors integer DEFAULT 1 NOT NULL,
-    max_executors integer DEFAULT 10 NOT NULL,
-    observation jsonb DEFAULT '{}'::jsonb NOT NULL,
-    CONSTRAINT application_policy_alert_pending_threshold_check CHECK ((alert_pending_threshold >= 0)),
-    CONSTRAINT application_policy_check CHECK ((max_executors >= min_executors)),
-    CONSTRAINT application_policy_interval_seconds_check CHECK ((interval_seconds >= 10)),
-    CONSTRAINT application_policy_min_executors_check CHECK ((min_executors >= 0)),
-    CONSTRAINT application_policy_retention_batch_size_check CHECK (((retention_batch_size >= 1) AND (retention_batch_size <= 10000))),
-    CONSTRAINT application_policy_retention_seconds_check CHECK ((retention_seconds > 0)),
-    CONSTRAINT application_policy_target_queue_depth_check CHECK ((target_queue_depth > 0)),
-    CONSTRAINT application_policy_workflow_timeout_seconds_check CHECK ((workflow_timeout_seconds > 0))
-);
-
-
---
 -- Name: control_node; Type: TABLE; Schema: workflow_control; Owner: -
 --
 
@@ -560,13 +540,11 @@ CREATE TABLE workflow_control.executor (
     runtime text NOT NULL,
     instance text NOT NULL,
     state text DEFAULT 'CONNECTED'::text NOT NULL,
-    capabilities jsonb DEFAULT '{}'::jsonb NOT NULL,
     registered_at timestamp with time zone DEFAULT now() NOT NULL,
     last_heartbeat_at timestamp with time zone DEFAULT now() NOT NULL,
     disconnected_at timestamp with time zone,
     retired_at timestamp with time zone,
     owner_node_id uuid,
-    CONSTRAINT executor_capabilities_object CHECK ((jsonb_typeof(capabilities) = 'object'::text)),
     CONSTRAINT executor_heartbeat_order CHECK ((last_heartbeat_at >= registered_at)),
     CONSTRAINT executor_identity_nonempty CHECK (((btrim(executor_id) <> ''::text) AND (btrim(application_version) <> ''::text) AND (btrim(runtime) <> ''::text) AND (btrim(instance) <> ''::text))),
     CONSTRAINT executor_retirement_valid CHECK (((state = 'RETIRED'::text) = (retired_at IS NOT NULL))),
@@ -607,42 +585,6 @@ ALTER SEQUENCE workflow_control.pgmigrations_id_seq OWNED BY workflow_control.pg
 
 
 --
--- Name: request_audit; Type: TABLE; Schema: workflow_control; Owner: -
---
-
-CREATE TABLE workflow_control.request_audit (
-    id uuid NOT NULL,
-    application_id uuid NOT NULL,
-    actor text NOT NULL,
-    project_id text,
-    command jsonb NOT NULL,
-    comment text,
-    response jsonb,
-    transport_error text,
-    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-    finished_at timestamp with time zone
-);
-
-
---
--- Name: scheduled_task_run; Type: TABLE; Schema: workflow_control; Owner: -
---
-
-CREATE TABLE workflow_control.scheduled_task_run (
-    task text NOT NULL,
-    scope text NOT NULL,
-    bucket text NOT NULL,
-    state text NOT NULL,
-    attempt integer DEFAULT 1 NOT NULL,
-    claimed_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-    lease_until timestamp with time zone NOT NULL,
-    completed_at timestamp with time zone,
-    CONSTRAINT scheduled_task_run_attempt_check CHECK ((attempt >= 0)),
-    CONSTRAINT scheduled_task_run_state_check CHECK ((state = ANY (ARRAY['RUNNING'::text, 'DONE'::text])))
-);
-
-
---
 -- Name: transport_request; Type: TABLE; Schema: workflow_control; Owner: -
 --
 
@@ -658,6 +600,57 @@ CREATE UNLOGGED TABLE workflow_control.transport_request (
     completed boolean DEFAULT false NOT NULL,
     response jsonb,
     error text
+);
+
+
+--
+-- Name: command_window; Type: TABLE; Schema: workflow_runtime; Owner: -
+--
+
+CREATE TABLE workflow_runtime.command_window (
+    application text NOT NULL,
+    semantic_key text NOT NULL,
+    first_ms bigint NOT NULL,
+    expires_ms bigint NOT NULL,
+    command_id text NOT NULL,
+    request_hash text NOT NULL,
+    source_service text,
+    scope jsonb NOT NULL,
+    state text NOT NULL,
+    CONSTRAINT command_window_check CHECK ((expires_ms > first_ms)),
+    CONSTRAINT command_window_state_check CHECK ((state = ANY (ARRAY['reserved'::text, 'accepted'::text])))
+);
+
+
+--
+-- Name: integration_admission; Type: TABLE; Schema: workflow_runtime; Owner: -
+--
+
+CREATE TABLE workflow_runtime.integration_admission (
+    dispatcher text NOT NULL,
+    request_hash text NOT NULL,
+    workflow_id text NOT NULL,
+    enqueued_at timestamp with time zone,
+    claimed_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    settled_at timestamp with time zone
+);
+
+
+--
+-- Name: scheduled_task_run; Type: TABLE; Schema: workflow_runtime; Owner: -
+--
+
+CREATE TABLE workflow_runtime.scheduled_task_run (
+    task text NOT NULL,
+    scope text NOT NULL,
+    bucket text NOT NULL,
+    state text NOT NULL,
+    attempt integer DEFAULT 1 NOT NULL,
+    claimed_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
+    lease_until timestamp with time zone NOT NULL,
+    completed_at timestamp with time zone,
+    CONSTRAINT scheduled_task_run_attempt_check CHECK ((attempt >= 0)),
+    CONSTRAINT scheduled_task_run_state_check CHECK ((state = ANY (ARRAY['RUNNING'::text, 'DONE'::text])))
 );
 
 
@@ -829,14 +822,6 @@ ALTER TABLE ONLY workflow_control.application
 
 
 --
--- Name: application_policy application_policy_pkey; Type: CONSTRAINT; Schema: workflow_control; Owner: -
---
-
-ALTER TABLE ONLY workflow_control.application_policy
-    ADD CONSTRAINT application_policy_pkey PRIMARY KEY (application_id);
-
-
---
 -- Name: application application_unique_0; Type: CONSTRAINT; Schema: workflow_control; Owner: -
 --
 
@@ -901,27 +886,51 @@ ALTER TABLE ONLY workflow_control.pgmigrations
 
 
 --
--- Name: request_audit request_audit_pkey; Type: CONSTRAINT; Schema: workflow_control; Owner: -
---
-
-ALTER TABLE ONLY workflow_control.request_audit
-    ADD CONSTRAINT request_audit_pkey PRIMARY KEY (id);
-
-
---
--- Name: scheduled_task_run scheduled_task_run_pkey; Type: CONSTRAINT; Schema: workflow_control; Owner: -
---
-
-ALTER TABLE ONLY workflow_control.scheduled_task_run
-    ADD CONSTRAINT scheduled_task_run_pkey PRIMARY KEY (task, scope, bucket);
-
-
---
 -- Name: transport_request transport_request_pkey; Type: CONSTRAINT; Schema: workflow_control; Owner: -
 --
 
 ALTER TABLE ONLY workflow_control.transport_request
     ADD CONSTRAINT transport_request_pkey PRIMARY KEY (id);
+
+
+--
+-- Name: command_window command_window_application_semantic_key_first_ms_key; Type: CONSTRAINT; Schema: workflow_runtime; Owner: -
+--
+
+ALTER TABLE ONLY workflow_runtime.command_window
+    ADD CONSTRAINT command_window_application_semantic_key_first_ms_key UNIQUE (application, semantic_key, first_ms);
+
+
+--
+-- Name: command_window command_window_pkey; Type: CONSTRAINT; Schema: workflow_runtime; Owner: -
+--
+
+ALTER TABLE ONLY workflow_runtime.command_window
+    ADD CONSTRAINT command_window_pkey PRIMARY KEY (application, command_id);
+
+
+--
+-- Name: integration_admission integration_admission_pkey; Type: CONSTRAINT; Schema: workflow_runtime; Owner: -
+--
+
+ALTER TABLE ONLY workflow_runtime.integration_admission
+    ADD CONSTRAINT integration_admission_pkey PRIMARY KEY (dispatcher);
+
+
+--
+-- Name: integration_admission integration_admission_workflow_id_key; Type: CONSTRAINT; Schema: workflow_runtime; Owner: -
+--
+
+ALTER TABLE ONLY workflow_runtime.integration_admission
+    ADD CONSTRAINT integration_admission_workflow_id_key UNIQUE (workflow_id);
+
+
+--
+-- Name: scheduled_task_run scheduled_task_run_pkey; Type: CONSTRAINT; Schema: workflow_runtime; Owner: -
+--
+
+ALTER TABLE ONLY workflow_runtime.scheduled_task_run
+    ADD CONSTRAINT scheduled_task_run_pkey PRIMARY KEY (task, scope, bucket);
 
 
 --
@@ -1100,31 +1109,31 @@ CREATE INDEX executor_live_state_idx ON workflow_control.executor USING btree (a
 
 
 --
--- Name: request_audit_application_idx; Type: INDEX; Schema: workflow_control; Owner: -
---
-
-CREATE INDEX request_audit_application_idx ON workflow_control.request_audit USING btree (application_id, id);
-
-
---
--- Name: request_audit_retention_idx; Type: INDEX; Schema: workflow_control; Owner: -
---
-
-CREATE INDEX request_audit_retention_idx ON workflow_control.request_audit USING btree (created_at);
-
-
---
--- Name: scheduled_task_run_retention_idx; Type: INDEX; Schema: workflow_control; Owner: -
---
-
-CREATE INDEX scheduled_task_run_retention_idx ON workflow_control.scheduled_task_run USING btree (task, claimed_at);
-
-
---
 -- Name: transport_request_deadline_idx; Type: INDEX; Schema: workflow_control; Owner: -
 --
 
 CREATE INDEX transport_request_deadline_idx ON workflow_control.transport_request USING btree (deadline);
+
+
+--
+-- Name: command_window_expiry; Type: INDEX; Schema: workflow_runtime; Owner: -
+--
+
+CREATE INDEX command_window_expiry ON workflow_runtime.command_window USING btree (application, semantic_key, expires_ms);
+
+
+--
+-- Name: integration_outstanding; Type: INDEX; Schema: workflow_runtime; Owner: -
+--
+
+CREATE INDEX integration_outstanding ON workflow_runtime.integration_admission USING btree (workflow_id) WHERE (settled_at IS NULL);
+
+
+--
+-- Name: scheduled_task_run_retention_idx; Type: INDEX; Schema: workflow_runtime; Owner: -
+--
+
+CREATE INDEX scheduled_task_run_retention_idx ON workflow_runtime.scheduled_task_run USING btree (task, claimed_at);
 
 
 --
@@ -1244,14 +1253,6 @@ ALTER TABLE ONLY dbos.workflow_events
 
 
 --
--- Name: application_policy application_policy_application_id_fkey; Type: FK CONSTRAINT; Schema: workflow_control; Owner: -
---
-
-ALTER TABLE ONLY workflow_control.application_policy
-    ADD CONSTRAINT application_policy_application_id_fkey FOREIGN KEY (application_id) REFERENCES workflow_control.application(id);
-
-
---
 -- Name: credential credential_application_id_fkey; Type: FK CONSTRAINT; Schema: workflow_control; Owner: -
 --
 
@@ -1273,14 +1274,6 @@ ALTER TABLE ONLY workflow_control.executor
 
 ALTER TABLE ONLY workflow_control.executor
     ADD CONSTRAINT executor_owner_node_id_fkey FOREIGN KEY (owner_node_id) REFERENCES workflow_control.control_node(id);
-
-
---
--- Name: request_audit request_audit_application_id_fkey; Type: FK CONSTRAINT; Schema: workflow_control; Owner: -
---
-
-ALTER TABLE ONLY workflow_control.request_audit
-    ADD CONSTRAINT request_audit_application_id_fkey FOREIGN KEY (application_id) REFERENCES workflow_control.application(id);
 
 
 --

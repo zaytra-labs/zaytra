@@ -71,7 +71,9 @@ export class AppsGraphQLIngress {
       disableRequestLogging: true,
       ...(extensions?.logger ? { logger: extensions.logger } : {}),
     });
-    for (const plugin of new Set(extensions?.fastify ?? [])) await plugin(app);
+    for (const plugin of new Set(extensions?.fastify ?? [])) {
+      await plugin(app);
+    }
     app.all<{
       Params: { appCode: string };
     }>("/subgraphs/:appCode/graphql", async (request, reply) => {

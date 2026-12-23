@@ -61,8 +61,9 @@ export class BrokerHttpServer implements OnApplicationBootstrap, OnModuleDestroy
 
   async onApplicationBootstrap(): Promise<void> {
     const current = getRuntimeAssignment(this.options.config);
-    if (!current.roles.includes("api") || !current.broker)
+    if (!current.roles.includes("api") || !current.broker) {
       throw new Error("Broker listener requires API role");
+    }
     const endpoint = new URL(current.broker.base_url);
     const configuredPort = process.env.ZAYTRA_BROKER_PORT ?? endpoint.port;
     const port = this.options.listenPort ?? Number(configuredPort || defaultPort(endpoint));
@@ -109,7 +110,9 @@ export class BrokerHttpServer implements OnApplicationBootstrap, OnModuleDestroy
     if (request.method === "GET" && url.pathname === BROKER_READINESS_PATH) {
       return sendJson(response, this.accepting ? 204 : 503, undefined);
     }
-    if (!this.accepting) return sendFailure(response, 503, transportError("Runtime is stopping"));
+    if (!this.accepting) {
+      return sendFailure(response, 503, transportError("Runtime is stopping"));
+    }
     let operation: string | undefined;
     try {
       this.authenticate(request);
@@ -129,7 +132,11 @@ export class BrokerHttpServer implements OnApplicationBootstrap, OnModuleDestroy
         this.logger.debug(
           `[${envelope.requestId}] ${envelope.payload.sourceService} -> ${envelope.payload.operation}`,
         );
-        const context = validateActionContext(envelope.payload, envelope.requestId);
+        const context = validateActionContext(
+          envelope.payload,
+          envelope.requestId,
+          envelope.deadline,
+        );
         const provenance =
           this.options.config.runtimes[header(request, "x-zaytra-runtime")]!.provenance;
         if (
@@ -145,11 +152,14 @@ export class BrokerHttpServer implements OnApplicationBootstrap, OnModuleDestroy
               broker.dispatchAction(envelope.payload.operation, envelope.payload.params, context),
             ),
           );
-        const result = await (context.cache === "no-store"
-          ? Cache.noStore(dispatch)
-          : context.cache === "workflow"
-            ? Cache.workflowReads(dispatch)
-            : dispatch());
+        let result;
+        if (context.cache === "no-store") {
+          result = await Cache.noStore(dispatch);
+        } else if (context.cache === "workflow") {
+          result = await Cache.workflowReads(dispatch);
+        } else {
+          result = await dispatch();
+        }
         return sendSuccess(response, 200, result);
       }
       if (request.method === "POST" && url.pathname === BROKER_WORKFLOW_START_PATH) {
@@ -165,6 +175,15 @@ export class BrokerHttpServer implements OnApplicationBootstrap, OnModuleDestroy
           `[${envelope.requestId}] ${envelope.payload.sourceService} -> ${envelope.payload.operation}`,
         );
         const broker = this.directory.resolve(operationService(envelope.payload.operation));
+        if (
+          !this.workflows ||
+          envelope.payload.instanceId !== this.workflows.instanceId ||
+          (envelope.payload.options &&
+            ("adminContext" in envelope.payload.options ||
+              "workflowContext" in envelope.payload.options))
+        ) {
+          throw new BrokerProtocolError("Invalid workflow deployment or options");
+        }
         const options: BrokerWorkflowStartOptions = {
           ...envelope.payload.options,
           ...(envelope.payload.adminContext ? { adminContext: envelope.payload.adminContext } : {}),
@@ -183,7 +202,9 @@ export class BrokerHttpServer implements OnApplicationBootstrap, OnModuleDestroy
       }
       const workflowRoute = parseWorkflowRoute(url.pathname);
       if (request.method === "GET" && workflowRoute) {
-        if (!this.workflows) throw new BrokerProtocolError("Workflow runtime is unavailable");
+        if (!this.workflows) {
+          throw new BrokerProtocolError("Workflow runtime is unavailable");
+        }
         const scope = JSON.parse(
           Buffer.from(header(request, "x-zaytra-workflow-scope"), "base64url").toString("utf8"),
         ) as WorkflowReadScope;
@@ -191,8 +212,12 @@ export class BrokerHttpServer implements OnApplicationBootstrap, OnModuleDestroy
         this.validateInvocation(request, scope.sourceService, scope.operation);
         const handle = this.workflows.retrieve(workflowRoute.workflowId);
         const status = await handle.getStatus();
-        if (status) assertWorkflowReadScope(status.attributes, scope);
-        if (workflowRoute.kind === "status") return sendSuccess(response, 200, status);
+        if (status) {
+          assertWorkflowReadScope(status.attributes, scope, this.workflows.instanceId);
+        }
+        if (workflowRoute.kind === "status") {
+          return sendSuccess(response, 200, status);
+        }
         if (!status) {
           // An accepted workflow without a row has finished and been removed by retention.
           throw new WorkflowResultUnavailableError(workflowRoute.workflowId);
@@ -216,8 +241,11 @@ export class BrokerHttpServer implements OnApplicationBootstrap, OnModuleDestroy
         status_code: status,
         result_code: wire.code,
       };
-      if (status >= 500) this.logger.error(fields, "HTTP handler failed");
-      else this.logger.warn(fields, "HTTP handler failed");
+      if (status >= 500) {
+        this.logger.error(fields, "HTTP handler failed");
+      } else {
+        this.logger.warn(fields, "HTTP handler failed");
+      }
       sendFailure(response, status, wire);
     }
   }
@@ -290,8 +318,12 @@ export class BrokerHttpServer implements OnApplicationBootstrap, OnModuleDestroy
   private validateTransportHeaders(request: IncomingMessage): void {
     header(request, "x-zaytra-request-id");
     const deadline = Number(header(request, "x-zaytra-deadline"));
-    if (!Number.isFinite(deadline)) throw new BrokerProtocolError("Invalid broker deadline");
-    if (Date.now() >= deadline) throw new BrokerProtocolError("Broker deadline exceeded");
+    if (!Number.isFinite(deadline)) {
+      throw new BrokerProtocolError("Invalid broker deadline");
+    }
+    if (Date.now() >= deadline) {
+      throw new BrokerProtocolError("Broker deadline exceeded");
+    }
   }
 
   private async readEnvelope<T>(request: IncomingMessage): Promise<BrokerWireEnvelope<T>> {
@@ -301,7 +333,9 @@ export class BrokerHttpServer implements OnApplicationBootstrap, OnModuleDestroy
     for await (const chunk of request) {
       const buffer = Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk);
       size += buffer.length;
-      if (size > max) throw new BrokerProtocolError("Broker request is too large");
+      if (size > max) {
+        throw new BrokerProtocolError("Broker request is too large");
+      }
       chunks.push(buffer);
     }
     let parsed: unknown;
@@ -310,24 +344,31 @@ export class BrokerHttpServer implements OnApplicationBootstrap, OnModuleDestroy
     } catch {
       throw new BrokerProtocolError("Broker request body must be valid JSON");
     }
-    if (!parsed || typeof parsed !== "object")
+    if (!parsed || typeof parsed !== "object") {
       throw new BrokerProtocolError("Invalid broker envelope");
+    }
     const value = parsed as Partial<BrokerWireEnvelope<T>>;
-    if (value.version !== BROKER_PROTOCOL_VERSION)
+    if (value.version !== BROKER_PROTOCOL_VERSION) {
       throw new BrokerProtocolError("Unsupported broker protocol version");
-    if (typeof value.requestId !== "string" || !value.requestId)
+    }
+    if (typeof value.requestId !== "string" || !value.requestId) {
       throw new BrokerProtocolError("Broker request ID is required");
-    if (typeof value.deadline !== "number" || !Number.isFinite(value.deadline))
+    }
+    if (typeof value.deadline !== "number" || !Number.isFinite(value.deadline)) {
       throw new BrokerProtocolError("Broker deadline is required");
-    if (Date.now() >= value.deadline) throw new BrokerProtocolError("Broker deadline exceeded");
+    }
+    if (Date.now() >= value.deadline) {
+      throw new BrokerProtocolError("Broker deadline exceeded");
+    }
     if (value.requestId !== header(request, "x-zaytra-request-id")) {
       throw new BrokerProtocolError("Broker request ID mismatch");
     }
     if (value.deadline !== Number(header(request, "x-zaytra-deadline"))) {
       throw new BrokerProtocolError("Broker deadline mismatch");
     }
-    if (!("payload" in value) || !value.payload || typeof value.payload !== "object")
+    if (!("payload" in value) || !value.payload || typeof value.payload !== "object") {
       throw new BrokerProtocolError("Broker payload is required");
+    }
     return value as BrokerWireEnvelope<T>;
   }
 
@@ -360,6 +401,7 @@ export class BrokerHttpServer implements OnApplicationBootstrap, OnModuleDestroy
 function validateActionContext(
   invocation: BrokerActionInvocation,
   requestId: string,
+  deadline: number,
 ): BrokerActionInvocation["context"] {
   if (!invocation.context || typeof invocation.context !== "object" || !invocation.context.caller) {
     throw new BrokerProtocolError("Broker caller context is required");
@@ -406,6 +448,7 @@ function validateActionContext(
   }
   return Object.freeze({
     ...invocation.context,
+    ...(invocation.context.deadline !== undefined ? { deadline } : {}),
     transportContext: normalizeBrokerTransportContext(invocation.context.transportContext),
     caller: Object.freeze({ ...invocation.context.caller }),
     ...(invocation.context.app ? { app: Object.freeze({ ...invocation.context.app }) } : {}),
@@ -425,13 +468,17 @@ function parseWorkflowRoute(
   pathname: string,
 ): { workflowId: string; kind: "status" | "result" } | null {
   const match = pathname.match(/^\/internal\/broker\/v1\/workflows\/([^/]+)(\/result)?$/);
-  if (!match) return null;
+  if (!match) {
+    return null;
+  }
   return { workflowId: decodeURIComponent(match[1]!), kind: match[2] ? "result" : "status" };
 }
 
 function header(request: IncomingMessage, name: string): string {
   const value = request.headers[name];
-  if (typeof value !== "string" || !value) throw new BrokerProtocolError(`Missing ${name} header`);
+  if (typeof value !== "string" || !value) {
+    throw new BrokerProtocolError(`Missing ${name} header`);
+  }
   return value;
 }
 
@@ -502,9 +549,18 @@ function transportError(message: string): BrokerWireError {
 }
 
 function errorStatus(error: BrokerWireError): number {
-  if (error.category === "authorization") return error.code === "UNAUTHENTICATED" ? 401 : 403;
-  if (error.category === "validation" || error.category === "protocol") return 400;
-  if (error.category === "domain") return 409;
+  if (error.category === "authorization") {
+    return error.code === "UNAUTHENTICATED" ? 401 : 403;
+  }
+  if (error.category === "validation" || error.category === "protocol") {
+    return 400;
+  }
+  if (error.category === "domain") {
+    return 409;
+  }
+  if (error.category === "transport") {
+    return 503;
+  }
   return 500;
 }
 
@@ -517,7 +573,9 @@ function sendFailure(response: ServerResponse, status: number, error: BrokerWire
 }
 
 function sendJson(response: ServerResponse, status: number, body: unknown): void {
-  if (response.headersSent) return;
+  if (response.headersSent) {
+    return;
+  }
   response.writeHead(status, {
     "content-type": "application/json; charset=utf-8",
     "cache-control": "no-store",

@@ -13,33 +13,29 @@ import type {
 } from "@/graphql/types";
 
 export interface NotificationSettingsQueryData {
-  notificationsQuery: {
-    definitions: Array<
-      Pick<
-        ApiNotificationDefinition,
-        | "key"
-        | "title"
-        | "audience"
-        | "optional"
-        | "enabled"
-        | "allowedChannels"
-        | "activeChannels"
-        | "variables"
-      >
-    >;
-    staffRecipients: ApiStaffNotificationRecipient[];
-  };
+  notificationDefinitions: Array<
+    Pick<
+      ApiNotificationDefinition,
+      | "key"
+      | "title"
+      | "audience"
+      | "optional"
+      | "enabled"
+      | "allowedChannels"
+      | "activeChannels"
+      | "variables"
+    >
+  >;
+  notificationStaffRecipients: ApiStaffNotificationRecipient[];
 }
 
 export interface NotificationDefinitionSetEnabledMutationData {
-  notificationsMutation: {
-    notificationConfigurationUpdate: {
-      operationResults: Array<{
-        definitionSetting: ApiNotificationDefinitionSetting | null;
-        errors: ApiGenericUserError[];
-      }>;
-      userErrors: ApiGenericUserError[];
-    };
+  notificationConfigurationUpdate: {
+    operationResults: Array<{
+      definitionSetting: ApiNotificationDefinitionSetting | null;
+      errors: ApiGenericUserError[];
+    }>;
+    userErrors: ApiGenericUserError[];
   };
 }
 
@@ -48,9 +44,10 @@ export interface NotificationDefinitionSetEnabledMutationVariables {
 }
 
 export interface NotificationTemplateQueryData {
-  notificationsQuery: {
-    template: ApiNotificationEffectiveTemplate;
-  };
+  notificationDefinitions: Array<{
+    key: string;
+    template: ApiNotificationEffectiveTemplate | null;
+  }>;
 }
 
 export interface NotificationTemplateQueryVariables {
@@ -60,14 +57,12 @@ export interface NotificationTemplateQueryVariables {
 }
 
 export interface NotificationTemplateUpdateMutationData {
-  notificationsMutation: {
-    notificationConfigurationUpdate: {
-      operationResults: Array<{
-        template: ApiNotificationEffectiveTemplate | null;
-        errors: ApiGenericUserError[];
-      }>;
-      userErrors: ApiGenericUserError[];
-    };
+  notificationConfigurationUpdate: {
+    operationResults: Array<{
+      template: ApiNotificationEffectiveTemplate | null;
+      errors: ApiGenericUserError[];
+    }>;
+    userErrors: ApiGenericUserError[];
   };
 }
 
@@ -75,15 +70,13 @@ export interface NotificationTemplateUpdateMutationVariables {
   input: ApiNotificationTemplateUpdateInput;
 }
 
-export interface NotificationTemplatePreviewMutationData {
-  notificationsMutation: {
-    notificationPreview: {
-      preview: ApiNotificationPreview | null;
-      userErrors: ApiGenericUserError[];
-    };
+export interface NotificationTemplatePreviewQueryData {
+  notificationPreview: {
+    preview: ApiNotificationPreview | null;
+    userErrors: ApiGenericUserError[];
   };
 }
 
-export interface NotificationTemplatePreviewMutationVariables {
+export interface NotificationTemplatePreviewQueryVariables {
   input: ApiNotificationPreviewInput;
 }

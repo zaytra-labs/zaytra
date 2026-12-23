@@ -1,26 +1,13 @@
-import { createStyles } from "antd-style";
-import { Typography, Flex } from "antd";
 import { ReactNode } from "react";
 
-const useStyles = createStyles(({ token }) => ({
-  title: {
-    fontSize: token.fontSizeLG,
-  },
-  header: {
-    marginBottom: token.margin,
-    paddingBottom: token.paddingSM,
-    borderBottom: `1px solid ${token.colorBorderSecondary}`,
-  },
-  contained: {
-    minHeight: 50,
-    marginBottom: 0,
-    paddingBlock: 0,
-    paddingInline: token.padding,
-  },
-  extra: {
-    flex: 1,
-  },
-}));
+import { cn, Text } from "zaytra/admin";
+
+const styles = {
+  title: "text-base",
+  header: "mb-4 pb-3 border-b border-b-border",
+  contained: "min-h-12.5 mb-0 py-0 px-4",
+  extra: "flex-1",
+};
 
 interface IPaperHeaderProps {
   /** Title for the header (string or ReactNode) */
@@ -48,8 +35,6 @@ export const PaperHeader = ({
   contained = false,
   className,
 }: IPaperHeaderProps) => {
-  const { styles, cx } = useStyles();
-
   const renderTitle = () => {
     if (!title) {
       return null;
@@ -58,9 +43,9 @@ export const PaperHeader = ({
       return (
         <>
           {icon}
-          <Typography.Text strong className={styles.title}>
+          <Text strong className={styles.title}>
             {title}
-          </Typography.Text>
+          </Text>
         </>
       );
     }
@@ -68,17 +53,20 @@ export const PaperHeader = ({
   };
 
   return (
-    <Flex
-      align="center"
-      justify="space-between"
-      className={cx(bordered && styles.header, contained && styles.contained, className)}
+    <div
+      className={cn(
+        "flex items-center justify-between",
+        bordered && styles.header,
+        contained && styles.contained,
+        className,
+      )}
     >
-      <Flex align="center" gap={12} style={{ flex: 1 }}>
+      <div className="flex gap-3 items-center" style={{ flex: 1 }}>
         {renderTitle()}
         {extra && <div className={styles.extra}>{extra}</div>}
-      </Flex>
+      </div>
       {actions}
-    </Flex>
+    </div>
   );
 };
 

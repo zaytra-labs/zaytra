@@ -83,6 +83,12 @@ describe("Next.js Sentry boundaries", () => {
     writeFileSync(file, configYaml("sample_rate: 2"));
     vi.stubEnv("CONFIG_FILE", file);
     vi.stubEnv("NEXT_RUNTIME", "nodejs");
+    vi.stubEnv("ADMIN_AUTH_CLIENT_SECRET", "test-secret".repeat(4));
+    vi.stubEnv(
+      "ADMIN_AUTH_COOKIE_KEYS",
+      JSON.stringify({ test: Buffer.alloc(32, 1).toString("base64") }),
+    );
+    vi.stubEnv("ADMIN_AUTH_ACTIVE_COOKIE_KID", "test");
     const instrumentation = await import("../instrumentation");
     await expect(instrumentation.register()).rejects.toThrow("Invalid observability configuration");
     expect(sdk.init).not.toHaveBeenCalled();
@@ -130,9 +136,15 @@ observability:
     dsn: ${config.dsn}
     errors: { enabled: true, ${sampleRate} }
 admin:
+  public_base_url: "https://admin.example.test"
+  auth:
+    client_id: zaytra-admin
+    resource: "urn:zaytra:admin"
+    issuer: "https://login.example.test/auth/platform"
+    internal_url: "http://iam:10010"
   graphql: { public_path: /api/graphql, upstream_url: "http://127.0.0.1:4001/graphql" }
-services: { project: {} }
+services: { iam: {} }
 runtimes:
-  monolith: { services: [project], roles: [api], broker: { base_url: "http://127.0.0.1:10000" } }
+  monolith: { services: [iam], roles: [api], broker: { base_url: "http://127.0.0.1:10000" } }
 `;
 }
