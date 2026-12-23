@@ -4,7 +4,7 @@
 ARG NODE_IMAGE=node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
 
 # The CLI ships esbuild. Rebuild the locked release with a patched Go standard library.
-FROM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS esbuild
+FROM golang:1.27.5-bookworm@sha256:d545147393d9f53226bb60624f0f53a6173493c9d3eb456ec800e15b9152036e AS esbuild
 RUN CGO_ENABLED=0 go install -trimpath github.com/evanw/esbuild/cmd/esbuild@v0.24.2
 
 FROM ${NODE_IMAGE} AS base
