@@ -2,6 +2,7 @@
 id: "ea7k"
 type: shared
 title: Embedded authentication components and route handler
+status: verified
 related:
   - "[[specs/canonical/shared/soc2-ready/s05-authentication]]"
   - "[[specs/canonical/services/iam/contract-application-headless-auth]]"

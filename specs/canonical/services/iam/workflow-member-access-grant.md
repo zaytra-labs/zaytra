@@ -2,6 +2,7 @@
 id: "mag1"
 type: feature
 title: "First access through `organizationUpdate.members`"
+status: verified
 service: iam
 owners:
   - iam

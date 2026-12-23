@@ -2,6 +2,7 @@
 id: "s4rd"
 type: feature
 title: "Project read accessibility contract in the Admin API"
+status: verified
 service: iam
 owners:
   - iam

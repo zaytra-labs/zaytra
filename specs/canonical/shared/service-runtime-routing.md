@@ -2,6 +2,7 @@
 id: "w6t9"
 type: shared
 title: Contract for placing services in runtimes
+status: verified
 owners:
   - service-runtime
 related:

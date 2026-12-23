@@ -2,6 +2,7 @@
 id: "31nn"
 type: feature
 title: "Update a custom role in `organizationUpdate`"
+status: verified
 service: iam
 owners:
   - iam

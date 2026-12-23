@@ -2,6 +2,7 @@
 id: "cp87"
 type: feature
 title: "Admin API query `Query.organizations`"
+status: verified
 service: iam
 owners:
   - iam

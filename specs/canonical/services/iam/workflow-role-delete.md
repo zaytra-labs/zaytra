@@ -2,6 +2,7 @@
 id: "3a4t"
 type: feature
 title: "Delete a custom role in `organizationUpdate`"
+status: verified
 service: iam
 owners:
   - iam
