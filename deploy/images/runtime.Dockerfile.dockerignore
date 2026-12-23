@@ -39,7 +39,7 @@ e2e/
 .agents/
 .github/
 plans/
-specs/
+specs/system/
 admin/.generated/
 **/.zaytra
 packages/zaytra/.build

@@ -63,9 +63,6 @@ bitbucket-pipelines.yml
 # Documentation
 **/*.md
 !**/README.md
-!specs/**/*.md
-!packages/zaytra/skills/**/*.md
-!deploy/framework/OBSERVABILITY.md
 
 # E2E tests
 e2e/
