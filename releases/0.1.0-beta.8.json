@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "id": "0.1.0-beta.8",
+  "generated": true,
+  "packages": {
+    "zaytra": "0.1.0-beta.8",
+    "@zaytra/cli": "0.1.0-beta.8",
+    "@zaytra/auth": "0.1.0-beta.0"
+  },
+  "entries": [
+    {
+      "id": "auth-library",
+      "packages": [
+        "@zaytra/auth",
+        "zaytra"
+      ],
+      "sections": [
+        {
+          "category": "Added",
+          "text": "- The new `@zaytra/auth` package provides a browser `AuthClient` and a server route handler\n  for Zaytra IAM. Use `createZaytraAuth` from `@zaytra/auth/server` with Fetch or Node.js,\n  or use `@zaytra/auth/nextjs` with `createAuthProxy` to protect Next.js pages. The handler\n  keeps refresh tokens in encrypted HttpOnly cookies.\n- `@zaytra/auth/react` provides `ZaytraAuthProvider`, `SignIn`, `SignUp`, recovery and\n  verification forms, `UserButton` and `UserProfile`. Users can manage sessions, edit their\n  profile and add a password after signing in with a code or social provider. Platform users\n  can enroll an authenticator and save single-use backup codes."
+        },
+        {
+          "category": "Breaking changes",
+          "text": "- Applications now host sign-in, registration, consent and account pages. IAM no longer serves\n  these pages or supports public OAuth clients. Admin GraphQL no longer signs users in or\n  manages sessions. Use the headless transaction and account APIs with a confidential web client.\n- Scripts calling Admin auth routes directly must send `X-Zaytra-Auth: 1` and include the\n  `consent` decision when starting headless sign-in. Custom platform clients must handle\n  `two_factor_required` and `two_factor_setup_required` and restart sign-in after enrollment."
+        },
+        {
+          "category": "Upgrade notes",
+          "text": "- Install `@zaytra/auth@beta`, mount the handler at `/api/auth` and register the exact application\n  origin plus `/api/auth/callback`. Use the issuer from `Application.auth.protocolUrls`. Keep the\n  client secret and a separate random cookie secret of at least 32 characters on the server.\n- For React, wrap the application in `ZaytraAuthProvider`. With Tailwind CSS v4, add\n  `@source \"../node_modules/@zaytra/auth/dist/react.js\";` to the stylesheet that imports Tailwind.\n  See the [Next.js example](https://github.com/zaytra-labs/zaytra/tree/main/examples/auth-nextjs)."
+        }
+      ]
+    },
+    {
+      "id": "cli-projects",
+      "packages": [
+        "@zaytra/cli"
+      ],
+      "sections": [
+        {
+          "category": "Added",
+          "text": "- Use `zaytra test inventory` to list GraphQL operations, HTTP endpoints, workflows, schedules\n  and App capabilities. Generate disabled test templates with `zaytra test scaffold`.\n- `zaytra test coverage` and `zaytra test check` distinguish declared links, observed calls and\n  passing tests. Use `--ui` for browser scenarios and `--results <directory>` to combine Jest,\n  Vitest and Node.js results with Playwright reports. A failure takes precedence over a pass.\n  Use `zaytra test check --static` to check links before running tests.\n- Set `IAM_OPERATOR_ID` and run `zaytra iam bootstrap-owner --user-id <verified-platform-user-id>`\n  once to assign the first instance Owner. Use `zaytra iam rotate-keys --from <version> --to <version>`\n  to move stored IAM credentials to the active root key."
+        },
+        {
+          "category": "Breaking changes",
+          "text": "- Spec status is optional. Remove `draft` and `accepted`. Use `zaytra specs record-results <directory>`\n  to derive statuses from test reports. A new `verified`, `failed` or `degraded` status requires\n  matching results during full validation. For structural checks alone, use `--structure-only`\n  with `zaytra specs validate` or `zaytra specs check-changes`.\n- Replace `--allow-unchanged` and the `no-spec-change` label with a commit message line of the\n  form `Spec-Unchanged: <spec-id> - <reason>` when an implementation change preserves behavior.\n  Keep these lines when squashing commits.\n- Deployment profiles reject `iamPlatformProviderReady` and unused secret bindings. Bind\n  `IAM_APPLICATION_AUTH_ROOT_KEYS` to each IAM runtime and set\n  `env.IAM_APPLICATION_AUTH_ACTIVE_KEY_VERSION`. Each enabled App in staging or production\n  needs an `approval` that identifies its owner, supplier, version and data use."
+        },
+        {
+          "category": "Upgrade notes",
+          "text": "- Run `zaytra specs sync` and `zaytra skills sync`. Rename Playwright tests to\n  `e2e/**/*.spec.ts` and update path filters. Move the staged spec check from `pre-commit` to\n  an executable `commit-msg` hook. Run `zaytra specs check-changes --staged --message \"$1\"`\n  there and pass `--results <directory>` when recording test outcomes.\n- Remove the Workflow Control Admin port and `WORKFLOW_CONTROL_API_KEY`. Move retention settings\n  to `workflows.history_retention_seconds` and `workflows.history_retention_batch_size`.\n  Keep a scheduler running for cleanup.\n- Update service resolvers to bind an owner class and explicit method names with `ApolloQuery`\n  and `ApolloMutation`. Remove `SubscriptionResolver` registrations. Run `zaytra codegen`,\n  `zaytra build` and `zaytra schema build` before rebuilding clients and Admin extensions."
+        },
+        {
+          "category": "Improved",
+          "text": "- New projects start with separate `.env` and `.env.admin` files and use `postgres` as the\n  default database. Override it with `PGDATABASE` or set `DBOS_DATABASE_URL` for separate\n  workflow storage.\n- Schema builds now include external SDL files used by code generation and the runtime.\n  Set `ZAYTRA_SUPERGRAPH_FILE` to run multiple deployments from one project. Build failures\n  retain full TypeScript diagnostics when output is piped."
+        },
+        {
+          "category": "Fixed",
+          "text": "- Admin pages generated for services and Apps now read the project name through\n  `useProjectContext()` and type-check against Admin SDK 4.\n- Update Rspack to 2.3.7 to include the patched HTTP proxy middleware."
+        }
+      ]
+    },
+    {
+      "id": "platform-core",
+      "packages": [
+        "zaytra"
+      ],
+      "sections": [
+        {
+          "category": "Breaking changes",
+          "text": "- **Storage.** This beta requires fresh PostgreSQL 18 business and DBOS storage. There is no\n  in-place conversion of identities, audit history, workflow checkpoints or command receipts.\n- **Projects and billing.** IAM owns projects. Remove the standalone `project` service, its routes\n  and runtime assignments. The platform reserves `billing`. Remove or rename any project service\n  and Admin module with that name. Create projects with `organizationId`, `name` and `displayName`.\n  Send both names in `operations.identity` on update. Select notification languages explicitly\n  now that project locales are gone.\n- **Admin GraphQL.** Call fields directly on `Query` and `Mutation`. Use `organization(by: ...)`,\n  read applications on `Organization` and pass exactly one positive page size, `first` or `last`.\n  Use `fileCreate` for uploads and external files. Subscriptions are removed. Poll\n  `fileUploadFromUrlJob(id: $id)` for URL imports. See the\n  [operation changes](https://github.com/zaytra-labs/zaytra/blob/main/specs/docs/adrs/admin-graphql.md).\n- **Membership and ownership.** Use `organizationUpdate.operations.members` for membership and\n  access changes and `operations.roles` for role definitions. Invitations and removals return\n  membership IDs. Role changes return assignment IDs. To transfer ownership, call\n  `proposeOwnership` and have the recipient sign in again and accept with `proposalId` and\n  `commandKey`.\n- **Deletion.** Reuse the same `commandKey` when retrying `organizationDelete` or `projectDelete`.\n  Organization deletion also requires the exact `handle`. Read `organizationId` or `projectId`\n  and the recovery deadline from the response. Access stops at `PENDING_DELETION`. The\n  `projectDeleted` event follows purge.\n- **Admin extensions.** Rebuild against SDK 4. Use `useProjectContext()` for project pages or\n  check `useAdminContext().scope` first. Replace shared Ant Design imports with components from\n  `zaytra/admin`. The shell no longer supplies Ant Design or its style packages.\n- **Workflows.** Replace `execution.service` and `WorkflowAdminAuthorizationContext` with\n  `execution.scope` and `WorkflowAuthorizationContext`. Pass `adminContext` to root calls and\n  `workflowContext` to child calls. Declare `serviceAccess` for service callers. The Workflow\n  Control page, GraphQL operations and operator REST API are removed.\n- **Audit.** Register `contributions.auditContracts` and send `audit` alongside the event payload.\n  Read `AuditEntry.applications` and `operations` in place of `payload`. Reuse a\n  `clientMutationId` for retries of the same audit comment. IAM requires writable Audit at startup."
+        },
+        {
+          "category": "Upgrade notes",
+          "text": "- Finish pending workflows on the old workers and keep the old storage separate. Assign\n  `operations` and `billing` to API, worker and scheduler runtimes. Set a stable\n  `workflows.instance_id` for the new installation and a new `workflows.execution_version`.\n  Keep `global.instance` unique per replica.\n- Set `admin.public_base_url` and `admin.auth`. Register the exact Admin origin plus\n  `/api/auth/callback` in `ADMIN_AUTH_CALLBACK_URLS`. Share `ADMIN_AUTH_CLIENT_SECRET` between IAM\n  and Admin. Give only Admin the cookie keys and active key ID. Configure platform SMTP before\n  requiring email verification. Users must sign in again.\n- Run `zaytra db migrate` against the new storage. Regenerate service declarations, GraphQL\n  schemas and clients, discard cached documents and cursors, and rebuild Admin modules. Deploy\n  the gateway, services, Apps, workers, schedulers and Admin together with the same RBAC catalog.\n- Configure separate public and private media storage. Run the Media maintenance worker and\n  the Audit scheduler. Follow the\n  [security history runbook](https://github.com/zaytra-labs/zaytra/blob/main/deploy/security-history/README.md)\n  to archive records and authorize retirement. Expired records no longer disappear automatically."
+        },
+        {
+          "category": "Added",
+          "text": "- Admin and the optional Ops console share a redesigned shell. Enable `admin.ops` on a separate\n  hostname with independent credentials and cookie keys. Operators can manage maintenance,\n  inspect workflow runs and set usage limits, feature gates and temporary overrides.\n- Built-in Billing supports subscriptions and credit packs through Stripe or Paddle. Payments\n  start disabled. Configure a merchant and test checkout and webhooks in a sandbox before launch.\n- Organizations and projects have a 30-day recovery window. Operator and billing holds are\n  independent. Handle `TENANT_SUSPENDED` without ending the user's platform session."
+        },
+        {
+          "category": "Security",
+          "text": "- Assign tenant roles and operator access explicitly. Email domains no longer confer administrator\n  access. Operator invitations require a purpose and, except for Owners, an expiry. Instance\n  settings require `requireMfa`. Enforcing it requires password sign-in and ends sessions without\n  a verified second factor.\n- Grant `project.notifications:read` for settings and previews and `project.notifications:write`\n  for changes and test messages. Use `org.audit:read` for organization history.\n- Updated the HTML parser used by rich text and notifications and the CSV parser used by Admin."
+        },
+        {
+          "category": "Fixed",
+          "text": "- Time-based pagination preserves microseconds. Interrupted commands resume event publication\n  after restart. Media retries preserve uploads and deletion reports files still in use.\n- Failed transactions retain the error code without storing SQL or parameters in workflow history."
+        }
+      ]
+    }
+  ]
+}
