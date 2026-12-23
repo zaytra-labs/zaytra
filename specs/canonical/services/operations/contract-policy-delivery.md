@@ -2,6 +2,7 @@
 id: "dlvx"
 type: contract
 title: Policy delivery and observations
+status: verified
 service: operations
 parent: "[[specs/canonical/services/operations/index]]"
 owners:

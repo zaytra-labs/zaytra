@@ -2,6 +2,7 @@
 id: "sx1s"
 type: shared
 title: Executable specifications in every Zaytra project
+status: verified
 owners:
   - cli
 implementation:

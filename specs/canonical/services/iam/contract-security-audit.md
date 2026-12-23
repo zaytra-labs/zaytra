@@ -2,6 +2,7 @@
 id: "s7ia"
 type: contract
 title: Durable IAM security evidence
+status: verified
 service: iam
 owners:
   - iam

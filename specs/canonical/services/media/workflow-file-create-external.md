@@ -2,6 +2,7 @@
 id: "5whb"
 type: feature
 title: "External metadata branch of file creation"
+status: verified
 service: media
 owners:
   - media

@@ -2,6 +2,7 @@
 id: "gid0"
 type: shared
 title: GraphQL global identifier encoding
+status: verified
 implementation:
   - packages/graphql-global-id/src/core.ts
   - packages/graphql-global-id/src/idCodec.ts
