@@ -1,0 +1,9 @@
+---
+"zaytra": patch
+---
+
+### Changed
+
+The platform specifications now describe how status updates and release evidence use the test
+results of merged pull requests. The E2E guide explains which files can run in parallel on a shared
+stand. No changes to installed projects are required.

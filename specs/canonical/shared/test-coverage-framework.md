@@ -234,7 +234,8 @@ revision or topology prevents aggregation.
 
 The complete-run check must require a report marked complete and evidence for each active E2E
 declaration in each required mode. Skipped and interrupted tests must not satisfy this check. The
-platform runner must start every batch on new databases, run its files sequentially and publish a
+platform runner must start every batch on new databases and use two Playwright workers to run
+independent files in parallel. Tests within a file must run in order. The runner must publish a
 complete report only after successful execution and a comparison with the expected tests. Files may
 share a batch only in the same mode. A file that changes the whole installation must run alone. A
 run may be split into shards; only their merged report is compared with the expected tests. A failed
@@ -252,9 +253,10 @@ missing path and fails.
 
 #### SC-tc2v — Shards of one run
 
-A suite is split into several shards. Together they run every file in every required mode exactly
-once. The merged report equals the report of a run without shards. If one shard leaves no report,
-the merge names its tests as missing and fails.
+A suite is split into several shards. Two workers can run independent files of a batch together.
+Files that change the shared admission clock or instance settings run alone. Together the shards run
+every file in every required mode exactly once. The merged report equals the report of a run without
+shards. If one shard leaves no report, the merge names its tests as missing and fails.
 
 #### SC-tc2r — Targeted failures and alternative transports
 

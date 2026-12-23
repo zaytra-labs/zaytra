@@ -36,7 +36,8 @@ yarn e2e:migration:suite distributed
 yarn zaytra test check --topology distributed --require-complete
 ```
 
-The suite starts a new stand for every batch of up to six files. Browser files, modes and files that
+The suite starts a new stand for every batch of up to six files. Two Playwright workers run
+different files in parallel. Tests within one file run in order. Browser files, modes and files that
 change the whole installation do not mix (`scripts/batches.ts`). The default profile and extra
 cache, recovery, schedule and retained variants are defined by `zaytra.testing.yml`. Keep those
 paths up to date. A failed batch leaves a partial report, and its logs and Playwright traces stay in

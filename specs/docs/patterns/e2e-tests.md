@@ -208,17 +208,20 @@ of the admission conditions.
 
 ## Running and verifying changes
 
-Run e2e tests from `e2e/` one spec file at a time; running the whole suite or a directory is not
-allowed.
+Run each file in isolation from the repository root. See `e2e/README.md` for local prerequisites.
+The runner creates isolated databases and starts the services for Playwright. Check both topologies.
 
 ```bash
-yarn playwright test tests/v.1/<domain>/<name>.spec.ts --workers 1
+yarn e2e:migration monolith e2e/tests/services/iam/graphql/queries/current-user.spec.ts
+yarn e2e:migration distributed e2e/tests/services/iam/graphql/queries/current-user.spec.ts
 ```
 
-By default, Playwright brings up an isolated environment via `e2e/playwright.config.ts`. The
-`E2E_START_SERVERS=false` variable may be used only to deliberately run against an already running
-environment. Changes to shared packages require building them, and GraphQL schema changes require
-updating the schema and codegen before running the corresponding test.
+For complete evidence, `yarn e2e:migration:suite <topology>` invokes the same runner for batches of
+up to six files of one mode. Two Playwright workers can run different files concurrently on the same
+stand and databases. Tests in each file run in order. A test must not depend on the total number of
+records. A file that changes the shared admission clock or installation settings belongs in
+`OWN_STAND` of `e2e/scripts/batches.ts`. Review the plan with `--dry-run`. Update `requiredModes`
+when moving files.
 
 When changing or adding an e2e test, the author must:
 

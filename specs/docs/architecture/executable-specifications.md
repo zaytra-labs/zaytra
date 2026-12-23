@@ -131,13 +131,15 @@ Local hooks require matching reports for a new test result. The author may remov
 the structure and changes without reading results, checking statuses or requiring verification
 links. The CLI also selects this mode with `CI=true`. Coverage comes from executed tests.
 
-The public `Spec statuses` workflow automatically collects results after CI and Specs finish
-for the same push to `main`. It opens or updates a separate pull request for the latest commit
-and closes it when there are no status changes.
+After a merge to public `main`, `Spec statuses` reads the last CI and Specs runs for the merged pull
+request head. It compares each tested Git tree with the merged tree, so a squash merge can reuse
+results even when commit IDs differ. Missing, expired or mismatched reports stop the update. It
+opens or updates one pull request and closes it when there are no status changes.
 
 The CI job combines Node.js, Jest, Vitest and Playwright reports. The Specs job also records the
-coverage framework tests. Both workflows upload their own `spec-results` artifact for a public push
-to main. The reader accepts full test names with a suite prefix or individual titles.
+coverage framework tests. Both workflows upload their own `spec-results-<attempt>` artifact on pull
+requests targeting main. The reader accepts full test names with a suite prefix or individual
+titles.
 
 Only local validation of `verified` requires a test link per own scenario. Put an exact ID in a
 `test` or `it` title or inline metadata. For Playwright use `e2e/**/*.spec.ts`. See

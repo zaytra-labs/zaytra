@@ -12,6 +12,7 @@ export interface PlannedFile {
   readonly tests: number;
 }
 
+export const BATCH_WORKERS = 2;
 const FILES_PER_STAND = 6;
 const START_SECONDS = 30;
 const TEST_SECONDS = 10;
@@ -24,7 +25,16 @@ const OWN_STAND = new Set([
   "e2e/tests/platform/contracts.spec.ts",
   // The runner turns the platform mail on for this file.
   "e2e/tests/platform/platform-mail.spec.ts",
-  // Both suites enable the instance-wide MFA requirement.
+  // These files change the gateway clock for every request on the stand.
+  "e2e/tests/services/iam/graphql/mutations/organization-create.spec.ts",
+  "e2e/tests/services/iam/graphql/mutations/organization-update.spec.ts",
+  "e2e/tests/services/iam/graphql/mutations/project-create.spec.ts",
+  "e2e/tests/services/iam/graphql/mutations/project-update.spec.ts",
+  "e2e/tests/services/media/graphql/mutations/file-delete.spec.ts",
+  "e2e/tests/services/media/graphql/mutations/file-update.spec.ts",
+  "e2e/tests/services/media/workflows/file-recovery.spec.ts",
+  // These files change installation settings, including the MFA requirement.
+  "e2e/tests/services/operations/browser/ops-instance.spec.ts",
   "e2e/tests/services/iam/browser/ops-operators.spec.ts",
   "e2e/tests/services/iam/browser/required-factor.spec.ts",
 ]);
@@ -33,11 +43,16 @@ const OWN_STAND = new Set([
 const SHARED_MODES = new Set(["default", "cache"]);
 
 function batch(mode: string, files: readonly PlannedFile[]): Batch {
-  const tests = files.reduce((sum, file) => sum + file.tests, 0);
+  // Estimate elapsed time by assigning each whole file to the next available worker.
+  const loads = Array<number>(BATCH_WORKERS).fill(0);
+  for (const file of files) {
+    const next = loads.indexOf(Math.min(...loads));
+    loads[next] = loads[next]! + file.tests;
+  }
   return {
     mode,
     files: files.map(({ path }) => path),
-    cost: START_SECONDS + tests * TEST_SECONDS,
+    cost: START_SECONDS + Math.max(...loads) * TEST_SECONDS,
   };
 }
 
