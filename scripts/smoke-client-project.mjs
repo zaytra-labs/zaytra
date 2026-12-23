@@ -284,6 +284,9 @@ async function checkAdmin(workspace) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   page.setDefaultTimeout(NAVIGATION_TIMEOUT_MS);
   const failures = [];
+  // Both catalogs use AdminExtensions. The organization catalog must have no project selection.
+  let catalogScope = null;
+  const requestedCatalogs = new Set();
   page.on("request", (req) => {
     if (
       new URL(req.url()).pathname !== "/graphql" ||
@@ -294,9 +297,17 @@ async function checkAdmin(workspace) {
       return;
     }
     const headers = req.headers();
-    if (!headers["x-organization-id"] || headers["x-project-name"] !== workspace.project.name) {
-      failures.push("Extensions were requested before selecting the project");
+    if (!catalogScope || headers["x-organization-id"] !== workspace.headers["x-organization-id"]) {
+      failures.push("Extensions requested without the selected organization");
+    } else if (
+      catalogScope === "organization" &&
+      ("x-project-name" in headers || "x-project-id" in headers)
+    ) {
+      failures.push("Organization extensions requested with a project selection");
+    } else if (catalogScope === "project" && headers["x-project-name"] !== workspace.project.name) {
+      failures.push("Project extensions requested without the selected project");
     }
+    requestedCatalogs.add(catalogScope);
   });
   page.on("pageerror", (error) => failures.push(`page error: ${error.message}`));
   page.on("response", (response) => {
@@ -336,15 +347,20 @@ async function checkAdmin(workspace) {
     await page.waitForURL(/\/workspace$/);
     await expectPage("sign in and workspace");
 
+    catalogScope = "organization";
     await page.getByText(workspace.organization.displayName, { exact: true }).first().click();
     await page.waitForURL(new RegExp(`/workspace/${workspace.organization.name}$`));
-    await expectPage("organization page");
+    await expectPage("organization page", () =>
+      expect.poll(() => requestedCatalogs.has("organization")).toBe(true),
+    );
 
     // The project card opens the project home page.
+    catalogScope = "project";
     await page.getByText(workspace.project.displayName, { exact: true }).first().click();
     const projectPath = `/${workspace.organization.name}/${workspace.project.name}`;
     await page.waitForURL((url) => url.pathname.startsWith(`${projectPath}/`));
     await expectPage(`project home ${new URL(page.url()).pathname}`, async () => {
+      await expect.poll(() => requestedCatalogs.has("project")).toBe(true);
       await page.getByText(workspace.project.displayName).first().waitFor();
     });
 

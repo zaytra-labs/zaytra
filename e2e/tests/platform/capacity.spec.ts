@@ -447,7 +447,7 @@ zaytraTest(
     sc: ["SC-axr7", "SC-q4py"],
     surfaces: ["Query.organizationCapacity", "Query.adminExtensions"],
     aspects: ["happy-path", "auth-forbidden"],
-    title: "organization capacity and account access without billing or a project",
+    title: "an owner sees organization capacity and built-in Billing without a project",
   },
   async ({ request, endpoints }) => {
     test.skip(!!process.env.M4_MOCK_ORIGINS, "Runs on the platform-only topology");
@@ -475,7 +475,9 @@ zaytraTest(
     ).response;
     const result = await workspace.json();
     expect(result.errors).toBeUndefined();
-    expect(result.data.adminExtensions).toEqual([]);
+    expect(result.data.adminExtensions).toEqual([
+      { scope: "organization", key: "service:billing" },
+    ]);
     expect(result.data.organizationCapacity).toContainEqual({ key: "iam.members" });
     const headers = { ...auth, "x-zaytra-owner-recovery": "1" };
     const list = await request.post(endpoint, { headers, data: { operation: "list" } });

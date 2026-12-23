@@ -1,4 +1,5 @@
 import type { Page } from "@playwright/test";
+import { decodeGlobalIdByType, GlobalIdEntity } from "@zaytra/graphql-global-id";
 import {
   adminOrigin,
   confirmAction,
@@ -10,6 +11,7 @@ import {
   useAdminBrowser,
 } from "../../../../fixtures/admin-browser.js";
 import { query } from "../../../../fixtures/database.js";
+import { storageReady } from "../../../../fixtures/storage.js";
 import { expect, zaytraTest } from "../../../../fixtures/testing.js";
 
 useAdminBrowser();
@@ -268,10 +270,14 @@ zaytraTest(
     title: "a project manager works with files, but the apps stay closed",
   },
   async ({ page, request, endpoints }) => {
-    const { projectPath } = await openAsProjectMember(
+    const { owner, projectPath } = await openAsProjectMember(
       { page, request, endpoints },
       "manager",
       "/files",
+    );
+    await storageReady(
+      endpoints.databases.business,
+      decodeGlobalIdByType(owner.organizationId, GlobalIdEntity.Organization),
     );
     await upload(page, "managed.png");
     await page.goto(adminOrigin + projectPath + "/system/settings/apps");

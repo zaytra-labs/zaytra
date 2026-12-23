@@ -41,7 +41,8 @@ zaytraTest(
         expect.objectContaining({
           operation: "media.fileGarbageCollectorGlobal",
           status: "SUCCESS",
-          workflow_uuid: "workflow:ee1493dad981eac3ed22083c61e24b2c",
+          // First scheduled attempt for the global 2030-01-01T03:00:00.000Z hour bucket.
+          workflow_uuid: "workflow:d6dca9f353519b515a0a14b4f47002cb",
           queue_name: "background_maintenance",
           queue_partition_key: '["media.fileGarbageCollectorGlobal","global"]',
         }),

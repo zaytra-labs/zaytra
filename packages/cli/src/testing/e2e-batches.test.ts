@@ -23,11 +23,16 @@ const file = (path: string, mode = "default", tests = 3): PlannedFile => ({
   mode,
   tests,
 });
+const isolated = [
+  file("platform/contracts"),
+  file("services/iam/browser/ops-operators"),
+  file("services/iam/browser/required-factor"),
+];
 const files = [
   ...Array.from({ length: 14 }, (_, i) => file(`services/iam/graphql/queries/query-${i}`)),
   ...Array.from({ length: 8 }, (_, i) => file(`services/iam/browser/page-${i}`, "default", 7)),
   file("services/iam/graphql/queries/query-1", "cache"),
-  file("platform/contracts"),
+  ...isolated,
   file("platform/recovery", "recovery"),
   file("platform/schedules", "schedule"),
   file("platform/schedules", "schedule+retained"),
@@ -37,7 +42,7 @@ test("SC-tc2p a stand never mixes modes, browser files or files that need their 
   for (const { mode, files: paths } of planBatches(files)) {
     assert.ok(paths.length <= 6);
     assert.equal(new Set(paths.map((path) => path.includes("/browser/"))).size, 1);
-    if (paths.some((path) => path.includes("contracts")) || !["default", "cache"].includes(mode)) {
+    if (isolated.some(({ path }) => paths.includes(path)) || !["default", "cache"].includes(mode)) {
       assert.equal(paths.length, 1);
     }
   }

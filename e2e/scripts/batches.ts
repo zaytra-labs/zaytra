@@ -24,7 +24,8 @@ const OWN_STAND = new Set([
   "e2e/tests/platform/contracts.spec.ts",
   // The runner turns the platform mail on for this file.
   "e2e/tests/platform/platform-mail.spec.ts",
-  // Requires a second factor from every user.
+  // Both suites enable the instance-wide MFA requirement.
+  "e2e/tests/services/iam/browser/ops-operators.spec.ts",
   "e2e/tests/services/iam/browser/required-factor.spec.ts",
 ]);
 
