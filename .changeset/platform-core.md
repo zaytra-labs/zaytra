@@ -72,6 +72,7 @@
   a verified second factor.
 - Grant `project.notifications:read` for settings and previews and `project.notifications:write`
   for changes and test messages. Use `org.audit:read` for organization history.
+- Updated the HTML parser used by rich text and notifications and the CSV parser used by Admin.
 
 ### Fixed
 

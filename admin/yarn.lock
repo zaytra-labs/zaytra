@@ -5769,7 +5769,7 @@ __metadata:
   version: 0.0.0-use.local
   resolution: "@zaytra/rich-text@portal:../packages/rich-text::locator=admin-next-shell%40workspace%3A."
   dependencies:
-    parse5: "npm:7.3.0"
+    parse5: "npm:8.1.1"
   languageName: node
   linkType: soft
 
@@ -5861,7 +5861,7 @@ __metadata:
     jose: "npm:6.3.1"
     lodash: "npm:^4.17.21"
     next: "npm:16.5.1"
-    papaparse: "npm:^5.7.0"
+    papaparse: "npm:^5.7.2"
     path-to-regexp: "npm:^8.3.0"
     postcss: "npm:^8.5.35"
     qrcode.react: "npm:4.2.0"
@@ -7075,10 +7075,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"entities@npm:^6.0.0":
-  version: 6.0.1
-  resolution: "entities@npm:6.0.1"
-  checksum: 10/62af1307202884349d2867f0aac5c60d8b57102ea0b0e768b16246099512c28e239254ad772d6834e7e14cb1b6f153fc3d0c031934e3183b086c86d3838d874a
+"entities@npm:^9.0.0":
+  version: 9.0.0
+  resolution: "entities@npm:9.0.0"
+  checksum: 10/bbb55a5c7e701f484fd0fbf6d9ffc9748b6eac9d27cdf73d18a1917e18efc0d8cf747bbd363018921fd0c3fa7f8fc6d2940bfa751363a2194c90840acc9dc716
   languageName: node
   linkType: hard
 
@@ -8879,10 +8879,10 @@ __metadata:
   languageName: node
   linkType: hard
 
-"papaparse@npm:^5.7.0":
-  version: 5.7.0
-  resolution: "papaparse@npm:5.7.0"
-  checksum: 10/ce787e38d109c75b261bf2e0ea724fe655430554f7dfec98c82b8e95c18d7b3005db25f3d290847383e8debb0c0774c518ea3439e6a22cc864dd0b8df7db0f20
+"papaparse@npm:^5.7.2":
+  version: 5.7.2
+  resolution: "papaparse@npm:5.7.2"
+  checksum: 10/dedde801a37db26312a1a306394daaf87d2b8a6b6388c90dc7af94089252d111f763661f6f1cd2b6855a64c13d57ca7d61169b5830473307f1e5a43ac94d5e98
   languageName: node
   linkType: hard
 
@@ -8928,12 +8928,12 @@ __metadata:
   languageName: node
   linkType: hard
 
-"parse5@npm:7.3.0":
-  version: 7.3.0
-  resolution: "parse5@npm:7.3.0"
+"parse5@npm:8.1.1":
+  version: 8.1.1
+  resolution: "parse5@npm:8.1.1"
   dependencies:
-    entities: "npm:^6.0.0"
-  checksum: 10/b0e48be20b820c655b138b86fa6fb3a790de6c891aa2aba536524f8027b4dca4fe538f11a0e5cf2f6f847d120dbb9e4822dcaeb933ff1e10850a2ef0154d1d88
+    entities: "npm:^9.0.0"
+  checksum: 10/715d98bbd618d25f28316642060b26fde79a619dc342f07f5ad7243327e378ee949a4029d0aae025ffe4b5eed801f5c8badb852ce29c96fe62c8e48b410113ba
   languageName: node
   linkType: hard
 

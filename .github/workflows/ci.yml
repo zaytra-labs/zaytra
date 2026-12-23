@@ -308,7 +308,9 @@ jobs:
           docker compose -p zaytra-migration -f e2e/compose.yml up -d --wait
           docker run -d --name e2e-s3 -p 127.0.0.1:19000:9000 \
             -e RUSTFS_ACCESS_KEY=minioadmin -e RUSTFS_SECRET_KEY=minioadmin rustfs/rustfs:1.0.7
-          curl --retry 30 --retry-connrefused --retry-delay 1 -fsS http://127.0.0.1:19000/health
+          # Docker can reset connections while RustFS is still starting.
+          curl --retry 30 --retry-all-errors --retry-delay 1 --max-time 3 --retry-max-time 60 \
+            -fsS http://127.0.0.1:19000/health
 
       - name: Run a part of the monolith Playwright suite
         run: yarn e2e:migration:suite monolith --shard=${{ matrix.shard }}/6

@@ -1,15 +1,16 @@
 import { FormattedMessage } from "react-intl";
-import { Paragraph, type AdminPageProps } from "zaytra/admin";
+import { Paragraph, useProjectContext, type AdminPageProps } from "zaytra/admin";
 
 /** Extension page: `sdk` provides the project context, the GraphQL client, modals and the shell UI. */
 export default function {{Name}}Page({ sdk }: AdminPageProps) {
   const { Page } = sdk.ui;
+  const { projectName } = useProjectContext();
   return (
     <Page title={<FormattedMessage id="{{name}}.page.title" />}>
       <Paragraph>
         <FormattedMessage
           id="{{name}}.page.description"
-          values={{ project: sdk.context.projectName }}
+          values={{ project: projectName }}
         />
       </Paragraph>
     </Page>

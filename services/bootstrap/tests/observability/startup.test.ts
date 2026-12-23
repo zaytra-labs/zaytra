@@ -59,7 +59,8 @@ function writeFile(file: string, content: unknown): string {
 }
 
 /** A client project with an installed platform package, as `zaytra build` leaves it. */
-function createProject(options: ProjectOptions) {
+async function createProject(options: ProjectOptions) {
+  const healthPort = options.healthPort ?? (await freePorts(1))[0];
   const root = realpathSync(mkdtempSync(join(tmpdir(), "zaytra-startup-")));
   projects.push(root);
   const manifest = (file: string, services: Record<string, string>, extra = {}) => {
@@ -107,7 +108,7 @@ function createProject(options: ProjectOptions) {
       current: {
         services,
         roles,
-        health_port: options.healthPort ?? 8,
+        health_port: healthPort,
         ...(options.groups ? { worker_groups: options.groups } : {}),
         ...(roles.includes("api") ? { broker: { base_url: "http://127.0.0.1:7" } } : {}),
       },
@@ -181,7 +182,7 @@ async function start(root: string) {
 }
 
 async function refused(options: ProjectOptions, message: RegExp) {
-  const project = createProject(options);
+  const project = await createProject(options);
   const result = await start(project.root);
   assert.equal(result.outcome, 1, result.output);
   assert.match(result.output, message);
@@ -302,7 +303,7 @@ describe("a runtime that must not start", () => {
 describe("a runtime with its database", { skip: !databaseUrl }, () => {
   it("SC-b4q6: starts a project service next to a platform service", async () => {
     const [healthPort] = await freePorts(1);
-    const { root } = createProject({
+    const { root } = await createProject({
       services: { iam: {}, billing: {} },
       roles: ["worker"],
       healthPort,
@@ -316,7 +317,7 @@ describe("a runtime with its database", { skip: !databaseUrl }, () => {
 
   it("SC-t2h7: a worker ignores the equal ports of the APIs that it does not start", async () => {
     const [healthPort, port] = await freePorts(2);
-    const { root } = createProject({
+    const { root } = await createProject({
       services: {
         orders: { ports: { admin_graphql: port! } },
         stock: { ports: { admin_graphql: port! } },
@@ -332,7 +333,7 @@ describe("a runtime with its database", { skip: !databaseUrl }, () => {
 
   it("SC-q7b5: a failed dependency of one service stops the whole runtime", async () => {
     const [healthPort, port] = await freePorts(2);
-    const { root } = createProject({
+    const { root } = await createProject({
       services: { orders: {}, stock: {} },
       roles: ["worker"],
       healthPort,

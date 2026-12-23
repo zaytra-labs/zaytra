@@ -46,12 +46,14 @@ RUN --mount=type=cache,id=zaytra-runtime-admin-yarn,target=/app/admin/.yarn/cach
 
 FROM dependencies AS backend-build
 COPY --from=admin-dependencies /app/admin/node_modules/ ./admin/node_modules/
-COPY tsconfig.json ./
+COPY tsconfig.json zaytra.yml ./
 COPY packages/ ./packages/
 COPY services/ ./services/
 COPY apps/ ./apps/
 COPY infra/federation/ ./infra/federation/
 COPY deploy/runtime/ ./deploy/runtime/
+COPY deploy/framework/ ./deploy/framework/
+COPY specs/ ./specs/
 COPY admin/ ./admin/
 COPY LICENSE ./
 RUN yarn zaytra build --no-typecheck --no-prettier --no-eslint

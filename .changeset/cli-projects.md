@@ -49,3 +49,8 @@
 - Schema builds now include external SDL files used by code generation and the runtime.
   Set `ZAYTRA_SUPERGRAPH_FILE` to run multiple deployments from one project. Build failures
   retain full TypeScript diagnostics when output is piped.
+
+### Fixed
+
+- Admin pages generated for services and Apps now read the project name through
+  `useProjectContext()` and type-check against Admin SDK 4.
