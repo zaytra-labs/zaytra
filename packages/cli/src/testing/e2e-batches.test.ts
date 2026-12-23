@@ -177,7 +177,15 @@ test("SC-tc2v concurrent stand reports and failed traces survive a shard failure
   const suite = fileURLToPath(new URL("../../../../e2e/scripts/suite.ts", import.meta.url));
   const result = spawnSync(
     process.execPath,
-    ["--import", import.meta.resolve("tsx"), suite, "monolith", "--shard=1/1", "--parallel=2"],
+    [
+      "--import",
+      import.meta.resolve("tsx"),
+      "--conditions=zaytra-source",
+      suite,
+      "monolith",
+      "--shard=1/1",
+      "--parallel=2",
+    ],
     {
       cwd: root,
       encoding: "utf8",
