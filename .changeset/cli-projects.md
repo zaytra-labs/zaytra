@@ -54,3 +54,4 @@
 
 - Admin pages generated for services and Apps now read the project name through
   `useProjectContext()` and type-check against Admin SDK 4.
+- Update Rspack to 2.3.7 to include the patched HTTP proxy middleware.

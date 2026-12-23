@@ -1,7 +1,11 @@
 # syntax=docker/dockerfile:1.7
 
 # Update the digest together with Node.js 22 / Debian Bookworm security updates.
-ARG NODE_IMAGE=node:22-bookworm-slim@sha256:48e4b67d85f87bd551df43704e24d252f56cc5f8e9718841aace50f19948f0f9
+ARG NODE_IMAGE=node:22-bookworm-slim@sha256:c88745c2d38bc82ba20d2bdfdb18423b1d2b8968dbcfc6dbae140044ed14b31e
+
+# The CLI ships esbuild. Rebuild the locked release with a patched Go standard library.
+FROM golang:1.26.12-bookworm@sha256:d82c8c8dab5c865232fec0667bc1d1e7796800739ec1cac0c9ba88dd744adeb0 AS esbuild
+RUN CGO_ENABLED=0 go install -trimpath github.com/evanw/esbuild/cmd/esbuild@v0.24.2
 
 FROM ${NODE_IMAGE} AS base
 WORKDIR /app
@@ -69,10 +73,14 @@ FROM base AS production-dependencies
 COPY --from=dependency-inputs /app/ ./
 # Compilers are needed only to install native dependencies and are removed in the same layer.
 RUN --mount=type=cache,id=zaytra-runtime-yarn,target=/app/.yarn/cache,sharing=locked \
+    --mount=type=bind,from=esbuild,source=/go/bin/esbuild,target=/tmp/esbuild,ro \
     apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
     && apt-get install -y --no-install-recommends ca-certificates tini g++ git make python3 \
     && corepack enable \
     && yarn workspaces focus zaytra @zaytra/bootstrap-service @zaytra/cli @zaytra/federation --production \
+    && test "$(/tmp/esbuild --version)" = "$(node -p "require('esbuild/package.json').version")" \
+    && cp /tmp/esbuild "$(node -p "require.resolve('@esbuild/linux-' + process.arch + '/bin/esbuild')")" \
     && du -sh node_modules \
     && apt-get purge -y --auto-remove g++ git make python3 \
     && rm -rf /var/lib/apt/lists/* /root/.cache /root/.npm \
