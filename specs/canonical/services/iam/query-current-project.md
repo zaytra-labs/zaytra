@@ -2,6 +2,7 @@
 id: "wb3p"
 type: feature
 title: "Admin API query `Query.currentProject`"
+status: verified
 service: iam
 owners:
   - iam

@@ -2,6 +2,7 @@
 id: "ytki"
 type: feature
 title: "Admin API query `Query.files`"
+status: verified
 service: media
 owners:
   - media

@@ -2,6 +2,7 @@
 id: "1d8g"
 type: feature
 title: "Internal `cdnConfigurationUpdate` workflow"
+status: verified
 service: media
 owners:
   - media

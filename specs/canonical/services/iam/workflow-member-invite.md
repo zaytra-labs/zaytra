@@ -2,6 +2,7 @@
 id: "4nvt"
 type: feature
 title: "`memberInvite` organization update operation"
+status: verified
 service: iam
 owners:
   - iam

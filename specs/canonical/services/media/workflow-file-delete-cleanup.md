@@ -2,6 +2,7 @@
 id: "3uvn"
 type: feature
 title: "`fileDeleteCleanup` workflow"
+status: verified
 service: media
 owners:
   - media

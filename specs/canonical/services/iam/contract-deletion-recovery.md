@@ -2,6 +2,7 @@
 id: "drcx"
 type: contract
 title: Recovery and irreversible tenant purge
+status: verified
 service: iam
 parent: "[[specs/canonical/services/iam/index]]"
 owners:

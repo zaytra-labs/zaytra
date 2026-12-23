@@ -2,6 +2,7 @@
 id: "hu8r"
 type: contract
 title: Audit security history export and reconciliation
+status: verified
 service: audit
 owners:
   - audit

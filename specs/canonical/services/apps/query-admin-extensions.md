@@ -2,6 +2,7 @@
 id: "aex1"
 type: feature
 title: "Admin API query `Query.adminExtensions`"
+status: verified
 service: apps
 owners:
   - apps

@@ -2,6 +2,7 @@
 id: "e4z7"
 type: feature
 title: Remote delivery to event handlers
+status: verified
 service: events
 owners:
   - events

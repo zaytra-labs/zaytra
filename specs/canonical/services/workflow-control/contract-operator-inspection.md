@@ -2,6 +2,7 @@
 id: "wicx"
 type: contract
 title: Read-only workflow inspection
+status: verified
 service: workflow-control
 parent: "[[specs/canonical/services/workflow-control/index]]"
 owners:
