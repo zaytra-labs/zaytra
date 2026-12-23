@@ -11,11 +11,12 @@ import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { mergedRuns } from "./pr-runs.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const PACKAGES = ["packages/cli", "packages/auth", "packages/zaytra"];
 /** Jobs of the release workflow. They describe the publication, not the quality of the commit. */
-export const RELEASE_JOBS = ["Wait for CI, Smoke and Specs", "Version or publish packages"];
+export const RELEASE_JOBS = ["Version or publish packages"];
 
 /** Files of a package version in its GitHub release. */
 export function evidenceFiles(tag) {
@@ -111,16 +112,20 @@ function sbom(name, version) {
   return output("npm", ["sbom", "--package-lock-only", "--sbom-format", "cyclonedx"], directory);
 }
 
-function checksOf(repository, commit) {
-  const pages = JSON.parse(
-    output("gh", [
-      "api",
-      "--paginate",
-      "--slurp",
-      `repos/${repository}/commits/${commit}/check-runs?per_page=100`,
-    ]),
-  );
-  return checkResults(pages.flatMap((page) => page.check_runs));
+export function checksOf(repository, commit, lookup = mergedRuns) {
+  const required = ["ci", "smoke", "specs"];
+  try {
+    const { runs } = lookup(repository, commit, [...required, "security"]);
+    for (const workflow of required) {
+      if (!runs.has(workflow)) {
+        console.warn(`::warning::No matching pre-merge ${workflow} result for ${commit}`);
+      }
+    }
+    return checkResults([...runs.values()]);
+  } catch (error) {
+    console.warn(`::warning::Cannot read pull request checks for ${commit}: ${error.message}`);
+    return [];
+  }
 }
 
 function main(directory) {

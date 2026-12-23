@@ -163,7 +163,8 @@ GitHub release body. See the [release guide](../../../../scripts/releases/README
 While `.changeset/pre.json` is in `beta` mode (`changeset pre enter beta`), versions are
 `x.y.z-beta.N`. `changeset pre exit` before the first stable release.
 
-The `.github/workflows/release.yml` workflow runs on pushes to `main` through `changesets/action`.
+CI, Smoke and Specs run on pull requests. The `.github/workflows/release.yml` workflow starts
+on qualifying pushes to `main` without waiting for another round of checks. It uses `changesets/action`.
 With changesets on `main` it opens or updates the "Version packages" pull request. When that pull
 request is merged, `yarn release:publish` (`release publish`) checks the packages whose version is
 not on npm yet (`zaytra` depends on the current CLI version, the package changelog has entries for
@@ -175,14 +176,11 @@ action pushes them and creates GitHub releases. If both versions are already on 
 built or published, but missing tags and GitHub releases are still reported to the action, so a
 rerun after an interrupted job finishes the release.
 
-The release job runs only in the public repository `zaytra-labs/zaytra`, which the `repository.url`
-of both packages names. Packages are published to npmjs.com with trusted publishing (OIDC, npm
-11.5.1 or newer): both packages have a trusted publisher for `zaytra-labs/zaytra` and the
-`release.yml` workflow in their npm settings. `NPM_TOKEN` is only a fallback for a package that is
-not on npm yet. The `CHANGESETS_TOKEN` secret, when set, opens the "Version packages" pull request
-so that CI runs on it; pull requests opened with `GITHUB_TOKEN` do not trigger workflows. The
-workflow verifies npm tags and GitHub releases before exporting the website artifact. Moving an
-existing npm tag can require a separate npm credential.
+Only `zaytra-labs/zaytra` can publish from `main`. npm trusts `release.yml` through OIDC. The
+`CHANGESETS_TOKEN` secret, when set, opens the "Version packages" pull request so its checks can
+start automatically. Checks for pull requests opened with `GITHUB_TOKEN` may require approval.
+The workflow verifies npm tags and GitHub releases before exporting the website artifact. Moving
+an existing npm tag can require a separate npm credential.
 
 ## CI
 

@@ -29,6 +29,7 @@ e2e/snapshots/**
 
 # Deterministic output from scripts/releases.
 /CHANGELOG.md
+/packages/auth/CHANGELOG.md
 /packages/cli/CHANGELOG.md
 /packages/zaytra/CHANGELOG.md
 /releases/*.json

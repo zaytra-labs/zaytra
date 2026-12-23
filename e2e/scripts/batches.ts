@@ -24,7 +24,17 @@ const OWN_STAND = new Set([
   "e2e/tests/platform/contracts.spec.ts",
   // The runner turns the platform mail on for this file.
   "e2e/tests/platform/platform-mail.spec.ts",
-  // Both suites enable the instance-wide MFA requirement.
+  // These files change the gateway clock for every request on the stand.
+  "e2e/tests/services/iam/graphql/mutations/organization-create.spec.ts",
+  "e2e/tests/services/iam/graphql/mutations/organization-update.spec.ts",
+  "e2e/tests/services/iam/graphql/mutations/project-create.spec.ts",
+  "e2e/tests/services/iam/graphql/mutations/project-update.spec.ts",
+  "e2e/tests/services/media/graphql/mutations/file-delete.spec.ts",
+  "e2e/tests/services/media/graphql/mutations/file-update.spec.ts",
+  "e2e/tests/services/media/workflows/file-recovery.spec.ts",
+  // These files change installation settings, including the MFA requirement.
+  "e2e/tests/services/operations/browser/ops-instance.spec.ts",
+  "e2e/tests/services/iam/browser/installation.spec.ts",
   "e2e/tests/services/iam/browser/ops-operators.spec.ts",
   "e2e/tests/services/iam/browser/required-factor.spec.ts",
 ]);
@@ -61,13 +71,50 @@ export function planBatches(files: readonly PlannedFile[]): Batch[] {
   return batches;
 }
 
-/** Gives the longest batches out first, each to the shard with the least work. */
-export function shardOf(batches: readonly Batch[], index: number, total: number): Batch[] {
-  const shards = Array.from({ length: total }, () => ({ cost: 0, batches: [] as Batch[] }));
+/** Estimate each stand's load, keeping longer batches first in each shard's shared queue. */
+export function shardOf(
+  batches: readonly Batch[],
+  index: number,
+  total: number,
+  parallel = 1,
+): Batch[] {
+  const shards = Array.from({ length: total }, () => [] as Batch[]);
+  const stands = Array.from({ length: total * parallel }, (_, i) => ({
+    cost: 0,
+    shard: shards[i % total]!,
+  }));
   for (const next of batches.toSorted((a, b) => b.cost - a.cost)) {
-    const lightest = shards.reduce((best, shard) => (shard.cost < best.cost ? shard : best));
-    lightest.batches.push(next);
+    const lightest = stands.reduce((best, stand) => (stand.cost < best.cost ? stand : best));
+    lightest.shard.push(next);
     lightest.cost += next.cost;
   }
-  return shards[index - 1]!.batches;
+  return shards[index - 1]!;
+}
+
+/** A stand is not reused until its child exits and evidence has been saved. */
+export async function runQueue(
+  batches: readonly Batch[],
+  parallel: number,
+  run: (batch: Batch, index: number, slot: number) => Promise<void>,
+) {
+  let next = 0;
+  let stopped = false;
+  async function consume(slot: number) {
+    while (!stopped && next < batches.length) {
+      const index = next++;
+      try {
+        await run(batches[index]!, index, slot);
+      } catch (error) {
+        stopped = true;
+        throw error;
+      }
+    }
+  }
+  // An error stops scheduling, but other stands must finish their cleanup before returning.
+  const results = await Promise.allSettled(
+    Array.from({ length: parallel }, (_, slot) => consume(slot)),
+  );
+  for (const result of results) {
+    if (result.status === "rejected") throw result.reason;
+  }
 }

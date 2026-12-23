@@ -30,43 +30,22 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # The release job gets its publication rights only after the checks of this commit have passed.
-  checks:
-    name: Wait for CI, Smoke and Specs
-    if: github.repository == 'zaytra-labs/zaytra' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 90
-    permissions:
-      contents: read
-      actions: read
-    steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
-        with:
-          node-version: 22
-
-      - name: Require successful checks of the released commit
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: node scripts/releases/required-checks.mjs
-
   release:
     name: Version or publish packages
-    needs: checks
+    if: github.repository == 'zaytra-labs/zaytra' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       contents: write
       pull-requests: write
       id-token: write
-      checks: read
+      actions: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
@@ -95,7 +74,7 @@ jobs:
 
       - name: Create release PR or publish
         id: changesets
-        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1
+        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v1
         with:
           version: yarn version:packages
           publish: yarn release:publish
@@ -115,7 +94,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/releases/evidence.mjs .zaytra/release-evidence
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.changesets.outputs.hasChangesets == 'false'
         with:
           name: release-evidence
@@ -134,7 +113,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: yarn changelog:site --production
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: steps.feeds.outcome == 'success'
         with:
           name: release-feeds

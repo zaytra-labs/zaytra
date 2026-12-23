@@ -1,7 +1,7 @@
 # Platform end-to-end tests
 
-The suite exercises the platform through the gateway, HTTP, broker, PostgreSQL and S3. It also covers
-Admin and Ops browser flows, tenant isolation, billing and workflow recovery.
+The suite exercises the platform through the gateway, HTTP, broker, PostgreSQL and S3. It also
+covers Admin and Ops browser flows, tenant isolation, billing and workflow recovery.
 
 ## Running
 
@@ -17,16 +17,19 @@ docker compose -p zaytra-migration -f e2e/compose.yml up -d --wait
 yarn e2e:migration:s3
 ```
 
-CI uses RustFS on port 19000. For local runs, the last command occupies its own terminal. It builds
-real MinIO from the pinned commit `0d7408fc9969caf07de6a8c3a84f9fbb10a6739e` (release
+CI runs a RustFS server for each stand. For local runs, the last command occupies its own terminal.
+It builds real MinIO from the pinned commit `0d7408fc9969caf07de6a8c3a84f9fbb10a6739e` (release
 `RELEASE.2025-04-22T22-12-26Z`) and starts S3 on `127.0.0.1:19000`. This is not a mock. `GO_BINARY`
 lets you specify the path to Go; the sources, the binary and the data live in the ignored
 `.zaytra/migration/minio/`. An already built binary is reused; the first build requires access to
 GitHub and Go modules. After the tests, stop the process with Ctrl+C and Docker with
 `docker compose -p zaytra-migration -f e2e/compose.yml down`.
 
-Review the batch plan with `--dry-run` first. The suite writes a separate report per topology. Run
-local batches sequentially when they share ports.
+Review the batch plan with `--dry-run` first. The suite writes a separate report per topology. Local
+runs use one stand by default. To run two batches at once, wait for the first MinIO server to start,
+run `E2E_STAND=1 yarn e2e:migration:s3` in another terminal, then use
+`yarn e2e:migration:suite monolith --parallel=2`. The second server uses port 29000 and a separate
+data directory. Stop both servers after the run.
 
 ```sh
 yarn e2e:migration:suite monolith --dry-run
@@ -36,12 +39,15 @@ yarn e2e:migration:suite distributed
 yarn zaytra test check --topology distributed --require-complete
 ```
 
-The suite starts a new stand for every batch of up to six files. Browser files, modes and files that
-change the whole installation do not mix (`scripts/batches.ts`). The default profile and extra
-cache, recovery, schedule and retained variants are defined by `zaytra.testing.yml`. Keep those
-paths up to date. A failed batch leaves a partial report, and its logs and Playwright traces stay in
-`.zaytra/migration/failures/`. CI splits the suite with `--shard=<n>/<total>` and joins the reports
-with `--merge=<directory>`. The optional billing browser and load tests require the
+Each stand runs a batch of up to six files sequentially with one Playwright worker and fresh
+databases. The first free stand takes the next batch. Browser files, modes and files that change the
+whole installation do not mix (`scripts/batches.ts`). The default profile and extra cache, recovery,
+schedule and retained variants are defined by `zaytra.testing.yml`. Keep those paths up to date. A
+failed batch leaves a partial report, and its logs and Playwright traces stay in
+`.zaytra/migration/failures/<batch>/`. CI uses `--shard=<n>/<total> --parallel=2`. Use the same
+parallelism for every shard so they agree on the batch assignments. The suite merges batch reports
+after all stands finish. The coverage job joins the shard reports with `--merge=<directory>`. The
+optional billing browser and load tests require the
 [billing overlay](../examples/billing/README.md#test-fixtures). A platform-only run skips them and
 cannot satisfy `--require-complete`.
 
@@ -117,10 +123,12 @@ supergraph, starts bootstrap and the gateway, waits for readiness and runs the s
 the run it stops its own processes and drops only the databases it created. Existing databases are
 not reset. The gateway health port defaults to `14101` (override with `E2E_GATEWAY_HEALTH_PORT`).
 Busy ports are rejected before startup. `E2E_STAND=1` to `4` starts another stand next to the
-default one: it moves every port by 10000 per stand and has its own run directory. Five stands need
-a PostgreSQL with more connections; pass its port in `E2E_POSTGRES_PORT`. Secrets are generated
-anew. Logs and temporary credentials are stored in `.zaytra/migration/<topology>/`; they must not be
-committed. Media deletes the verified S3 object.
+default one. It offsets each listener and S3 port by 10000 per stand and uses its own run directory.
+`--parallel=N` reserves consecutive stand IDs starting at `E2E_STAND` (default 0) through at most 4.
+Start MinIO once per ID. Stands share PostgreSQL and Redis with separate databases and cache
+namespaces. Size PostgreSQL for all pools and set `E2E_POSTGRES_PORT` for a custom server. Secrets
+are generated anew. Logs and temporary credentials are stored in `.zaytra/migration/<topology>/`;
+they must not be committed. Media deletes the verified S3 object.
 
 Both topologies are derived from `zaytra.e2e.yml` with the same set of services and Apps
 (`zaytra-smtp`, `test-twilio`). The monolith combines the API/worker/scheduler roles; the

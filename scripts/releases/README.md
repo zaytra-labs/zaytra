@@ -36,9 +36,11 @@ Never move a tag backwards.
 
 ## Authority and evidence
 
-The release job starts after CI, Smoke and Specs have passed for the same commit
-(`required-checks.mjs`). Only this job has the right to publish. npm trusts the workflow file
-through OIDC, so a build, a pull request or a person with repository access has no npm token to use.
+Require CI (including Test coverage), Smoke and Specs in the branch rules for pull requests into
+main before enabling this workflow. Release starts on public main without waiting for checks.
+`pr-runs.mjs` matches the checked pull request tree to the tagged tree for release evidence. Only
+the release job has the right to publish. npm trusts the workflow file through OIDC, so a build, a
+pull request or a person with repository access has no npm token to use.
 
 After the publish step `evidence.mjs` writes the evidence and the SBOM of each package to its GitHub
 release and to the `release-evidence` artifact. It completes the current package versions whose

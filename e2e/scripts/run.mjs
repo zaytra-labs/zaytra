@@ -215,6 +215,11 @@ try {
     );
     // The routes name the ports of this stand, and the next stand overwrites the build output.
     if (adminBrowser) {
+      // Only one stand may install the shared, content-hashed Next assets at a time.
+      cpSync("admin/.next/static", "admin/.next/standalone/admin/.next/static", {
+        recursive: true,
+        force: false,
+      });
       cpSync(resolve(".zaytra/build", OPS_ROUTES), resolve(directory, OPS_ROUTES));
     }
   });

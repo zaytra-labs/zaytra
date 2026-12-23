@@ -1,12 +1,13 @@
 import { Client } from "minio";
 import { expect, test } from "./api.js";
 import { query } from "./database.js";
+import { standPort } from "./stand.js";
 
 /** A client of the local S3 stand, which starts without the public bucket of Media. */
 export async function mediaStorage() {
   const s3 = new Client({
     endPoint: "127.0.0.1",
-    port: 19000,
+    port: standPort(19000),
     useSSL: false,
     accessKey: "minioadmin",
     secretKey: "minioadmin",

@@ -124,9 +124,11 @@ unrounded counts for gates.
 
 Platform CI checks UI, canonical scenarios, GraphQL and workflows separately at 80% each. The PR
 check uses `--static --base <sha>`. The E2E jobs build the platform once and run the suite in six
-shards with `yarn e2e:migration:suite monolith --shard=<n>/6`. The "Test coverage" job merges their
-reports with `--merge=<directory>` and downloads the unit and integration results from the same CI
-run, including Admin. The report and the threshold check use the same inputs.
+shards with `yarn e2e:migration:suite monolith --shard=<n>/6 --parallel=2`. Each shard runs two
+isolated stands with one Playwright worker each and merges their batch reports. The "Test coverage"
+job merges the shard reports with `--merge=<directory>` and downloads the unit and integration
+results from the same CI run, including Admin. The report and the threshold check use the same
+inputs.
 
 ```sh
 yarn zaytra test coverage --topology monolith --results .zaytra/spec-results/unit

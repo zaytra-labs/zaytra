@@ -1,4 +1,4 @@
-FROM node:22-bookworm-slim
+FROM node:26-bookworm-slim
 ENV NEXT_TELEMETRY_DISABLED=1
 WORKDIR /app/documentation
 COPY documentation/package.json documentation/package-lock.json ./

@@ -1,6 +1,7 @@
 import { spawn } from "node:child_process";
 import { existsSync, mkdirSync } from "node:fs";
 import { resolve } from "node:path";
+import { standPort, STAND_SUFFIX } from "../fixtures/stand.ts";
 
 // Building the pinned source does not depend on the availability of a prebuilt image.
 const revision = "0d7408fc9969caf07de6a8c3a84f9fbb10a6739e";
@@ -43,10 +44,10 @@ await run(
   [
     "server",
     "--address",
-    "127.0.0.1:19000",
+    `127.0.0.1:${standPort(19000)}`,
     "--console-address",
-    "127.0.0.1:19001",
-    resolve(directory, "data"),
+    `127.0.0.1:${standPort(19001)}`,
+    resolve(directory, `data${STAND_SUFFIX}`),
   ],
   {
     env: { ...process.env, MINIO_ROOT_USER: "minioadmin", MINIO_ROOT_PASSWORD: "minioadmin" },

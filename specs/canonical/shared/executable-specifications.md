@@ -13,6 +13,7 @@ implementation:
   - packages/cli/src/commands/specs.ts
   - packages/cli/src/commands/setup.ts
   - scripts/spec-results.mjs
+  - scripts/releases/pr-runs.mjs
   - .github/workflows/spec-statuses.yml
 related:
   - "[[specs/canonical/shared/project-structure]]"
@@ -184,10 +185,11 @@ its status.
 
 In CI, `specs validate` and `specs check-changes` must check structure and implementation changes
 without evaluating spec statuses, looking up test reports or requiring verification links. The same
-behaviour must be available locally with `--structure-only`. After both CI and Specs finish for
-the latest push to public `main`, a separate workflow must automatically record the results for that
-commit in one pull request naming both runs. It must update the pull request after later pushes and
-close it when no status differs.
+behaviour must be available locally with `--structure-only`. After a merge into public `main`, a
+separate workflow must use the last CI and Specs runs of the merged pull request head completed
+before merge. Both tested trees must match the merged tree. Missing or stale reports must leave
+statuses unchanged and identify the problem without launching checks again. The workflow must open
+or update one pull request naming both runs and close it when no status differs.
 
 #### SC-sx2t — A run changes the statuses
 
@@ -203,8 +205,8 @@ status without reading a results directory.
 
 #### SC-sx2v — A run stops before its last test
 
-The CI run of a push fails before the last test step. Its failures are recorded, and no spec becomes
-`verified` from the tests that passed before the stop.
+The CI run of a pull request fails before the last test step. Its failures are recorded, and no spec
+becomes `verified` from the tests that passed before the stop.
 
 ### BR-sx1f — Verification status is optional and local to a spec
 

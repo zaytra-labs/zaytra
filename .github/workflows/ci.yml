@@ -1,9 +1,13 @@
 name: CI
+# Keep the tested merge SHA available after GitHub removes the pull request ref.
+run-name: >-
+  ${{ github.event_name == 'pull_request' && format('PR #{0} @ {1}',
+  github.event.pull_request.number, github.sha) || github.ref_name }}
 
 on:
   pull_request:
   push:
-    branches: [main, extensions]
+    branches: [extensions]
 
 permissions:
   contents: read
@@ -18,9 +22,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -48,9 +52,9 @@ jobs:
         --test-reporter=spec --test-reporter-destination=stdout --test-reporter=${{ github.workspace
         }}/scripts/test-results/node.mjs --test-reporter-destination=stderr
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
 
@@ -58,7 +62,7 @@ jobs:
         run: corepack enable
 
       - name: Cache Yarn
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .yarn/cache
           key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
@@ -215,7 +219,7 @@ jobs:
           yarn workspace @zaytra/apps-service test --runInBand --runTestsByPath src/runtime/AppScheduleDispatcher.integration.test.ts
 
       - name: Upload unit and integration results
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: unit-results
@@ -230,12 +234,12 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - name: Cache Yarn
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .yarn/cache
           key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
@@ -260,7 +264,7 @@ jobs:
             | grep -zvE '(^|/)(node_modules|\.yarn)/' \
             | tar -czf "$RUNNER_TEMP/build.tgz" --exclude='admin/.next/cache' --null -T -
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: e2e-build
           path: ${{ runner.temp }}/build.tgz
@@ -270,6 +274,8 @@ jobs:
 
   e2e:
     name: E2E ${{ matrix.shard }} of 6
+    env:
+      E2E_PARALLEL: "2"
     needs: e2e-build
     runs-on: ubuntu-24.04
     timeout-minutes: 45
@@ -278,12 +284,12 @@ jobs:
       matrix:
         shard: [1, 2, 3, 4, 5, 6]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - name: Cache Yarn
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .yarn/cache
           key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
@@ -296,7 +302,7 @@ jobs:
           yarn playwright install --with-deps chromium
 
       - name: Download the build
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: e2e-build
           path: ${{ runner.temp }}/build
@@ -306,16 +312,20 @@ jobs:
       - name: Start isolated dependencies
         run: |
           docker compose -p zaytra-migration -f e2e/compose.yml up -d --wait
-          docker run -d --name e2e-s3 -p 127.0.0.1:19000:9000 \
-            -e RUSTFS_ACCESS_KEY=minioadmin -e RUSTFS_SECRET_KEY=minioadmin rustfs/rustfs:1.0.7
-          # Docker can reset connections while RustFS is still starting.
-          curl --retry 30 --retry-all-errors --retry-delay 1 --max-time 3 --retry-max-time 60 \
-            -fsS http://127.0.0.1:19000/health
+          for ((stand = 0; stand < E2E_PARALLEL; stand++)); do
+            port=$((19000 + 10000 * stand))
+            docker run -d --name "e2e-s3-$port" -p "127.0.0.1:$port:9000" \
+              -e RUSTFS_ACCESS_KEY=minioadmin -e RUSTFS_SECRET_KEY=minioadmin rustfs/rustfs:1.0.7
+            # Docker can reset connections while RustFS is still starting.
+            curl --retry 30 --retry-all-errors --retry-delay 1 --max-time 3 --retry-max-time 60 \
+              -fsS "http://127.0.0.1:$port/health"
+          done
 
       - name: Run a part of the monolith Playwright suite
-        run: yarn e2e:migration:suite monolith --shard=${{ matrix.shard }}/6
+        run:
+          yarn e2e:migration:suite monolith --shard=${{ matrix.shard }}/6 --parallel="$E2E_PARALLEL"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ !cancelled() }}
         with:
           name: e2e-report-${{ matrix.shard }}
@@ -325,7 +335,7 @@ jobs:
           overwrite: true
 
       - name: Upload the logs and traces of failed batches
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: failure()
         with:
           name: e2e-failures-${{ matrix.shard }}
@@ -346,12 +356,12 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
-      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
       - name: Cache Yarn
-        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: .yarn/cache
           key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
@@ -363,7 +373,7 @@ jobs:
           yarn install --immutable
 
       - name: Download the build
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: e2e-build
           path: ${{ runner.temp }}/build
@@ -371,7 +381,7 @@ jobs:
         run: tar -xzf "$RUNNER_TEMP/build/build.tgz"
 
       - name: Download the reports
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           pattern: e2e-report-*
           path: .zaytra/e2e-shards
@@ -384,7 +394,7 @@ jobs:
       - name: Download unit and integration results from this run
         id: units
         if: ${{ !cancelled() }}
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
           name: unit-results
           path: .zaytra/spec-results/unit
@@ -405,7 +415,7 @@ jobs:
             cp .zaytra/test-coverage.monolith.json "$ZAYTRA_TEST_RESULTS/"
           fi
 
-      # The Spec statuses workflow reads the results of a push to main.
+      # Spec statuses reads these reports after merge.
       - name: Mark incomplete results
         if:
           ${{ !cancelled() && (needs.build-and-test.result != 'success' || needs.e2e.result !=
@@ -414,13 +424,12 @@ jobs:
           mkdir -p "$ZAYTRA_TEST_RESULTS"
           echo '{"incomplete":true}' > "$ZAYTRA_TEST_RESULTS/incomplete.json"
 
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if:
-          ${{ !cancelled() && github.event_name == 'push' && github.repository ==
-          'zaytra-labs/zaytra' }}
+          ${{ !cancelled() && github.event_name == 'pull_request' &&
+          github.event.pull_request.base.ref == 'main' }}
         with:
-          name: spec-results
+          name: spec-results-${{ github.run_attempt }}
           path: .zaytra/spec-results/
           include-hidden-files: true
-          if-no-files-found: ignore
-          overwrite: true
+          if-no-files-found: error

@@ -18,6 +18,9 @@ export function environment(topology) {
     String(port === "15432" ? POSTGRES_PORT : standPort(Number(port))),
   );
   const config = parse(source, { merge: true });
+  // A Media test can count every object in the bucket. Each stand has its own S3 server.
+  config.shared.s3.default.endpoint = `http://localhost:${standPort(19000)}`;
+  config.services.media.s3.endpoint = config.shared.s3.default.endpoint;
   config.global.log_level = "warn";
   config.workflows.drain_timeout_ms = 1000;
   config.services["workflow-control"].control_plane = {

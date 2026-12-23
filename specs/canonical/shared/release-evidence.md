@@ -13,7 +13,7 @@ implementation:
   - .github/workflows/release.yml
   - .github/workflows/security.yml
   - packages/zaytra/scripts/release.ts
-  - scripts/releases/required-checks.mjs
+  - scripts/releases/pr-runs.mjs
   - scripts/releases/evidence.mjs
   - scripts/security/audit.mjs
   - scripts/security/exceptions.json
@@ -23,16 +23,17 @@ implementation:
 
 ### BR-rl01 — Only checked source is published
 
-The release job must start only after CI, Smoke and Specs have succeeded for the same commit of the
-main branch of the public repository. Only this job may have the right to publish. The registry must
-accept it through trusted publishing, and no long-lived registry token may exist. Other workflows
-must have read access only. Actions must be pinned to a commit.
+CI, Smoke and Specs must run on pull requests. The public repository must require them before merge
+into main. A qualifying push to public main must start the release job without starting or waiting
+for another round of checks. Only this job may publish, including on manual runs. The registry must
+accept it through trusted publishing, and no long-lived registry token may exist. Actions must be
+pinned to a commit.
 
-#### SC-rl01 — Smoke fails after a merge
+#### SC-rl01 — Publish a reviewed version
 
-A version pull request is merged. CI and Specs succeed and Smoke fails. The release job does not
-start, and no package, tag or release appears. A later commit with three successful checks is
-published.
+The version pull request passes the required checks and merges. Release starts on public main
+without waiting for checks on the merge commit. The evidence links the checks of the merged pull
+request when the tested and published trees match. Missing results produce a warning.
 
 ### BR-rl02 — A published package leads back to its source and checks
 

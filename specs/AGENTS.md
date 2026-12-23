@@ -155,8 +155,8 @@ missing test, a skipped test or an incomplete run alone does not establish a fai
 `zaytra specs record-results <directory>` sets `verified`, `failed` and `degraded` from the JSON
 reports of a test run. Local hooks require matching results. You may remove an outdated status or
 set `retired`. CI checks structure and implementation changes without checking statuses. The public
-`Spec statuses` workflow automatically proposes status updates after CI and Specs finish for
-a push to `main`.
+`Spec statuses` workflow proposes status updates after a merge to `main` using the CI and Specs
+results of the merged pull request.
 
 | Status     | When to use it                                                                          |
 | ---------- | --------------------------------------------------------------------------------------- |
