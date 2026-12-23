@@ -97,9 +97,11 @@ test("SC-rl01 release evidence links pull request checks even when Security is o
   assert.equal(checks[0].url, "https://example.test/1");
 });
 
+function workflow(name) {
+  return readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), "utf8");
+}
+
 test("SC-rl01 checks run on pull requests and release has no post-merge dependency", () => {
-  const workflow = (name) =>
-    readFileSync(new URL(`../../.github/workflows/${name}.yml`, import.meta.url), "utf8");
   for (const name of ["ci", "specs", "smoke", "security"]) {
     const source = workflow(name);
     assert.match(source, /^  pull_request:/m);
@@ -126,4 +128,32 @@ test("SC-rl01 checks run on pull requests and release has no post-merge dependen
       ),
     );
   }
+});
+
+test("SC-rl05 only workflow changes can skip the heavy pull request checks", () => {
+  const detector = workflow("detect-changes").replace(/\s+/g, " ");
+  assert.ok(detector.includes("github.event_name == 'pull_request'"));
+  assert.ok(detector.includes("!contains(github.event.pull_request.labels.*.name, 'full-ci')"));
+  assert.ok(
+    detector.includes(
+      `git diff --quiet --no-renames "$BASE" HEAD -- . ':(exclude).github/workflows/**'`,
+    ),
+  );
+  for (const [name, jobs] of Object.entries({
+    ci: ["build-and-test", "e2e-build"],
+    smoke: ["smoke"],
+    specs: ["specs"],
+    security: ["dependencies", "image"],
+  })) {
+    const source = workflow(name);
+    assert.match(source, /types: \[opened, synchronize, reopened, labeled\]/);
+    assert.ok(source.includes("uses: ./.github/workflows/detect-changes.yml"));
+    for (const job of jobs) {
+      const block = source.split(`\n  ${job}:\n`)[1].split(/\n  [\w-]+:/)[0];
+      assert.ok(block.includes("needs: detect-changes"));
+      assert.ok(block.includes("needs.detect-changes.outputs.workflows-only != 'true'"));
+    }
+  }
+  assert.ok(workflow("ci").includes("Validate GitHub Actions workflows"));
+  assert.ok(workflow("spec-statuses").includes('paths-ignore: [".github/workflows/**"]'));
 });

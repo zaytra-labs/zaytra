@@ -6,6 +6,7 @@ run-name: >-
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [extensions]
 
@@ -17,7 +18,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  detect-changes:
+    uses: ./.github/workflows/detect-changes.yml
+
   specs:
+    needs: detect-changes
+    if: ${{ !cancelled() && needs.detect-changes.outputs.workflows-only != 'true' }}
     name: Validate specs and spec changes
     runs-on: ubuntu-latest
     timeout-minutes: 10

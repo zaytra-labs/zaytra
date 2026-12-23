@@ -1,0 +1,41 @@
+name: Detect workflow-only changes
+
+on:
+  workflow_call:
+    outputs:
+      workflows-only:
+        description: The merge changes only workflow files and full CI was not requested
+        value: ${{ jobs.detect.outputs.workflows-only }}
+
+permissions:
+  contents: read
+
+jobs:
+  detect:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      workflows-only: ${{ steps.diff.outputs.workflows-only }}
+    steps:
+      # Compare the tested merge with its base. This avoids file-list API limits and
+      # catches moves into workflows by treating the old path as a deletion.
+      - id: checkout
+        if: >-
+          github.event_name == 'pull_request' && !contains(github.event.pull_request.labels.*.name,
+          'full-ci')
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          sparse-checkout: .github/workflows
+          persist-credentials: false
+
+      - id: diff
+        if: steps.checkout.outcome == 'success'
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --quiet --no-renames "$BASE" HEAD -- . ':(exclude).github/workflows/**'; then
+            echo "workflows-only=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "workflows-only=false" >> "$GITHUB_OUTPUT"
+          fi

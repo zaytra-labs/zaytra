@@ -10,6 +10,10 @@ tags:
 related:
   - "[[specs/canonical/shared/soc2-ready/s02-release-checks]]"
 implementation:
+  - .github/workflows/ci.yml
+  - .github/workflows/detect-changes.yml
+  - .github/workflows/smoke.yml
+  - .github/workflows/specs.yml
   - .github/workflows/release.yml
   - .github/workflows/security.yml
   - packages/zaytra/scripts/release.ts
@@ -24,10 +28,15 @@ implementation:
 ### BR-rl01 — Only checked source is published
 
 CI, Smoke and Specs must run on pull requests. The public repository must require them before merge
-into main. A qualifying push to public main must start the release job without starting or waiting
-for another round of checks. Only this job may publish, including on manual runs. The registry must
-accept it through trusted publishing, and no long-lived registry token may exist. Actions must be
-pinned to a commit.
+into main. When only files under `.github/workflows/` change, language, changeset and workflow
+validation must still run. Build, tests, coverage, Smoke, Specs and pull request security scans must
+be skipped for those changes unless the pull request carries the `full-ci` label. Adding the label
+must start the usual checks for the current revision.
+
+A qualifying push to public main, including a change to the release workflow, must start the release
+job without starting or waiting for another round of checks. Only this job may publish, including on
+manual runs. The registry must accept it through trusted publishing, and no long-lived registry
+token may exist. Actions must be pinned to a commit.
 
 #### SC-rl01 — Publish a reviewed version
 
@@ -35,12 +44,18 @@ The version pull request passes the required checks and merges. Release starts o
 without waiting for checks on the merge commit. The evidence links the checks of the merged pull
 request when the tested and published trees match. Missing results produce a warning.
 
+#### SC-rl05 — Review a workflow change
+
+A pull request changes only the release workflow. Workflow validation runs and the build is skipped.
+Adding `full-ci` starts the build, E2E, coverage, Smoke and Specs. A pull request that also changes
+a source file runs those checks without a label.
+
 ### BR-rl02 — A published package leads back to its source and checks
 
-Every published version must have evidence with the source commit, the previous release, the
-check results, the package integrity and its provenance. It must have a bill of materials of the
-packages that npm installs for this version. Both must be attached to the release of the package.
-A gap in the evidence must be reported and must not undo or repeat the publication.
+Every published version must have evidence with the source commit, the previous release, the check
+results, the package integrity and its provenance. It must have a bill of materials of the packages
+that npm installs for this version. Both must be attached to the release of the package. A gap in
+the evidence must be reported and must not undo or repeat the publication.
 
 #### SC-rl02 — Trace a deployed package
 

@@ -6,6 +6,7 @@ run-name: >-
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [extensions]
 
@@ -17,6 +18,9 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  detect-changes:
+    uses: ./.github/workflows/detect-changes.yml
+
   language:
     name: English only
     runs-on: ubuntu-latest
@@ -27,6 +31,16 @@ jobs:
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 22
+
+      - name: Validate GitHub Actions workflows
+        run: |
+          archive="$RUNNER_TEMP/actionlint.tar.gz"
+          curl -fsSL --retry 3 -o "$archive" \
+            https://github.com/rhysd/actionlint/releases/download/v1.7.12/actionlint_1.7.12_linux_amd64.tar.gz
+          echo "8aca8db96f1b94770f1b0d72b6dddcb1ebb8123cb3712530b08cc387b349a3d8  $archive" | sha256sum -c -
+          tar -xzf "$archive" -C "$RUNNER_TEMP" actionlint
+          "$RUNNER_TEMP/actionlint" -shellcheck="" -pyflakes=""
+          node --test scripts/releases/evidence.test.mjs scripts/releases/spec-results.test.mjs
 
       - name: Check product releases
         env:
@@ -43,6 +57,8 @@ jobs:
         run: node scripts/check-language.mjs
 
   build-and-test:
+    needs: detect-changes
+    if: ${{ !cancelled() && needs.detect-changes.outputs.workflows-only != 'true' }}
     name: Build and test
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -230,6 +246,8 @@ jobs:
           overwrite: true
 
   e2e-build:
+    needs: detect-changes
+    if: ${{ !cancelled() && needs.detect-changes.outputs.workflows-only != 'true' }}
     name: E2E build
     runs-on: ubuntu-24.04
     timeout-minutes: 30

@@ -76,3 +76,17 @@ test("SC-rl04 the release workflow repairs evidence without a new publication", 
   const step = workflow.slice(workflow.indexOf("- name: Record release evidence and SBOM"));
   assert.match(step, /^.*\n\s+if: steps\.changesets\.outputs\.hasChangesets == 'false'\n/);
 });
+
+test("SC-rl01 the release action supports retained beta notes and New tag output", () => {
+  const workflow = readFileSync(
+    new URL("../../.github/workflows/release.yml", import.meta.url),
+    "utf8",
+  );
+  assert.ok(workflow.includes('- ".github/workflows/release.yml"'));
+  assert.ok(
+    workflow.includes("uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d"),
+    "Review prerelease filtering, tag reporting, inputs and outputs before updating Changesets",
+  );
+  assert.match(workflow, /^ +version: yarn version:packages$/m);
+  assert.match(workflow, /^ +publish: yarn release:publish$/m);
+});
