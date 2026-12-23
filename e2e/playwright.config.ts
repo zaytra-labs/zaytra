@@ -1,11 +1,10 @@
 import { defineConfig } from "@playwright/test";
 import { STAND_SUFFIX } from "./fixtures/stand.js";
-import { BATCH_WORKERS } from "./scripts/batches.js";
 
 export default defineConfig({
   testDir: "./tests",
   testMatch: "**/*.spec.ts",
-  workers: BATCH_WORKERS,
+  workers: 1,
   retries: 0,
   timeout: 30_000,
   reporter: [["list"], ["./fixtures/coverage-reporter.ts"]],

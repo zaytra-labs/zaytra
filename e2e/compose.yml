@@ -3,6 +3,8 @@ services:
   postgres:
     image: postgres:18@sha256:74935e72241653ca55e0414067e6d8763aceb8a810eb51b452253ec3dcfc4336
     container_name: zaytra-migration-postgres
+    # Two concurrent stands each create their own service and workflow pools.
+    command: ["postgres", "-c", "max_connections=250"]
     environment:
       POSTGRES_PASSWORD: postgres
     ports: ["127.0.0.1:15432:5432"]

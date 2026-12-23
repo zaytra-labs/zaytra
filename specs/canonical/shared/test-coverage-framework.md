@@ -28,6 +28,11 @@ implementation:
   - packages/cli/src/testing/policy.ts
   - packages/cli/src/project-units.ts
   - packages/cli/src/cli.ts
+  - e2e/fixtures/admin-shell.mjs
+  - e2e/fixtures/stand.ts
+  - e2e/fixtures/environment.mjs
+  - e2e/fixtures/storage.ts
+  - e2e/scripts/minio.mjs
   - e2e/fixtures/graphql.ts
   - e2e/playwright.config.ts
   - e2e/scripts/run.mjs
@@ -234,15 +239,16 @@ revision or topology prevents aggregation.
 
 The complete-run check must require a report marked complete and evidence for each active E2E
 declaration in each required mode. Skipped and interrupted tests must not satisfy this check. The
-platform runner must start every batch on new databases and use two Playwright workers to run
-independent files in parallel. Tests within a file must run in order. The runner must publish a
-complete report only after successful execution and a comparison with the expected tests. Files may
-share a batch only in the same mode. A file that changes the whole installation must run alone. A
-run may be split into shards; only their merged report is compared with the expected tests. A failed
-batch must keep its logs and traces without the credentials of its stand. A dry run must validate
-the configured execution modes against the selected E2E files before starting any services. Fixtures
-must preserve the observed operation, transport status and error codes without recording request
-bodies. Ops GraphQL calls must target the owning service at `/internal/ops/graphql`.
+platform runner must use one Playwright worker per batch and start each batch on fresh databases. CI
+must run up to two batches concurrently per shard. Parallel batches must use separate ports, S3
+storage, cache namespaces, logs, traces and report files. The runner must publish a complete report
+only after successful execution and a comparison with the expected tests. Files may share a batch
+only in the same mode. A file that changes the whole installation must run alone. A run may be split
+into shards; only their merged report is compared with the expected tests. A failed batch must keep
+its logs and traces without the credentials of its stand. A dry run must validate the configured
+execution modes against the selected E2E files before starting any services. Fixtures must preserve
+the observed operation, transport status and error codes without recording request bodies. Ops
+GraphQL calls must target the owning service at `/internal/ops/graphql`.
 
 #### SC-tc2p — The same file runs in two modes
 
@@ -253,10 +259,11 @@ missing path and fails.
 
 #### SC-tc2v — Shards of one run
 
-A suite is split into several shards. Two workers can run independent files of a batch together.
-Files that change the shared admission clock or instance settings run alone. Together the shards run
-every file in every required mode exactly once. The merged report equals the report of a run without
-shards. If one shard leaves no report, the merge names its tests as missing and fails.
+Two stands take batches from one shard. The first free stand takes the next batch. Each stand runs
+its files sequentially. A failure preserves the batch's evidence and does not stop the remaining
+batches of a coverage run. Together the shards run every file in every required mode exactly once.
+The merged report equals the report of a run without shards. If one shard leaves no report, the
+merge names its tests as missing and fails.
 
 #### SC-tc2r — Targeted failures and alternative transports
 

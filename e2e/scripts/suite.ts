@@ -1,6 +1,14 @@
-import { execFileSync } from "node:child_process";
+import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+} from "node:fs";
 import { join, resolve } from "node:path";
 import { loadTestingConfig, matchIgnoreReason } from "../../packages/cli/src/testing/config.js";
 import { analyzeCoverage } from "../../packages/cli/src/testing/coverage.js";
@@ -14,12 +22,12 @@ import {
   sameInputs,
   writeMergedRuntimeReport,
 } from "../../packages/cli/src/testing/runtime-report.js";
-import { STAND_SUFFIX } from "../fixtures/stand.js";
-import { planBatches, shardOf, type Batch } from "./batches.js";
+import { STAND, STAND_COUNT, STAND_SUFFIX, standSuffix } from "../fixtures/stand.js";
+import { planBatches, runQueue, shardOf, type Batch } from "./batches.js";
 
 const [topology, ...args] = process.argv.slice(2);
 const usage =
-  "Usage: yarn e2e:migration:suite <monolith|distributed> [--ui|--coverage|--shard=<n>/<total>|--merge=<directory>] [--dry-run]";
+  "Usage: yarn e2e:migration:suite <monolith|distributed> [--ui|--coverage|--shard=<n>/<total>|--merge=<directory>] [--parallel=<n>] [--dry-run]";
 if (topology !== "monolith" && topology !== "distributed") {
   throw new Error(usage);
 }
@@ -35,11 +43,19 @@ const shard = options
   ?.slice(1)
   .map(Number);
 const merged = options.get("--merge");
+const parallel = Number(options.get("--parallel") ?? 1);
+if (parallel > 1 && process.env.E2E_GATEWAY_HEALTH_PORT) {
+  throw new Error("Unset E2E_GATEWAY_HEALTH_PORT so parallel stands can use distinct health ports");
+}
 if (
+  args.length !== options.size ||
+  args.some((arg) => arg.split("=").length > 2) ||
+  (options.has("--parallel") && (merged || !/^[1-9]$/.test(options.get("--parallel")!))) ||
+  STAND + parallel > STAND_COUNT ||
   [...options].some(
     ([name, value]) =>
-      !["--dry-run", "--ui", "--coverage", "--shard", "--merge"].includes(name) ||
-      ["--shard", "--merge"].includes(name) !== Boolean(value),
+      !["--dry-run", "--ui", "--coverage", "--shard", "--merge", "--parallel"].includes(name) ||
+      ["--shard", "--merge", "--parallel"].includes(name) !== Boolean(value),
   ) ||
   ["--ui", "--coverage", "--shard", "--merge"].filter((name) => options.has(name)).length > 1 ||
   (options.has("--shard") && (!shard || shard[0]! > shard[1]!))
@@ -87,7 +103,7 @@ for (const { mode } of plan) {
 }
 let batches = planBatches(plan);
 if (shard) {
-  batches = shardOf(batches, shard[0]!, shard[1]!);
+  batches = shardOf(batches, shard[0]!, shard[1]!, parallel);
 }
 
 const target = resolve(
@@ -98,12 +114,11 @@ const target = resolve(
       ? `.zaytra/test-coverage.ui.${topology}.json`
       : reportPathFor(topology),
 );
-const stand = resolve(root, ".zaytra/migration", topology + STAND_SUFFIX);
-const results = resolve(root, `.zaytra/migration/results${STAND_SUFFIX}`);
-const failures = resolve(root, `.zaytra/migration/failures${STAND_SUFFIX}`);
+const migration = resolve(root, ".zaytra/migration");
+const failures = join(migration, `failures${STAND_SUFFIX}`);
 
 /** The next batch overwrites the logs and the traces. Credentials of the stand are not copied. */
-function keepEvidence(number: number) {
+function keepEvidence(number: number, stand: string, results: string) {
   const directory = join(failures, String(number));
   mkdirSync(directory, { recursive: true });
   for (const name of existsSync(stand) ? readdirSync(stand) : []) {
@@ -119,7 +134,7 @@ function keepEvidence(number: number) {
   console.error("Logs and traces: " + directory);
 }
 
-function runBatches(identity: ReturnType<typeof runtimeIdentity>) {
+async function runBatches(identity: ReturnType<typeof runtimeIdentity>) {
   // Start a new run. Failed or interrupted runs must leave partial evidence only.
   writeMergedRuntimeReport(target, {
     version: 2,
@@ -132,28 +147,56 @@ function runBatches(identity: ReturnType<typeof runtimeIdentity>) {
   });
   rmSync(failures, { recursive: true, force: true });
   const failed: string[] = [];
-  for (const [index, { files: specs, mode }] of batches.entries()) {
-    console.log(`Batch ${index + 1} of ${batches.length} [${mode}] ${specs.join(" ")}`);
-    rmSync(results, { recursive: true, force: true });
-    try {
-      execFileSync(process.execPath, ["e2e/scripts/run.mjs", topology!, ...specs], {
-        stdio: "inherit",
-        env: {
-          ...process.env,
-          ZAYTRA_PROJECT_ROOT: root,
-          ZAYTRA_COVERAGE_REPORT: target,
-          E2E_CACHE: mode === "cache" ? "1" : "0",
-          E2E_RUNTIME_CONTROL: mode === "recovery" ? "1" : "0",
-          E2E_SCHEDULE_CLOCK: mode.startsWith("schedule") ? "1" : "0",
-          E2E_RETAINED: mode === "schedule+retained" ? "1" : "0",
-          E2E_UPDATE_CONTRACTS: "0",
-        },
-      });
-    } catch (error) {
-      keepEvidence(index + 1);
-      if (!coverage) throw error;
-      failed.push(`${specs.join(" ")} [${mode}]`);
+  mkdirSync(migration, { recursive: true });
+  const reports = mkdtempSync(join(migration, "batch-reports-"));
+  try {
+    await runQueue(batches, parallel, async ({ files: specs, mode }, index, slot) => {
+      const id = STAND + slot;
+      const suffix = standSuffix(id);
+      const stand = join(migration, topology + suffix);
+      const results = join(migration, `results${suffix}`);
+      const report = join(reports, `${index + 1}.json`);
+      const label = `Batch ${index + 1} of ${batches.length} [${mode}] (stand ${id})`;
+      console.log(`${label} ${specs.join(" ")}`);
+      rmSync(results, { recursive: true, force: true });
+      try {
+        await new Promise<void>((accept, reject) => {
+          const child = spawn(process.execPath, ["e2e/scripts/run.mjs", topology!, ...specs], {
+            stdio: "inherit",
+            env: {
+              ...process.env,
+              E2E_STAND: String(id),
+              ZAYTRA_PROJECT_ROOT: root,
+              ZAYTRA_COVERAGE_REPORT: report,
+              E2E_CACHE: mode === "cache" ? "1" : "0",
+              E2E_RUNTIME_CONTROL: mode === "recovery" ? "1" : "0",
+              E2E_SCHEDULE_CLOCK: mode.startsWith("schedule") ? "1" : "0",
+              E2E_RETAINED: mode === "schedule+retained" ? "1" : "0",
+              E2E_UPDATE_CONTRACTS: "0",
+            },
+          });
+          child.once("error", reject);
+          child.once("close", (code, signal) =>
+            code === 0 ? accept() : reject(new Error(`${label} exited with ${code ?? signal}`)),
+          );
+        });
+        if (!existsSync(report)) throw new Error(`${label} produced no report`);
+      } catch (error) {
+        keepEvidence(index + 1, stand, results);
+        if (!coverage) throw error;
+        failed.push(`${label}: ${specs.join(" ")} (${String(error)})`);
+      }
+    });
+  } finally {
+    // All active children have exited. Only the parent writes the shard's report.
+    if (readdirSync(reports).some((name) => name.endsWith(".json"))) {
+      const combined = loadRuntimeCoverageReport(reports);
+      if (!combined || !sameInputs(identity, combined) || combined.topology !== topology) {
+        throw new Error("Missing evidence or changed suite inputs");
+      }
+      writeMergedRuntimeReport(target, { ...combined, complete: false });
     }
+    rmSync(reports, { recursive: true, force: true });
   }
   return failed;
 }
@@ -165,7 +208,8 @@ if (dryRun) {
   console.log(batches.map(describe).join("\n"));
 } else {
   const identity = runtimeIdentity(root);
-  const failed = merged ? [] : runBatches(identity);
+  const failed = merged ? [] : await runBatches(identity);
+  if (failed.length) throw new Error("Failed E2E batches:\n" + failed.join("\n"));
   const report = loadRuntimeCoverageReport(merged ? resolve(root, merged) : target);
   if (
     !report ||
@@ -175,7 +219,6 @@ if (dryRun) {
   ) {
     throw new Error("Missing evidence or changed suite inputs");
   }
-  if (failed.length) throw new Error("Failed E2E batches:\n" + failed.join("\n"));
   if (merged) {
     rmSync(target, { force: true });
     writeMergedRuntimeReport(target, report);

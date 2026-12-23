@@ -17,7 +17,6 @@ export async function startAdmin({ config, env, directory, start, ready }) {
   const server = resolve(root, "server.js");
   if (!existsSync(server))
     throw new Error("Run yarn --cwd admin build:runtime before the Admin browser test");
-  cpSync("admin/.next/static", resolve(root, ".next/static"), { recursive: true });
   // Only public runtime configuration and the client secrets of both hosts reach Next.
   // The nearest package.json defines the shell project root. Keep developer .env files
   // outside the test project so only the credentials created by this run are used.

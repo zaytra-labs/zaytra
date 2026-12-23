@@ -217,8 +217,9 @@ yarn e2e:migration distributed e2e/tests/services/iam/graphql/queries/current-us
 ```
 
 For complete evidence, `yarn e2e:migration:suite <topology>` invokes the same runner for batches of
-up to six files of one mode. Two Playwright workers can run different files concurrently on the same
-stand and databases. Tests in each file run in order. A test must not depend on the total number of
+up to six files of one mode. One Playwright worker runs all files in a batch sequentially.
+`--parallel=2` lets two stands run separate batches concurrently. Each uses its own ports,
+databases, cache namespace, S3 server and report. A test must not depend on the total number of
 records. A file that changes the shared admission clock or installation settings belongs in
 `OWN_STAND` of `e2e/scripts/batches.ts`. Review the plan with `--dry-run`. Update `requiredModes`
 when moving files.
