@@ -23,7 +23,7 @@
     "@zaytra/rbac": "*",
     "@zaytra/service-config": "0.0.1",
     "@zaytra/workflow-runtime": "1.0.0",
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.10",
     "graphql": "^16.9.0",
     "pino": "^9.3.2",
     "pino-pretty": "^11.2.2",
