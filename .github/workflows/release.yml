@@ -12,6 +12,7 @@ on:
     branches:
       - main
     paths:
+      - ".github/workflows/release.yml"
       - ".changeset/**"
       - "packages/**"
       - "services/**"
@@ -74,7 +75,9 @@ jobs:
 
       - name: Create release PR or publish
         id: changesets
-        uses: changesets/action@8e7ff653316c02f4d48119ea3c54515d9625d65a # v1
+        # Our CLI v2 retains prerelease notes in pre.json and release:publish emits New tag: lines.
+        # Action v2 requires a coordinated migration of both protocols.
+        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1.9.0
         with:
           version: yarn version:packages
           publish: yarn release:publish

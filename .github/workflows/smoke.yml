@@ -12,6 +12,7 @@ run-name: >-
 
 on:
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
   push:
     branches: [extensions]
 
@@ -23,7 +24,12 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  detect-changes:
+    uses: ./.github/workflows/detect-changes.yml
+
   smoke:
+    needs: detect-changes
+    if: ${{ !cancelled() && needs.detect-changes.outputs.workflows-only != 'true' }}
     name: Package and client project
     # Playwright 1.56 installs Chromium and its system dependencies up to Ubuntu 24.04; ubuntu-latest
     # is newer.
