@@ -3,8 +3,8 @@
 Write changesets as described in [CONTRIBUTING.md](../../CONTRIBUTING.md). Changesets owns the
 version calculation, dependency updates and prerelease state. Its built-in Markdown writer is
 disabled. Always use `yarn version:packages` on the release branch. The wrapper captures consumed
-notes before Changesets deletes them and writes the product manifest and both relevant changelog
-sections in the same version PR. The GitHub action reads the package sections directly.
+notes before Changesets deletes them and writes the product manifest and the changelog of each
+affected package in the same version PR. The GitHub action reads the package sections directly.
 
 ## Reviewing a release
 
@@ -12,19 +12,18 @@ sections in the same version PR. The GitHub action reads the package sections di
   base commit to compare manifests to the actual changesets consumed by the PR.
 - `yarn changelog:test` runs offline tests. `yarn workspace zaytra test` covers the publisher.
 - The manifest ID is the platform version. The platform pins the CLI exactly, so every CLI bump also
-  bumps the platform. Only changed packages appear in the manifest. Each entry carries a source ID,
-  package list and ordered Markdown sections. The shared entry appears once in the product history
-  and in each applicable package release.
+  bumps the platform. The Admin shell bundles `@zaytra/auth`, so its changesets must also name
+  `zaytra`. Only changed packages appear in the manifest. Each entry carries a source ID, package
+  list and ordered Markdown sections. The shared entry appears once in the product history and in
+  each applicable package release.
 - The first release is archived verbatim. Beta.2 through beta.5 use the original public changesets.
-  The importer handles one intervening beta version PR from retained IDs. A larger gap requires
-  reviewing and importing the missing public history first. Keep the public branch's own package
-  versions, lockfile version entries and prerelease state when mirroring this tooling. Apply the
-  reviewed diff as a fresh commit with a GitHub noreply identity to keep private commit metadata out
-  of the public history.
 - A prerelease exit links to the existing beta history. Only newly consumed notes are repeated in
   the stable version PR. Published manifests are append-only.
 
 ## Publication and recovery
+
+Before the first release of a package, confirm that npm trusts the public repository and its
+`release.yml` workflow for that package. Preview generation cannot verify publishing permissions.
 
 Only the public `zaytra-labs/zaytra` release workflow on main may publish. Local copies and other
 repositories can validate and render previews. They must never copy release credentials. The publish
@@ -35,13 +34,31 @@ missing version or stale release channel blocks delivery. During beta, a stale a
 alias generates a warning when no stable version exists. Repair it with an authorized npm account.
 Never move a tag backwards.
 
+## Authority and evidence
+
+The release job starts after CI, Smoke and Specs have passed for the same commit
+(`required-checks.mjs`). Only this job has the right to publish. npm trusts the workflow file
+through OIDC, so a build, a pull request or a person with repository access has no npm token to use.
+
+After the publish step `evidence.mjs` writes the evidence and the SBOM of each package to its GitHub
+release and to the `release-evidence` artifact. It completes the current package versions whose
+release has no evidence or no SBOM and leaves complete releases unchanged. If this step fails,
+re-run the workflow, or start it by hand on main without pending changesets. A version that was
+published by hand and has no Git tag is skipped. A gap in the evidence gives a warning in the run,
+because the packages are already public. The release owner resolves it before the release is
+announced.
+
+To trace a deployed version, take the package version and integrity from the image lockfile and
+follow the commit in the release evidence.
+
 ## Website contract
 
 `yarn changelog:site` reads public npm metadata and GitHub releases using Node and authenticated
 `gh`. It writes a local preview under `.zaytra/releases/`. Production adds `--production` to require
-matching package versions and npm tags. The timestamp is the last package's GitHub publication time
-in UTC, using npm publication times for beta.1. Draft or partial releases fail the build. Markdown
-is rendered with raw HTML and images disabled.
+matching package versions and npm tags for every package. A preview queries only packages already
+present in release manifests. The timestamp is the last package's GitHub publication time in UTC,
+using npm publication times for beta.1. Draft or partial releases fail the build. Markdown is
+rendered with raw HTML and images disabled.
 
 The public workflow uploads a `release-feeds` artifact only after a publication or an explicit
 manual workflow dispatch without pending changesets. Use manual dispatch to recover a missed

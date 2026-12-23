@@ -1,5 +1,5 @@
 import { GlobalIdEntity } from "@zaytra/graphql-global-id";
-import type { DurableWorkflowContext } from "@zaytra/service-runtime";
+import type { AppsWorkflowContext } from "../../AppsWorkflowKernel.js";
 
 export interface AppInstallationUserError {
   readonly message: string;
@@ -13,7 +13,7 @@ export interface AppInstallationCreateWorkflowInput {
   readonly grantedScopes?: readonly string[];
   /** Platform secrets staged by the Admin ingress; the input never carries their values. */
   readonly secrets?: readonly AppInstallationCreateSecret[];
-  readonly context: DurableWorkflowContext;
+  readonly context: AppsWorkflowContext;
 }
 
 export interface AppInstallationCreateSecret {

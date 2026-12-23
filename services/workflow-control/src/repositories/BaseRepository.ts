@@ -25,7 +25,9 @@ export abstract class BaseRepository {
       .from(application)
       .where(eq(application.id, applicationId))
       .for("update");
-    if (!row) throw new RepositoryError("NOT_FOUND", "Application not found");
+    if (!row) {
+      throw new RepositoryError("NOT_FOUND", "Application not found");
+    }
     return row;
   }
 }

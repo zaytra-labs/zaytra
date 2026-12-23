@@ -1,3 +1,4 @@
+import { authMethodPolicy } from "../auth/authMethods.js";
 import { describe, expect, it } from "@jest/globals";
 import type { FastifyRequest } from "fastify";
 import {
@@ -25,14 +26,10 @@ import {
   ApplicationAuthRateLimiter,
   InMemoryApplicationAuthRateLimitAdapter,
 } from "../services/ApplicationAuthRateLimiter.js";
-import {
-  resolveApplicationOAuthClientSecretOverride,
-  runWithApplicationOAuthClientSecretOverride,
-} from "../auth/applicationOAuthClientSecretOverride.js";
 
 const applicationId = "018f8f6d-7980-7000-9000-000000000010";
+const realm = { kind: "application" as const, id: "realm", applicationId, organizationId: "owner" };
 const codec = new OAuthClientSecretCodec();
-const now = new Date("2026-10-20T12:00:00.000Z");
 const transactionId = "A".repeat(43);
 
 function basic(clientId: string, secret: string): string {
@@ -43,25 +40,21 @@ function credentials(
   overrides: Partial<ApplicationOAuthClientCredentials> = {},
 ): ApplicationOAuthClientCredentials {
   return {
-    applicationId,
+    realmId: realm.id,
+    revision: 1,
     clientId: "web-client",
     public: false,
     tokenEndpointAuthMethod: "client_secret_basic",
     clientSecretHash: codec.hash("current-secret"),
     previousClientSecretHash: codec.hash("previous-secret"),
-    previousClientSecretExpiresAt: new Date(now.getTime() + 60_000),
+    previousSecretActive: true,
     skipConsent: true,
-    headlessEnabled: true,
     ...overrides,
   } as ApplicationOAuthClientCredentials;
 }
 
 function authenticator(stored: ApplicationOAuthClientCredentials | null) {
-  return new ApplicationOAuthClientAuthenticator(
-    { findCredentials: async () => stored },
-    codec,
-    () => now,
-  );
+  return new ApplicationOAuthClientAuthenticator({ findCredentials: async () => stored }, codec);
 }
 
 function request(headers: Record<string, string | string[]>): FastifyRequest {
@@ -71,7 +64,7 @@ function request(headers: Record<string, string | string[]>): FastifyRequest {
 describe("headless client authentication", () => {
   it("accepts the current secret", async () => {
     const result = await authenticator(credentials()).authenticateHeadless(
-      applicationId,
+      realm,
       basic("web-client", "current-secret"),
     );
     expect(result?.secretMatch).toBe("current");
@@ -79,22 +72,18 @@ describe("headless client authentication", () => {
 
   it("accepts the previous secret inside the rotation window", async () => {
     const result = await authenticator(credentials()).authenticateConfidential(
-      applicationId,
+      realm,
       basic("web-client", "previous-secret"),
     );
     expect(result?.secretMatch).toBe("previous");
-    expect(result?.matchedSecretHash).toBe(codec.hash("previous-secret"));
   });
 
   it("rejects the previous secret after the rotation window", async () => {
     const stored = credentials({
-      previousClientSecretExpiresAt: new Date(now.getTime() - 1),
+      previousSecretActive: false,
     });
     await expect(
-      authenticator(stored).authenticateConfidential(
-        applicationId,
-        basic("web-client", "previous-secret"),
-      ),
+      authenticator(stored).authenticateConfidential(realm, basic("web-client", "previous-secret")),
     ).resolves.toBeNull();
   });
 
@@ -111,20 +100,48 @@ describe("headless client authentication", () => {
     ["an unknown client", null, "current-secret"],
   ])("rejects %s", async (_label, stored, secret) => {
     await expect(
-      authenticator(stored).authenticateConfidential(applicationId, basic("web-client", secret)),
+      authenticator(stored).authenticateConfidential(realm, basic("web-client", secret)),
     ).resolves.toBeNull();
   });
 
-  it.each([
-    ["headless is disabled", credentials({ headlessEnabled: false })],
-    ["consent is not skipped", credentials({ skipConsent: false })],
-  ])("rejects headless access when %s", async (_label, stored) => {
-    await expect(
-      authenticator(stored).authenticateHeadless(
-        applicationId,
-        basic("web-client", "current-secret"),
+  it.each([["consent is not skipped", credentials({ skipConsent: false })]])(
+    "rejects headless access when %s",
+    async (_label, stored) => {
+      await expect(
+        authenticator(stored).authenticateHeadless(realm, basic("web-client", "current-secret")),
+      ).resolves.toBeNull();
+    },
+  );
+
+  it("honors the registered protocol method and rejects ambiguous credentials", async () => {
+    const post = authenticator(credentials({ tokenEndpointAuthMethod: "client_secret_post" }));
+    const form = new URLSearchParams({ client_id: "web-client", client_secret: "current-secret" });
+    const header = basic("web-client", "current-secret");
+    expect(await post.authenticateProtocol(realm, undefined, form)).toBeNull();
+    expect(await post.authenticateProtocol(realm, header, new URLSearchParams())).toBeNull();
+    expect(
+      await post.authenticateProtocol({ kind: "platform", id: realm.id }, undefined, form, false),
+    ).toBeNull();
+    const confidential = authenticator(credentials());
+    expect(await confidential.authenticateProtocol(realm, header, form)).toBeNull();
+    expect(
+      await confidential.authenticateProtocol(
+        realm,
+        header,
+        new URLSearchParams({ client_id: "another" }),
       ),
-    ).resolves.toBeNull();
+    ).toBeNull();
+    form.append("client_id", "web-client");
+    expect(await post.authenticateProtocol(realm, undefined, form)).toBeNull();
+    const client = authenticator(
+      credentials({ public: true, tokenEndpointAuthMethod: "none", clientSecretHash: null }),
+    );
+    const publicForm = new URLSearchParams({ client_id: "web-client" });
+    expect(await client.authenticateProtocol(realm, undefined, publicForm)).toBeNull();
+    expect(
+      (await confidential.authenticateProtocol(realm, header, publicForm))?.authentication
+        ?.secretMatch,
+    ).toBe("current");
   });
 
   it("parses Basic credentials with form decoding", () => {
@@ -162,29 +179,24 @@ describe("headless routes", () => {
   });
 
   it("closes direct Better Auth JSON sign-in routes", () => {
-    const manifest = createEffectiveApplicationAuthRouteManifest({
-      policy: {
-        realmEnabled: true,
-        passwordSignInAllowed: true,
-        passwordSignUpAllowed: true,
-        passwordResetAllowed: true,
-        emailOtpSignInAllowed: true,
-        emailOtpSignUpAllowed: true,
-        phoneOtpSignInAllowed: true,
-        phoneOtpSignUpAllowed: true,
-        socialProviders: [
-          {
-            provider: "google",
-            configured: true,
-            enabled: true,
-            signInAllowed: true,
-            signUpAllowed: true,
-          },
-        ],
-      },
-      emailVerificationEnabled: true,
-      enabledSocialProviders: ["google"],
-    });
+    const manifest = createEffectiveApplicationAuthRouteManifest(
+      authMethodPolicy(
+        "application",
+        {
+          registrationMode: "open",
+          emailVerificationRequired: true,
+          passwordSignInEnabled: true,
+          passwordSignUpEnabled: true,
+          passwordResetEnabled: true,
+          emailOtpSignInEnabled: true,
+          emailOtpSignUpEnabled: true,
+          phoneOtpSignInEnabled: true,
+          phoneOtpSignUpEnabled: true,
+        },
+        { verification: true, reset: true, emailOtp: true, sms: true },
+        [{ provider: "google", enabled: true }],
+      ),
+    );
     const allowed = manifest.allowedRoutes.map((route) => `${route.method} ${route.path}`);
     for (const path of [
       "/sign-in/email",
@@ -202,6 +214,11 @@ describe("headless routes", () => {
           (route) => route.method === "POST" && route.path === path,
         ),
       ).toBe(true);
+    }
+    for (const route of allowed) {
+      expect(route).toMatch(
+        /^(GET|POST) \/(headless\/v1\/.*|oauth2\/(token|revoke|introspect|userinfo)|jwks|callback\/google)$/u,
+      );
     }
     expect(allowed).toContain("POST /headless/v1/transactions");
     expect(allowed).toContain("POST /headless/v1/transactions/{transaction}/password/sign-in");
@@ -288,7 +305,11 @@ describe("headless end-user headers", () => {
 });
 
 describe("headless identity rate limits", () => {
-  const identity = { applicationId, normalizedEmail: "user@example.test", secret: "secret" };
+  const identity = {
+    realmId: applicationId,
+    normalizedEmail: "user@example.test",
+    secret: "secret",
+  };
 
   it("counts only failed password sign-ins per identity", async () => {
     const limiter = new ApplicationAuthRateLimiter(new InMemoryApplicationAuthRateLimitAdapter());
@@ -317,7 +338,7 @@ describe("headless identity rate limits", () => {
   it("limits one-time code requests per identity regardless of IP", async () => {
     const limiter = new ApplicationAuthRateLimiter(new InMemoryApplicationAuthRateLimitAdapter());
     const input = {
-      applicationId,
+      realmId: applicationId,
       channel: "phone" as const,
       identity: "+380501112233",
       secret: "s",
@@ -329,26 +350,6 @@ describe("headless identity rate limits", () => {
 
     await expect(limiter.assertOtpRequestIdentity(input)).rejects.toMatchObject({
       statusCode: 429,
-    });
-  });
-});
-
-describe("client secret rotation overlap", () => {
-  it("exposes the previous hash only to the matching client inside the scope", async () => {
-    const override = { applicationId, clientId: "web-client", clientSecretHash: "previous-hash" };
-
-    expect(resolveApplicationOAuthClientSecretOverride(applicationId, "web-client")).toBeNull();
-    await runWithApplicationOAuthClientSecretOverride(override, async () => {
-      expect(resolveApplicationOAuthClientSecretOverride(applicationId, "web-client")).toBe(
-        "previous-hash",
-      );
-      expect(resolveApplicationOAuthClientSecretOverride(applicationId, "other-client")).toBeNull();
-      expect(
-        resolveApplicationOAuthClientSecretOverride(
-          "018f8f6d-7980-7000-9000-000000000099",
-          "web-client",
-        ),
-      ).toBeNull();
     });
   });
 });

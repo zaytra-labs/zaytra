@@ -21,7 +21,7 @@ export function sourceProjection(schema: ObjectSchema, ancestors: ObjectSchema[]
       schema.tableName,
     fields: Object.fromEntries(
       [...schema.fields.entries()]
-        .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+        .sort(([a], [b]) => Number(a > b) - Number(a < b))
         .map(([name, field]) => [
           name,
           {
@@ -69,7 +69,7 @@ export function whereProjection(where: PreparedWhere, ancestors: ObjectSchema[] 
     .sort((a, b) => {
       const key = (p: PreparedPredicate) =>
         `${p.kind}:${"field" in p ? p.field : ""}:${"operator" in p ? p.operator : ""}`;
-      return key(a) < key(b) ? -1 : key(a) > key(b) ? 1 : 0;
+      return Number(key(a) > key(b)) - Number(key(a) < key(b));
     })
     .map((predicate): unknown => {
       switch (predicate.kind) {

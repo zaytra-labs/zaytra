@@ -6,6 +6,7 @@ export const runtimeDeclaration: ServiceDeclaration = {
   workflows: [
     {
       name: "notifications.deliverProvider",
+      serviceAccess: { effect: true, callers: ["notifications"], scope: "project" },
       className: "NotificationProviderDeliveryWorkflow",
       group: "operations",
       execution: "queued",
@@ -17,6 +18,7 @@ export const runtimeDeclaration: ServiceDeclaration = {
     },
     {
       name: "notifications.ingestEvent",
+      serviceAccess: { callers: ["notifications"], scope: "project" },
       className: "NotificationIngestEventWorkflow",
       group: "operations",
       execution: "queued",
@@ -27,6 +29,8 @@ export const runtimeDeclaration: ServiceDeclaration = {
     },
     {
       name: "notifications.enqueue",
+      serviceAccess: { callers: ["notifications"], scope: "project" },
+      commandRecovery: "identity",
       className: "NotificationEnqueueWorkflow",
       group: "operations",
       execution: "queued",
@@ -36,7 +40,20 @@ export const runtimeDeclaration: ServiceDeclaration = {
       policies: [],
     },
     {
+      name: "notifications.enqueueAuth",
+      serviceAccess: { effect: true, callers: ["notifications"], scope: "project" },
+      commandRecovery: "identity",
+      className: "NotificationAuthEnqueueWorkflow",
+      group: "operations",
+      execution: "queued",
+      queue: "background_operations",
+      partition: "project",
+      idempotencyStrategy: "client",
+      policies: [],
+    },
+    {
       name: "notifications.deliver",
+      serviceAccess: { effect: true, callers: ["notifications"], scope: "project" },
       className: "NotificationDeliveryWorkflow",
       group: "operations",
       execution: "queued",
@@ -49,6 +66,7 @@ export const runtimeDeclaration: ServiceDeclaration = {
     },
     {
       name: "notifications.retentionGlobal",
+      serviceAccess: { callers: ["notifications"], scope: "instance" },
       className: "NotificationRetentionGlobalWorkflow",
       group: "maintenance",
       execution: "queued",
@@ -59,6 +77,22 @@ export const runtimeDeclaration: ServiceDeclaration = {
   ],
   queues: [],
   contributions: {
+    rbac: {
+      resources: {
+        "project.notifications": {
+          displayName: "Notifications",
+          description: "Notification settings, senders, templates and staff recipients",
+        },
+      },
+      roleGrants: {
+        organization: { admin: [{ resource: "project.notifications", action: "admin" }] },
+        project: {
+          viewer: [{ resource: "project.notifications", action: "read" }],
+          manager: [{ resource: "project.notifications", action: "read" }],
+          admin: [{ resource: "project.notifications", action: "admin" }],
+        },
+      },
+    },
     appCapabilities: [
       {
         key: "notifications",

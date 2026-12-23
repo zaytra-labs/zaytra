@@ -6,7 +6,7 @@ import type {
   AppInstallationContextProvider,
   AppInstallationStatus,
 } from "@zaytra/app-sdk";
-import type { GetCurrentProjectResult } from "@zaytra/request-context";
+import type { IAM } from "@zaytra/broker-contracts";
 import { InjectBroker, type ServiceBroker } from "@zaytra/service-runtime";
 import { AppInstallationStore } from "../control-plane/AppInstallationStore.js";
 import type { AppInstallationContextRecord } from "../cache/installationContextCache.js";
@@ -94,10 +94,10 @@ export class DatabaseAppInstallationContextProvider implements PlatformAppInstal
   async resolveActive(
     reference: Readonly<ActiveAppContextResolutionReference>,
   ): Promise<Readonly<AppExecutionContext>> {
-    const projectResult = await this.broker.call<GetCurrentProjectResult, { name: string }>(
-      "project.getCurrentProject",
-      { name: reference.projectName },
-    );
+    const projectResult = await this.broker.call<
+      IAM.ProjectLookupResult,
+      IAM.GetProjectByNameParams
+    >("iam.getProjectByName", { name: reference.projectName });
     const project = projectResult?.project;
     if (!project) {
       throw new Error(`Project "${reference.projectName}" not found`);
@@ -115,8 +115,7 @@ export class DatabaseAppInstallationContextProvider implements PlatformAppInstal
       throw new Error("App installation organization mismatch");
     }
 
-    const context = await this.createContext(installation, reference, ["ACTIVE"]);
-    return Object.freeze({ ...context, locale: project.defaultLocale });
+    return this.createContext(installation, reference, ["ACTIVE"]);
   }
 
   private async findInstallation(

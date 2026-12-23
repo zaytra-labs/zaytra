@@ -1,6 +1,6 @@
 import { z } from "zod";
 import type { User } from "../../../repositories/user/UserRepository.js";
-import type { UserResultBase } from "./shared.js";
+import type { UserError } from "../../../kernel/BaseScript.js";
 
 export const getCurrentUserInputSchema = z.object({
   accessToken: z.string().min(1, "Access token is required"),
@@ -13,6 +13,7 @@ export interface GetCurrentUserParams {
   accessToken: string;
 }
 
-export interface GetCurrentUserResult extends UserResultBase {
+export interface GetCurrentUserResult {
+  userErrors: UserError[];
   user: User | null;
 }

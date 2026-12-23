@@ -2,7 +2,6 @@
 id: "e4z7"
 type: feature
 title: Remote delivery to event handlers
-status: draft
 service: events
 owners:
   - events
@@ -77,6 +76,7 @@ successful delivery, and asynchronous delivery without acknowledgement is not al
 
 #### SC-f6d1 — Connection lost during the handler
 
-The remote process accepted the call, after which the connection was lost before the result. The job
-remains with an unknown outcome according to the delivery workflow rules and is not automatically
-moved to a successful state or to a new parallel attempt.
+The remote process accepted the call, after which the connection was lost before the result. The
+delivery is not considered successful. It is retried after the delay of the handler policy with the
+same `jobId` and `idempotencyKey`, by which the handler recognizes an effect that it has already
+applied. Without a retry, a restart of the subscriber would lose the delivery.

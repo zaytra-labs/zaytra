@@ -119,8 +119,43 @@ export class ApplicationAuthRateLimiter {
     private readonly now: () => number = Date.now,
   ) {}
 
+  async assertPlatformEmail(input: {
+    realmId: string;
+    operation: "request" | "confirm";
+    ip: string;
+    secret: string;
+  }): Promise<void> {
+    const ip = digest(input.secret, input.ip);
+    await this.consume(
+      [bucket(input, "platform-email:" + input.operation + ":ip", ip, 20, 60 * 60)],
+      "required",
+    );
+  }
+
+  async assertOperatorInvitation(input: {
+    realmId: string;
+    userId: string;
+    secret: string;
+  }): Promise<void> {
+    await this.consume(
+      [bucket(input, "operator-invitation:accept", digest(input.secret, input.userId), 5, 60)],
+      "required",
+    );
+  }
+
+  async assertAccountPassword(input: {
+    realmId: string;
+    userId: string;
+    secret: string;
+  }): Promise<void> {
+    await this.consume(
+      [bucket(input, "account:password", digest(input.secret, input.userId), 5, 60)],
+      "required",
+    );
+  }
+
   async assertPasswordSignIn(input: {
-    applicationId: string;
+    realmId: string;
     normalizedEmail: string;
     ip: string;
     secret: string;
@@ -137,7 +172,7 @@ export class ApplicationAuthRateLimiter {
   }
 
   async assertPasswordSignUp(input: {
-    applicationId: string;
+    realmId: string;
     normalizedEmail: string;
     ip: string;
     secret: string;
@@ -154,7 +189,7 @@ export class ApplicationAuthRateLimiter {
   }
 
   async assertPasswordReset(input: {
-    applicationId: string;
+    realmId: string;
     normalizedEmail: string;
     ip: string;
     secret: string;
@@ -176,7 +211,7 @@ export class ApplicationAuthRateLimiter {
 
   /** Separate from password reset: resending a verification email never blocks a reset. */
   async assertEmailVerificationResend(input: {
-    applicationId: string;
+    realmId: string;
     normalizedEmail: string;
     ip: string;
     secret: string;
@@ -195,7 +230,7 @@ export class ApplicationAuthRateLimiter {
   }
 
   async assertEmailOtpRequest(input: {
-    applicationId: string;
+    realmId: string;
     normalizedEmail: string;
     ip: string;
     secret: string;
@@ -216,7 +251,7 @@ export class ApplicationAuthRateLimiter {
   }
 
   async assertEmailOtpVerify(input: {
-    applicationId: string;
+    realmId: string;
     verificationId: string;
     ip: string;
     secret: string;
@@ -233,13 +268,13 @@ export class ApplicationAuthRateLimiter {
   }
 
   async assertPhoneOtpRequest(input: {
-    applicationId: string;
+    realmId: string;
     phoneNumber: string;
     ip: string;
     secret: string;
   }): Promise<void> {
     return this.assertEmailOtpRequest({
-      applicationId: input.applicationId,
+      realmId: input.realmId,
       normalizedEmail: input.phoneNumber,
       ip: input.ip,
       secret: input.secret,
@@ -247,43 +282,21 @@ export class ApplicationAuthRateLimiter {
   }
 
   async assertPhoneOtpVerify(input: {
-    applicationId: string;
+    realmId: string;
     phoneNumber: string;
     ip: string;
     secret: string;
   }): Promise<void> {
     return this.assertEmailOtpVerify({
-      applicationId: input.applicationId,
+      realmId: input.realmId,
       verificationId: `phone-otp-${input.phoneNumber}`,
       ip: input.ip,
       secret: input.secret,
     });
   }
 
-  async assertAuthorize(input: {
-    applicationId: string;
-    clientId: string;
-    ip: string;
-    secret: string;
-  }): Promise<void> {
-    await this.consume(
-      [
-        bucket(
-          input,
-          "oauth-authorize",
-          `${digest(input.secret, input.clientId)}:${digest(input.secret, input.ip)}`,
-          60,
-          60,
-        ),
-      ],
-      "fallback",
-      30,
-      60,
-    );
-  }
-
   async assertToken(input: {
-    applicationId: string;
+    realmId: string;
     clientId: string;
     ip: string;
     secret: string;
@@ -311,7 +324,7 @@ export class ApplicationAuthRateLimiter {
    * before the attempt and count with `recordPasswordSignInIdentityFailure`.
    */
   async assertPasswordSignInIdentityAvailable(input: {
-    applicationId: string;
+    realmId: string;
     normalizedEmail: string;
     secret: string;
   }): Promise<void> {
@@ -319,7 +332,7 @@ export class ApplicationAuthRateLimiter {
   }
 
   async recordPasswordSignInIdentityFailure(input: {
-    applicationId: string;
+    realmId: string;
     normalizedEmail: string;
     secret: string;
   }): Promise<void> {
@@ -335,7 +348,7 @@ export class ApplicationAuthRateLimiter {
 
   /** Account creation attempts per email, independent of the forwarded IP. */
   async assertPasswordSignUpIdentity(input: {
-    applicationId: string;
+    realmId: string;
     normalizedEmail: string;
     secret: string;
   }): Promise<void> {
@@ -355,7 +368,7 @@ export class ApplicationAuthRateLimiter {
 
   /** One-time code requests per email or phone, independent of the forwarded IP. */
   async assertOtpRequestIdentity(input: {
-    applicationId: string;
+    realmId: string;
     channel: "email" | "phone";
     identity: string;
     secret: string;
@@ -376,7 +389,7 @@ export class ApplicationAuthRateLimiter {
 
   /** Whole-client ceiling for the headless API, independent of the forwarded IP. */
   async assertHeadlessClient(input: {
-    applicationId: string;
+    realmId: string;
     clientId: string;
     secret: string;
   }): Promise<void> {
@@ -389,11 +402,7 @@ export class ApplicationAuthRateLimiter {
   }
 
   /** Social sign-in start per end-user IP. */
-  async assertSocialStart(input: {
-    applicationId: string;
-    ip: string;
-    secret: string;
-  }): Promise<void> {
+  async assertSocialStart(input: { realmId: string; ip: string; secret: string }): Promise<void> {
     await this.consume(
       [bucket(input, "social-start:ip", digest(input.secret, input.ip), 20, 60)],
       "fallback",
@@ -404,7 +413,7 @@ export class ApplicationAuthRateLimiter {
 
   /** Unauthenticated headless social browser navigations (launch/error) per peer IP. */
   async assertSocialNavigation(input: {
-    applicationId: string;
+    realmId: string;
     ip: string;
     secret: string;
   }): Promise<void> {
@@ -416,9 +425,32 @@ export class ApplicationAuthRateLimiter {
     );
   }
 
-  /** Counts failed client authentications of the headless API by the real peer IP. */
+  /** Distinct limits keep introspection traffic from exhausting revocation capacity. */
+  async assertTokenManagement(input: {
+    realmId: string;
+    operation: "introspect" | "revoke";
+    clientId: string;
+    ip: string;
+    secret: string;
+  }): Promise<void> {
+    const policy = "oauth-" + input.operation;
+    const client = digest(input.secret, input.clientId);
+    const peer = digest(input.secret, input.ip);
+    await this.consume(
+      [
+        bucket(input, policy + ":client", client, 1200, 60),
+        bucket(input, policy + ":minute", client + ":" + peer, 60, 60),
+        bucket(input, policy + ":burst", client + ":" + peer, 10, 10),
+      ],
+      "fallback",
+      5,
+      10,
+    );
+  }
+
+  /** Counts failed client authentications by peer IP across OAuth and Headless. */
   async assertClientAuthenticationFailure(input: {
-    applicationId: string;
+    realmId: string;
     ip: string;
     secret: string;
   }): Promise<void> {
@@ -435,7 +467,7 @@ export class ApplicationAuthRateLimiter {
    * confidential client whose per-user buckets are keyed by the forwarded IP.
    */
   async assertTokenClient(input: {
-    applicationId: string;
+    realmId: string;
     clientId: string;
     secret: string;
   }): Promise<void> {
@@ -532,7 +564,7 @@ export class ApplicationAuthRateLimiter {
 }
 
 function passwordSignInIdentityBucket(input: {
-  applicationId: string;
+  realmId: string;
   normalizedEmail: string;
   secret: string;
 }): ApplicationAuthRateLimitConsumeInput {
@@ -546,7 +578,7 @@ function passwordSignInIdentityBucket(input: {
 }
 
 function bucket(
-  input: { applicationId: string; secret: string },
+  input: { realmId: string; secret: string },
   policy: string,
   subject: string,
   limit: number,
@@ -555,7 +587,7 @@ function bucket(
   return {
     key: digest(
       input.secret,
-      `zaytra:iam:application-auth-rate-limit:v1:${input.applicationId}:${policy}:${subject}`,
+      `zaytra:iam:auth-rate-limit:v2:${input.realmId}:${policy}:${subject}`,
     ),
     limit,
     windowSeconds,

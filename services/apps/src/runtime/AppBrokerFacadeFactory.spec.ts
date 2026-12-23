@@ -14,6 +14,62 @@ describe("AppBrokerFacadeFactory outbound policy", () => {
     }
   });
 
+  it("SC-e5x7: an App publishes its own event type but no platform event", async () => {
+    const started: { workflow: string; params: unknown }[] = [];
+    const contextRunner = new AppContextRunner();
+    const facade = new AppBrokerFacadeFactory().create({
+      appCode: "greeter",
+      manifest: { ...manifest(), permissions: ["events.emit"] },
+      broker: {
+        runWorkflow: async (workflow: string, params: unknown) => {
+          started.push({ workflow, params });
+          return { eventId: "event-1" };
+        },
+      } as unknown as ServiceBroker,
+      contextRunner,
+      installations: {} as PlatformAppInstallationContextProvider,
+      scheduleOutcomes: { record: async () => undefined },
+    });
+    const publish = (eventType: string) =>
+      contextRunner.run(
+        {
+          appCode: "greeter",
+          installationId: "installation-1",
+          organizationId: "organization-1",
+          projectId: "project-1",
+          appVersion: "1.0.0",
+          grantedScopes: ["events.emit"],
+        },
+        async () =>
+          facade.runWorkflow(
+            "events.emit",
+            {
+              eventType,
+              emitKey: "greeting-1",
+              payload: { projectId: "project-1" },
+              subject: { type: "Greeting", id: "greeting-1" },
+            },
+            { source: "workflow", workflowId: "parent", stepId: "emit" },
+          ),
+      );
+
+    for (const eventType of ["projectUpdated", "roleCreated", ""]) {
+      await expect(publish(eventType)).rejects.toThrow(AppOutboundAuthorizationError);
+    }
+    // Nothing reaches Events, so nothing can be stored.
+    expect(started).toEqual([]);
+    await expect(publish("greeterGreeted")).resolves.toEqual({ eventId: "event-1" });
+    expect(started).toEqual([
+      {
+        workflow: "events.emit",
+        params: expect.objectContaining({
+          eventType: "greeterGreeted",
+          actor: { type: "service", id: "greeter" },
+        }),
+      },
+    ]);
+  });
+
   it("allows only contracts the manifest declares and the installation grants", async () => {
     const registry = new ActionRegistry();
     const appsBroker = new ServiceBroker(registry, {

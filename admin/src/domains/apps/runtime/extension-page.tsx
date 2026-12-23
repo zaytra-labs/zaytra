@@ -1,9 +1,15 @@
 "use client";
 
-import { Skeleton } from "antd";
 import { useRouter } from "next/navigation";
-import { Suspense, use, useEffect, useSyncExternalStore } from "react";
-import { AdminSdkProvider, ErrorState, InfoNote, type AdminPageComponent } from "zaytra/admin";
+import { Suspense, use, useEffect, useMemo, useSyncExternalStore } from "react";
+import {
+  AdminSdkProvider,
+  ErrorState,
+  InfoNote,
+  type AdminPageComponent,
+  Skeleton,
+} from "zaytra/admin";
+import { useAppsManagement } from "@/domains/apps/management/hooks";
 import type { ModulePageProps } from "@/registry";
 import { ExtensionLoadingContent } from "./host/ui/loading-content";
 import { ExtensionPageLayout } from "./host/ui/page-layout";
@@ -12,6 +18,11 @@ import { ExtensionBoundary } from "./extension-boundary";
 import { loadExtensionModule } from "./federation/load-remote-module";
 import { extensionRegistry, type ActiveExtension } from "./registry/extension-registry";
 import { useIntl, FormattedMessage } from "react-intl";
+
+const styles = {
+  // These states stand on the page without a page layout.
+  state: "m-4 w-auto",
+};
 
 function PageLoader({ active }: { active?: ActiveExtension }) {
   if (active) {
@@ -24,8 +35,8 @@ function PageLoader({ active }: { active?: ActiveExtension }) {
 
   return (
     <ExtensionPageLayout
-      description={<Skeleton.Input active size="small" style={{ width: 280 }} />}
-      title={<Skeleton.Input active size="small" style={{ width: 160 }} />}
+      description={<Skeleton className="h-6 w-40" style={{ width: 280 }} />}
+      title={<Skeleton className="h-6 w-40" style={{ width: 160 }} />}
     >
       <ExtensionLoadingContent />
     </ExtensionPageLayout>
@@ -63,6 +74,28 @@ function RemotePageMount({
       />
     </AdminSdkProvider>
   );
+}
+
+function InactiveExtension({ code }: { code: string }) {
+  const { formatMessage } = useIntl();
+  return (
+    <ErrorState
+      className={styles.state}
+      testId="app-not-active"
+      title={<FormattedMessage id="admin.apps.runtime.appRuntimePage.appIsNotActive" />}
+      description={formatMessage(
+        { id: "admin.apps.runtime.appRuntimePage.noActiveAdminUiDescriptorIsAvailableForV" },
+        { value0: code },
+      )}
+    />
+  );
+}
+
+/** An App that is still being installed or resumed gets its page as soon as it is ready. */
+function InactiveApp({ code }: { code: string }) {
+  const where = useMemo(() => ({ code: { _eq: code } }), [code]);
+  const { apps, loading, pending } = useAppsManagement(where);
+  return pending || (loading && !apps.length) ? <PageLoader /> : <InactiveExtension code={code} />;
 }
 
 function routePath(value: ModulePageProps["pathParams"][string]): string {
@@ -115,23 +148,12 @@ export default function ExtensionPage({ pathParams, searchParams = {} }: ModuleP
       return <PageLoader />;
     }
 
-    return (
-      <ErrorState
-        testId="app-not-active"
-        title={<FormattedMessage id="admin.apps.runtime.appRuntimePage.appIsNotActive" />}
-        description={adminIntl.formatMessage(
-          {
-            id: "admin.apps.runtime.appRuntimePage.noActiveAdminUiDescriptorIsAvailableForV",
-          },
-          { value0: code },
-        )}
-      />
-    );
+    return isApp ? <InactiveApp code={code} /> : <InactiveExtension code={code} />;
   }
 
   if (!active.descriptor.page) {
     return (
-      <InfoNote>
+      <InfoNote className={styles.state}>
         {adminIntl.formatMessage(
           { id: "admin.apps.runtime.appRuntimePage.value0HasNoAdminPage" },
           { value0: active.descriptor.displayName },

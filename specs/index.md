@@ -2,12 +2,24 @@
 id: x3m7
 type: index
 title: Zaytra executable specifications
-status: accepted
 ---
 
 # Zaytra executable specifications
 
 This vault is the normative graph of the behaviour of Zaytra products and services.
+
+## SOC 2 readiness
+
+[[specs/canonical/shared/soc2-ready/index|All S01-S21 requirements and the related service contracts]]
+compose as `soc2`. A requirement describes the intended control. Verification and evidence of
+execution belong to the actual release and installation.
+
+- Product controls cover [[specs/canonical/shared/soc2-ready/s05-authentication|authentication]],
+  [[specs/canonical/shared/soc2-ready/s07-iam-security-audit|IAM evidence]] and
+  [[specs/canonical/shared/soc2-ready/s08-audit-security-history|security history]].
+- The tags `product`, `delivery`, `operations` and `governance` identify responsibility.
+  [[specs/canonical/shared/soc2-ready/s21-evidence|Readiness decisions]] distinguish the published
+  profile, the service at a date and continuing operation over a period.
 
 ## Services
 
@@ -18,7 +30,7 @@ This vault is the normative graph of the behaviour of Zaytra products and servic
 - [[specs/canonical/services/iam/index|IAM service]]
 - [[specs/canonical/services/media/index|Media service]]
 - [[specs/canonical/services/notifications/index|Notifications service]]
-- [[specs/canonical/services/project/index|Project service]]
+- [[specs/canonical/services/operations/index|Operations service]]
 - [[specs/canonical/services/workflow-control/index|Workflow control service]]
 
 ## Apps

@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useRef, useCallback } from "react";
-import { createStyles } from "antd-style";
 import ReactCrop, { centerCrop, makeAspectCrop, type Crop, type PixelCrop } from "react-image-crop";
 import "react-image-crop/dist/ReactCrop.css";
 import { useIntl } from "react-intl";
@@ -39,37 +38,13 @@ export interface ImageCropProps {
 // Styles
 // ============================================================================
 
-const useStyles = createStyles(({ token }) => ({
-  cropModal: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: token.margin,
-    minHeight: 400,
-  },
-  cropContainer: {
-    display: "flex",
-    justifyContent: "center",
-    alignItems: "center",
-    gap: token.marginLG,
-  },
-  previewSection: {
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    gap: token.marginXS,
-  },
-  previewLabel: {
-    color: token.colorTextSecondary,
-    fontSize: token.fontSizeSM,
-  },
-  cropActions: {
-    display: "flex",
-    justifyContent: "center",
-    gap: token.marginSM,
-  },
-}));
+const styles = {
+  cropModal: "flex flex-col items-center justify-center gap-4 min-h-100",
+  cropContainer: "flex justify-center items-center gap-6",
+  previewSection: "flex flex-col items-center gap-2",
+  previewLabel: "text-muted-foreground text-xs",
+  cropActions: "flex justify-center gap-3",
+};
 
 // ============================================================================
 // Helpers
@@ -133,7 +108,6 @@ export const ImageCrop = ({
 }: ImageCropProps) => {
   const adminIntl = useIntl();
   const resolvedBorderRadius = previewBorderRadius ?? (circularCrop ? "50%" : 8);
-  const { styles } = useStyles();
 
   const [crop, setCrop] = useState<Crop>();
   const [cropPreview, setCropPreview] = useState<string | null>(null);
@@ -191,7 +165,7 @@ export const ImageCrop = ({
                 height: previewSize,
                 borderRadius: resolvedBorderRadius,
                 objectFit: "cover",
-                border: "1px solid var(--ant-color-border)",
+                border: "1px solid var(--input)",
               }}
             />
           </div>

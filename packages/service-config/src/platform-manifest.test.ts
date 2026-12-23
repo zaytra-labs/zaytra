@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -17,7 +17,7 @@ let workDir: string;
 const savedEnv = { ...process.env };
 
 beforeEach(() => {
-  workDir = mkdtempSync(join(tmpdir(), "zaytra-service-config-"));
+  workDir = realpathSync(mkdtempSync(join(tmpdir(), "zaytra-service-config-")));
   delete process.env.CONFIG_FILE;
   delete process.env[PLATFORM_MANIFEST_ENV];
   clearPlatformManifestCache();

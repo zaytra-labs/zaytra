@@ -1,5 +1,6 @@
 import type { Client as MinioClient } from "minio";
-import { getS3Client } from "./s3/index.js";
+import { PrivateArtifactStorage } from "../artifacts/PrivateArtifactStorage.js";
+import { createMinioClient, getBucketName } from "./s3/index.js";
 
 export const S3_CLIENT = Symbol("S3_CLIENT");
 
@@ -9,10 +10,38 @@ export interface DeleteObjectParams {
 }
 
 export class S3Client {
-  private readonly client: MinioClient;
-
+  private instance?: MinioClient;
+  private probe?: MinioClient;
   constructor(client?: MinioClient) {
-    this.client = client ?? getS3Client();
+    this.instance = client;
+    this.probe = client;
+  }
+  private get client() {
+    return (this.instance ??= createMinioClient());
+  }
+  async storageHealth() {
+    return (this.probe ??= createMinioClient(2000)).bucketExists(getBucketName());
+  }
+  async preparePrivate() {
+    const storage = new PrivateArtifactStorage(this.client);
+    await storage.ensurePrivateBucket();
+    return storage.bucket;
+  }
+  putObject(
+    bucket: string,
+    key: string,
+    content: Buffer,
+    metadata: Record<string, string>,
+  ): Promise<{ etag: string }> {
+    return this.client.putObject(bucket, key, content, content.length, metadata);
+  }
+  getObject(bucket: string, key: string) {
+    return this.client.getObject(bucket, key);
+  }
+  sign(bucket: string, key: string, ttl: number) {
+    return this.client.presignedGetObject(bucket, key, ttl, {
+      "response-cache-control": "private, no-store",
+    });
   }
 
   async deleteObject(params: DeleteObjectParams): Promise<void> {

@@ -1,6 +1,7 @@
 import "dotenv/config";
 import "reflect-metadata";
-import { WorkflowModule } from "@zaytra/service-runtime";
+import { prepareHistoryRetention } from "./history/historyRetention.js";
+import { DATABASE_CLIENT, WorkflowModule } from "@zaytra/service-runtime";
 import {
   markServicesReady,
   registerPlatformContributions,
@@ -21,6 +22,7 @@ import {
   setServiceDeclarations,
   getRuntimeAssignment,
   beginRuntimeShutdown,
+  resolveWorkflowAdmissionSecret,
   resolveWorkflowControlConfig,
   resolveRuntimeQueues,
   resolveWorkflowApplications,
@@ -48,6 +50,8 @@ async function bootstrap() {
   const topology = validateRuntimeTopology(config);
   const services = [...topology.assignedServices];
   const assignment = getRuntimeAssignment(config);
+  const dbConfig = resolveLocalDatabase(config, services);
+  const startHistoryRetention = prepareHistoryRetention(config, dbConfig);
   const declarations = await loadServiceDeclarations(Object.keys(config.services));
   validateServiceDeclarations(config, declarations);
   setServiceDeclarations(declarations);
@@ -67,11 +71,6 @@ async function bootstrap() {
   process.setMaxListeners(
     Math.max(process.getMaxListeners(), services.length + PROCESS_LISTENER_HEADROOM),
   );
-
-  const dbConfig = resolveLocalDatabase(config, services);
-  if (!dbConfig) {
-    throw new Error("No database configuration found in any service");
-  }
 
   // Build bootstrap options
   const bootstrapOptions: BootstrapModuleOptions = {
@@ -99,11 +98,7 @@ async function bootstrap() {
     if (!config.workflows?.execution_version) {
       throw new Error("workflows.execution_version is required");
     }
-    const secret =
-      process.env.ZAYTRA_WORKFLOW_ADMISSION_SECRET ?? config.workflows.admission_secret;
-    if (!secret || secret.length < 32) {
-      throw new Error("ZAYTRA_WORKFLOW_ADMISSION_SECRET must contain at least 32 characters");
-    }
+    const secret = resolveWorkflowAdmissionSecret(config.workflows);
     const { queues, listenQueues } = resolveRuntimeQueues(declarations, assignment);
     const workflowApplications = resolveWorkflowApplications(config, declarations);
     const queueApplications = resolveQueueApplications(config, declarations);
@@ -124,6 +119,7 @@ async function bootstrap() {
       workflowApplications,
       workflowQueueApplications,
       schema: config.workflows.schema,
+      instanceId: config.workflows.instance_id,
       executionVersion: config.workflows.execution_version,
       applicationVersion:
         process.env.ZAYTRA_EXECUTION_VERSION ??
@@ -152,6 +148,7 @@ async function bootstrap() {
       clientDatabasePoolSize: config.workflows.client_database_pool_size,
       clientDatabasePollingConcurrency: config.workflows.client_database_polling_concurrency,
       advisoryLockPoolSize: config.workflows.advisory_lock_pool_size,
+      integrationAdmission: config.integrationAdmission,
       queues: queues.map(
         ({
           group: _group,
@@ -185,6 +182,7 @@ async function bootstrap() {
     },
   );
 
+  const stopHistoryRetention = startHistoryRetention?.(app.get(DATABASE_CLIENT));
   let stopping = false;
   // A signal during server startup waits for it to finish, so as not to close a server that is
   // still starting.
@@ -200,6 +198,7 @@ async function bootstrap() {
     deadline.unref();
     try {
       // Started schedule ticks finish while the broker and DBOS are still running.
+      await stopHistoryRetention?.();
       await stopServiceSchedules().catch((error: unknown) => logger.error(error));
       const brokerClosed = assignment.roles.includes("api")
         ? app.get(BrokerHttpServer).onModuleDestroy()

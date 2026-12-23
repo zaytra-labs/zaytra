@@ -15,26 +15,38 @@ export function configureRuntimeExecutionExtensions(
   service?: string,
 ): () => void {
   if (service) {
-    if (services.has(service)) throw new Error("Service execution extensions already configured");
+    if (services.has(service)) {
+      throw new Error("Service execution extensions already configured");
+    }
     services.set(service, next);
     return () => {
-      if (services.get(service) === next) services.delete(service);
+      if (services.get(service) === next) {
+        services.delete(service);
+      }
     };
   }
-  if (factory) throw new Error("Runtime execution extensions already configured");
+  if (factory) {
+    throw new Error("Runtime execution extensions already configured");
+  }
   factory = next;
   return () => {
-    if (factory === next) factory = undefined;
+    if (factory === next) {
+      factory = undefined;
+    }
   };
 }
 export function runtimeExecutionExtensions(descriptor: RuntimeExecutionDescriptor) {
   return (services.get(descriptor.service) ?? factory)?.(Object.freeze({ ...descriptor })) ?? {};
 }
 export function configureRuntimeLogger(next: Logger): () => void {
-  if (logger) throw new Error("Runtime logger already configured");
+  if (logger) {
+    throw new Error("Runtime logger already configured");
+  }
   logger = next;
   return () => {
-    if (logger === next) logger = undefined;
+    if (logger === next) {
+      logger = undefined;
+    }
   };
 }
 export function runtimeLogger(): Logger | undefined {

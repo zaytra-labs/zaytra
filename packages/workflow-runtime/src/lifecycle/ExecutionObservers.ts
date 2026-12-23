@@ -99,20 +99,26 @@ export class ExecutionObservers {
       execution: Object.freeze({}),
       parentExecution: parent?.execution,
     });
-    for (const observer of this.observers) isolateObserver(() => observer.onStart?.(event));
+    for (const observer of this.observers) {
+      isolateObserver(() => observer.onStart?.(event));
+    }
     let completed = false;
     const finish = (
       outcome: ExecutionCompleted["outcome"],
       disposition?: ExecutionCompleted["disposition"],
       error?: unknown,
     ) => {
-      if (completed) return;
+      if (completed) {
+        return;
+      }
       completed = true;
       let errorClassification: ExecutionCompleted["errorClassification"];
       if (outcome === "error") {
         try {
           const classification = this.classifyError?.(error);
-          if (classification) errorClassification = Object.freeze({ ...classification });
+          if (classification) {
+            errorClassification = Object.freeze({ ...classification });
+          }
         } catch {
           /* Classification cannot change execution. */
         }
@@ -125,8 +131,12 @@ export class ExecutionObservers {
         ...(disposition ? { disposition } : {}),
       });
       executionScope.run(end, () => {
-        if (outcome === "error") isolateObserver(() => this.reportError?.(error, end));
-        for (const observer of this.observers) isolateObserver(() => observer.onComplete?.(end));
+        if (outcome === "error") {
+          isolateObserver(() => this.reportError?.(error, end));
+        }
+        for (const observer of this.observers) {
+          isolateObserver(() => observer.onComplete?.(end));
+        }
       });
     };
     return Object.assign(finish, { event });
@@ -152,7 +162,9 @@ export async function settleObserver(
   let timer: ReturnType<typeof setTimeout> | undefined;
   try {
     const result = callback();
-    if (!result) return;
+    if (!result) {
+      return;
+    }
     await Promise.race([
       Promise.resolve(result).catch(() => {}),
       new Promise<void>((resolve) => {
@@ -162,6 +174,8 @@ export async function settleObserver(
   } catch {
     // Lifecycle failure cannot block application shutdown.
   } finally {
-    if (timer) clearTimeout(timer);
+    if (timer) {
+      clearTimeout(timer);
+    }
   }
 }

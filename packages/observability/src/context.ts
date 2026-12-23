@@ -19,7 +19,9 @@ export const E2E_TEST_HEADER = "x-zaytra-e2e-test";
 const e2eTest = /^[^\p{Cc}\p{Cf}]{1,256}$/u;
 /** The header carries `encodeURIComponent(title)` because test titles are not Latin-1. */
 export function safeE2eTest(value: unknown): string | undefined {
-  if (typeof value !== "string" || value.length > 1024) return undefined;
+  if (typeof value !== "string" || value.length > 1024) {
+    return undefined;
+  }
   try {
     const decoded = decodeURIComponent(value);
     return e2eTest.test(decoded) ? decoded : undefined;

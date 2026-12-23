@@ -8,7 +8,7 @@ import {
   type ServerExtensions,
 } from "@zaytra/service-runtime";
 import { roleMatches, type RoleFilter, type ServiceDefinition } from "./definition.js";
-import { startAdminGraphqlServer } from "./graphql/server.js";
+import { startOpsGraphqlServer, startAdminGraphqlServer } from "./graphql/server.js";
 import type { ServiceContext } from "./context.js";
 import type { ServerStarter, ServiceRuntime, ServiceServer } from "./runtime.js";
 
@@ -81,6 +81,13 @@ export function serviceListenerPorts(
     if (port) {
       ports.push({ name: "admin_graphql", port });
     }
+  }
+  if (definition.graphql?.ops && roles.includes("api")) {
+    const port = resolveHttpPort(config, { port: "ops_graphql", roles: ["api"] });
+    if (!port) {
+      throw new Error("Missing ops_graphql port");
+    }
+    ports.push({ name: "ops_graphql", port });
   }
   return ports;
 }
@@ -191,6 +198,25 @@ export function serviceServerStarters(
         roles: ["api"],
       });
       return adminServer(runtime, port ?? 0);
+    });
+  }
+  if (definition.graphql?.ops) {
+    starters.push(async (runtime) => {
+      if (!runtime.roles.includes("api")) {
+        return undefined;
+      }
+      const port = resolveHttpPort(input.config ?? runtime.config, {
+        port: "ops_graphql",
+        roles: ["api"],
+      });
+      if (!port) {
+        throw new Error("Missing ops_graphql port");
+      }
+      return startOpsGraphqlServer(
+        runtime,
+        port,
+        join(getServiceAssetsDir(runtime.name), "schema-ops"),
+      );
     });
   }
   return starters;

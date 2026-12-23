@@ -2,12 +2,20 @@
 id: "rqqr"
 type: feature
 title: "`fileUpdate` workflow"
-status: draft
 service: media
 owners:
   - media
 parent: "[[specs/canonical/services/media/index]]"
+api:
+  - Mutation.fileUpdate
 implementation:
+  - services/media/src/resolvers/admin/MediaMutationResolver.ts
+  - services/media/src/repositories/FileDeletionStateRepository.ts
+  - services/media/src/__tests__/media-storage.integration.test.ts
+  - services/media/src/workflows/CommandEffects.ts
+  - services/media/migrations/domains/0700_commands/0700_commands__results.sql
+  - services/media/src/repositories/Repository.ts
+  - packages/workflow-runtime/src/registry/CommandResults.ts
   - services/media/src/workflows/file-update/FileUpdateWorkflow.ts
 includes:
   - spec: "5085"
@@ -15,6 +23,9 @@ includes:
 tags:
   - workflow
   - dbos
+related:
+  - "[[specs/canonical/services/media/workflow-file-hard-delete]]"
+  - "[[specs/canonical/shared/command-application-recovery]]"
 ---
 
 ## Requirements
@@ -86,8 +97,10 @@ successfully.
 ### BR-fu4e — Operations run independently in the original order
 
 After the common check, each position must run in its own local transaction strictly in input order
-and be returned at the same position. A business error of a position must yield `applied: false`,
-keep previously applied independent operations, and allow subsequent ones to run. An unexpected
+and be returned at the same position. The input of the Admin API is an object without an order of
+its own, so the Admin API must pass its sections as `fields`, then `lifecycle`, then the `sources`
+in the order of their list. A business error of a position must yield `applied: false`, keep
+previously applied independent operations, and allow subsequent ones to run. An unexpected
 infrastructure error must roll back the current transaction, exit the workflow, and after resumption
 not repeat completed positions. Admin commands on one File must be serialized by a partition key of
 `projectId`, the type `file`, and `fileId`; different Files may be processed in parallel.
@@ -151,6 +164,11 @@ provider, lifecycle, or processing state.
 
 The object contains an access token or exceeds the limit. The position gets `INVALID_META`, and the
 File and the other fields of this position do not change.
+
+#### SC-mu47 — Reordered metadata has the same value
+
+The client sends the stored JSON object with different key ordering, including nested objects. The
+operation leaves the update timestamp unchanged and emits no change event.
 
 ### BR-fu6r — Media type, preview, and processing state keep mutual invariants
 
@@ -227,6 +245,12 @@ and the storage object do not change.
 The File stays `SOFT_DELETED` with `deletionErrorCode: FATAL`. `clearError` clears the diagnostic
 fields but not `deletedAt`; after that, the File can again be selected for an explicit or scheduled
 hard delete.
+
+#### SC-fu7v — Clearing an error recorded by the collector
+
+The File is `SOFT_DELETED` with a `RETRYABLE` error that the garbage collector recorded because the
+organization of its project could not be resolved. `clearError` clears the diagnostic fields, and
+the next scheduled run selects the File without waiting for the cooldown.
 
 #### SC-fu7u — Clear error without an error
 
@@ -326,3 +350,35 @@ after the window the command is evaluated against the current state.
 
 The client repeats a partially successful ordered batch within five seconds. The payload, results,
 and errors match, and the applied positions and the event exist as a single instance.
+
+### BR-fuc9 — Independent operations have durable results
+
+Validation and each operation position have separate command results. The service commits a position
+with its result and preserves the outcomes of other positions on a business refusal.
+
+#### SC-fuc9 — A committed position is retried
+
+A retry with the same command identity reuses the recorded position and continues pending effects
+without applying that position again.
+
+### BR-fug9 — Restore respects the deletion claim
+
+A restore may transition a soft-deleted file only while garbage collection has no active claim.
+Claim validation preserves the full timestamp precision of the database.
+
+A restore must remain blocked while the deletion owner is active or its status is unknown, even when
+the lease is older than six hours.
+
+#### SC-fug9 — Restore waits behind garbage collection
+
+A committed claim prevents the waiting restore. If the claim rolls back, restore may proceed.
+
+### BR-mru7 — Restoration respects active source identity
+
+Restoring an older upload must report RESTORE_CONFLICT when a newer file already owns the active
+source URL or request identity. Both physical objects must remain unchanged.
+
+#### SC-mru7 — Reimport before restore
+
+An image is trashed and imported again with the same bytes. Restoring the first file reports
+RESTORE_CONFLICT. Deleting the old file leaves the newer object readable.

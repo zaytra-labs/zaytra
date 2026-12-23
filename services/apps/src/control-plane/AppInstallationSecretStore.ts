@@ -1,3 +1,4 @@
+import { appWorkflowAuthority } from "../runtime/AppContextRunner.js";
 import { InjectBroker, KernelError, type ServiceBroker } from "@zaytra/service-runtime";
 import { randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
@@ -59,8 +60,9 @@ export class AppInstallationSecretStore {
   ): Promise<readonly IngestedSecret[]> {
     for (const secret of secrets) {
       assertPlatformSecret(scope.adminWritable, secret.name);
-      if (!secret.value || secret.value.length > MAX_SECRET_VALUE_LENGTH)
+      if (!secret.value || secret.value.length > MAX_SECRET_VALUE_LENGTH) {
         throw new KernelError("SECRET_INPUT_INVALID", "SECRET_INPUT_INVALID");
+      }
     }
     return this.repository.txManager.run(async () => {
       await this.repository.db.execute(sql`DELETE FROM apps.app_secret_ingress
@@ -102,8 +104,9 @@ export class AppInstallationSecretStore {
     input: Readonly<{ name: string; secretHandle: string; requestKey: string }>,
   ): Promise<void> {
     assertPlatformSecret(scope.adminWritable, input.name);
-    if (!input.requestKey || input.requestKey.length > 256)
+    if (!input.requestKey || input.requestKey.length > 256) {
       throw new KernelError("SECRET_REQUEST_KEY_REQUIRED", "SECRET_REQUEST_KEY_REQUIRED");
+    }
     await this.repository.txManager.run(async () => {
       const rows = await this.repository.db.execute<{
         ciphertext: string;
@@ -116,14 +119,18 @@ export class AppInstallationSecretStore {
           AND (installation_id IS NULL OR installation_id=${scope.installationId}::uuid)
         FOR UPDATE`);
       const ingress = rows.rows[0];
-      if (!ingress) throw new KernelError("NOT_FOUND", "NOT_FOUND");
+      if (!ingress) {
+        throw new KernelError("NOT_FOUND", "NOT_FOUND");
+      }
       if (ingress.request_key) {
-        if (ingress.request_key !== input.requestKey)
+        if (ingress.request_key !== input.requestKey) {
           throw new KernelError("SECRET_HANDLE_CONSUMED", "SECRET_HANDLE_CONSUMED");
+        }
         return;
       }
-      if (new Date(ingress.expires_at).getTime() <= Date.now())
+      if (new Date(ingress.expires_at).getTime() <= Date.now()) {
         throw new KernelError("SECRET_HANDLE_EXPIRED", "SECRET_HANDLE_EXPIRED");
+      }
       const value = this.cipher.open(
         "secret-ingress",
         ingress.ciphertext,
@@ -169,10 +176,12 @@ export class AppInstallationSecretStore {
       !APP_SECRET_NAME_PATTERN.test(name) ||
       !value ||
       value.length > MAX_SECRET_VALUE_LENGTH
-    )
+    ) {
       throw new KernelError("SECRET_INPUT_INVALID", "SECRET_INPUT_INVALID");
-    if (adminWritable.has(name))
+    }
+    if (adminWritable.has(name)) {
       throw new KernelError("APP_SECRET_PLATFORM_MANAGED", "APP_SECRET_PLATFORM_MANAGED");
+    }
     const secretHandle = randomUUID();
     const expiresAt = new Date(Date.now() + this.stagedTtlMs).toISOString();
     const ciphertext = this.cipher.seal(
@@ -191,15 +200,18 @@ export class AppInstallationSecretStore {
         FROM apps.app_installations WHERE id=${context.installationId}::uuid AND organization_id=${context.organizationId}::uuid
           AND project_id=${context.projectId}::uuid AND app_code=${context.appCode} AND status<>'UNINSTALLED'
         RETURNING id`);
-      if (!result.rows.length) throw new KernelError("NOT_FOUND", "NOT_FOUND");
+      if (!result.rows.length) {
+        throw new KernelError("NOT_FOUND", "NOT_FOUND");
+      }
       return { secretHandle, expiresAt };
     });
   }
 
   async resolveStaged(context: AppExecutionContext, handle: string): Promise<string> {
     const staged = await this.staged(context, handle);
-    if (staged.request_key || new Date(staged.expires_at).getTime() <= Date.now())
+    if (staged.request_key || new Date(staged.expires_at).getTime() <= Date.now()) {
       throw new KernelError("SECRET_HANDLE_EXPIRED", "SECRET_HANDLE_EXPIRED");
+    }
     return this.cipher.open(
       "staged-secret",
       staged.ciphertext,
@@ -217,17 +229,20 @@ export class AppInstallationSecretStore {
     handle: string,
     requestKey: string,
   ): Promise<{ name: string }> {
-    if (!requestKey || requestKey.length > 256)
+    if (!requestKey || requestKey.length > 256) {
       throw new KernelError("SECRET_REQUEST_KEY_REQUIRED", "SECRET_REQUEST_KEY_REQUIRED");
+    }
     return this.repository.txManager.run(async () => {
       const staged = await this.staged(context, handle, true);
       if (staged.request_key) {
-        if (staged.request_key !== requestKey)
+        if (staged.request_key !== requestKey) {
           throw new KernelError("SECRET_HANDLE_CONSUMED", "SECRET_HANDLE_CONSUMED");
+        }
         return { name: staged.name };
       }
-      if (new Date(staged.expires_at).getTime() <= Date.now())
+      if (new Date(staged.expires_at).getTime() <= Date.now()) {
         throw new KernelError("SECRET_HANDLE_EXPIRED", "SECRET_HANDLE_EXPIRED");
+      }
       const value = this.cipher.open(
         "staged-secret",
         staged.ciphertext,
@@ -241,8 +256,9 @@ export class AppInstallationSecretStore {
           staged.name,
           this.cipher.seal("installation-secret", value, [context.installationId, staged.name]),
         ))
-      )
+      ) {
         throw new KernelError("APP_SECRET_NAME_ALREADY_USED", "APP_SECRET_NAME_ALREADY_USED");
+      }
       await this.repository.db
         .execute(sql`UPDATE apps.app_staged_secrets SET request_key=${requestKey},ciphertext='',consumed_at=now()
         WHERE id=${handle}::uuid AND installation_id=${context.installationId}::uuid`);
@@ -251,8 +267,9 @@ export class AppInstallationSecretStore {
   }
 
   async revoke(context: AppExecutionContext, name: string): Promise<void> {
-    if (!APP_SECRET_NAME_PATTERN.test(name))
+    if (!APP_SECRET_NAME_PATTERN.test(name)) {
       throw new KernelError("SECRET_INPUT_INVALID", "SECRET_INPUT_INVALID");
+    }
     const result = await this.broker.runWorkflow<{ revoked: boolean }>(
       "apps.secretRevoke",
       {
@@ -260,6 +277,7 @@ export class AppInstallationSecretStore {
         projectId: context.projectId,
         installationId: context.installationId,
         appCode: context.appCode,
+        userId: context.actor?.type === "USER" ? context.actor.id : undefined,
         name,
       },
       {
@@ -269,14 +287,17 @@ export class AppInstallationSecretStore {
         operation: "secretRevoke",
         content: { name, requestId: randomUUID() },
       },
+      appWorkflowAuthority(context),
     );
-    if (!result.revoked)
+    if (!result.revoked) {
       throw new KernelError("APP_SECRET_OBLIGATIONS_OPEN", "APP_SECRET_OBLIGATIONS_OPEN");
+    }
   }
 
   private async staged(context: AppExecutionContext, handle: string, lock = false) {
-    if (context.actor?.type !== "USER" || !context.actor.id || !/^[0-9a-f-]{36}$/i.test(handle))
+    if (context.actor?.type !== "USER" || !context.actor.id || !/^[0-9a-f-]{36}$/i.test(handle)) {
       throw new KernelError("NOT_FOUND", "NOT_FOUND");
+    }
     const rows = await this.repository.db.execute<
       { name: string; ciphertext: string; expires_at: string; request_key: string | null } & Record<
         string,
@@ -288,17 +309,21 @@ export class AppInstallationSecretStore {
       WHERE s.id=${handle}::uuid AND s.installation_id=${context.installationId}::uuid AND s.organization_id=${context.organizationId}::uuid
         AND s.project_id=${context.projectId}::uuid AND s.actor_id=${context.actor.id} AND i.app_code=${context.appCode} AND i.status<>'UNINSTALLED'
       ${lock ? sql`FOR UPDATE OF s` : sql``}`);
-    if (!rows.rows[0]) throw new KernelError("NOT_FOUND", "NOT_FOUND");
+    if (!rows.rows[0]) {
+      throw new KernelError("NOT_FOUND", "NOT_FOUND");
+    }
     return rows.rows[0];
   }
 }
 
 function assertPlatformSecret(adminWritable: ReadonlySet<string>, name: string): void {
-  if (!APP_SECRET_NAME_PATTERN.test(name))
+  if (!APP_SECRET_NAME_PATTERN.test(name)) {
     throw new KernelError("SECRET_INPUT_INVALID", "SECRET_INPUT_INVALID");
+  }
   // App-managed names are immutable key generations; the generic write would overwrite them.
-  if (!adminWritable.has(name))
+  if (!adminWritable.has(name)) {
     throw new KernelError("APP_SECRET_APP_MANAGED", "APP_SECRET_APP_MANAGED");
+  }
 }
 
 function ingressBinding(

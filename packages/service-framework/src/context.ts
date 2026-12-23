@@ -1,6 +1,6 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { CacheSession } from "@zaytra/cache";
-import type { AdminContextClaims, ContextProject } from "@zaytra/request-context";
+import type { OperatorContext, AdminContextClaims, ContextProject } from "@zaytra/request-context";
 import type {
   BrokerCallContext,
   BrokerWorkflowStartOptions,
@@ -10,8 +10,9 @@ import type {
 } from "@zaytra/service-runtime";
 import type { FastifyRequest } from "fastify";
 
-/** Tenant scope is present in any context: request, action, event handler, workflow. */
+/** Admitted resource identifiers for the current request, action, event or workflow. */
 export interface ContextScope {
+  readonly instanceId?: string;
   readonly organizationId?: string;
   readonly projectId?: string;
 }
@@ -28,6 +29,7 @@ export interface WorkflowLauncher {
 }
 
 export interface BaseServiceContext {
+  readonly limits: import("@zaytra/service-config").LimitsService;
   readonly service: string;
   readonly kind: ContextKind;
   readonly requestId: string;
@@ -36,6 +38,7 @@ export interface BaseServiceContext {
   readonly user?: { readonly id: string };
   /** Verified gateway claims; present only in admin GraphQL. */
   readonly adminContext?: AdminContextClaims;
+  readonly operatorContext?: OperatorContext;
   /** The selected project from the gateway claims; present only in admin GraphQL. */
   readonly project?: ContextProject;
   /** Broker call context in an action and an event handler. */
@@ -52,7 +55,7 @@ export type ServiceContext = BaseServiceContext & Record<string, any>;
 
 export interface WorkflowContextSource {
   readonly input: unknown;
-  readonly execution?: WorkflowExecutionContext;
+  readonly execution: WorkflowExecutionContext;
   readonly instance: object;
 }
 
@@ -97,9 +100,10 @@ export class ContextStore {
   enter(context: ServiceContext): void {
     CacheSession.enter(
       new CacheSession({
+        instanceId: context.scope.instanceId,
         organizationId: context.scope.organizationId,
         projectId: context.scope.projectId,
-        user: context.user?.id,
+        user: context.user?.id ?? context.operatorContext?.subject,
         locale: typeof context.locale === "string" ? context.locale : undefined,
       }),
     );
@@ -108,9 +112,10 @@ export class ContextStore {
 
   run<T>(context: ServiceContext, work: () => Promise<T>): Promise<T> {
     const scope = {
+      instanceId: context.scope.instanceId,
       organizationId: context.scope.organizationId,
       projectId: context.scope.projectId,
-      user: context.user?.id,
+      user: context.user?.id ?? context.operatorContext?.subject,
       locale: typeof context.locale === "string" ? context.locale : undefined,
     };
     const current = CacheSession.current();
@@ -139,7 +144,13 @@ export function createWorkflowLaunchers(
 ): Record<string, WorkflowLauncher> {
   const qualify = (name: string) => (name.includes(".") ? name : `${service}.${name}`);
   const options = ({ idempotency: _idempotency, ...rest }: WorkflowCallOptions) => {
-    const { adminContext } = context();
+    const { adminContext, execution } = context();
+    if (execution) {
+      if (rest.adminContext || (rest.workflowContext && rest.workflowContext !== execution)) {
+        throw new Error("A child workflow cannot override the admitted execution context");
+      }
+      return { ...rest, workflowContext: execution };
+    }
     return rest.workflowContext || rest.adminContext || !adminContext
       ? rest
       : { ...rest, adminContext };

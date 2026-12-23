@@ -10,20 +10,18 @@ import type {
 
 export const SMTP_CONNECTIONS_QUERY = gql`
   query SmtpConnections {
-    smtpAppQuery {
-      smtpProviderPresets {
-        provider
-        label
-        host
-        port
-        security
-        username
-      }
-      smtpConfigurations(first: 100) {
-        edges {
-          node {
-            ...SmtpConnectionFields
-          }
+    smtpProviderPresets {
+      provider
+      label
+      host
+      port
+      security
+      username
+    }
+    smtpConfigurations(first: 100) {
+      edges {
+        node {
+          ...SmtpConnectionFields
         }
       }
     }
@@ -33,18 +31,16 @@ export const SMTP_CONNECTIONS_QUERY = gql`
 
 export const SMTP_CONNECTION_QUERY = gql`
   query SmtpConnection($id: ID!) {
-    smtpAppQuery {
-      smtpProviderPresets {
-        provider
-        label
-        host
-        port
-        security
-        username
-      }
-      smtpConfiguration(id: $id) {
-        ...SmtpConnectionFields
-      }
+    smtpProviderPresets {
+      provider
+      label
+      host
+      port
+      security
+      username
+    }
+    smtpConfiguration(id: $id) {
+      ...SmtpConnectionFields
     }
   }
   ${SMTP_CONNECTION_FIELDS}

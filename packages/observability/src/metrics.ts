@@ -160,6 +160,49 @@ export function createMetrics({ counter, gauge, histogram }: MetricRegistry) {
     buckets: [...WORKFLOW_DURATION_BUCKETS],
   });
 
+  const iamAuditAppends = counter<"phase" | "outcome">({
+    name: "zaytra_iam_audit_append_total",
+    help: "IAM security records by phase. system_error means that Audit did not confirm the record.",
+    labelNames: ["phase", "outcome"],
+  });
+
+  const iamUnrecordedRevocations = counter({
+    name: "zaytra_iam_unrecorded_revocations_total",
+    help: "Sessions or tokens revoked while the security journal was unavailable.",
+  });
+
+  const eventsHealthTimestamp = gauge({
+    name: "zaytra_events_health_timestamp_seconds",
+    help: "Unix timestamp of the latest event log snapshot.",
+  });
+
+  const eventsOldestUnfinished = gauge<"kind">({
+    name: "zaytra_events_oldest_unfinished_seconds",
+    help: "Age of the oldest event without an outcome: all events or Audit facts only.",
+    labelNames: ["kind"],
+  });
+
+  const eventsStale = gauge<"state">({
+    name: "zaytra_events_stale",
+    help: "Events held in a state longer than its limit.",
+    labelNames: ["state"],
+  });
+
+  const eventsFullWindows = gauge({
+    name: "zaytra_events_full_windows",
+    help: "Scopes with waiting events and a full delivery window.",
+  });
+
+  const eventsAuditFailed = gauge({
+    name: "zaytra_events_audit_failed",
+    help: "Audit facts whose delivery failed finally.",
+  });
+
+  const eventsUnknownOutcomes = gauge({
+    name: "zaytra_events_unknown_outcomes",
+    help: "Dead letters whose handler outcome is unknown.",
+  });
+
   const collectorLastSuccess = gauge<"service" | "operation">({
     name: "zaytra_observability_collector_last_success_timestamp_seconds",
     help: "Unix timestamp of the latest successful background collector refresh.",
@@ -197,6 +240,14 @@ export function createMetrics({ counter, gauge, histogram }: MetricRegistry) {
     workflowQueueOldestAge,
     workflowStepAttempts,
     workflowStepDuration,
+    iamAuditAppends,
+    iamUnrecordedRevocations,
+    eventsHealthTimestamp,
+    eventsOldestUnfinished,
+    eventsStale,
+    eventsFullWindows,
+    eventsAuditFailed,
+    eventsUnknownOutcomes,
     collectorLastSuccess,
     collectorErrors,
   };

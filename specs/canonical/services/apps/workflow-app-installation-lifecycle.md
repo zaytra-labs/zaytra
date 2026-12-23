@@ -2,12 +2,15 @@
 id: "55um"
 type: feature
 title: Workflow `appInstallationLifecycle`
-status: draft
 service: apps
 owners:
   - apps
 parent: "[[specs/canonical/services/apps/index]]"
+related:
+  - "[[specs/canonical/services/iam/contract-tenant-lifecycle]]"
 implementation:
+  - services/apps/src/runtime-declaration.ts
+  - services/apps/src/control-plane/AppInstallationSecretStore.ts
   - services/apps/src/workflows/app-installation-lifecycle/AppInstallationLifecycleWorkflow.ts
   - services/apps/src/runtime/AppServingPolicy.ts
   - services/apps/src/runtime/AppCapabilityContracts.ts

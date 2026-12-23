@@ -3,9 +3,16 @@
 import { formatAdminMessage } from "@/localization";
 
 import { useState, useCallback } from "react";
-import { Modal } from "antd";
 import { ImageCrop, type ImageCropProps } from "./image-crop";
 import { useIntl } from "react-intl";
+import {
+  Button,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "zaytra/admin";
 
 // ============================================================================
 // Types
@@ -52,27 +59,28 @@ export const ImageCropModal = ({
   }, [croppedUrl, onApply, onClose]);
 
   return (
-    <Modal
-      open={open}
-      title={title}
-      onCancel={onClose}
-      onOk={handleOk}
-      okText={adminIntl.formatMessage({
-        id: "admin.core.imageCrop.imageCropModal.apply",
-      })}
-      okButtonProps={{ disabled: !croppedUrl, size: "small" }}
-      cancelButtonProps={{ size: "small" }}
-      destroyOnHidden
-      width={800}
-      transitionName=""
-      maskTransitionName=""
-    >
-      <ImageCrop
-        {...cropProps}
-        showActions={false}
-        onApply={handleOk}
-        onCropChange={handleCropChange}
-      />
-    </Modal>
+    <Dialog open={open} onOpenChange={(next) => (next ? undefined : onClose())}>
+      <DialogContent className="sm:max-w-[800px]">
+        <DialogHeader>
+          <DialogTitle className="text-base font-medium">{title}</DialogTitle>
+        </DialogHeader>
+        {open ? (
+          <ImageCrop
+            {...cropProps}
+            showActions={false}
+            onApply={handleOk}
+            onCropChange={handleCropChange}
+          />
+        ) : null}
+        <DialogFooter>
+          <Button variant="outline" size="sm" type="button" onClick={onClose}>
+            {adminIntl.formatMessage({ id: "admin.core.confirm.cancel" })}
+          </Button>
+          <Button size="sm" type="button" disabled={!croppedUrl} onClick={handleOk}>
+            {adminIntl.formatMessage({ id: "admin.core.imageCrop.imageCropModal.apply" })}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 };

@@ -23,6 +23,8 @@ export function assertSmtpAdminAccess(
   if (
     !admin ||
     !project ||
+    context.app.appCode !== "zaytra-smtp" ||
+    !context.app.installationId ||
     project.id !== context.app.projectId ||
     project.organizationId !== context.app.organizationId ||
     admin.organizationId !== context.app.organizationId

@@ -1,6 +1,8 @@
+import { reportSecuritySignal } from "@zaytra/service-runtime";
 import type { DispatchHealthSnapshot } from "../repositories/Repository.js";
 
-export type MechanismWorkflow = "events.dispatchPage" | "events.settlePage" | "events.deliver";
+export type MechanismWorkflow =
+  "events.dispatchPage" | "events.settlePage" | "events.deliver" | "events.dispatchFollowUp";
 
 const mechanismStepRetries = new Map<string, number>();
 let coordinatorPageFailures = 0;
@@ -22,6 +24,7 @@ export function recordCoordinatorPageFailure(): void {
 
 export function recordDispatchHealth(snapshot: DispatchHealthSnapshot): void {
   health = { ...snapshot, collectedAt: new Date().toISOString() };
+  reportSecuritySignal({ kind: "event_delivery_health", health: snapshot });
 }
 
 /** Process-local counters plus the latest table snapshot collected by the dispatch scheduler. */

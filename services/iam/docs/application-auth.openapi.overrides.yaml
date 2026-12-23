@@ -1,21 +1,26 @@
-# IAM-owned OpenAPI metadata and overlays applied over Better Auth endpoint metadata.
-# Edit this file, then run: yarn zaytra openapi -s iam
+# Public IAM operations used by both realm manifests. Run yarn zaytra openapi -s iam.
 openapi: 3.0.3
 info:
-  title: Zaytra IAM Application Authentication API
-  version: 1.0.0
+  title: Zaytra IAM Authentication API
+  version: 2.0.0
   description: |
-    Machine-readable contract for application-scoped OAuth 2.1, OpenID Connect,
-    application-user authentication, and session management.
+    All realms use Headless authentication. The path selects
+    the issuer and public keys. An application UUID identifies the application. Platform
+    uses zaytra-admin with urn:zaytra:admin on /auth/platform and zaytra-ops with
+    urn:zaytra:ops on /auth/ops when Ops is enabled. Authorization, code exchange and
+    refresh use a single registered resource and PKCE S256.
 
-    Every realm is isolated by `applicationId`. Availability of password,
-    email verification, email OTP, and social-provider operations depends on
-    that application's effective authentication policy. Unknown and disabled
-    operations intentionally return `404`.
+    Headless requires a confidential first-party client with client_secret_basic,
+    PKCE S256 and skipConsent. Never send Origin or a browser session to these
+    server operations. A client gets the account scopes of its realm only when they are
+    granted to it; web clients that Admin manages receive them by default. Each operation checks
+    the signed access token, the active session, client, resource, grant and consent.
+    A refresh does not renew the ten-minute authentication window.
 
-    OAuth authorization-code flows require PKCE S256 and exactly one `resource`
-    equal to the immutable resource configured for the application. The same
-    resource must be sent when exchanging and refreshing tokens.
+    To authenticate again, start a new transaction, review the new session list and
+    confirm the action. Disabled methods and unlisted routes return 404.
+    Only Platform discovery, JWKS, token and userinfo support CORS for trusted origins.
+    These routes ignore browser session cookies and omit the credentials permission.
   contact:
     name: Zaytra IAM
   x-runtime-versions:
@@ -30,10 +35,90 @@ tags:
   - name: Password authentication
   - name: Email OTP
   - name: Social authentication
-  - name: Sessions
+  - name: Account
   - name: Headless authentication
 
 paths:
+  /auth/platform/operator-invitations/accept:
+    post:
+      tags: [Account]
+      operationId: acceptOperatorInvitation
+      summary: Redeem an operator invitation for the current verified platform account
+      security: [{ accessToken: [] }]
+      x-required-scope: account.credentials.write
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [invitationId]
+              properties:
+                invitationId: { type: string, format: uuid }
+      responses:
+        "204": { description: Invitation accepted }
+        "400": { description: Invalid request }
+        "401": { description: An active Admin session is required }
+        "403": { description: Invitation unavailable to this account }
+        "429": { description: Too many invitation attempts. Retry after the indicated delay. }
+        "503": { description: IAM unavailable }
+  /auth/platform/email/request:
+    post:
+      tags: [Password authentication]
+      operationId: requestPlatformEmailVerification
+      summary: Request an operator verification code for the current address
+      description: Limited to 20 requests per IP address per hour, separately from confirmations.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [email]
+              properties:
+                email: { type: string, format: email, maxLength: 254 }
+      responses:
+        "202": { description: Accepted regardless of account existence }
+        "429": { $ref: "#/components/responses/RateLimitError" }
+        "503":
+          description: System mail, the platform realm or the rate limit store is unavailable.
+          headers:
+            Retry-After:
+              schema: { type: integer, minimum: 1 }
+          content:
+            application/json:
+              schema: { $ref: "#/components/schemas/OAuthError" }
+              examples:
+                mail: { value: { error: delivery_unavailable } }
+                temporary: { value: { error: temporarily_unavailable } }
+  /auth/platform/email/confirm:
+    post:
+      tags: [Password authentication]
+      operationId: confirmPlatformEmailVerification
+      summary: Redeem an operator verification code
+      description: >-
+        Address changes need the original session and account.credentials.write. Limited to 20
+        confirmations per IP address per hour, separately from code requests.
+      security:
+        - {}
+        - accessToken: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [code]
+              properties:
+                code: { type: string, maxLength: 128 }
+      responses:
+        "200": { description: Verified }
+        "400": { description: Invalid or expired code }
+        "401": { description: Invalid platform token }
+        "403": { description: Insufficient scope }
+        "429": { $ref: "#/components/responses/RateLimitError" }
+        "503": { $ref: "#/components/responses/OAuthUnavailable" }
   /.well-known/oauth-authorization-server/auth/applications/{applicationId}:
     get:
       tags: [Discovery]
@@ -90,7 +175,7 @@ paths:
     get:
       tags: [Discovery]
       operationId: getApplicationJsonWebKeySet
-      summary: Get application public signing keys
+      summary: Get public signing keys for this issuer
       parameters:
         - $ref: "#/components/parameters/ApplicationId"
       responses:
@@ -103,191 +188,14 @@ paths:
         default:
           $ref: "#/components/responses/ApplicationAuthError"
 
-  /auth/applications/{applicationId}/oauth2/authorize:
-    get:
-      tags: [OAuth]
-      operationId: authorizeApplicationOAuthClient
-      summary: Start an OAuth authorization-code flow
-      description: |
-        Browser navigation endpoint. A successful request redirects to the
-        configured login/consent flow or directly to the client's redirect URI.
-        `resource` is mandatory at the IAM boundary even though the underlying
-        provider models it as optional.
-      parameters:
-        - $ref: "#/components/parameters/ApplicationId"
-        - name: response_type
-          in: query
-          required: true
-          schema:
-            type: string
-            enum: [code]
-        - name: client_id
-          in: query
-          required: true
-          schema:
-            type: string
-            maxLength: 512
-        - name: redirect_uri
-          in: query
-          required: true
-          schema:
-            type: string
-            format: uri
-        - name: scope
-          in: query
-          required: true
-          description: Space-separated subset of the supported scopes.
-          schema:
-            type: string
-            example: openid profile email offline_access
-        - name: state
-          in: query
-          required: false
-          schema:
-            type: string
-        - name: nonce
-          in: query
-          required: false
-          schema:
-            type: string
-        - name: code_challenge
-          in: query
-          required: true
-          schema:
-            type: string
-        - name: code_challenge_method
-          in: query
-          required: true
-          schema:
-            type: string
-            enum: [S256]
-        - name: resource
-          in: query
-          required: true
-          description: Exact immutable application resource/audience.
-          schema:
-            type: string
-            example: urn:zaytra:application:00000000-0000-0000-0000-000000000000
-        - name: prompt
-          in: query
-          required: false
-          schema:
-            type: string
-            enum:
-              [
-                none,
-                consent,
-                login,
-                create,
-                select_account,
-                "login consent",
-                "select_account consent",
-              ]
-      responses:
-        "302":
-          description: Continue authentication or return the authorization result
-          headers:
-            Location:
-              required: true
-              schema:
-                type: string
-                format: uri
-        "400":
-          $ref: "#/components/responses/OAuthError"
-        "403":
-          $ref: "#/components/responses/OAuthError"
-        "429":
-          $ref: "#/components/responses/RateLimitError"
-        default:
-          $ref: "#/components/responses/ApplicationAuthError"
-
-  /auth/applications/{applicationId}/oauth2/consent:
-    post:
-      tags: [OAuth]
-      operationId: submitApplicationOAuthConsent
-      summary: Submit consent for an authenticated application user
-      description: Session-bound continuation used by the hosted OAuth flow.
-      x-internal-flow: true
-      security:
-        - applicationSessionCookie: []
-      parameters:
-        - $ref: "#/components/parameters/ApplicationId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [accept]
-              properties:
-                accept:
-                  type: boolean
-                scope:
-                  type: string
-                oauth_query:
-                  type: string
-      responses:
-        "200":
-          description: Consent processed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/OAuthRedirectResponse"
-        "401":
-          $ref: "#/components/responses/ApplicationAuthError"
-        default:
-          $ref: "#/components/responses/ApplicationAuthError"
-
-  /auth/applications/{applicationId}/oauth2/continue:
-    post:
-      tags: [OAuth]
-      operationId: continueApplicationOAuthAuthorization
-      summary: Continue a session-bound OAuth flow
-      x-internal-flow: true
-      security:
-        - applicationSessionCookie: []
-      parameters:
-        - $ref: "#/components/parameters/ApplicationId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              properties:
-                selected:
-                  type: boolean
-                created:
-                  type: boolean
-                postLogin:
-                  type: boolean
-                oauth_query:
-                  type: string
-      responses:
-        "200":
-          description: Authorization flow continued
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/OAuthRedirectResponse"
-        "401":
-          $ref: "#/components/responses/ApplicationAuthError"
-        default:
-          $ref: "#/components/responses/ApplicationAuthError"
-
   /auth/applications/{applicationId}/oauth2/token:
     post:
       tags: [OAuth]
       operationId: exchangeApplicationOAuthToken
       summary: Exchange an authorization code or refresh token
       description: |
-        Accepts `authorization_code` and `refresh_token` only. Confidential
-        clients authenticate with HTTP Basic or form credentials. Public clients
-        send `client_id` without a secret. `resource` is required for both grants.
+        Both `authorization_code` and `refresh_token` require HTTP Basic and `resource`.
       security:
-        - {}
         - oauthClientBasic: []
       parameters:
         - $ref: "#/components/parameters/ApplicationId"
@@ -315,6 +223,8 @@ paths:
           $ref: "#/components/responses/OAuthError"
         "429":
           $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/OAuthUnavailable"
         default:
           $ref: "#/components/responses/ApplicationAuthError"
 
@@ -325,7 +235,6 @@ paths:
       summary: Introspect an access or refresh token
       security:
         - oauthClientBasic: []
-        - {}
       parameters:
         - $ref: "#/components/parameters/ApplicationId"
       requestBody:
@@ -345,6 +254,10 @@ paths:
           $ref: "#/components/responses/OAuthError"
         "401":
           $ref: "#/components/responses/OAuthError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/OAuthUnavailable"
         default:
           $ref: "#/components/responses/ApplicationAuthError"
 
@@ -352,10 +265,14 @@ paths:
     post:
       tags: [OAuth]
       operationId: revokeApplicationOAuthToken
-      summary: Revoke an access or refresh token
+      summary: Revoke a grant by refresh token
+      description: |
+        A refresh token from the requesting client closes its entire grant, including
+        successors and access JWTs. Presenting an already rotated predecessor here
+        is idempotent. A valid access JWT returns 400 unsupported_token_type.
+        The token_type_hint parameter does not select the operation.
       security:
         - oauthClientBasic: []
-        - {}
       parameters:
         - $ref: "#/components/parameters/ApplicationId"
       requestBody:
@@ -366,11 +283,20 @@ paths:
               $ref: "#/components/schemas/OAuthTokenInspectionRequest"
       responses:
         "200":
-          description: Revocation accepted; body is empty.
+          description: Grant closed, already closed, unknown token or another client's token.
         "400":
-          $ref: "#/components/responses/OAuthError"
+          description: Malformed request or unsupported_token_type for a valid access JWT.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/OAuthError"
+              example: { error: unsupported_token_type }
         "401":
           $ref: "#/components/responses/OAuthError"
+        "429":
+          $ref: "#/components/responses/RateLimitError"
+        "503":
+          $ref: "#/components/responses/OAuthUnavailable"
         default:
           $ref: "#/components/responses/ApplicationAuthError"
 
@@ -394,6 +320,8 @@ paths:
           $ref: "#/components/responses/OAuthError"
         "403":
           $ref: "#/components/responses/OAuthError"
+        "503":
+          $ref: "#/components/responses/OAuthUnavailable"
         default:
           $ref: "#/components/responses/ApplicationAuthError"
     post:
@@ -415,183 +343,8 @@ paths:
           $ref: "#/components/responses/OAuthError"
         "403":
           $ref: "#/components/responses/OAuthError"
-        default:
-          $ref: "#/components/responses/ApplicationAuthError"
-
-  /auth/applications/{applicationId}/oauth2/end-session:
-    get:
-      tags: [OAuth]
-      operationId: endApplicationOpenIdSession
-      summary: Perform RP-initiated logout
-      parameters:
-        - $ref: "#/components/parameters/ApplicationId"
-        - name: id_token_hint
-          in: query
-          required: true
-          schema:
-            type: string
-        - name: client_id
-          in: query
-          required: false
-          schema:
-            type: string
-        - name: post_logout_redirect_uri
-          in: query
-          required: false
-          schema:
-            type: string
-            format: uri
-        - name: state
-          in: query
-          required: false
-          schema:
-            type: string
-      responses:
-        "200":
-          description: Logout completed
-          content:
-            application/json:
-              schema:
-                type: object
-                properties:
-                  redirect_uri:
-                    type: string
-                    format: uri
-                  message:
-                    type: string
-        "302":
-          description: Redirect to the registered post-logout URI
-          headers:
-            Location:
-              schema:
-                type: string
-                format: uri
-        default:
-          $ref: "#/components/responses/ApplicationAuthError"
-
-  /auth/applications/{applicationId}/verify-email:
-    get:
-      tags: [Password authentication]
-      operationId: verifyApplicationUserEmail
-      summary: Verify an application user's email
-      x-feature-condition: emailVerificationEnabled
-      parameters:
-        - $ref: "#/components/parameters/ApplicationId"
-        - name: token
-          in: query
-          required: true
-          schema:
-            type: string
-        - name: callbackURL
-          in: query
-          required: false
-          schema:
-            type: string
-            format: uri
-      responses:
-        "200":
-          description: Email verified
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [status, user]
-                properties:
-                  status:
-                    type: boolean
-                  user:
-                    $ref: "#/components/schemas/ApplicationUser"
-        "302":
-          description: Redirect to callbackURL when it was supplied
-          headers:
-            Location:
-              schema:
-                type: string
-                format: uri
-        default:
-          $ref: "#/components/responses/ApplicationAuthError"
-
-  /auth/applications/{applicationId}/list-sessions:
-    get:
-      tags: [Sessions]
-      operationId: listApplicationUserSessions
-      summary: List the current application user's active sessions
-      description: Requires an application session created less than ten minutes ago.
-      security:
-        - applicationSessionCookie: []
-      parameters:
-        - $ref: "#/components/parameters/ApplicationId"
-      responses:
-        "200":
-          description: Active application-scoped sessions
-          content:
-            application/json:
-              schema:
-                type: array
-                items:
-                  $ref: "#/components/schemas/ApplicationSession"
-        "401":
-          $ref: "#/components/responses/ApplicationAuthError"
-        "403":
-          $ref: "#/components/responses/ApplicationAuthError"
-        default:
-          $ref: "#/components/responses/ApplicationAuthError"
-
-  /auth/applications/{applicationId}/revoke-session:
-    post:
-      tags: [Sessions]
-      operationId: revokeApplicationUserSession
-      summary: Revoke one session belonging to the current user
-      description: Requires a fresh session; foreign-realm and foreign-user tokens are not revoked.
-      security:
-        - applicationSessionCookie: []
-      parameters:
-        - $ref: "#/components/parameters/ApplicationId"
-      requestBody:
-        required: true
-        content:
-          application/json:
-            schema:
-              type: object
-              additionalProperties: false
-              required: [token]
-              properties:
-                token:
-                  type: string
-      responses:
-        "200":
-          description: Revocation request processed
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/StatusResponse"
-        "401":
-          $ref: "#/components/responses/ApplicationAuthError"
-        "403":
-          $ref: "#/components/responses/ApplicationAuthError"
-        default:
-          $ref: "#/components/responses/ApplicationAuthError"
-
-  /auth/applications/{applicationId}/sign-out:
-    post:
-      tags: [Sessions]
-      operationId: signOutApplicationUser
-      summary: Revoke the current application session
-      security:
-        - applicationSessionCookie: []
-      parameters:
-        - $ref: "#/components/parameters/ApplicationId"
-      responses:
-        "200":
-          description: Signed out and session cookie cleared
-          content:
-            application/json:
-              schema:
-                type: object
-                required: [success]
-                properties:
-                  success:
-                    type: boolean
+        "503":
+          $ref: "#/components/responses/OAuthUnavailable"
         default:
           $ref: "#/components/responses/ApplicationAuthError"
 
@@ -601,9 +354,9 @@ paths:
       operationId: getApplicationHeadlessConfiguration
       summary: Read the effective headless sign-in configuration
       description: |
-        Server-to-server only. Requires the service-managed confidential web
-        client (`headlessEnabled`) and rejects requests carrying `Origin`.
-        Supports `If-None-Match` with the returned `ETag` (configuration revision).
+        Server-to-server only. Requires a trusted confidential web
+        client with HTTP Basic and PKCE and rejects requests carrying `Origin`.
+        Supports `If-None-Match` with the returned `ETag` for the effective realm configuration.
       security:
         - oauthClientBasic: []
       parameters:
@@ -943,7 +696,7 @@ paths:
         "303":
           description: Redirect to the social provider
         default:
-          description: HTML error page
+          $ref: "#/components/responses/ApplicationAuthError"
 
   /auth/applications/{applicationId}/headless/v1/social/error:
     get:
@@ -964,7 +717,7 @@ paths:
         "303":
           description: Redirect to the client redirect URI
         default:
-          description: HTML error page
+          $ref: "#/components/responses/ApplicationAuthError"
 
   /auth/applications/{applicationId}/headless/v1/transactions/{transaction}/password/forgot:
     post:
@@ -1058,10 +811,16 @@ paths:
       description: |
         Redirects the browser to the client application `reset_uri` with `token`, or with
         `error=invalid_token` for an invalid, expired or spent reset token. The
-        signed `ref` outlives the reset token.
+        signed `ref` outlives the reset token. Opening a link does not consume it.
       x-feature-condition: passwordResetAllowed
       parameters:
         - $ref: "#/components/parameters/ApplicationId"
+        - name: token
+          in: query
+          required: false
+          description: Recovery token from the email. A missing token returns invalid_token.
+          schema:
+            type: string
         - name: ref
           in: query
           required: true
@@ -1071,7 +830,7 @@ paths:
         "303":
           description: Redirect to the client application page
         default:
-          description: HTML error page
+          $ref: "#/components/responses/ApplicationAuthError"
 
   /auth/applications/{applicationId}/headless/v1/transactions/{transaction}/email-verification/resend:
     post:
@@ -1081,7 +840,7 @@ paths:
       description: |
         Answers `verification_sent` alike for an unknown, unverified and verified
         email, also when the email cannot be delivered. The link opens
-        `verify_uri`, or the hosted page without it.
+        `verify_uri`. Required when verification is enabled.
       x-feature-condition: emailVerificationEnabled
       security:
         - oauthClientBasic: []
@@ -1140,7 +899,7 @@ paths:
         "303":
           description: Redirect to the client application page
         default:
-          description: HTML error page
+          $ref: "#/components/responses/ApplicationAuthError"
 
   /auth/applications/{applicationId}/headless/v1/account/connections:
     get:
@@ -1271,7 +1030,7 @@ paths:
         "303":
           description: Redirect to the provider, or to `return_uri` with `connection_error`
         default:
-          description: HTML error page
+          $ref: "#/components/responses/ApplicationAuthError"
 
   /auth/applications/{applicationId}/headless/v1/account/connections/return:
     get:
@@ -1298,7 +1057,7 @@ paths:
         "303":
           description: Redirect to the client application page
         default:
-          description: HTML error page
+          $ref: "#/components/responses/ApplicationAuthError"
 
   /auth/applications/{applicationId}/headless/v1/logout:
     post:
@@ -1385,20 +1144,6 @@ components:
       type: http
       scheme: basic
       description: Confidential OAuth client ID and secret.
-    applicationSessionCookie:
-      type: apiKey
-      in: cookie
-      name: zaytra_application_{applicationId}.session_token
-      description: |
-        HttpOnly application-scoped Better Auth cookie. Replace `{applicationId}`
-        with the route application UUID. Browser requests must use credentials.
-
-  headers:
-    ApplicationSessionSetCookie:
-      description: HttpOnly, SameSite=Lax cookie scoped to the application auth base path.
-      schema:
-        type: string
-
   responses:
     HeadlessStepResult:
       description: Step result
@@ -1428,6 +1173,15 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/OAuthError"
+    OAuthUnavailable:
+      description: A required authentication dependency is unavailable. Keep the existing session.
+      headers:
+        Retry-After:
+          schema: { type: integer, minimum: 1 }
+      content:
+        application/json:
+          schema: { $ref: "#/components/schemas/OAuthError" }
+          example: { error: temporarily_unavailable }
     RateLimitError:
       description: Request rate limit exceeded
       headers:
@@ -1439,37 +1193,21 @@ components:
         application/json:
           schema:
             $ref: "#/components/schemas/OAuthError"
-    InvalidCredentials:
-      description: Email or password is invalid
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/OAuthError"
-          example:
-            error: invalid_credentials
-            error_description: Email or password is invalid
-    InvalidSignUp:
-      description: Account could not be created
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/OAuthError"
-          example:
-            error: invalid_signup
-            error_description: Account could not be created
-    GenericAuthenticationMessageAccepted:
-      description: Generic acceptance response
-      content:
-        application/json:
-          schema:
-            $ref: "#/components/schemas/GenericMessageResponse"
-
+          example: { error: slow_down }
   schemas:
     HeadlessConfiguration:
       type: object
       required:
-        [methods, emailVerificationRequired, emailVerificationMethod, defaultLocale, revision]
+        [
+          methods,
+          requireFirstName,
+          emailVerificationRequired,
+          emailVerificationMethod,
+          defaultLocale,
+          revision,
+        ]
       properties:
+        requireFirstName: { type: boolean }
         methods:
           type: object
           additionalProperties: true
@@ -1477,7 +1215,7 @@ components:
           type: boolean
         emailVerificationMethod:
           type: string
-          enum: [otp, link]
+          enum: [link]
         defaultLocale:
           type: string
         revision:
@@ -1529,7 +1267,7 @@ components:
           type: string
           format: email
         password:
-          type: string
+          $ref: "#/components/schemas/CredentialPassword"
         verify_uri:
           type: string
           format: uri
@@ -1537,7 +1275,7 @@ components:
           description: |
             Client application page the email verification link leads to, on the origin of the
             transaction's `redirect_uri`. It receives `email_verified=true` or
-            `error=invalid_token`. Without it the link leads to the hosted page.
+            `error=invalid_token`. Required when email verification is enabled.
     HeadlessPasswordSignUpRequest:
       type: object
       additionalProperties: false
@@ -1547,7 +1285,7 @@ components:
           type: string
           format: email
         password:
-          type: string
+          $ref: "#/components/schemas/NewPassword"
         firstName:
           type: string
           maxLength: 80
@@ -1561,7 +1299,7 @@ components:
           description: |
             Client application page the email verification link leads to, on the origin of the
             transaction's `redirect_uri`. It receives `email_verified=true` or
-            `error=invalid_token`. Without it the link leads to the hosted page.
+            `error=invalid_token`. Required when email verification is enabled.
     HeadlessPasswordForgotRequest:
       type: object
       additionalProperties: false
@@ -1587,9 +1325,7 @@ components:
           minLength: 16
           maxLength: 2048
         password:
-          type: string
-          minLength: 10
-          maxLength: 128
+          $ref: "#/components/schemas/NewPassword"
     HeadlessEmailVerificationResendRequest:
       type: object
       additionalProperties: false
@@ -1605,7 +1341,7 @@ components:
           description: |
             Client application page the email verification link leads to, on the origin of the
             transaction's `redirect_uri`. It receives `email_verified=true` or
-            `error=invalid_token`. Without it the link leads to the hosted page.
+            `error=invalid_token`. Required when email verification is enabled.
     HeadlessEmailOtpSendRequest:
       type: object
       additionalProperties: false
@@ -1623,27 +1359,23 @@ components:
           type: string
           format: email
         otp:
-          type: string
-          pattern: "^[0-9]{6}$"
+          $ref: "#/components/schemas/OtpCode"
     HeadlessPhoneOtpSendRequest:
       type: object
       additionalProperties: false
       required: [phoneNumber]
       properties:
         phoneNumber:
-          type: string
-          pattern: "^\\+[1-9][0-9]{6,14}$"
+          $ref: "#/components/schemas/PhoneNumber"
     HeadlessPhoneOtpVerifyRequest:
       type: object
       additionalProperties: false
       required: [phoneNumber, code]
       properties:
         phoneNumber:
-          type: string
-          pattern: "^\\+[1-9][0-9]{6,14}$"
+          $ref: "#/components/schemas/PhoneNumber"
         code:
-          type: string
-          pattern: "^[0-9]{6}$"
+          $ref: "#/components/schemas/OtpCode"
     HeadlessSocialStartRequest:
       type: object
       additionalProperties: false
@@ -1651,6 +1383,12 @@ components:
       properties:
         provider:
           type: string
+        verify_uri:
+          type: string
+          format: uri
+          description:
+            Required on the redirect origin when verification is enabled and the provider allows
+            sign-up.
     HeadlessAccountConnections:
       type: object
       additionalProperties: false
@@ -1685,8 +1423,7 @@ components:
           type: string
           format: uri
           maxLength: 2048
-          description:
-            Client application page on a registered redirect URI origin, without fragment.
+          description: A registered redirect origin with no fragment.
     HeadlessAccountUnlinkRequest:
       type: object
       additionalProperties: false
@@ -1732,7 +1469,7 @@ components:
           enum: [email, phone]
         method:
           type: string
-          enum: [otp, link]
+          enum: [link]
         resend_after:
           type: integer
         expires_in:
@@ -1760,10 +1497,18 @@ components:
             - server_error
             - temporarily_unavailable
             - invalid_token
+            - insufficient_scope
+            - invalid_credentials
+            - current_session
+            - session_not_found
+            - email_unavailable
+            - email_unchanged
+            - invalid_ticket
             - reauthentication_required
             - last_login_method
             - account_conflict
             - linking_failed
+            - password_exists
         error_description:
           type: string
         transaction_id:
@@ -1771,9 +1516,8 @@ components:
         retry_after:
           type: integer
     ApplicationAuthErrorResponse:
-      oneOf:
+      anyOf:
         - $ref: "#/components/schemas/ApplicationAuthError"
-        - $ref: "#/components/schemas/BetterAuthError"
         - $ref: "#/components/schemas/OAuthError"
 
     ApplicationAuthError:
@@ -1787,15 +1531,6 @@ components:
         error_description:
           type: string
         request_id:
-          type: string
-
-    BetterAuthError:
-      type: object
-      required: [message]
-      properties:
-        code:
-          type: string
-        message:
           type: string
 
     OAuthError:
@@ -1812,16 +1547,6 @@ components:
         state:
           type: string
 
-    GenericMessageResponse:
-      type: object
-      additionalProperties: false
-      required: [status, message]
-      properties:
-        status:
-          type: boolean
-        message:
-          type: string
-
     StatusResponse:
       type: object
       additionalProperties: false
@@ -1830,132 +1555,44 @@ components:
         status:
           type: boolean
 
-    ApplicationUser:
-      type: object
-      required: [id, email, emailVerified, name, createdAt, updatedAt]
-      properties:
-        id:
-          type: string
-        applicationId:
-          type: string
-          format: uuid
-          description: Present on application-scoped user responses.
-        email:
-          type: string
-          format: email
-        emailVerified:
-          type: boolean
-        name:
-          type: string
-        firstName:
-          type: string
-          nullable: true
-        lastName:
-          type: string
-          nullable: true
-        image:
-          type: string
-          format: uri
-          nullable: true
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
-
-    ApplicationSession:
-      type: object
-      required: [id, token, userId, expiresAt, createdAt, updatedAt]
-      properties:
-        id:
-          type: string
-        applicationId:
-          type: string
-          format: uuid
-          description: Present on application-scoped session responses.
-        token:
-          type: string
-          description: Opaque session token accepted by revoke-session.
-        userId:
-          type: string
-        expiresAt:
-          type: string
-          format: date-time
-        ipAddress:
-          type: string
-          nullable: true
-        userAgent:
-          type: string
-          nullable: true
-        createdAt:
-          type: string
-          format: date-time
-        updatedAt:
-          type: string
-          format: date-time
-
-    ApplicationAuthenticationResponse:
-      type: object
-      required: [user]
-      properties:
-        token:
-          type: string
-          nullable: true
-          description: Opaque application session token.
-        redirect:
-          type: boolean
-          nullable: true
-        url:
-          type: string
-          nullable: true
-        user:
-          $ref: "#/components/schemas/ApplicationUser"
-
-    PasswordSignUpRequest:
+    AccountSessions:
       type: object
       additionalProperties: false
-      required: [name, email, password]
+      required:
+        [
+          sessions,
+          reauthentication_required,
+          canChangePassword,
+          canSetPassword,
+          canChangeEmail,
+          emailChangePending,
+          emailConfirmationRequired,
+        ]
       properties:
-        name:
-          type: string
-        firstName:
-          type: string
-        lastName:
-          type: string
-        email:
-          type: string
-          format: email
-          maxLength: 320
-        password:
-          type: string
-          format: password
-          minLength: 10
-          maxLength: 128
-        image:
-          type: string
-          format: uri
-        rememberMe:
+        reauthentication_required: { type: boolean }
+        canChangePassword: { type: boolean }
+        canSetPassword:
           type: boolean
-          default: true
-
-    PasswordSignInRequest:
-      type: object
-      additionalProperties: false
-      required: [email, password]
-      properties:
-        email:
-          type: string
-          format: email
-          maxLength: 320
-        password:
-          type: string
-          format: password
-          minLength: 1
-          maxLength: 128
-        rememberMe:
-          type: boolean
-          default: true
+          description:
+            The account has an email address and no password, and password sign-in is enabled.
+        canChangeEmail: { type: boolean }
+        emailChangePending: { type: boolean }
+        emailConfirmationRequired: { type: boolean }
+        sessions:
+          type: array
+          description: Active devices ordered by creation time descending, then ID ascending.
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, createdAt, updatedAt, expiresAt, ipAddress, userAgent, isCurrent]
+            properties:
+              id: { type: string, description: Public session ID }
+              createdAt: { type: string, format: date-time }
+              updatedAt: { type: string, format: date-time }
+              expiresAt: { type: string, format: date-time }
+              ipAddress: { type: string, nullable: true }
+              userAgent: { type: string, nullable: true }
+              isCurrent: { type: boolean }
 
     OAuthRedirectResponse:
       type: object
@@ -1977,11 +1614,7 @@ components:
           enum: [authorization_code, refresh_token]
         client_id:
           type: string
-          description: Required for public clients; optional with HTTP Basic.
-        client_secret:
-          type: string
-          format: password
-          description: Form authentication alternative for confidential clients.
+          description: Optional. Must match the HTTP Basic identity.
         code:
           type: string
           description: Required for authorization_code.
@@ -1997,7 +1630,7 @@ components:
           description: Required for refresh_token.
         resource:
           type: string
-          description: Exact immutable application resource/audience.
+          description: Exact resource assigned to this issuer.
         scope:
           type: string
           description: Optional narrowed scope for refresh.
@@ -2021,6 +1654,10 @@ components:
           description: Provider extension containing the expiration epoch.
         refresh_token:
           type: string
+        refresh_token_expires_in:
+          type: integer
+          minimum: 0
+          description: Refresh lifetime in seconds, capped by the grant and session.
         scope:
           type: string
         id_token:
@@ -2033,10 +1670,7 @@ components:
       properties:
         client_id:
           type: string
-          description: Form alternative to HTTP Basic client authentication.
-        client_secret:
-          type: string
-          format: password
+          description: Optional. Must match the HTTP Basic identity.
         token:
           type: string
         token_type_hint:
@@ -2078,10 +1712,8 @@ components:
           format: uuid
         actor_type:
           type: string
-          enum: [application_user]
+          enum: [application_user, platform_user]
         sid:
-          type: string
-        token_family_id:
           type: string
 
     OpenIdUserInfo:
@@ -2122,7 +1754,7 @@ components:
       type: object
       required:
         - issuer
-        - authorization_endpoint
+        - zaytra_headless_transaction_endpoint
         - token_endpoint
         - jwks_uri
         - introspection_endpoint
@@ -2131,12 +1763,15 @@ components:
         - grant_types_supported
         - response_types_supported
         - token_endpoint_auth_methods_supported
+        - introspection_endpoint_auth_methods_supported
+        - revocation_endpoint_auth_methods_supported
+        - zaytra_revocation_token_types_supported
         - code_challenge_methods_supported
       properties:
         issuer:
           type: string
           format: uri
-        authorization_endpoint:
+        zaytra_headless_transaction_endpoint:
           type: string
           format: uri
         token_endpoint:
@@ -2155,7 +1790,19 @@ components:
           type: array
           items:
             type: string
-            enum: [openid, profile, email, offline_access]
+            enum:
+              [
+                openid,
+                profile,
+                email,
+                offline_access,
+                account.sessions.read,
+                account.sessions.revoke,
+                account.credentials.write,
+                account.connections.read,
+                account.connections.write,
+                account.profile.write,
+              ]
         grant_types_supported:
           type: array
           items:
@@ -2170,7 +1817,25 @@ components:
           type: array
           items:
             type: string
-            enum: [none, client_secret_basic, client_secret_post]
+            enum: [client_secret_basic]
+        introspection_endpoint_auth_methods_supported:
+          type: array
+          items:
+            type: string
+            enum: [client_secret_basic]
+        revocation_endpoint_auth_methods_supported:
+          type: array
+          items:
+            type: string
+            enum: [client_secret_basic]
+        zaytra_revocation_token_types_supported:
+          description: IAM extension listing token types accepted for explicit revocation.
+          type: array
+          minItems: 1
+          maxItems: 1
+          items:
+            type: string
+            enum: [refresh_token]
         code_challenge_methods_supported:
           type: array
           items:
@@ -2181,12 +1846,9 @@ components:
       allOf:
         - $ref: "#/components/schemas/AuthorizationServerMetadata"
         - type: object
-          required: [userinfo_endpoint, end_session_endpoint, id_token_signing_alg_values_supported]
+          required: [userinfo_endpoint, id_token_signing_alg_values_supported]
           properties:
             userinfo_endpoint:
-              type: string
-              format: uri
-            end_session_endpoint:
               type: string
               format: uri
             id_token_signing_alg_values_supported:

@@ -3,10 +3,12 @@
  * @description Workflow base class with broker integration
  */
 
+import { AsyncLocalStorage } from "node:async_hooks";
+import { CacheSession } from "@zaytra/cache";
 import {
+  type WorkflowExecutionContext,
   BaseWorkflow,
   WORKFLOW_EXECUTION_SCOPE,
-  type WorkflowTenantContext,
 } from "@zaytra/workflow-runtime";
 import type { ServiceBroker } from "./ServiceBroker.js";
 import {
@@ -15,6 +17,11 @@ import {
   serviceBindingOf,
 } from "../ServiceBinding.js";
 
+const executions = new AsyncLocalStorage<{
+  host: { readonly broker: ServiceBroker };
+  execution: WorkflowExecutionContext;
+}>();
+
 /**
  * Persisted tenant scope required by context-aware service workflows.
  *
@@ -22,7 +29,9 @@ import {
  * construct their ephemeral runtime context from it inside the workflow so a
  * replay never depends on the original request.
  */
-export interface DurableWorkflowContext extends WorkflowTenantContext {
+export interface DurableWorkflowContext {
+  readonly organizationId: string;
+  readonly projectId?: string;
   readonly locale: string;
   readonly requestId: string;
   readonly userId?: string;
@@ -75,10 +84,43 @@ export abstract class BrokerWorkflows<TInput = unknown, TOutput = unknown> exten
     attachServiceBinding(this);
   }
 
-  /** The workflow body runs in the service context if the workflow was created by the platform. */
-  [WORKFLOW_EXECUTION_SCOPE]<T>(args: unknown[], work: () => Promise<T>): Promise<T> {
+  /** Nest kernels can restore only the execution of their own broker. */
+  static executionFor(broker: ServiceBroker): WorkflowExecutionContext | undefined {
+    const current = executions.getStore();
+    return current && current.host.broker === broker ? current.execution : undefined;
+  }
+
+  /** The same immutable binding surrounds execution and compensation, including Nest workers. */
+  protected get workflowExecution(): WorkflowExecutionContext | undefined {
+    const current = executions.getStore();
+    return current?.host === this ? current.execution : undefined;
+  }
+
+  /** Recreate the session from the admitted binding even when a request session is present. */
+  async [WORKFLOW_EXECUTION_SCOPE]<T>(args: unknown[], work: () => Promise<T>): Promise<T> {
     const binding = serviceBindingOf(this);
-    return binding?.workflowScope ? binding.workflowScope(this, args, work) : work();
+    const execution = args[1] as WorkflowExecutionContext;
+    if (!execution?.scope) {
+      throw new Error("Missing verified workflow execution");
+    }
+    const { scope, authorization } = execution;
+    const session = new CacheSession({
+      instanceId: scope.instanceId,
+      ...(scope.kind === "organization"
+        ? { organizationId: scope.organizationId, projectId: scope.projectId }
+        : {}),
+      ...(authorization ? { user: authorization.subject } : {}),
+    });
+    return executions.run({ host: this, execution }, async () => {
+      try {
+        return await CacheSession.run(
+          () => (binding?.workflowScope ? binding.workflowScope(this, args, work) : work()),
+          session,
+        );
+      } finally {
+        session.finish();
+      }
+    });
   }
 
   /**

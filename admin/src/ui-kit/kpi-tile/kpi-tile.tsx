@@ -1,13 +1,13 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Typography, Tooltip, Flex, Skeleton } from "antd";
-import { createStyles } from "antd-style";
 import {
-  LuCircleHelp as InfoCircleOutlined,
+  LuInfo as InfoCircleOutlined,
   LuArrowUp as ArrowUpOutlined,
   LuArrowDown as ArrowDownOutlined,
 } from "react-icons/lu";
+
+import { cn, Text, Tooltip, TooltipTrigger, TooltipContent, Skeleton } from "zaytra/admin";
 
 // ============================================================================
 // Types
@@ -63,141 +63,33 @@ export interface IKPITileProps {
 // Styles
 // ============================================================================
 
-const useStyles = createStyles(({ token }) => ({
-  tile: {
-    padding: "8px 12px",
-    background: token.colorBgContainer,
-    borderRadius: 6,
-    border: `1px solid ${token.colorBorderSecondary}`,
-    cursor: "default",
-    transition: "all 0.2s ease",
-    position: "relative",
-    minWidth: 0,
-    flex: 1,
-  },
-  tileCompact: {
-    padding: "6px 10px",
-  },
-  valueCompact: {
-    fontSize: token.fontSizeLG,
-  },
-  tileClickable: {
-    cursor: "pointer",
-    "&:hover": {
-      background: token.colorBgContainerDisabled,
-      borderColor: token.colorBorder,
-    },
-  },
-  tileWithLeading: {
-    display: "grid",
-    gridTemplateColumns: "auto minmax(0, 1fr)",
-    gridTemplateRows: "auto 1fr auto",
-    columnGap: token.marginSM,
-  },
-  leading: {
-    position: "relative",
-    gridColumn: 1,
-    gridRow: "1 / span 3",
-    minWidth: 0,
-    minHeight: 0,
-  },
-  tileActive: {
-    borderColor: token.colorPrimary,
-    background: token.colorPrimaryBg,
-  },
-  tilePrimary: {
-    flex: 1.5,
-  },
-  tileCentered: {
-    textAlign: "center",
-    display: "flex",
-    flexDirection: "column",
-    justifyContent: "center",
-    minHeight: 56,
-  },
-  // Label
-  label: {
-    fontSize: 10,
-    fontWeight: 500,
-    color: token.colorTextTertiary,
-    textTransform: "uppercase",
-    letterSpacing: "0.3px",
-  },
-  infoIcon: {
-    fontSize: 10,
-    color: token.colorTextTertiary,
-    cursor: "help",
-  },
-  badgeWrapper: {
-    marginLeft: "auto",
-  },
-  // Icon
-  icon: {
-    fontSize: token.fontSizeLG,
-    marginRight: token.marginXS,
-    color: token.colorTextSecondary,
-  },
-  // Value
-  value: {
-    fontSize: token.fontSizeXL,
-    fontWeight: 600,
-    display: "block",
-    minWidth: 0,
-    maxWidth: "100%",
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-    lineHeight: 1.2,
-    color: token.colorText,
-  },
-  valueSkeleton: {
-    display: "inline-flex",
-    gap: 2,
-  },
-  valueSkeletonItem: {
-    maxWidth: 14,
-    maxHeight: 18,
-    overflow: "hidden",
-  },
-  // Secondary
-  secondary: {
-    fontSize: 10,
-    color: token.colorTextTertiary,
-    display: "block",
-    marginTop: 2,
-  },
-  // Trend indicator
-  trendBadge: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: 2,
-    padding: "1px 6px",
-    borderRadius: 10,
-    fontSize: 10,
-    fontWeight: 500,
-    whiteSpace: "nowrap",
-  },
-  trendPositive: {
-    background: token.colorSuccessBg,
-    color: token.colorSuccess,
-  },
-  trendNegative: {
-    background: token.colorErrorBg,
-    color: token.colorError,
-  },
-  trendNeutral: {
-    background: token.colorBgContainerDisabled,
-    color: token.colorTextSecondary,
-  },
-  trendArrow: {
-    fontSize: 8,
-  },
-  trendSuffix: {
-    fontSize: 8,
-    fontWeight: 400,
-    opacity: 0.6,
-  },
-}));
+const styles = {
+  tile: "relative min-w-0 flex-1 cursor-default rounded-xl border border-border bg-card p-4 transition-colors duration-200",
+  tileCompact: "rounded-lg px-3 py-2",
+  valueCompact: "text-base",
+  tileClickable: "cursor-pointer hover:bg-muted hover:border-input",
+  tileWithLeading: "grid grid-cols-[auto_minmax(0,_1fr)] grid-rows-[auto_1fr_auto] gap-x-3",
+  leading: "relative col-[1] row-[1_/_span_3] min-w-0 min-h-0",
+  tileActive: "border-primary bg-primary/5",
+  tilePrimary: "flex-[1.5]",
+  tileCentered: "text-center flex flex-col justify-center min-h-14",
+  label: "text-sm text-muted-foreground",
+  infoIcon: "size-3.5 text-muted-foreground cursor-help",
+  badgeWrapper: "ml-auto",
+  icon: "text-base mr-2 text-muted-foreground",
+  value:
+    "text-2xl leading-8 font-semibold block min-w-0 max-w-full overflow-hidden text-ellipsis whitespace-nowrap text-foreground",
+  valueSkeleton: "inline-flex gap-0.5",
+  valueSkeletonItem: "max-w-3.5 max-h-4.5 overflow-hidden",
+  secondary: "block text-xs text-muted-foreground",
+  trendBadge:
+    "inline-flex items-center gap-0.5 py-px px-1.5 rounded-full text-xs font-medium whitespace-nowrap",
+  trendPositive: "bg-success/10 text-success",
+  trendNegative: "bg-destructive/10 text-destructive-emphasis",
+  trendNeutral: "bg-muted text-muted-foreground",
+  trendArrow: "text-xs",
+  trendSuffix: "text-xs font-normal",
+};
 
 // ============================================================================
 // Sub-components
@@ -209,13 +101,12 @@ interface ITrendIndicatorProps {
 }
 
 const TrendIndicator = ({ value, suffix = "%" }: ITrendIndicatorProps) => {
-  const { styles, cx } = useStyles();
   const isPositive = value > 0;
   const isNeutral = value === 0;
 
   return (
     <span
-      className={cx(
+      className={cn(
         styles.trendBadge,
         isNeutral ? styles.trendNeutral : isPositive ? styles.trendPositive : styles.trendNegative,
       )}
@@ -260,11 +151,9 @@ export const KPITile = ({
   valueClassName,
   dataTestId,
 }: IKPITileProps) => {
-  const { styles, cx } = useStyles();
-
   return (
     <div
-      className={cx(
+      className={cn(
         styles.tile,
         size === "compact" && styles.tileCompact,
         !!onClick && styles.tileClickable,
@@ -279,67 +168,66 @@ export const KPITile = ({
     >
       {leading && <div className={styles.leading}>{leading}</div>}
       {/* Header row: label + info icon + badge */}
-      <Flex
-        align="center"
-        gap={4}
-        justify={centered ? "center" : undefined}
-        style={{ marginBottom: 2 }}
-      >
-        <Typography.Text className={styles.label}>{label}</Typography.Text>
+      <div className={cn("mb-1 flex items-center gap-2", !!centered && "justify-center")}>
+        <Text className={styles.label}>{label}</Text>
         {tooltip && (
-          <Tooltip title={tooltip}>
-            <InfoCircleOutlined className={styles.infoIcon} />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <InfoCircleOutlined className={styles.infoIcon} />
+            </TooltipTrigger>
+            <TooltipContent>{tooltip}</TooltipContent>
           </Tooltip>
         )}
         {badge && <div className={styles.badgeWrapper}>{badge}</div>}
-      </Flex>
+      </div>
 
       {content ? (
         <div className={contentClassName}>{content}</div>
       ) : (
         /* Value with optional icon */
-        <Flex align="center" justify={centered ? "center" : undefined}>
+        <div
+          className="flex items-center"
+          style={{ justifyContent: centered ? "center" : undefined }}
+        >
           {icon && <span className={styles.icon}>{icon}</span>}
           {loading ? (
             <div className={styles.valueSkeleton}>
               <div className={styles.valueSkeletonItem}>
-                <Skeleton.Button block active size="small" />
+                <Skeleton className="h-6 w-full" />
               </div>
               <div className={styles.valueSkeletonItem}>
-                <Skeleton.Button block active size="small" />
+                <Skeleton className="h-6 w-full" />
               </div>
               <div className={styles.valueSkeletonItem}>
-                <Skeleton.Button block active size="small" />
+                <Skeleton className="h-6 w-full" />
               </div>
               <div className={styles.valueSkeletonItem}>
-                <Skeleton.Button block active size="small" />
+                <Skeleton className="h-6 w-full" />
               </div>
             </div>
           ) : (
-            <Typography.Text
-              className={cx(
+            <Text
+              className={cn(
                 styles.value,
                 size === "compact" && styles.valueCompact,
                 valueClassName,
               )}
             >
               {value}
-            </Typography.Text>
+            </Text>
           )}
-        </Flex>
+        </div>
       )}
 
       {/* Secondary row: secondary text + trend */}
       {(secondary || trend !== undefined) && (
-        <Flex
-          align="center"
-          gap={8}
-          justify={centered ? "center" : undefined}
-          style={{ marginTop: 4 }}
+        <div
+          className="flex gap-2 items-center"
+          style={{ justifyContent: centered ? "center" : undefined, marginTop: 4 }}
         >
-          {secondary && <Typography.Text className={styles.secondary}>{secondary}</Typography.Text>}
+          {secondary && <Text className={styles.secondary}>{secondary}</Text>}
           {trend !== undefined && <TrendIndicator value={trend} suffix={trendSuffix} />}
-        </Flex>
+        </div>
       )}
     </div>
   );

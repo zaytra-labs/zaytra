@@ -2,12 +2,12 @@
 id: "3z04"
 type: feature
 title: "`fileHardDelete` workflow"
-status: draft
 service: media
 owners:
   - media
 parent: "[[specs/canonical/services/media/index]]"
 implementation:
+  - services/media/src/repositories/FileBackRefRepository.ts
   - services/media/src/workflows/file-hard-delete/FileHardDeleteWorkflow.ts
 includes:
   - spec: "5085"
@@ -48,8 +48,9 @@ records, starting cleanup, or publishing an event.
 
 #### SC-hd2w — The File is already permanently deleted
 
-A repeated start does not find the File. The result reports `file_not_found`, the external storage
-is not called, and no repeated `fileHardDeleted` is created.
+A repeated start finds neither the File nor a matching permanent deletion receipt. The result
+reports `file_not_found`, the external storage is not called, and no repeated `fileHardDeleted` is
+created.
 
 #### SC-hd2x — The File was restored before the hard delete started
 
@@ -66,14 +67,17 @@ attempt is allowed only after an explicit `clearError` lifecycle operation.
 Before any irreversible action, the workflow must atomically perform the conditional transition
 `SOFT_DELETED -> DELETING`, clear the previous error fields, and store the actual
 `deletingStartedAt` together with the durable workflow ID of the current attempt as the deletion
-lease. If the condition no longer holds, the result must be `deleted: false, skipped: lock_failed`.
-Before accessing the object storage, the lock must be reconfirmed by an exact match of File, state,
-and `deletingStartedAt`; a lost row or a changed state or timestamp must return `lock_lost:<reason>`
-without an external deletion. A restore or another hard delete attempt must not successfully change
-the lifecycle while the lock is held. The timeout and retry policy of the external S3 step must not
+lease. If the condition no longer holds, the result must be `deleted: false, skipped: busy`. Before
+accessing the object storage, the lock must be reconfirmed by an exact match of File, state, and
+`deletingStartedAt`; a lost row or a changed state or timestamp must return `lock_lost` without an
+external deletion. A restore or another hard delete attempt must not successfully change the
+lifecycle while the lock is held. The timeout and retry policy of the external S3 step must not
 allow one attempt to continue I/O after the lease expires; if the remaining lease is insufficient
 for a new attempt, the workflow must renew the lease conditionally on the previous fence or finish
 without an external call.
+
+Every storage attempt must check the live workflow ID and the exact database start time. Local
+removal must check both under a row lock. A late error must not roll back a replacement lease.
 
 #### SC-hd3p — Successful lock acquisition
 
@@ -83,13 +87,12 @@ The File is in `SOFT_DELETED` without a concurrent owner. The conditional transi
 #### SC-hd3q — Two concurrent hard deletes
 
 Two executions try to acquire the File simultaneously. Exactly one moves it to `DELETING`; the
-second gets `lock_failed` and does not access S3.
+second gets `busy` and does not access S3.
 
 #### SC-hd3r — GC reset a stale lock
 
 Before the physical deletion, the state changed from `DELETING` to `SOFT_DELETED` and the timestamp
-was cleared. The lock check returns `lock_lost:state_changed:SOFT_DELETED`, and the object and File
-are kept.
+was cleared. The lock check returns `lock_lost`, and the object and File are kept.
 
 ### BR-hd4e — A File with active external references is not permanently deleted
 
@@ -100,6 +103,15 @@ the File stays in the trash, and the lifecycle returns to `SOFT_DELETED` with
 `deletionErrorCode: FATAL`, `failedAt`, and a safe diagnostic message. Deleting a File that is the
 main `mediaFileId` may cascade-delete the source relations it owns, but must not delete the source
 Files themselves.
+
+Media must treat each attachment ID on a file reference as an independent reason to retain the file.
+Linking the same attachment twice is idempotent. Unlinking a single reference must match its
+attachment ID. Unversioned single and batch unlinks must leave versioned references in place.
+
+#### SC-av7r — A delayed avatar unlink cannot release a newer attachment
+
+IAM links the same file to the same user under two attachment IDs. Releasing the first attachment
+twice leaves one active reference, which continues to block permanent deletion.
 
 #### SC-hd4f — A prepared source is still in use
 
@@ -120,6 +132,8 @@ does not delete the object or the canonical record, and returns the lifecycle to
 `FATAL` and the safe reason `FILE_IN_USE` without the ID of the using entity.
 
 ### BR-hd5t — The physical object is deleted idempotently by stored metadata
+
+Only confirmed physical absence must permit storage release for a managed file.
 
 For the `S3` provider, the workflow must resolve the linked S3 metadata and a non-deleted Bucket
 before the external step. Missing metadata or Bucket is a FATAL error and must not lead to a
@@ -150,6 +164,8 @@ external provider API and deletes only the canonical records owned by Zaytra.
 
 ### BR-hd6r — The canonical File is deleted atomically after the physical object
 
+The same commit must release the managed bytes of the verified organization exactly once.
+
 After a successful external step, the local transaction must reconfirm the exact match of `fileId`,
 the `DELETING` state, and the stored `deletingStartedAt` of the current attempt. Only then must it
 delete the File and all rows it owns with cascade semantics: deletion state, S3 or external
@@ -171,25 +187,25 @@ partial dependencies.
 
 #### SC-hd6u — GC reset the lock during the S3 delete
 
-After the last check before the S3 call, GC conditionally returned the stale lock to `SOFT_DELETED`,
-and the File was restored or got a new attempt. The final transaction does not match the fence,
-returns `lock_lost`, does not delete the canonical File, and records operator diagnostics about the
-possible absence of the physical object; automatic restoration of the object is not fabricated.
+A delayed response reaches an obsolete attempt. The final transaction verifies the exact timestamp,
+workflow, attempt and lifecycle generation. It makes no changes. The storage outcome remains
+protected against restoration until confirmed by an authorized attempt.
 
-### BR-hd7p — An error returns the File to the trash with classified diagnostics
+### BR-hd7p — Classify known failures and preserve uncertain physical outcomes
 
-Any error after the transition to `DELETING`, if the File still exists, must conditionally return
-the lifecycle to `SOFT_DELETED`, clear `deletingStartedAt`, and store `deletionErrorCode`, a safe
-`lastDeletionError`, and the actual `failedAt`, after which the original error must exit the
-workflow. Missing metadata, an active prepared source relation, and the S3 codes `AccessDenied`,
-`InvalidAccessKeyId`, `SignatureDoesNotMatch`, `NoSuchBucket` must be classified as `FATAL`; other
-storage errors and unexpected errors as `RETRYABLE`. A rollback error must not overwrite a state
-already legitimately changed by another lock owner.
+Uncertain removal must preserve the entire storage charge.
+
+A definitive rejection before removal must conditionally return the current claim to `SOFT_DELETED`
+and record the time and a safe diagnostic. Missing metadata, active references, `AccessDenied`,
+`InvalidAccessKeyId`, `SignatureDoesNotMatch` and `NoSuchBucket` are `FATAL`. A confirmed transient
+rejection is `RETRYABLE`. A timeout, worker interruption or ambiguous response after storage
+authorization must leave the file in `DELETING`. Only a fenced recovery may resume the immutable
+address. A stale rollback must have no effect.
 
 #### SC-hd7q — Transient S3 error
 
-The storage is temporarily unavailable. The File returns to `SOFT_DELETED` with `RETRYABLE` and the
-error time; GC does not retry it until the cooldown expires.
+The provider rejects the operation due to throttling. The File returns to `SOFT_DELETED` with
+`RETRYABLE` and the error time. GC respects the cooldown.
 
 #### SC-hd7r — S3 authorization error
 
@@ -228,3 +244,33 @@ not publish a second hard delete event.
 The canonical File is already deleted, but Events did not accept the event after the configured
 retries. The hard delete ends with an operator error, does not report `deleted: true`, and does not
 restore the File; a manual resumption continues the same cleanup identity.
+
+### BR-lg02 — Active organization logos prevent deletion
+
+A delayed preparation fenced by an earlier explicit cancellation must not block file deletion. A
+release for an unknown attachment without that intent must fail.
+
+Media must preserve files while a prepared or committed logo attachment is active.
+
+#### SC-lg02 — A pending attachment protects its file
+
+An organization prepares a logo and IAM has not returned a decision. A deletion attempt leaves the
+file and its physical reference intact.
+
+#### SC-hd47 — An attachment wins the file lock
+
+A logo attachment commits while permanent removal waits for the file lock. The reference check sees
+the committed attachment and no storage removal is authorized.
+
+### BR-md88 — A permanent deletion receipt survives removal
+
+Receipt replay must neither release bytes again nor affect another owner.
+
+Each finalization must commit the verified owner, organization, lifecycle generation, workflow
+identity and pending event in the same transaction as the File deletion. Only acceptance by Events
+may acknowledge the receipt. A retry must require a matching generation and organization.
+
+#### SC-md88 — Response lost after local deletion
+
+The worker stops after commit. A retry reads the receipt and resumes publication without repeating
+the storage call. Once acknowledged, the same request returns success from the receipt.

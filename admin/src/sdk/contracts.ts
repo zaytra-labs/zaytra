@@ -1,11 +1,17 @@
 import type { ComponentType, ReactNode, RefObject } from "react";
 import type { AgGridReact } from "ag-grid-react";
 import type { ColDef, GetRowIdParams, GridOptions } from "ag-grid-community";
-import type {
-  AdminExtensionDescriptor,
-  AdminExtensionIcon,
-  AdminSlotName,
+import {
+  type AdminExtensionDescriptor,
+  type AdminExtensionIcon,
+  ADMIN_SLOTS as CONTRACT_SLOTS,
 } from "../../../packages/admin-contract/src/descriptor";
+
+/** Tenant slots of the Admin and operator slots of the Ops console. */
+export const ADMIN_SLOTS = CONTRACT_SLOTS;
+export type AdminSlotName = keyof typeof ADMIN_SLOTS;
+export const ADMIN_SLOT_NAMES = Object.keys(ADMIN_SLOTS) as AdminSlotName[];
+export type AdminExtensionScope = (typeof ADMIN_SLOTS)[AdminSlotName]["scope"];
 
 export type AdminModalResult<TResult> =
   | { status: "submitted"; data: TResult }
@@ -68,6 +74,8 @@ export interface AdminPageLayoutProps {
   actions?: ReactNode;
   onBack?: () => void;
   onCreate?: (() => void) | null;
+  /** Lists and grids: the content takes the whole width of the screen */
+  fullWidth?: boolean;
   children: ReactNode;
 }
 
@@ -75,6 +83,8 @@ export interface AdminModalLayoutProps {
   title: string;
   children: ReactNode;
   actions?: ReactNode;
+  /** Width of the content card, `md` by default */
+  size?: "sm" | "md" | "lg";
 }
 
 export type AdminDataGridProps<TRowData> = Omit<
@@ -118,15 +128,41 @@ export interface AdminExtensionIdentity {
 
 /** Organization and project in which the module is open. */
 export interface AdminProjectContext {
+  readonly scope: "project";
   readonly orgName: string;
   readonly projectName: string;
   /** Scopes granted to the App installation; empty for service extensions. */
   readonly grantedScopes: readonly string[];
 }
 
+export interface AdminOrganizationContext {
+  readonly scope: "organization";
+  readonly organizationId: string;
+  readonly orgName: string;
+  readonly projectName?: never;
+  readonly grantedScopes: readonly string[];
+}
+
+/** The operator console. Every Ops operation checks the operator's capabilities again. */
+export interface AdminOperatorContext {
+  readonly scope: "operator";
+  /** Capabilities of the signed-in operator. */
+  readonly capabilities: readonly string[];
+  /** Always empty: operator extensions are service modules without App scopes. */
+  readonly grantedScopes: readonly string[];
+}
+
+/** An operator slot of one organization's page. Its GraphQL calls target that organization. */
+export interface AdminOperatorOrganizationContext extends AdminOperatorContext {
+  readonly organizationId: string;
+}
+
+export type AdminSurfaceContext =
+  AdminProjectContext | AdminOrganizationContext | AdminOperatorContext;
+
 export interface AdminSdk {
   readonly extension: AdminExtensionIdentity;
-  readonly context: AdminProjectContext;
+  readonly context: AdminSurfaceContext;
   readonly modals: AdminModalApi;
   readonly navigation: AdminNavigationApi;
   readonly graphql: AdminGraphqlApi;
@@ -152,6 +188,12 @@ export interface AdminModalProps<TPayload = unknown> {
 export interface AdminSlotContextMap {
   "project.settings.tabs": AdminProjectSlotContext;
   "project.settings.sections": AdminProjectSlotContext;
+  "workspace.organization.sections": AdminOrganizationContext;
+  "workspace.organization.tabs": AdminOrganizationContext;
+  "platform.navigation": AdminOperatorContext;
+  "platform.organization.sections": AdminOperatorOrganizationContext;
+  "platform.organization.tabs": AdminOperatorOrganizationContext;
+  "platform.overview.widgets": AdminOperatorContext;
 }
 
 export interface AdminProjectSlotContext {

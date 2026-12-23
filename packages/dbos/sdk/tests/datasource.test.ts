@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { Client, Pool, PoolConfig } from 'pg';
-import knex, { Knex } from 'knex';
+import type { PoolClient } from 'pg';
 import { SuperJSON } from 'superjson';
 import { DBOS, FunctionName } from '../src';
 
@@ -29,9 +29,9 @@ import { DBOSExecutor } from '../src/dbos-executor';
 import type { WorkflowStatusInternal } from '../src/system_database';
 
 /*
- * Knex user data access interface
+ * Postgres user data access interface
  */
-type KnexTransactionConfig = PGTransactionConfig & { name?: string };
+type PostgresTransactionConfig = PGTransactionConfig & { name?: string };
 
 // This stuff is all specific to PG DBs...
 //  We are also agnostic about whether there are admin credentials to do this, or not...
@@ -53,63 +53,69 @@ export interface transaction_outputs {
   output: string | null;
 }
 
-interface DBOSKnexLocalCtx {
-  knexClient: Knex;
+interface DBOSPostgresLocalCtx {
+  pgClient: PoolClient;
 }
-const asyncLocalCtx = new AsyncLocalStorage<DBOSKnexLocalCtx>();
+const asyncLocalCtx = new AsyncLocalStorage<DBOSPostgresLocalCtx>();
 
-function getCurrentDSContextStore(): DBOSKnexLocalCtx | undefined {
+function getCurrentDSContextStore(): DBOSPostgresLocalCtx | undefined {
   return asyncLocalCtx.getStore();
 }
 
-function assertCurrentDSContextStore(): DBOSKnexLocalCtx {
+function assertCurrentDSContextStore(): DBOSPostgresLocalCtx {
   const ctx = getCurrentDSContextStore();
   if (!ctx)
-    throw new DBOSInvalidWorkflowTransitionError('Invalid use of `DBOSKnexDS.knexClient` outside of a `transaction`');
+    throw new DBOSInvalidWorkflowTransitionError('Invalid use of `DBOSPostgresDS.pgClient` outside of a `transaction`');
   return ctx;
 }
 
-class KnexDSTH implements DataSourceTransactionHandler {
+class PostgresDSTH implements DataSourceTransactionHandler {
   constructor(
     readonly name: string,
     readonly config: PoolConfig,
   ) {}
-  knexInstance: Knex | undefined;
+  poolInstance: Pool | undefined;
 
   async initialize(): Promise<void> {
-    this.knexInstance = this.createInstance();
+    this.poolInstance = this.createInstance();
 
     return Promise.resolve();
   }
 
   async destroy(): Promise<void> {
-    await this.knexInstance?.destroy();
-    this.knexInstance = undefined;
+    await this.poolInstance?.end();
+    this.poolInstance = undefined;
   }
 
   createInstance() {
-    const knexConfig: Knex.Config = {
-      client: 'postgres',
-      connection: {
-        connectionString: this.config.connectionString,
-        connectionTimeoutMillis: this.config.connectionTimeoutMillis,
-      },
-      pool: {
-        min: 0,
-        max: this.config.max,
-      },
-    };
+    return new Pool(this.config);
+  }
 
-    return knex(knexConfig);
+  private async transaction<T>(
+    work: (client: PoolClient) => Promise<T>,
+    options: { isolationLevel: string; readOnly: boolean },
+  ): Promise<T> {
+    const client = await this.pool.connect();
+    try {
+      await client.query(`BEGIN ISOLATION LEVEL ${options.isolationLevel} ${options.readOnly ? 'READ ONLY' : 'READ WRITE'}`);
+      const result = await work(client);
+      await client.query('COMMIT');
+      return result;
+    } catch (error) {
+      await client.query('ROLLBACK');
+      throw error;
+    } finally {
+      client.release();
+    }
   }
 
   async invokeTransactionFunction<This, Args extends unknown[], Return>(
-    config: KnexTransactionConfig | undefined,
+    config: PostgresTransactionConfig | undefined,
     target: This,
     func: (this: This, ...args: Args) => Promise<Return>,
     ...args: Args
   ): Promise<Return> {
-    let isolationLevel: Knex.IsolationLevels;
+    let isolationLevel: string;
     if (config?.isolationLevel === IsolationLevel.ReadUncommitted) {
       isolationLevel = 'read uncommitted';
     } else if (config?.isolationLevel === IsolationLevel.ReadCommitted) {
@@ -135,8 +141,8 @@ class KnexDSTH implements DataSourceTransactionHandler {
     while (true) {
       let failedForRetriableReasons = false;
       try {
-        const result = await this.knex.transaction<Return>(
-          async (transactionClient: Knex.Transaction) => {
+        const result = await this.transaction<Return>(
+          async (transactionClient: PoolClient) => {
             // We are using DBOSJSON for this unit test.  Real clients are suggested to use SuperJSON.
 
             // Check for prior result / error
@@ -155,7 +161,7 @@ class KnexDSTH implements DataSourceTransactionHandler {
             }
 
             try {
-              const res = await asyncLocalCtx.run({ knexClient: transactionClient }, async () => {
+              const res = await asyncLocalCtx.run({ pgClient: transactionClient }, async () => {
                 return await func.call(target, ...args);
               });
 
@@ -217,7 +223,7 @@ class KnexDSTH implements DataSourceTransactionHandler {
   }
 
   async #checkExecution<R>(
-    client: Knex,
+    client: PoolClient,
     workflowID: string,
     funcNum: number,
   ): Promise<
@@ -230,84 +236,84 @@ class KnexDSTH implements DataSourceTransactionHandler {
       recorded: boolean;
     };
 
-    const { rows } = await client.raw<{ rows: TxOutputRow[] }>(
+    const { rows } = await client.query<TxOutputRow>(
       `SELECT output
           FROM dbos.transaction_completion
-          WHERE workflow_id=? AND function_num=?;`,
+          WHERE workflow_id=$1 AND function_num=$2;`,
       [workflowID, funcNum],
     );
 
     if (rows.length !== 1) {
       return undefined;
     }
-    return { res: DBOSJSON.parse(rows[1].output) as R };
+    return { res: DBOSJSON.parse(rows[0].output) as R };
   }
 
-  async #recordOutput<R>(client: Knex, workflowID: string, funcNum: number, output: R): Promise<void> {
+  async #recordOutput<R>(client: PoolClient, workflowID: string, funcNum: number, output: R): Promise<void> {
     const serialOutput = DBOSJSON.stringify(output);
-    await client.raw<{ rows: transaction_outputs[] }>(
+    await client.query<transaction_outputs>(
       `INSERT INTO dbos.transaction_completion (
         workflow_id, function_num,
         output,
         created_at
-      ) VALUES (?, ?, ?, ?)`,
+      ) VALUES ($1, $2, $3, $4)`,
       [workflowID, funcNum, serialOutput, Date.now()],
     );
   }
 
-  get knex(): Knex {
-    if (!this.knexInstance) throw new Error('Not initialized');
-    return this.knexInstance;
+  get pool(): Pool {
+    if (!this.poolInstance) throw new Error('Not initialized');
+    return this.poolInstance;
   }
 }
 
-export class DBOSKnexDS implements DBOSDataSource<KnexTransactionConfig> {
-  #provider: KnexDSTH;
+export class DBOSPostgresDS implements DBOSDataSource<PostgresTransactionConfig> {
+  #provider: PostgresDSTH;
 
   // User will set this up, in this case
   constructor(
     readonly name: string,
     readonly config: PoolConfig,
   ) {
-    this.#provider = new KnexDSTH(name, config);
+    this.#provider = new PostgresDSTH(name, config);
     registerDataSource(this.#provider);
   }
 
-  get knex(): Knex {
-    return this.#provider.knex;
+  get pool(): Pool {
+    return this.#provider.pool;
   }
 
   // User calls this... DBOS not directly involved...
-  static get knexClient(): Knex {
+  static get pgClient(): PoolClient {
     const ctx = assertCurrentDSContextStore();
     if (!DBOS.isInTransaction())
       throw new DBOSInvalidWorkflowTransitionError('Invalid use of `DBOS.sqlClient` outside of a `transaction`');
-    return ctx.knexClient;
+    return ctx.pgClient;
   }
 
   // initializeDBOSSchema - this is up to the user to call.  It's not part of DBOS lifecycle
   async initializeDBOSSchema(): Promise<void> {
-    const knex = this.#provider.createInstance();
+    const pool = this.#provider.createInstance();
     const schemaName = 'dbos'; // Use default schema name for tests
     try {
-      const schemaExists = await knex.raw<{ rows: ExistenceCheck[] }>(schemaExistsQuery(schemaName));
+      const schemaExists = await pool.query<ExistenceCheck>(schemaExistsQuery(schemaName));
       if (!schemaExists.rows[0].exists) {
-        await knex.raw(createTransactionCompletionSchemaPG(schemaName));
+        await pool.query(createTransactionCompletionSchemaPG(schemaName));
       }
-      const txnOutputTableExists = await knex.raw<{ rows: ExistenceCheck[] }>(txnOutputTableExistsQuery(schemaName));
+      const txnOutputTableExists = await pool.query<ExistenceCheck>(txnOutputTableExistsQuery(schemaName));
       if (!txnOutputTableExists.rows[0].exists) {
-        await knex.raw(createTransactionCompletionTablePG(schemaName));
+        await pool.query(createTransactionCompletionTablePG(schemaName));
       }
     } finally {
       try {
-        await knex.destroy();
+        await pool.end();
       } catch (e) {}
     }
   }
 
   registerTransaction<This, Args extends unknown[], Return>(
     func: (this: This, ...args: Args) => Promise<Return>,
-    config?: KnexTransactionConfig & FunctionName,
+    config?: PostgresTransactionConfig & FunctionName,
   ): (this: This, ...args: Args) => Promise<Return> {
     return registerTransaction(this.name, func, config);
   }
@@ -315,13 +321,13 @@ export class DBOSKnexDS implements DBOSDataSource<KnexTransactionConfig> {
   static registerTransaction<This, Args extends unknown[], Return>(
     dsname: string,
     func: (this: This, ...args: Args) => Promise<Return>,
-    config?: KnexTransactionConfig & FunctionName,
+    config?: PostgresTransactionConfig & FunctionName,
   ): (this: This, ...args: Args) => Promise<Return> {
     return registerTransaction(dsname, func, config);
   }
 
   // Custom TX decorator
-  transaction(config?: KnexTransactionConfig) {
+  transaction(config?: PostgresTransactionConfig) {
     // eslint-disable-next-line @typescript-eslint/no-this-alias
     const ds = this;
     return function decorator<This, Args extends unknown[], Return>(
@@ -339,7 +345,7 @@ export class DBOSKnexDS implements DBOSDataSource<KnexTransactionConfig> {
     };
   }
 
-  async runTransaction<T>(callback: () => Promise<T>, config?: KnexTransactionConfig) {
+  async runTransaction<T>(callback: () => Promise<T>, config?: PostgresTransactionConfig) {
     return await runTransaction(callback, config?.name ?? callback.name, { dsName: this.name, config });
   }
 }
@@ -353,18 +359,18 @@ const config = generateDBOSTestConfig();
 async function txFunctionGuts() {
   expect(DBOS.isInTransaction()).toBe(true);
   expect(DBOS.isWithinWorkflow()).toBe(true);
-  const res = await DBOSKnexDS.knexClient.raw<{ rows: { a: string }[] }>("SELECT 'Tx2 result' as a");
+  const res = await DBOSPostgresDS.pgClient.query<{ a: string }>("SELECT 'Tx2 result' as a");
   return res.rows[0].a;
 }
 
 // It is not clear if we want to encourage this pattern of registering early by DS name, but it does work
-const txFunc = DBOSKnexDS.registerTransaction('knexA', txFunctionGuts, { name: 'MySecondTx' });
+const txFunc = DBOSPostgresDS.registerTransaction('pgA', txFunctionGuts, { name: 'MySecondTx' });
 
 async function wfFunctionGuts() {
   // Transaction variant 2: Let DBOS run a code snippet as a step
   const p1 = await dsa.runTransaction(
     async () => {
-      return (await DBOSKnexDS.knexClient.raw<{ rows: { a: string }[] }>("SELECT 'My first tx result' as a")).rows[0].a;
+      return (await DBOSPostgresDS.pgClient.query<{ a: string }>("SELECT 'My first tx result' as a")).rows[0].a;
     },
     { name: 'MyFirstTx', readOnly: true },
   );
@@ -380,13 +386,13 @@ async function wfFunctionGuts() {
 const wfFunction = DBOS.registerWorkflow(wfFunctionGuts, { name: 'workflow' });
 
 // Intentionally initialize DS after we've already tried to register a transaction to it
-const dsa = new DBOSKnexDS('knexA', { connectionString: config.systemDatabaseUrl });
+const dsa = new DBOSPostgresDS('pgA', { connectionString: config.systemDatabaseUrl });
 
 // Decoratory example
 class DBWFI {
   @dsa.transaction({ readOnly: true })
   static async tx() {
-    return (await DBOSKnexDS.knexClient.raw<{ rows: { a: string }[] }>("SELECT 'My decorated tx result' as a")).rows[0]
+    return (await DBOSPostgresDS.pgClient.query<{ a: string }>("SELECT 'My decorated tx result' as a")).rows[0]
       .a;
   }
 
@@ -399,7 +405,7 @@ class DBWFI {
 async function txFunctionGutsNoWF() {
   expect(DBOS.isInTransaction()).toBe(true);
   expect(DBOS.isWithinWorkflow()).toBe(false);
-  const res = await DBOSKnexDS.knexClient.raw<{ rows: { a: string }[] }>("SELECT 'NoWF Tx Result' as a");
+  const res = await DBOSPostgresDS.pgClient.query<{ a: string }>("SELECT 'NoWF Tx Result' as a");
   return res.rows[0].a;
 }
 
@@ -439,7 +445,7 @@ describe('decoratorless-api-tests', () => {
     const nwsBefore = (await DBOS.listWorkflows({})).length;
     const p1 = await dsa.runTransaction(
       async () => {
-        return (await DBOSKnexDS.knexClient.raw<{ rows: { a: string }[] }>("SELECT 'Bare outside wf' as a")).rows[0].a;
+        return (await DBOSPostgresDS.pgClient.query<{ a: string }>("SELECT 'Bare outside wf' as a")).rows[0].a;
       },
       { name: 'MyFirstTx', readOnly: true },
     );

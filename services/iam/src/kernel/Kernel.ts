@@ -1,21 +1,31 @@
-import { observeAsyncClient } from "@zaytra/service-runtime";
-import { Kernel as BaseKernel, consoleLogger, hashContent } from "@zaytra/service-runtime";
-import type {
-  ServiceBroker,
-  Logger,
-  DatabaseClient,
-  DrizzleDataSource,
-  WorkflowExecutionContext,
+import { randomUUID } from "node:crypto";
+import type { OperatorCommand } from "../services/OperatorCommand.js";
+import { IAM_AGGREGATE_MUTATIONS_QUEUE } from "../workflows/iamAggregateMutationQueue.js";
+import { NotificationsApplicationAuthSmsProviderAvailability } from "../infrastructure/notifications/NotificationsApplicationAuthSmsProviderAvailability.js";
+import { DurableAuthDelivery } from "../services/DurableAuthDelivery.js";
+import { PlatformDeliveryAdapter } from "../infrastructure/notifications/PlatformDeliveryAdapter.js";
+import { ApplicationDeliveryAdapter } from "../infrastructure/notifications/ApplicationDeliveryAdapter.js";
+import { bootstrapPlatform, readPlatformSettings } from "../auth/platformBootstrap.js";
+import { PlatformEmailVerification } from "../services/PlatformEmailVerification.js";
+import {
+  BrokerTransportError,
+  consoleLogger,
+  eventWorkflowContext,
+  hashContent,
+  Kernel as BaseKernel,
+  type DatabaseClient,
+  type DrizzleDataSource,
+  type Logger,
+  type ServiceBroker,
+  type WorkflowExecutionContext,
+  type WorkflowRegistry,
 } from "@zaytra/service-runtime";
-import type { WorkflowRegistry } from "@zaytra/service-runtime";
-import { getServiceConfig, buildDbUrl } from "@zaytra/service-config";
-import type { IamKernelServices, IamRunScriptContext } from "./types.js";
+import { getServiceConfig, buildDbUrl, isSandbox } from "@zaytra/service-config";
+import type { IamKernelServices, IamAccountScriptContext } from "./types.js";
 import { Repository } from "../repositories/Repository.js";
 import { BaseScript } from "./BaseScript.js";
-import { NameResolver } from "../cache/index.js";
 import { createDatabase, type Database } from "../infrastructure/db/database.js";
-import { createAuth, type Auth } from "../auth/auth.js";
-import { ApplicationAuthFactory } from "../auth/ApplicationAuthFactory.js";
+import { AuthRealmFactory } from "../auth/AuthRealmFactory.js";
 import {
   ApplicationAuthKeyring,
   EnvironmentApplicationAuthRootKeyProvider,
@@ -24,8 +34,6 @@ import {
 import { ApplicationAuthSecretService } from "../services/ApplicationAuthSecretService.js";
 import { ApplicationAuthProvisioningService } from "../services/ApplicationAuthProvisioningService.js";
 import { ApplicationAuthSecretRotationService } from "../services/ApplicationAuthSecretRotationService.js";
-import type { ApplicationAuthEmailDeliveryPort } from "../services/ApplicationAuthEmailDeliveryPort.js";
-import type { ApplicationAuthSmsDeliveryPort } from "../services/ApplicationAuthSmsDeliveryPort.js";
 import {
   ApplicationAuthRateLimiter,
   type ApplicationAuthRateLimitPort,
@@ -35,14 +43,10 @@ import {
   type ApplicationAuthAuditPort,
 } from "../services/ApplicationAuthAuditService.js";
 import { ApplicationTokenValidationService } from "../services/ApplicationTokenValidationService.js";
-import {
-  ApplicationOAuthClientManagementService,
-  type ApplicationOAuthClientFirstPartyPolicy,
-} from "../services/ApplicationOAuthClientManagementService.js";
+import { ApplicationOAuthClientManagementService } from "../services/ApplicationOAuthClientManagementService.js";
 import { OAuthClientSecretCodec } from "../services/OAuthClientSecretCodec.js";
 import type { ApplicationAuthAdminAuditPort } from "../services/ApplicationAuthAdminAuditPort.js";
 import { ApplicationAuthAdminManagementService } from "../services/ApplicationAuthAdminManagementService.js";
-import { LocalApplicationAuthAdminAuditAdapter } from "../infrastructure/audit/LocalApplicationAuthAdminAuditAdapter.js";
 import {
   unavailableApplicationAuthProviderValidationPort,
   type ApplicationAuthProviderValidationPort,
@@ -53,13 +57,13 @@ import {
   createApplicationAuthLiveStateInvalidationEvent,
   type ApplicationAuthLiveStateInvalidationPort,
 } from "../events/application-auth/index.js";
-import { NotificationsApplicationAuthEmailDelivery } from "../infrastructure/notifications/NotificationsApplicationAuthEmailDelivery.js";
-import { E2eApplicationAuthEmailDelivery } from "../infrastructure/e2e/E2eApplicationAuthEmailDelivery.js";
 import { PostgresApplicationAuthLiveStateInvalidation } from "../infrastructure/db/PostgresApplicationAuthLiveStateInvalidation.js";
-import { NotificationsApplicationAuthSmsDelivery } from "../infrastructure/notifications/NotificationsApplicationAuthSmsDelivery.js";
-import type { ApplicationUserLifecyclePort } from "../services/ApplicationUserLifecyclePort.js";
-import type { ApplicationAuthSmsProviderAvailabilityPort } from "../services/ApplicationAuthSmsProviderAvailabilityPort.js";
-import { NotificationsApplicationAuthSmsProviderAvailability } from "../infrastructure/notifications/NotificationsApplicationAuthSmsProviderAvailability.js";
+import {
+  parseApplicationUserFact,
+  type ApplicationUserFact,
+  type ApplicationUserFactName,
+  type ApplicationUserLifecyclePort,
+} from "../services/ApplicationUserLifecyclePort.js";
 import { getContextSafe, runWithContext } from "../context/index.js";
 import { Loader } from "../loaders/Loader.js";
 
@@ -70,71 +74,68 @@ export class Kernel extends BaseKernel<IamKernelServices> {
   private static instance: Kernel | null = null;
 
   public repository!: Repository;
-  public nameResolver!: NameResolver;
   public workflow!: WorkflowRegistry;
   public db!: Database;
-  public auth!: Auth;
-  public applicationAuth!: ApplicationAuthFactory;
+  public authDelivery!: DurableAuthDelivery;
+  public applicationUserLifecycle!: ApplicationUserLifecyclePort;
+  public platformEmailVerification!: PlatformEmailVerification;
+  public authRealms!: AuthRealmFactory;
   public applicationAuthKeyring!: ApplicationAuthKeyring;
   public applicationAuthSecrets!: ApplicationAuthSecretService;
   public applicationAuthProvisioning!: ApplicationAuthProvisioningService;
   public applicationAuthSecretRotation!: ApplicationAuthSecretRotationService;
   public applicationAuthRateLimiter!: ApplicationAuthRateLimiter;
   public applicationAuthAudit!: ApplicationAuthAuditService;
+  public applicationAuthAdminAudit!: ApplicationAuthAdminAuditPort;
   public applicationOAuthClientManagement!: ApplicationOAuthClientManagementService;
   public applicationAuthAdminManagement!: ApplicationAuthAdminManagementService;
   public applicationTokenValidation!: ApplicationTokenValidationService;
   public applicationAuthLiveStateInvalidation!: ApplicationAuthLiveStateInvalidationBus;
   public applicationAuthPublicBaseUrl!: string;
-  public e2eApplicationAuthEmailDelivery: E2eApplicationAuthEmailDelivery | null = null;
 
   private constructor(
     broker: ServiceBroker,
     logger: Logger,
     repository: Repository,
-    nameResolver: NameResolver,
     workflow: WorkflowRegistry,
     db: Database,
-    auth: Auth,
-    applicationAuth: ApplicationAuthFactory,
+    authRealms: AuthRealmFactory,
     applicationAuthKeyring: ApplicationAuthKeyring,
     applicationAuthSecrets: ApplicationAuthSecretService,
     applicationAuthProvisioning: ApplicationAuthProvisioningService,
     applicationAuthSecretRotation: ApplicationAuthSecretRotationService,
     applicationAuthRateLimiter: ApplicationAuthRateLimiter,
     applicationAuthAudit: ApplicationAuthAuditService,
+    applicationAuthAdminAudit: ApplicationAuthAdminAuditPort,
     applicationAuthAdminManagement: ApplicationAuthAdminManagementService,
     applicationOAuthClientManagement: ApplicationOAuthClientManagementService,
     applicationTokenValidation: ApplicationTokenValidationService,
     applicationAuthLiveStateInvalidation: ApplicationAuthLiveStateInvalidationBus,
     applicationAuthPublicBaseUrl: string,
-    e2eApplicationAuthEmailDelivery: E2eApplicationAuthEmailDelivery | null,
   ) {
     super(broker, logger, {
       repository,
-      nameResolver,
       workflow,
       applicationAuthAdminManagement,
       applicationOAuthClientManagement,
+      applicationTokenValidation,
     });
     this.repository = repository;
-    this.nameResolver = nameResolver;
     this.workflow = workflow;
     this.db = db;
-    this.auth = auth;
-    this.applicationAuth = applicationAuth;
+    this.authRealms = authRealms;
     this.applicationAuthKeyring = applicationAuthKeyring;
     this.applicationAuthSecrets = applicationAuthSecrets;
     this.applicationAuthProvisioning = applicationAuthProvisioning;
     this.applicationAuthSecretRotation = applicationAuthSecretRotation;
     this.applicationAuthRateLimiter = applicationAuthRateLimiter;
     this.applicationAuthAudit = applicationAuthAudit;
+    this.applicationAuthAdminAudit = applicationAuthAdminAudit;
     this.applicationAuthAdminManagement = applicationAuthAdminManagement;
     this.applicationOAuthClientManagement = applicationOAuthClientManagement;
     this.applicationTokenValidation = applicationTokenValidation;
     this.applicationAuthLiveStateInvalidation = applicationAuthLiveStateInvalidation;
     this.applicationAuthPublicBaseUrl = applicationAuthPublicBaseUrl;
-    this.e2eApplicationAuthEmailDelivery = e2eApplicationAuthEmailDelivery;
   }
 
   static async create(
@@ -144,32 +145,38 @@ export class Kernel extends BaseKernel<IamKernelServices> {
     dataSource: DrizzleDataSource,
     options: {
       applicationAuthRootKeys?: ApplicationAuthRootKeyProvider;
-      applicationAuthEmailDelivery?: ApplicationAuthEmailDeliveryPort;
-      applicationAuthSmsDelivery?: ApplicationAuthSmsDeliveryPort;
-      applicationAuthSmsProviderAvailability?: ApplicationAuthSmsProviderAvailabilityPort;
       applicationAuthRateLimit?: ApplicationAuthRateLimitPort;
-      applicationAuthAudit?: ApplicationAuthAuditPort;
-      applicationAuthAdminAudit?: ApplicationAuthAdminAuditPort;
+      applicationAuthAudit: ApplicationAuthAuditPort;
+      applicationAuthAdminAudit: ApplicationAuthAdminAuditPort;
       applicationAuthProviderValidation?: ApplicationAuthProviderValidationPort;
-      applicationOAuthClientFirstPartyPolicy?: ApplicationOAuthClientFirstPartyPolicy;
       applicationOAuthClientAllowedMobileSchemes?: readonly string[];
       applicationAuthLiveStateInvalidation?: ApplicationAuthLiveStateInvalidationPort;
       applicationAuthPublicBaseUrl?: string;
-    } = {},
+    },
   ): Promise<Kernel> {
     if (this.instance) {
       return this.instance;
     }
 
     // Load database configuration from zaytra.yml
-    const { service } = getServiceConfig("iam");
+    const { service, global } = getServiceConfig("iam");
     if (!service.db) {
       throw new Error("Database configuration is required for IAM service in zaytra.yml");
     }
     const databaseUrl = buildDbUrl(service.db);
 
     const db = createDatabase(dbClient);
-    const auth = createAuth();
+    if (!options.applicationAuthAudit || !options.applicationAuthAdminAudit) {
+      throw new Error("IAM requires the Audit service");
+    }
+    const platform = readPlatformSettings(process.env);
+    const smtp = PlatformDeliveryAdapter.fromEnvironment(process.env, isSandbox(global));
+    if (platform.verificationRequired) {
+      if (!smtp) {
+        throw new Error("Mandatory platform verification requires system SMTP");
+      }
+      await smtp.assertReady();
+    }
     const applicationAuthKeyring = new ApplicationAuthKeyring(
       options.applicationAuthRootKeys ??
         EnvironmentApplicationAuthRootKeyProvider.fromEnvironment(process.env),
@@ -180,16 +187,33 @@ export class Kernel extends BaseKernel<IamKernelServices> {
     if (!applicationAuthPublicBaseUrl) {
       throw new Error("IAM public base URL is required for token validation");
     }
+    const platformRealmId = await bootstrapPlatform(
+      db,
+      platform,
+      applicationAuthKeyring.activeVersion,
+    );
     const applicationAuthLiveStateInvalidation = new ApplicationAuthLiveStateInvalidationBus(
       options.applicationAuthLiveStateInvalidation ??
         new PostgresApplicationAuthLiveStateInvalidation(databaseUrl),
-      () => consoleLogger.error({}, "Application auth live-state invalidation transport failed"),
+      (_error, stage) =>
+        consoleLogger.error({ stage }, "Application auth live-state invalidation failed"),
     );
     await applicationAuthLiveStateInvalidation.start();
-    const repository = await Repository.create({
+    const delivery = new DurableAuthDelivery(
+      db,
+      applicationAuthKeyring,
+      smtp,
+      new ApplicationDeliveryAdapter(broker, () => repository),
+      consoleLogger,
+    );
+    const verification = new PlatformEmailVerification(
+      db,
+      platform.verificationRequired,
+      smtp ? delivery : undefined,
+    );
+    const repository: Repository = await Repository.create({
       db,
       dbosDataSource: dataSource,
-      auth,
       databaseUrl,
       applicationAuthKeyring,
       applicationAuthLiveStateInvalidation,
@@ -199,43 +223,26 @@ export class Kernel extends BaseKernel<IamKernelServices> {
       repository.applicationTokenValidation,
       applicationAuthLiveStateInvalidation,
       applicationAuthPublicBaseUrl,
-      consoleLogger,
+      platformRealmId,
     );
-    const notificationsApplicationAuthEmailDelivery = new NotificationsApplicationAuthEmailDelivery(
-      broker,
-      repository,
-    );
-    const e2eApplicationAuthEmailDelivery =
-      process.env.IAM_E2E_PROVIDER_VALIDATION === "true"
-        ? new E2eApplicationAuthEmailDelivery(repository, notificationsApplicationAuthEmailDelivery)
-        : null;
-    const applicationAuthEmailDelivery =
-      options.applicationAuthEmailDelivery ??
-      e2eApplicationAuthEmailDelivery ??
-      notificationsApplicationAuthEmailDelivery;
-    const applicationAuthSmsDelivery =
-      options.applicationAuthSmsDelivery ??
-      new NotificationsApplicationAuthSmsDelivery(broker, repository);
-    const applicationAuthSmsProviderAvailability =
-      options.applicationAuthSmsProviderAvailability ??
-      new NotificationsApplicationAuthSmsProviderAvailability(broker, repository);
-    const startApplicationUserEvent = async <
-      TInput extends {
-        applicationId: string;
-        organizationId: string;
-        applicationUserId: string;
-      },
-    >(
-      workflowName: string,
-      input: TInput,
+    const startApplicationUserEvent = async <K extends ApplicationUserFactName>(
+      workflowName: K,
+      input: ApplicationUserFact<K>,
     ): Promise<void> => {
       try {
-        await broker.startWorkflow(`iam.${workflowName}`, input, {
-          source: "content",
-          resourceId: `${input.applicationId}:${input.applicationUserId}`,
-          operation: workflowName,
-          contentHash: hashContent(input),
-        });
+        // The identity is derived from the canonical fact, not from the caller's field order.
+        const fact = parseApplicationUserFact(workflowName, input);
+        await broker.startWorkflow(
+          `iam.${workflowName}`,
+          fact,
+          {
+            source: "content",
+            resourceId: `${fact.applicationId}:${fact.applicationUserId}`,
+            operation: workflowName,
+            contentHash: hashContent(fact),
+          },
+          { workflowContext: eventWorkflowContext(fact.organizationId) },
+        );
       } catch (error) {
         consoleLogger.error(
           {
@@ -250,13 +257,20 @@ export class Kernel extends BaseKernel<IamKernelServices> {
     };
     const applicationUserLifecycle: ApplicationUserLifecyclePort = {
       async registrationCompleted(input) {
-        if (getContextSafe()?.deferredApplicationAdminSideEffects) return;
-        await broker.runWorkflow("iam.applicationRegistrationCompleted", input, {
-          source: "content",
-          resourceId: `${input.applicationId}:${input.applicationUserId}`,
-          operation: "applicationRegistrationCompleted",
-          contentHash: hashContent(input),
-        });
+        if (getContextSafe()?.deferredApplicationAdminSideEffects) {
+          return;
+        }
+        await broker.runWorkflow(
+          "iam.applicationRegistrationCompleted",
+          input,
+          {
+            source: "content",
+            resourceId: `${input.applicationId}:${input.applicationUserId}`,
+            operation: "applicationRegistrationCompleted",
+            contentHash: hashContent(input),
+          },
+          { workflowContext: eventWorkflowContext(input.organizationId) },
+        );
       },
       provisioningRequired(input) {
         if (getContextSafe()?.deferredApplicationAdminSideEffects) {
@@ -278,25 +292,19 @@ export class Kernel extends BaseKernel<IamKernelServices> {
         }
         return startApplicationUserEvent("applicationUserStatusChangedEvent", input);
       },
-      deleted(input) {
-        if (getContextSafe()?.deferredApplicationAdminSideEffects) {
-          return Promise.resolve();
-        }
-        return startApplicationUserEvent("applicationUserDeletedEvent", input);
-      },
     };
-    const applicationAuth = new ApplicationAuthFactory(
-      applicationAuthKeyring,
-      applicationAuthSecrets,
-      repository.applicationAuthConfiguration,
-      {
-        emailDelivery: applicationAuthEmailDelivery,
-        smsDelivery: applicationAuthSmsDelivery,
-        liveStateInvalidation: applicationAuthLiveStateInvalidation,
-        applicationUserLifecycle,
-        publicBaseUrl: applicationAuthPublicBaseUrl,
-      },
-    );
+    const authRealms = new AuthRealmFactory({
+      db,
+      keyring: applicationAuthKeyring,
+      secrets: applicationAuthSecrets,
+      configurations: repository.applicationAuthConfiguration,
+      platformVerification: verification,
+      delivery,
+      liveStateInvalidation: applicationAuthLiveStateInvalidation,
+      applicationUserLifecycle,
+      publicBaseUrl: applicationAuthPublicBaseUrl,
+    });
+    await authRealms.resolve({ kind: "platform" });
     const applicationAuthProvisioning = new ApplicationAuthProvisioningService(
       repository.applicationAuthConfiguration,
     );
@@ -304,8 +312,7 @@ export class Kernel extends BaseKernel<IamKernelServices> {
       repository.applicationAuthConfiguration,
       {
         invalidate(applicationId) {
-          applicationAuth.invalidate(applicationId);
-          void applicationAuthLiveStateInvalidation.publish(
+          return applicationAuthLiveStateInvalidation.publishRequired(
             createApplicationAuthLiveStateInvalidationEvent({
               kind: "application",
               applicationId,
@@ -322,9 +329,20 @@ export class Kernel extends BaseKernel<IamKernelServices> {
       consoleLogger,
       options.applicationAuthAudit,
     );
-    const applicationAuthAdminAudit =
-      options.applicationAuthAdminAudit ??
-      new LocalApplicationAuthAdminAuditAdapter(repository.applicationAuthAdminAudit);
+    const applicationAuthAdminAudit: ApplicationAuthAdminAuditPort = {
+      async append(record) {
+        // A DBOS step may only do database work. The workflow sends the
+        // committed result or the group rejection from a separate durable step.
+        const deferred = getContextSafe()?.deferredApplicationAdminSideEffects;
+        if (deferred) {
+          if (record.outcome === "success") {
+            deferred.appliedDiff = record.safeDiff;
+          }
+          return;
+        }
+        await options.applicationAuthAdminAudit.append(record);
+      },
+    };
     const applicationOAuthClientManagement = new ApplicationOAuthClientManagementService(
       repository.applicationOAuthClient,
       repository.txManager,
@@ -337,7 +355,6 @@ export class Kernel extends BaseKernel<IamKernelServices> {
             deferred.invalidations.push({ kind: "client", applicationId, clientId });
             return Promise.resolve();
           }
-          applicationAuth.invalidate(applicationId);
           return applicationAuthLiveStateInvalidation.publishRequired(
             createApplicationAuthLiveStateInvalidationEvent({
               kind: "client",
@@ -350,7 +367,6 @@ export class Kernel extends BaseKernel<IamKernelServices> {
       new OAuthClientSecretCodec(),
       {
         allowedMobileSchemes: options.applicationOAuthClientAllowedMobileSchemes,
-        firstPartyPolicy: options.applicationOAuthClientFirstPartyPolicy,
       },
     );
     const applicationAuthAdminManagement = new ApplicationAuthAdminManagementService(
@@ -360,7 +376,7 @@ export class Kernel extends BaseKernel<IamKernelServices> {
       new AuthProvider(),
       applicationAuthAdminAudit,
       options.applicationAuthProviderValidation ?? unavailableApplicationAuthProviderValidationPort,
-      applicationAuthSmsProviderAvailability,
+      new NotificationsApplicationAuthSmsProviderAvailability(broker, repository),
       {
         invalidateApplication(applicationId) {
           const deferred = getContextSafe()?.deferredApplicationAdminSideEffects;
@@ -368,7 +384,6 @@ export class Kernel extends BaseKernel<IamKernelServices> {
             deferred.invalidations.push({ kind: "application", applicationId });
             return Promise.resolve();
           }
-          applicationAuth.invalidate(applicationId);
           return applicationAuthLiveStateInvalidation.publishRequired(
             createApplicationAuthLiveStateInvalidationEvent({
               kind: "application",
@@ -382,7 +397,6 @@ export class Kernel extends BaseKernel<IamKernelServices> {
             deferred.invalidations.push({ kind: "user", applicationId, userId });
             return Promise.resolve();
           }
-          applicationAuth.invalidate(applicationId);
           return applicationAuthLiveStateInvalidation.publishRequired(
             createApplicationAuthLiveStateInvalidationEvent({
               kind: "user",
@@ -395,31 +409,112 @@ export class Kernel extends BaseKernel<IamKernelServices> {
       { applicationUserLifecycle },
     );
 
-    const nameResolver = new NameResolver();
-
     this.instance = new Kernel(
       broker,
       consoleLogger,
       repository,
-      nameResolver,
       workflow,
       db,
-      auth,
-      applicationAuth,
+      authRealms,
       applicationAuthKeyring,
       applicationAuthSecrets,
       applicationAuthProvisioning,
       applicationAuthSecretRotation,
       applicationAuthRateLimiter,
       applicationAuthAudit,
+      options.applicationAuthAdminAudit,
       applicationAuthAdminManagement,
       applicationOAuthClientManagement,
       applicationTokenValidation,
       applicationAuthLiveStateInvalidation,
       applicationAuthPublicBaseUrl,
-      e2eApplicationAuthEmailDelivery,
     );
+    this.instance.authDelivery = delivery;
+    this.instance.applicationUserLifecycle = applicationUserLifecycle;
+    this.instance.platformEmailVerification = verification;
     return this.instance;
+  }
+
+  runOperatorSetup(
+    input: { digest: string; userId: string; operatorId: string } | { invitationId: string },
+    authorization?: Extract<WorkflowExecutionContext["authorization"], { kind: "account" }>,
+  ) {
+    const instanceId = this.workflow.instanceId;
+    const operation = "invitationId" in input ? "operatorInvitationAccept" : "operatorBootstrap";
+    return this.services.broker.runWorkflow<boolean, typeof input>(
+      "iam." + operation,
+      input,
+      { source: "content", operation, resourceId: randomUUID(), content: input },
+      {
+        workflowContext: {
+          callerService: "iam",
+          scope: { kind: "instance", instanceId },
+          ...(authorization ? { authorization } : {}),
+        },
+        queueName: IAM_AGGREGATE_MUTATIONS_QUEUE,
+        enqueueOptions: { queuePartitionKey: instanceId + ":operators" },
+      },
+    );
+  }
+
+  runOperatorCommand(
+    authorization: Extract<WorkflowExecutionContext["authorization"], { kind: "operator" }>,
+    command: OperatorCommand,
+  ) {
+    const instanceId = this.workflow.instanceId;
+    return this.services.broker.runWorkflow<boolean, OperatorCommand>(
+      "iam.operatorCommand",
+      command,
+      {
+        source: "content",
+        operation: "operatorCommand",
+        resourceId: randomUUID(),
+        content: command,
+      },
+      {
+        workflowContext: {
+          callerService: "iam",
+          scope: { kind: "instance", instanceId },
+          authorization,
+        },
+        queueName: IAM_AGGREGATE_MUTATIONS_QUEUE,
+        enqueueOptions: { queuePartitionKey: instanceId + ":operators" },
+      },
+    );
+  }
+
+  async recordPlatformAction(input: {
+    actionId: string;
+    actorId: string;
+    role: string;
+    roleEpoch: number;
+    action: "operators.list" | "operators.invite" | "organizations.list" | "operators.accessDenied";
+    target: string;
+    reason: string;
+    result: "ALLOWED" | "DENIED";
+  }) {
+    const record = async () => {
+      const receipt = await this.services.broker.call<{ actionId: string }>(
+        "audit.recordPlatformAction",
+        input,
+      );
+      if (receipt.actionId !== input.actionId) {
+        throw new Error("Missing audit receipt");
+      }
+    };
+    // A transport failure can follow a committed write. Reuse the same action ID.
+    try {
+      await record();
+    } catch (error) {
+      if (!(error instanceof BrokerTransportError)) {
+        throw error;
+      }
+      await record();
+    }
+  }
+
+  dispatchAuthDeliveries() {
+    return this.authDelivery.dispatch(this.services.broker);
   }
 
   static getInstance(): Kernel {
@@ -434,8 +529,7 @@ export class Kernel extends BaseKernel<IamKernelServices> {
   }
 
   async close(): Promise<void> {
-    this.applicationAuth.clear();
-    this.applicationTokenValidation.close();
+    this.authRealms.close();
     await this.applicationAuthLiveStateInvalidation.close();
     Kernel.instance = null;
   }
@@ -447,7 +541,7 @@ export class Kernel extends BaseKernel<IamKernelServices> {
   async runScript<TParams, TResult>(
     ScriptClass: new (services: IamKernelServices) => BaseScript<TParams, TResult>,
     params: TParams,
-    context?: IamRunScriptContext,
+    context?: IamAccountScriptContext,
   ): Promise<TResult> {
     const script = new ScriptClass(this.services);
     if (context && !getContextSafe()) {
@@ -459,7 +553,7 @@ export class Kernel extends BaseKernel<IamKernelServices> {
   }
 
   runWithWorkflowContext<T>(
-    context: IamRunScriptContext,
+    context: IamAccountScriptContext,
     work: () => Promise<T>,
     workflowContext?: WorkflowExecutionContext,
     options?: { readonly deferApplicationAdminSideEffects?: boolean },
@@ -471,23 +565,34 @@ export class Kernel extends BaseKernel<IamKernelServices> {
   }
 
   private buildWorkflowServiceContext(
-    context: IamRunScriptContext,
+    context: IamAccountScriptContext,
     workflowContext?: WorkflowExecutionContext,
     options?: { readonly deferApplicationAdminSideEffects?: boolean },
   ) {
+    const auth = workflowContext?.authorization;
+    if (workflowContext && (!auth || auth.mode !== "TENANT" || auth.subject !== context.userId)) {
+      throw new Error("IAM script actor does not match workflow authorization");
+    }
+    const scope = workflowContext?.scope;
     return {
       requestId: context.requestId,
       requestTimestamp: context.requestTimestamp,
       kernel: this,
       currentUser: {
         data: null,
-        id: context.userId,
-        sessionId: null,
+        id: auth?.subject ?? context.userId,
+        sessionId: auth?.sessionId ?? null,
       },
-      loaders: new Loader(this.repository),
+      loaders: new Loader(
+        this.repository,
+        scope?.kind === "organization" ? scope.organizationId : undefined,
+      ),
       requestHeaders: {},
       ...(workflowContext?.authorization
-        ? { workflowAuthorization: workflowContext.authorization }
+        ? {
+            workflowAuthorization: workflowContext.authorization,
+            workflowExecution: workflowContext,
+          }
         : {}),
       ...(options?.deferApplicationAdminSideEffects
         ? {

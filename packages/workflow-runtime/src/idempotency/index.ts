@@ -23,10 +23,14 @@ const canonicalize = importedCanonicalizer.default ?? importedCanonicalizer;
  */
 export interface ClientIdempotencyContext {
   source: "client";
+  instanceId?: string;
+  projectId?: string;
+  actorId?: string;
+  callerService?: string;
   /** Client-provided idempotency key from HTTP header */
   clientKey: string;
-  /** Tenant/organization ID for key isolation */
-  organizationId: string;
+  /** The registry binds the organization for tenant commands. */
+  organizationId?: string;
   /** API key ID used for the request */
   apiKeyId: string;
   /** Hash of the semantic request payload, excluding volatile request metadata. */
@@ -99,6 +103,10 @@ export class WorkflowRestartBudgetExhaustedError extends Error {
  */
 export interface ContentIdempotencyContext {
   source: "content";
+  callerService?: string;
+  instanceId?: string;
+  actorId?: string;
+  projectId?: string;
   /** Tenant/organization ID for key isolation (optional) */
   organizationId?: string;
   /** Resource identifier (e.g., documentId, slug) */
@@ -119,6 +127,9 @@ export interface ContentIdempotencyContext {
  */
 export interface TimeWindowIdempotencyContext {
   source: "time-window";
+  callerService?: string;
+  instanceId?: string;
+  projectId?: string;
   /** Tenant/organization ID for key isolation (optional) */
   organizationId?: string;
   /** Actor whose command owns the workflow result (optional). */
@@ -178,7 +189,8 @@ export function hashContent(payload: unknown): string {
  * Format: `{prefix}:{sha256_hash}`
  *
  * The hash input is versioned and includes all context fields for collision resistance.
- * When organizationId is provided, it's included at the beginning of the hash input for isolation.
+ * The registry binds deployment, caller, target and actor before computing the command key.
+ * Child workflows retain their stable parent, step and fan-out identity.
  */
 export function buildIdempotencyKey(workflowName: string, ctx: IdempotencyContext): string {
   const hash = (input: string): string => {
@@ -190,7 +202,17 @@ export function buildIdempotencyKey(workflowName: string, ctx: IdempotencyContex
 
   switch (ctx.source) {
     case "client": {
-      const input = `v1:client:${tenantPrefix(ctx.organizationId)}${ctx.apiKeyId}:${workflowName}:${ctx.clientKey}`;
+      const input = JSON.stringify([
+        "v2:client",
+        workflowName,
+        ctx.callerService,
+        ctx.instanceId,
+        ctx.organizationId,
+        ctx.projectId,
+        ctx.actorId,
+        ctx.apiKeyId,
+        ctx.clientKey,
+      ]);
       return `client:${hash(input)}`;
     }
 
@@ -203,8 +225,18 @@ export function buildIdempotencyKey(workflowName: string, ctx: IdempotencyContex
     case "content": {
       const contentHashValue =
         ctx.contentHash ?? (ctx.content !== undefined ? hashContent(ctx.content) : undefined);
-      const contentSuffix = contentHashValue ? `:${contentHashValue}` : "";
-      const input = `v1:content:${tenantPrefix(ctx.organizationId)}${ctx.resourceId}:${ctx.operation}${contentSuffix}:${workflowName}`;
+      const input = JSON.stringify([
+        "v2:content",
+        workflowName,
+        ctx.callerService,
+        ctx.instanceId,
+        ctx.organizationId,
+        ctx.projectId,
+        ctx.actorId,
+        ctx.resourceId,
+        ctx.operation,
+        contentHashValue,
+      ]);
       return `content:${hash(input)}`;
     }
 
@@ -216,8 +248,20 @@ export function buildIdempotencyKey(workflowName: string, ctx: IdempotencyContex
         throw new InvalidTimeWindowIdempotencyContextError("content or contentHash is required");
       }
       const window = Math.floor(ctx.requestTimestamp / ctx.windowMs);
-      const actorPrefix = ctx.actorId ? `actor:${hash(`v1:actor:${ctx.actorId}`)}:` : "";
-      const input = `v1:time-window:${tenantPrefix(ctx.organizationId)}${actorPrefix}${ctx.resourceId}:${ctx.operation}:${contentHashValue}:${ctx.windowMs}:${window}:${workflowName}`;
+      const input = JSON.stringify([
+        "v2:time-window",
+        workflowName,
+        ctx.callerService,
+        ctx.instanceId,
+        ctx.organizationId,
+        ctx.projectId,
+        ctx.actorId,
+        ctx.resourceId,
+        ctx.operation,
+        contentHashValue,
+        ctx.windowMs,
+        window,
+      ]);
       return `time-window:${hash(input)}`;
     }
   }

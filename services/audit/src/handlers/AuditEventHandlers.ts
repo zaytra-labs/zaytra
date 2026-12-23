@@ -1,12 +1,11 @@
+import { getConfig } from "@zaytra/service-config";
 import { Injectable } from "@nestjs/common";
-import {
-  listAuditedEventTypes,
-  type DomainEvent,
-  type EventBatchHandlerResponse,
-  type EventHandlerDelivery,
-  type EventHandlerResponse,
+import type {
+  DomainEvent,
+  EventBatchHandlerResponse,
+  EventHandlerDelivery,
 } from "@zaytra/event-contracts";
-import { ZodError } from "zod";
+import { AUDIT_FACT } from "@zaytra/event-contracts/platform";
 import {
   EventHandlers,
   InjectBroker,
@@ -14,115 +13,62 @@ import {
   type BrokerCallContext,
 } from "@zaytra/service-runtime";
 import { PlatformBatchEventHandler } from "@zaytra/service-runtime/platform";
-import { AuditEventRejectedError, parseAuditEvent } from "../domain/index.js";
+import { AuditIngestion } from "../domain/AuditIngestion.js";
 import { Kernel } from "../kernel/Kernel.js";
-
-interface AuditEventParams {
-  readonly event: DomainEvent<string, Record<string, unknown>>;
-  readonly delivery: EventHandlerDelivery;
-}
-
-interface AuditBatchEventParams {
-  readonly events: DomainEvent<string, Record<string, unknown>>[];
-  readonly deliveries: EventHandlerDelivery[];
-}
 
 @Injectable()
 export class AuditEventHandlers extends EventHandlers {
+  private ingestion?: AuditIngestion;
   constructor(@InjectBroker("audit") broker: ServiceBroker) {
     super(broker);
   }
 
-  // Only a batch handler: Events never calls a single handler of a type that has a batch one.
-  // The audited types come from service declarations, registered before this module loads.
-  @PlatformBatchEventHandler(listAuditedEventTypes(), { retry: { maxAttempts: 10 } })
+  @PlatformBatchEventHandler([AUDIT_FACT], { retry: { maxAttempts: 10 } })
   async handleEventBatch(
-    params: AuditBatchEventParams,
+    params: { events: DomainEvent[]; deliveries: EventHandlerDelivery[] },
     context: BrokerCallContext,
   ): Promise<EventBatchHandlerResponse> {
-    if (params.events.length !== params.deliveries.length) {
+    const { events, deliveries } = params;
+    if (events.length !== deliveries.length || context.caller.kind !== "event" || context.app) {
       return {
         success: false,
         error: {
-          message: "Audit batch events and deliveries must have equal lengths",
           code: "AUDIT_EVENT_REJECTED",
+          message: "Invalid audit delivery",
           retryable: false,
         },
       };
     }
-
-    const results = await Promise.all(
-      params.events.map((event, index) =>
-        this.processEvent({ event, delivery: params.deliveries[index]! }, context),
+    this.ingestion ??= new AuditIngestion(
+      Kernel.getInstance().repository.entries,
+      async (organizationId, ids) =>
+        (await this.broker.call<{ ids: string[] }>("iam.auditProjectIds", { organizationId, ids }))
+          .ids,
+    );
+    const outcomes = await this.ingestion.ingest(
+      events,
+      deliveries.map(
+        (d, i) =>
+          events[i]?.source === context.caller.service &&
+          (!events[i]?.context?.instanceId ||
+            events[i]?.context?.instanceId === getConfig().workflows?.instance_id) &&
+          !!d?.idempotencyKey?.trim(),
       ),
     );
-    const failures = results.flatMap((result, index) =>
-      result.success ? [] : [{ eventId: params.events[index]!.eventId, error: result.error }],
-    );
-    if (failures.length === 0) {
+    const failures = outcomes.filter((outcome) => !outcome.success);
+    const first = failures[0];
+    if (!first) {
       return { success: true };
     }
-
     return {
       success: false,
+      outcomes,
+      failedEventIds: failures.map((f) => f.eventId),
       error: {
-        message: [...new Set(failures.map(({ error }) => error.message))].join("; "),
-        code: "AUDIT_BATCH_PARTIAL_FAILURE",
-        retryable: failures.some(({ error }) => error.retryable),
+        code: first.code,
+        message: first.message,
+        retryable: failures.some((f) => f.retryable),
       },
-      failedEventIds: failures.map(({ eventId }) => eventId),
     };
   }
-
-  private async processEvent(
-    params: AuditEventParams,
-    context: BrokerCallContext,
-  ): Promise<EventHandlerResponse<{ auditRecordedAt: string }>> {
-    // Audit is a projection of aggregate lifecycle events only. Other domain events
-    // remain intentionally outside this activity trail.
-    if (!hasAuditEnvelope(params.event.payload)) {
-      return { success: true };
-    }
-    if (context.caller.kind !== "event" || !params.delivery?.idempotencyKey) {
-      return {
-        success: false,
-        error: {
-          message: "Audit ingestion requires a trusted event delivery",
-          code: "AUDIT_EVENT_REJECTED",
-          retryable: false,
-        },
-      };
-    }
-    try {
-      const receipt = await Kernel.getInstance().repository.entries.append(
-        parseAuditEvent(params.event),
-      );
-      return { success: true, data: { auditRecordedAt: receipt.recordedAt } };
-    } catch (error) {
-      const validationError = isRejectedAuditEvent(error);
-      return {
-        success: false,
-        error: {
-          message: error instanceof Error ? error.message : "Audit event ingestion failed",
-          code: validationError ? "AUDIT_EVENT_REJECTED" : "AUDIT_EVENT_INGEST_FAILED",
-          retryable: !validationError,
-        },
-      };
-    }
-  }
-}
-
-function hasAuditEnvelope(payload: Record<string, unknown>): boolean {
-  return typeof payload.audit === "object" && payload.audit !== null;
-}
-
-function isRejectedAuditEvent(error: unknown): boolean {
-  if (error instanceof ZodError || error instanceof AuditEventRejectedError) {
-    return true;
-  }
-  if (!(error instanceof Error)) {
-    return false;
-  }
-  const code = (error as Error & { code?: unknown }).code;
-  return code === "23505";
 }

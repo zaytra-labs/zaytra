@@ -1,10 +1,21 @@
 import { isIP } from "node:net";
-import { isLive, type GlobalConfig, type ServiceConfig } from "@zaytra/service-config";
+import {
+  isLive,
+  resolveIamHttpPort,
+  type GlobalConfig,
+  type ServiceConfig,
+} from "@zaytra/service-config";
 import { z } from "zod";
 
 export const IAM_EXTERNAL_REVERSE_PROXY_PATHS = [
+  "/auth/platform/*",
+  "/.well-known/oauth-authorization-server/auth/platform",
   "/auth/applications/:applicationId/*",
-  "/.well-known/oauth-authorization-server/auth/applications/:applicationId",
+] as const;
+
+export const OPS_EXTERNAL_REVERSE_PROXY_PATHS = [
+  "/auth/ops/*",
+  "/.well-known/oauth-authorization-server/auth/ops",
 ] as const;
 
 const applicationAuthHttpConfigurationSchema = z
@@ -31,16 +42,7 @@ export function resolveIamHttpRuntimeConfiguration(input: {
   env?: NodeJS.ProcessEnv;
 }): IamHttpRuntimeConfiguration {
   const env = input.env ?? process.env;
-  const portFromCommonListener = input.service.ports?.iam_http;
-  const portFromDeprecatedAlias = input.service.ports?.admin_graphql;
-  if (
-    portFromCommonListener !== undefined &&
-    portFromDeprecatedAlias !== undefined &&
-    portFromCommonListener !== portFromDeprecatedAlias
-  ) {
-    throw new Error("IAM ports.iam_http conflicts with deprecated ports.admin_graphql");
-  }
-  const port = portFromCommonListener ?? portFromDeprecatedAlias;
+  const port = resolveIamHttpPort(input.service.ports);
   if (!port) {
     throw new Error("IAM ports.iam_http is required");
   }
@@ -66,13 +68,15 @@ export function resolveIamHttpRuntimeConfiguration(input: {
     throw new Error("Live IAM listener behind a reverse proxy requires a trusted proxy allowlist");
   }
 
+  const approvedPaths = env.OPS_AUTH_CLIENT_SECRET
+    ? [...IAM_EXTERNAL_REVERSE_PROXY_PATHS, ...OPS_EXTERNAL_REVERSE_PROXY_PATHS]
+    : IAM_EXTERNAL_REVERSE_PROXY_PATHS;
   const externalPaths =
-    customConfiguration.external_paths ??
-    (live ? undefined : [...IAM_EXTERNAL_REVERSE_PROXY_PATHS]);
+    customConfiguration.external_paths ?? (live ? undefined : [...approvedPaths]);
   if (!externalPaths) {
     throw new Error("Live IAM application_auth_http.external_paths manifest is required");
   }
-  assertExternalPathManifest(externalPaths);
+  assertExternalPathManifest(externalPaths, approvedPaths);
 
   return {
     port,
@@ -80,8 +84,7 @@ export function resolveIamHttpRuntimeConfiguration(input: {
     trustedProxyCidrs,
     behindReverseProxy: customConfiguration.behind_reverse_proxy,
     externalPaths: Object.freeze([...externalPaths]),
-    deprecatedAdminGraphqlPortAliasUsed:
-      portFromCommonListener === undefined && portFromDeprecatedAlias !== undefined,
+    deprecatedAdminGraphqlPortAliasUsed: input.service.ports?.iam_http === undefined,
   };
 }
 
@@ -117,12 +120,15 @@ function validateProxyAddress(value: string): string {
   return value;
 }
 
-function assertExternalPathManifest(paths: readonly string[]): void {
+function assertExternalPathManifest(
+  paths: readonly string[],
+  approvedPaths: readonly string[],
+): void {
   if (new Set(paths).size !== paths.length || paths.includes("/graphql")) {
     throw new Error("IAM external reverse-proxy path manifest is invalid");
   }
   const actual = [...paths].sort();
-  const expected = [...IAM_EXTERNAL_REVERSE_PROXY_PATHS].sort();
+  const expected = [...approvedPaths].sort();
   if (actual.length !== expected.length || actual.some((path, index) => path !== expected[index])) {
     throw new Error(
       "IAM external reverse-proxy path manifest must expose only approved OAuth/OIDC paths",

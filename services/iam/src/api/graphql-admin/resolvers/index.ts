@@ -1,13 +1,20 @@
-import { bindResolverRegistry } from "@zaytra/graphql-resolver";
+import { ApolloQuery, ApolloMutation, bindResolverRegistry } from "@zaytra/graphql-resolver";
+import { composeRootFields } from "@zaytra/graphql-admin-foundation";
+import { UserQueryResolver } from "../../../resolvers/admin/UserQueryResolver.js";
+import { ProjectQueryResolver } from "../../../resolvers/admin/ProjectQueryResolver.js";
+import { OrganizationQueryResolver } from "../../../resolvers/admin/OrganizationQueryResolver.js";
+import { UserMutationResolver } from "../../../resolvers/admin/UserMutationResolver.js";
+import { OrganizationMutationResolver } from "../../../resolvers/admin/OrganizationMutationResolver.js";
+import { ApplicationMutationResolver } from "../../../resolvers/admin/ApplicationMutationResolver.js";
+import { ProjectMutationResolver } from "../../../resolvers/admin/ProjectMutationResolver.js";
 import { IAMType } from "../../../resolvers/admin/IAMType.js";
 import { getResolverRegistry } from "../../../resolvers/admin/ResolverRegistry.js";
-import { QueryResolver } from "../../../resolvers/admin/QueryResolver.js";
-import { MutationResolver } from "../../../resolvers/admin/MutationResolver.js";
-import { UserResolver } from "../../../resolvers/admin/UserResolver.js";
-import { OrganizationResolver } from "../../../resolvers/admin/OrganizationResolver.js";
-import { SessionResolver } from "../../../resolvers/admin/SessionResolver.js";
 import {
-  ApplicationResolver,
+  OrganizationMemberResolver,
+  OrganizationMemberEdgeResolver,
+  OrganizationMemberConnectionResolver,
+} from "../../../resolvers/admin/OrganizationMemberResolver.js";
+import {
   ApplicationCreatePayloadResolver,
   ApplicationUpdatePayloadResolver,
   ApplicationArchivePayloadResolver,
@@ -17,7 +24,6 @@ import { ApplicationConnectionResolver } from "../../../resolvers/admin/Applicat
 import {
   ApplicationAuthConfigurationResolver,
   ApplicationAuthMethodResolver,
-  ApplicationAuthBrandingResolver,
   ApplicationAuthTrustedOriginResolver,
   ApplicationAuthProviderCallbackUrlResolver,
   ApplicationAuthProtocolUrlsResolver,
@@ -27,14 +33,11 @@ import {
 } from "../../../resolvers/admin/ApplicationAuthResolver.js";
 import {
   ApplicationAuthProviderResolver,
-  ApplicationAuthProviderValidationResolver,
   ApplicationAuthProviderPayloadResolver,
-  ApplicationAuthProviderValidationPayloadResolver,
 } from "../../../resolvers/admin/ApplicationProviderResolver.js";
 import {
   ApplicationOAuthClientResolver,
   ApplicationOAuthClientPayloadResolver,
-  ApplicationOAuthClientCreatePayloadResolver,
   ApplicationOAuthClientSecretRotatePayloadResolver,
 } from "../../../resolvers/admin/ApplicationOAuthClientResolver.js";
 import { ApplicationOAuthClientConnectionResolver } from "../../../resolvers/admin/ApplicationOAuthClientConnectionResolver.js";
@@ -52,16 +55,28 @@ import { typeResolvers } from "./types.js";
 bindResolverRegistry(IAMType, getResolverRegistry);
 
 export const resolvers = {
-  // Root resolvers - decorated with @ApolloQuery/@ApolloMutation
-  // They return Proxy objects that handle Apollo resolver signature
-  Query: QueryResolver,
-  Mutation: MutationResolver,
+  Query: composeRootFields(
+    ApolloQuery(UserQueryResolver, "currentUser", "tenantInstance", "authorizationCheck"),
+    ApolloQuery(ProjectQueryResolver, "projects", "currentProject"),
+    ApolloQuery(OrganizationQueryResolver, "ownershipOffers", "organization", "organizations"),
+  ),
+  Mutation: composeRootFields(
+    ApolloMutation(UserMutationResolver, "userUpdate"),
+    ApolloMutation(
+      OrganizationMutationResolver,
+      "organizationCreate",
+      "proposeOwnership",
+      "organizationUpdate",
+      "organizationDelete",
+    ),
+    ApolloMutation(ApplicationMutationResolver, "applicationCreate", "applicationUpdate"),
+    ApolloMutation(ProjectMutationResolver, "projectCreate", "projectUpdate", "projectDelete"),
+  ),
 
   // Type resolvers with @ResolveReference decorator
-  User: UserResolver,
-  Organization: OrganizationResolver,
-  Session: SessionResolver,
-  Application: ApplicationResolver,
+  OrganizationMember: OrganizationMemberResolver,
+  OrganizationMemberEdge: OrganizationMemberEdgeResolver,
+  OrganizationMemberConnection: OrganizationMemberConnectionResolver,
   ResourceManagement: ResourceManagementResolver,
   ApplicationConnection: ApplicationConnectionResolver,
   ApplicationCreatePayload: ApplicationCreatePayloadResolver,
@@ -69,7 +84,6 @@ export const resolvers = {
   ApplicationArchivePayload: ApplicationArchivePayloadResolver,
   ApplicationAuthConfiguration: ApplicationAuthConfigurationResolver,
   ApplicationAuthMethod: ApplicationAuthMethodResolver,
-  ApplicationAuthBranding: ApplicationAuthBrandingResolver,
   ApplicationAuthTrustedOrigin: ApplicationAuthTrustedOriginResolver,
   ApplicationAuthProviderCallbackUrl: ApplicationAuthProviderCallbackUrlResolver,
   ApplicationAuthProtocolUrls: ApplicationAuthProtocolUrlsResolver,
@@ -77,13 +91,10 @@ export const resolvers = {
   ApplicationAuthUpdatePayload: ApplicationAuthUpdatePayloadResolver,
   ApplicationAuthMethodPayload: ApplicationAuthMethodPayloadResolver,
   ApplicationAuthProvider: ApplicationAuthProviderResolver,
-  ApplicationAuthProviderValidation: ApplicationAuthProviderValidationResolver,
   ApplicationAuthProviderPayload: ApplicationAuthProviderPayloadResolver,
-  ApplicationAuthProviderValidationPayload: ApplicationAuthProviderValidationPayloadResolver,
   ApplicationOAuthClient: ApplicationOAuthClientResolver,
   ApplicationOAuthClientConnection: ApplicationOAuthClientConnectionResolver,
   ApplicationOAuthClientPayload: ApplicationOAuthClientPayloadResolver,
-  ApplicationOAuthClientCreatePayload: ApplicationOAuthClientCreatePayloadResolver,
   ApplicationOAuthClientSecretRotatePayload: ApplicationOAuthClientSecretRotatePayloadResolver,
   ApplicationUser: ApplicationUserResolver,
   ApplicationUserSecurityMetadata: ApplicationUserSecurityMetadataResolver,

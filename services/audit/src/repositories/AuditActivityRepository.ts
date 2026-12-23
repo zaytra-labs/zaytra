@@ -5,7 +5,7 @@ import {
   type PageInfo,
 } from "@zaytra/drizzle-query";
 import { auditActivityListView } from "./models/index.js";
-import { decodeAuditIdentity } from "./global-id-where-mappers.js";
+import { auditFilterId, decodeAuditIdentity } from "./global-id-where-mappers.js";
 import { BaseRepository } from "./BaseRepository.js";
 
 const auditActivityRelayQuery = createRelayQuery(
@@ -16,6 +16,7 @@ const auditActivityRelayQuery = createRelayQuery(
 type AuditActivityRelayInput = InferRelayInput<typeof auditActivityRelayQuery>;
 
 export interface AuditActivityConnectionInput {
+  includeCount?: boolean;
   entityId: string;
   first?: number | null;
   after?: string | null;
@@ -33,7 +34,7 @@ export interface AuditActivityConnectionResult {
 
 export class AuditActivityRepository extends BaseRepository {
   async getConnection(input: AuditActivityConnectionInput): Promise<AuditActivityConnectionResult> {
-    const entity = decodeAuditIdentity(input.entityId);
+    const entity = auditFilterId("entityId", input.entityId, decodeAuditIdentity);
     const scope = {
       organizationId: { _eq: input.organizationId },
       projectId: { _eq: input.projectId },
@@ -41,29 +42,29 @@ export class AuditActivityRepository extends BaseRepository {
       entityId: { _eq: entity.id },
     };
     const relayInput: AuditActivityRelayInput = {
-      first: input.first ?? (input.last == null ? 50 : undefined),
+      first: input.first ?? undefined,
       after: input.after ?? undefined,
       last: input.last ?? undefined,
       before: input.before ?? undefined,
       scope,
       orderBy: [{ field: "occurredAt", direction: "desc" }],
-      filters: {
-        organizationId: input.organizationId,
-        projectId: input.projectId,
-        entityId: input.entityId,
-      },
+      select: ["activityId"],
     };
-    const [result, totalCount] = await Promise.all([
-      auditActivityRelayQuery.execute(this.connection, relayInput),
-      auditActivityRelayQuery.count(this.connection, { scope }),
-    ]);
-    return {
-      edges: result.edges.map((edge) => ({
-        cursor: edge.cursor,
-        nodeId: edge.node.activityId,
-      })),
-      pageInfo: result.pageInfo,
-      totalCount,
-    };
+    auditActivityRelayQuery.getSql(relayInput);
+    return this.readPage(async () => {
+      const result = await auditActivityRelayQuery.execute(this.connection, relayInput);
+      const totalCount =
+        input.includeCount === false
+          ? 0
+          : await auditActivityRelayQuery.count(this.connection, { scope });
+      return {
+        edges: result.edges.map((edge) => ({
+          cursor: edge.cursor,
+          nodeId: edge.node.activityId,
+        })),
+        pageInfo: result.pageInfo,
+        totalCount,
+      };
+    });
   }
 }

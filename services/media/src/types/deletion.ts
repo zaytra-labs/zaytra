@@ -5,21 +5,23 @@ import type {
 
 export type { DeletionErrorCode, DeletionState };
 
-export interface MarkDeletingResult {
-  startedAt: Date;
+export interface DeleteAttempt {
+  fileId: string;
+  generation: string;
+  attemptId: string;
+  workflowId: string;
+  startedAt: string;
 }
-
-export interface FindSoftDeletedForGCParams {
-  cutoffDate: Date;
-  errorCooldown: Date;
-  limit: number;
+export interface DeleteReceipt {
+  fileId: string;
+  generation: string;
+  organizationId: string;
+  ownerType: string;
+  ownerId: string;
+  appliedAt: string;
+  applicationSequence: string | null;
+  accepted: boolean;
 }
-
-export interface ResetStuckDeletingParams {
-  stuckSince: Date;
-  limit: number;
-}
-
 export interface RestoreResult {
   success: boolean;
   error?: "FILE_BEING_DELETED" | "INVALID_STATE";

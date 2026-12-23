@@ -2,15 +2,17 @@
 id: "c7m4"
 type: feature
 title: Admin comments in the activity log
-status: draft
 service: audit
 owners:
   - audit
 parent: "[[specs/canonical/services/audit/index]]"
 api:
-  - AuditMutation.commentCreate
-  - AuditQuery.activityLog
+  - Mutation.auditCommentCreate
+  - Query.auditActivityLog
 implementation:
+  - services/audit/src/comments/CreateComment.ts
+  - services/audit/src/resolvers/admin/MutationResolver.ts
+  - services/audit/src/resolvers/admin/QueryResolver.ts
   - services/audit/src/api/graphql-admin/schema/audit.graphql
   - services/audit/src/repositories/AuditCommentRepository.ts
   - services/audit/src/repositories/AuditActivityRepository.ts
@@ -25,7 +27,7 @@ tags:
 
 ### BR-q3m7 — A comment is bound to a typed entity
 
-`AuditMutation.commentCreate` must accept `entityId` as the global ID of a supported Zaytra entity
+`Mutation.auditCommentCreate` must accept `entityId` as the global ID of a supported Zaytra entity
 and store the entity type and internal ID as a single identity. A corrupted ID, a different
 namespace, or an unknown entity type must return the user error `INVALID_ID` without creating a
 comment.
@@ -44,9 +46,10 @@ to a bare internal ID.
 ### BR-n6w4 — The comment author and scope are derived from the verified context
 
 The organization, project, and comment author must be determined only from the verified Admin
-context. The caller cannot override these values in the input. Creating requires the `write`
-permission on `project.audit`, and reading through the activity log requires the `read` permission
-on the same resource of the current project.
+context. Creation requires `project.comments:write` and `project.audit:read`. The current project,
+a live project-owned File and an installed AppInstallation in the same project are supported.
+The owner verifies a new target before insertion. An unavailable or unsupported target returns
+`INVALID_TARGET`. The activity connection reports `canComment` for the requesting actor.
 
 #### SC-b9h3 — Comment author is recorded
 
@@ -77,19 +80,19 @@ The mutation returns the corresponding user error and does not change the log.
 
 ### BR-p5x1 — Repeated creation is idempotent
 
-Within an organization and project, the same transport request ID must create at most one comment. A
+Within an organization and project, the same required `clientMutationId` (1–128 trimmed characters) must create at most one comment. A
 repeat with the same normalized data must return the previously created comment. A repeat with a
 different message, entity, or author must return `IDEMPOTENCY_CONFLICT` and must not change the
 existing record.
 
 #### SC-m7q4 — Identical request repeated
 
-A single create request is delivered again with the same request ID and the same data. Both
+A single create request is delivered again with the same client mutation ID and the same data. Both
 responses point to the same comment, and the log contains it exactly once.
 
-#### SC-v9s2 — Request ID repeated with different content
+#### SC-v9s2 — Client mutation ID repeated with different content
 
-The request ID of a created comment is reused for a different message or entity. The mutation
+The client mutation ID of a created comment is reused for a different message or entity. The mutation
 returns `IDEMPOTENCY_CONFLICT`, the original comment remains unchanged, and no new record is
 created.
 
@@ -106,22 +109,26 @@ operation is rejected, and a subsequent read returns the original data.
 
 ### BR-h2k5 — The activity log combines audit events and comments
 
-`AuditQuery.activityLog(entityId)` must return a single connection containing audit entries in which
+`Query.auditActivityLog(entityId)` must return a single connection containing audit entries in which
 the entity is the aggregate or the target of the operation, and admin comments bound directly to the
 same typed entity. Each item must resolve as `AuditEntry` or `AuditComment` without losing its own
 type fields.
 
 #### SC-w6e3 — History contains an event and a comment
 
-An audit event and an admin comment are stored for an entity. `activityLog` returns both items: the
+An audit event and an admin comment are stored for an entity. `auditActivityLog` returns both items: the
 event is available as `AuditEntry`, and the comment text and author as `AuditComment`.
 
 ### BR-z7u4 — The activity log has stable bounded Relay pagination
 
-The log must support the `first`/`after` and `last`/`before` pairs, use a default page size of `50`
-and a maximum of `100`. Items must be sorted by time from newest to oldest with a stable unique
+The log must support the `first`/`after` and `last`/`before` pairs, require one explicit positive size
+and enforce a maximum of `100`. Items must be sorted by time from newest to oldest with a stable unique
 secondary key that includes the item kind and its ID. The cursor must be bound to the current
 organization, project, and `entityId`.
+
+The log must use the application time for a stamped audit entry, publication time for an
+unstamped entry and creation time for a comment. Project audit and comment checks must use the
+same explicit project domain.
 
 #### SC-d5a9 — Mixed history is paged through
 

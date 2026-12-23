@@ -2,7 +2,6 @@
 id: "3i6u"
 type: shared
 title: "`where` conditions for Admin API lists"
-status: draft
 owners:
   - service-runtime
 related:

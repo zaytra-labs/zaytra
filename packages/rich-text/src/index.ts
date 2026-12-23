@@ -126,36 +126,51 @@ const children = (node: Node): readonly Node[] => ("childNodes" in node ? node.c
 const isElement = (node: Node): node is Element => "tagName" in node;
 const bytes = (value: string) => new TextEncoder().encode(value).byteLength;
 const warn = (diagnostics: RichTextDiagnostic[], code: RichTextDiagnostic["code"]) => {
-  if (!diagnostics.some((item) => item.code === code)) diagnostics.push({ code });
+  if (!diagnostics.some((item) => item.code === code)) {
+    diagnostics.push({ code });
+  }
 };
 
 function boundedTree(
   html: string,
   budget?: { nodes: number },
 ): DefaultTreeAdapterMap["documentFragment"] {
-  if (bytes(html) > RICH_TEXT_LIMITS.bytes) throw new RichTextError("RICH_TEXT_LIMIT_EXCEEDED");
+  if (bytes(html) > RICH_TEXT_LIMITS.bytes) {
+    throw new RichTextError("RICH_TEXT_LIMIT_EXCEEDED");
+  }
   const tree = parseFragment(html);
   const pending: { node: Node; depth: number }[] = [{ node: tree, depth: 0 }];
   let count = 0;
   while (pending.length) {
     const { node, depth } = pending.pop()!;
-    if (++count > RICH_TEXT_LIMITS.nodes || depth > RICH_TEXT_LIMITS.depth)
+    if (++count > RICH_TEXT_LIMITS.nodes || depth > RICH_TEXT_LIMITS.depth) {
       throw new RichTextError("RICH_TEXT_LIMIT_EXCEEDED");
-    if (budget && ++budget.nodes > RICH_TEXT_LIMITS.nodes)
+    }
+    if (budget && ++budget.nodes > RICH_TEXT_LIMITS.nodes) {
       throw new RichTextError("RICH_TEXT_LIMIT_EXCEEDED");
-    for (const child of children(node)) pending.push({ node: child, depth: depth + 1 });
-    if (isElement(node) && "content" in node)
+    }
+    for (const child of children(node)) {
+      pending.push({ node: child, depth: depth + 1 });
+    }
+    if (isElement(node) && "content" in node) {
       pending.push({
         node: node.content as DefaultTreeAdapterMap["documentFragment"],
         depth: depth + 1,
       });
+    }
   }
   return tree;
 }
 
 export function isSafeRichTextHref(href: string): boolean {
-  if (!href || /[\u0000-\u0020\u007f\\]/u.test(href)) return false;
-  if ((href.startsWith("/") && !href.startsWith("//")) || href.startsWith("#")) return true;
+  // Control characters are what this check rejects.
+  // oxlint-disable-next-line no-control-regex
+  if (!href || /[\u0000-\u0020\u007f\\]/u.test(href)) {
+    return false;
+  }
+  if ((href.startsWith("/") && !href.startsWith("//")) || href.startsWith("#")) {
+    return true;
+  }
   try {
     return ["http:", "https:", "mailto:", "tel:"].includes(new URL(href).protocol);
   } catch {
@@ -164,28 +179,35 @@ export function isSafeRichTextHref(href: string): boolean {
 }
 
 function inline(node: Node, diagnostics: RichTextDiagnostic[]): string {
-  if (node.nodeName === "#text" && "value" in node) return escape(node.value);
-  if (!isElement(node))
+  if (node.nodeName === "#text" && "value" in node) {
+    return escape(node.value);
+  }
+  if (!isElement(node)) {
     return children(node)
       .map((child) => inline(child, diagnostics))
       .join("");
+  }
   if (active.has(node.tagName)) {
     warn(diagnostics, "UNSAFE_CONTENT_REMOVED");
     return "";
   }
-  if (node.attrs.some((attr) => attr.name !== "href" || node.tagName !== "a"))
+  if (node.attrs.some((attr) => attr.name !== "href" || node.tagName !== "a")) {
     warn(diagnostics, "ATTRIBUTES_REMOVED");
+  }
   const content = children(node)
     .map((child) => inline(child, diagnostics))
     .join("");
   const tag = Object.hasOwn(inlineTags, node.tagName) ? inlineTags[node.tagName] : undefined;
   if (!tag) {
     warn(diagnostics, "UNSUPPORTED_STRUCTURE");
-    if (node.tagName === "img")
+    if (node.tagName === "img") {
       return escape(node.attrs.find((attr) => attr.name === "alt")?.value ?? "");
+    }
     return blockTags.has(node.tagName) ? `${content} ` : content;
   }
-  if (tag === "br") return "<br>";
+  if (tag === "br") {
+    return "<br>";
+  }
   if (tag === "a") {
     const href = node.attrs.find((attr) => attr.name === "href")?.value;
     if (!href || !isSafeRichTextHref(href)) {
@@ -202,34 +224,45 @@ function sanitizeInline(
   diagnostics: RichTextDiagnostic[],
   budget: { nodes: number },
 ): string {
-  if (bytes(html) > RICH_TEXT_LIMITS.inlineBytes)
+  if (bytes(html) > RICH_TEXT_LIMITS.inlineBytes) {
     throw new RichTextError("RICH_TEXT_LIMIT_EXCEEDED");
+  }
   return inline(boundedTree(html, budget), diagnostics);
 }
 
 function plain(html: string): string {
   const read = (node: Node): string => {
-    if ("value" in node && node.nodeName === "#text") return node.value;
-    if (isElement(node) && node.tagName === "br") return "\n";
+    if ("value" in node && node.nodeName === "#text") {
+      return node.value;
+    }
+    if (isElement(node) && node.tagName === "br") {
+      return "\n";
+    }
     return children(node).map(read).join("");
   };
   return read(boundedTree(html));
 }
 
 function object(input: unknown): Record<string, unknown> {
-  if (!input || typeof input !== "object" || Array.isArray(input))
+  if (!input || typeof input !== "object" || Array.isArray(input)) {
     throw new RichTextError("INVALID_RICH_TEXT");
+  }
   return input as Record<string, unknown>;
 }
 function string(input: unknown): string {
-  if (typeof input !== "string") throw new RichTextError("INVALID_RICH_TEXT");
+  if (typeof input !== "string") {
+    throw new RichTextError("INVALID_RICH_TEXT");
+  }
   return input;
 }
 
 function alignment(input: unknown): AlignedBlockData {
-  if (input === undefined || input === "left") return {};
-  if (input !== "center" && input !== "right" && input !== "justify")
+  if (input === undefined || input === "left") {
+    return {};
+  }
+  if (input !== "center" && input !== "right" && input !== "justify") {
     throw new RichTextError("INVALID_RICH_TEXT");
+  }
   return { align: input };
 }
 
@@ -241,22 +274,33 @@ function alignmentStyle(data: AlignedBlockData): string {
 export function renderRichText(input: unknown): RichTextResult {
   const diagnostics: RichTextDiagnostic[] = [];
   const raw = object(input).blocks;
-  if (!Array.isArray(raw)) throw new RichTextError("INVALID_RICH_TEXT");
-  if (raw.length > RICH_TEXT_LIMITS.blocks) throw new RichTextError("RICH_TEXT_LIMIT_EXCEEDED");
+  if (!Array.isArray(raw)) {
+    throw new RichTextError("INVALID_RICH_TEXT");
+  }
+  if (raw.length > RICH_TEXT_LIMITS.blocks) {
+    throw new RichTextError("RICH_TEXT_LIMIT_EXCEEDED");
+  }
   const budget = { nodes: raw.length };
   let totalBytes = 0;
   const checkedInline = (text: unknown) => {
     const source = string(text);
     totalBytes += bytes(source);
-    if (totalBytes > RICH_TEXT_LIMITS.bytes) throw new RichTextError("RICH_TEXT_LIMIT_EXCEEDED");
+    if (totalBytes > RICH_TEXT_LIMITS.bytes) {
+      throw new RichTextError("RICH_TEXT_LIMIT_EXCEEDED");
+    }
     return sanitizeInline(source, diagnostics, budget);
   };
   const listItems = (items: unknown, depth = 0): readonly ListItem[] => {
-    if (!Array.isArray(items)) throw new RichTextError("INVALID_RICH_TEXT");
-    if (depth > RICH_TEXT_LIMITS.depth) throw new RichTextError("RICH_TEXT_LIMIT_EXCEEDED");
+    if (!Array.isArray(items)) {
+      throw new RichTextError("INVALID_RICH_TEXT");
+    }
+    if (depth > RICH_TEXT_LIMITS.depth) {
+      throw new RichTextError("RICH_TEXT_LIMIT_EXCEEDED");
+    }
     return items.map((item) => {
-      if (++budget.nodes > RICH_TEXT_LIMITS.nodes)
+      if (++budget.nodes > RICH_TEXT_LIMITS.nodes) {
         throw new RichTextError("RICH_TEXT_LIMIT_EXCEEDED");
+      }
       const data = object(item);
       return {
         content: checkedInline(data.content),
@@ -275,8 +319,9 @@ export function renderRichText(input: unknown): RichTextResult {
           data: { text: checkedInline(data.text), ...alignment(data.align) },
         };
       case "header": {
-        if (data.level !== 1 && data.level !== 2 && data.level !== 3 && data.level !== 4)
+        if (data.level !== 1 && data.level !== 2 && data.level !== 3 && data.level !== 4) {
           throw new RichTextError("INVALID_RICH_TEXT");
+        }
         return {
           type: "header",
           data: { text: checkedInline(data.text), level: data.level, ...alignment(data.align) },
@@ -285,14 +330,16 @@ export function renderRichText(input: unknown): RichTextResult {
       case "delimiter":
         return { type: "delimiter", data: {} };
       case "list": {
-        if (data.style !== "ordered" && data.style !== "unordered")
+        if (data.style !== "ordered" && data.style !== "unordered") {
           throw new RichTextError("INVALID_RICH_TEXT");
+        }
         const start = data.meta === undefined ? undefined : object(data.meta).start;
         if (
           start !== undefined &&
           (typeof start !== "number" || !Number.isSafeInteger(start) || start < 1)
-        )
+        ) {
           throw new RichTextError("INVALID_RICH_TEXT");
+        }
         return {
           type: "list",
           data: {
@@ -375,27 +422,34 @@ export function importHtml(html: string): RichTextResult {
       .map((value) => value.trim())
       .filter(Boolean)) {
       const match = /^text-align\s*:\s*(left|center|right|justify)$/i.exec(declaration);
-      if (match) align = match[1].toLowerCase() as RichTextAlignment;
-      else warn(diagnostics, "ATTRIBUTES_REMOVED");
+      if (match) {
+        align = match[1].toLowerCase() as RichTextAlignment;
+      } else {
+        warn(diagnostics, "ATTRIBUTES_REMOVED");
+      }
     }
     return alignment(align);
   };
   const push = (block: RichTextBlock) => {
-    if (blocks.length >= RICH_TEXT_LIMITS.blocks)
+    if (blocks.length >= RICH_TEXT_LIMITS.blocks) {
       throw new RichTextError("RICH_TEXT_LIMIT_EXCEEDED");
+    }
     blocks.push(block);
   };
   const parseList = (node: Element, rootTag: string): readonly ListItem[] =>
     children(node).flatMap((child): ListItem[] => {
       if (!isElement(child) || child.tagName !== "li") {
-        if (inline(child, diagnostics).trim()) warn(diagnostics, "UNSUPPORTED_STRUCTURE");
+        if (inline(child, diagnostics).trim()) {
+          warn(diagnostics, "UNSUPPORTED_STRUCTURE");
+        }
         return [];
       }
       const nested = children(child).filter(
         (item): item is Element => isElement(item) && ["ul", "ol"].includes(item.tagName),
       );
-      if (nested.some((item) => item.tagName !== rootTag))
+      if (nested.some((item) => item.tagName !== rootTag)) {
         warn(diagnostics, "UNSUPPORTED_STRUCTURE");
+      }
       return [
         {
           content: children(child)
@@ -410,7 +464,9 @@ export function importHtml(html: string): RichTextResult {
   const visit = (nodes: readonly Node[]) => {
     let pending = "";
     const flush = () => {
-      if (pending.trim()) push({ type: "paragraph", data: { text: pending.trim() } });
+      if (pending.trim()) {
+        push({ type: "paragraph", data: { text: pending.trim() } });
+      }
       pending = "";
     };
     for (const node of nodes) {
@@ -426,8 +482,9 @@ export function importHtml(html: string): RichTextResult {
             !(node.tagName === "ol" && attr.name === "start") &&
             !(canAlign && attr.name === "style"),
         )
-      )
+      ) {
         warn(diagnostics, "ATTRIBUTES_REMOVED");
+      }
       const aligned = canAlign ? importAlignment(node) : {};
       if (node.tagName === "hr") {
         push({ type: "delimiter", data: {} });
@@ -436,8 +493,9 @@ export function importHtml(html: string): RichTextResult {
       if (node.tagName === "ul" || node.tagName === "ol") {
         const rawStart = node.attrs.find((attr) => attr.name === "start")?.value;
         const start = rawStart === undefined ? undefined : Number(rawStart);
-        if (start !== undefined && (!Number.isSafeInteger(start) || start < 1))
+        if (start !== undefined && (!Number.isSafeInteger(start) || start < 1)) {
           throw new RichTextError("INVALID_RICH_TEXT");
+        }
         push({
           type: "list",
           data: {
@@ -453,23 +511,32 @@ export function importHtml(html: string): RichTextResult {
         const content = children(node)
           .map((child) => inline(child, diagnostics))
           .join("");
-        if (node.tagName === "p") push({ type: "paragraph", data: { text: content, ...aligned } });
-        else
+        if (node.tagName === "p") {
+          push({ type: "paragraph", data: { text: content, ...aligned } });
+        } else {
           push({
             type: "header",
             data: { text: content, level: Number(node.tagName[1]) as 1 | 2 | 3 | 4, ...aligned },
           });
+        }
         continue;
       }
       warn(diagnostics, "UNSUPPORTED_STRUCTURE");
-      if (node.tagName === "img") pending += inline(node, diagnostics);
-      else visit(children(node));
+      if (node.tagName === "img") {
+        pending += inline(node, diagnostics);
+      } else {
+        visit(children(node));
+      }
     }
     flush();
   };
   visit(children(tree));
   const result = renderRichText({ blocks });
-  if (html.trim() && !result.text.trim()) throw new RichTextError("UNREPRESENTABLE_CONTENT");
-  for (const item of result.diagnostics) warn(diagnostics, item.code);
+  if (html.trim() && !result.text.trim()) {
+    throw new RichTextError("UNREPRESENTABLE_CONTENT");
+  }
+  for (const item of result.diagnostics) {
+    warn(diagnostics, item.code);
+  }
   return { ...result, diagnostics };
 }

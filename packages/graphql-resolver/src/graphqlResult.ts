@@ -39,7 +39,7 @@ export function markGraphqlQueryArgs<T extends QueryArgs>(
   return query;
 }
 
-function isGraphqlQueryArgs(query: QueryArgs | undefined): query is GraphqlQueryArgs {
+export function isGraphqlQueryArgs(query: QueryArgs | undefined): query is GraphqlQueryArgs {
   return (query as GraphqlQueryArgs | undefined)?.[GRAPHQL_QUERY_ARGS] === true;
 }
 

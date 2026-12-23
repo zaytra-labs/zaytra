@@ -9,16 +9,25 @@ export const fileBackRefs = mediaSchema.table(
       .notNull()
       .references(() => files.id, { onDelete: "cascade" }),
     service: varchar("service", { length: 64 }).notNull(),
-    entityType: varchar("entity_type", { length: 64 }).notNull(),
+    entityType: varchar("entity_type", { length: 128 }).notNull(),
     entityId: varchar("entity_id", { length: 255 }).notNull(),
-    role: varchar("role", { length: 32 }).notNull(),
+    role: varchar("role", { length: 128 }).notNull(),
+    attachmentId: varchar("attachment_id", { length: 128 }).notNull().default(""),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
       .notNull()
       .defaultNow(),
   },
   (table) => [
     primaryKey({
-      columns: [table.fileId, table.service, table.entityType, table.entityId, table.role],
+      name: "file_back_refs_pkey",
+      columns: [
+        table.fileId,
+        table.service,
+        table.entityType,
+        table.entityId,
+        table.role,
+        table.attachmentId,
+      ],
     }),
     index("idx_fbr_entity").on(table.service, table.entityType, table.entityId),
     index("idx_fbr_file_usage").on(table.fileId, table.entityType, table.entityId),

@@ -1,12 +1,12 @@
 import { DBOS } from '../src';
 import { generateDBOSTestConfig, setUpDBOSTestSysDb } from './helpers';
-import { KnexDataSource } from '../../knex-datasource';
+import { DrizzleDataSource } from '../../drizzle-datasource';
 
 DBOS.logger.info('This should not cause a kaboom.');
 
 const config = generateDBOSTestConfig();
-const dbConfig = { client: 'pg', connection: { user: 'postgres', database: 'dbostest_dbos_sys' } };
-const knexds = new KnexDataSource('app-db', dbConfig);
+const dbConfig = { connectionString: config.systemDatabaseUrl };
+const source = new DrizzleDataSource('app-db', dbConfig);
 
 class TransitionTests {
   @DBOS.workflow()
@@ -14,12 +14,12 @@ class TransitionTests {
     return Promise.resolve('ohno');
   }
 
-  @knexds.transaction()
+  @source.transaction()
   static async leafTransaction() {
     return Promise.resolve('ok');
   }
 
-  @knexds.transaction()
+  @source.transaction()
   static async oopsCallTransaction() {
     return await TransitionTests.leafTransaction();
   }
@@ -29,7 +29,7 @@ class TransitionTests {
     return await TransitionTests.oopsCallTransaction();
   }
 
-  @knexds.transaction()
+  @source.transaction()
   static async oopsCallSleep() {
     await DBOS.sleepms(100);
   }
@@ -49,7 +49,7 @@ class TransitionTests {
     return await TransitionTests.sleepStep();
   }
 
-  @knexds.transaction()
+  @source.transaction()
   static async oopsCallStep() {
     await TransitionTests.sleepStep();
   }
@@ -79,7 +79,7 @@ class TransitionTests {
     return await TransitionTests.callStepFromStep();
   }
 
-  @knexds.transaction()
+  @source.transaction()
   static async oopsCallGetFromTx() {
     await DBOS.getEvent('aaa', 'a');
   }
@@ -99,7 +99,7 @@ class TransitionTests {
     return await TransitionTests.oopsCallGetFromStep();
   }
 
-  @knexds.transaction()
+  @source.transaction()
   static async oopsCallWFFromTransaction() {
     return await TransitionTests.calledWorkflow();
   }
@@ -119,7 +119,7 @@ class TransitionTests {
     return await TransitionTests.oopsCallWFFromStep();
   }
 
-  @knexds.transaction()
+  @source.transaction()
   static async oopsCallStartWFFromTransaction() {
     return await DBOS.startWorkflow(TransitionTests).calledWorkflow();
   }

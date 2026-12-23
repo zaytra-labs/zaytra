@@ -12,7 +12,6 @@ import type { IAMResolverRegistry } from "./ResolverRegistry.js";
  * Base resolver class with pre-configured ServiceContext, executor, and authorization support.
  *
  * Use @TypePolicy decorator to enable authorization check on load/loadMany.
- * Supports organization name resolution via NameResolver cache.
  *
  * @template TValue - The type of the input value passed to the constructor
  * @template TData - The type of the loaded data entity
@@ -45,5 +44,6 @@ export abstract class IAMType<TValue, TData = unknown>
    */
   static executor = createExecutor<ServiceContext>({
     middleware: [createAuthorizationMiddleware()],
+    graphqlFieldErrors: true,
   });
 }

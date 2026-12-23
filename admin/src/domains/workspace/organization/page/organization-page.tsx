@@ -1,12 +1,37 @@
+/**
+ * @e2eScope Organizations
+ * @e2e UI-orgn — Show that an organization does not exist or is not available
+ * @e2e UI-orgh — Show the numbers and the limits of the organization and copy its link
+ * @e2e UI-owpr — Propose the transfer from a verified owner and refuse an unverified one
+ */
 "use client";
+import { WorkspaceExtensions } from "@/domains/apps/runtime/workspace-extensions";
+import { OwnershipOffers, Capacity } from "../../offers";
+import { OrganizationHistory } from "@/domains/audit/components/organization-history";
 
-import { useCallback, useMemo } from "react";
+import { useGrantMemberAccess } from "../../hooks/use-grant-member-access";
+import { useOrganizationMembers } from "../../hooks/use-organization-members";
+import { useCallback, useMemo, useState } from "react";
 import { useRouter } from "next/navigation";
-import { Skeleton } from "antd";
-import { useToast } from "zaytra/admin";
+import { LuSend, LuTrash2 } from "react-icons/lu";
+import {
+  useToast,
+  DangerZone,
+  EmptyState,
+  ErrorState,
+  useConfirm,
+  SkeletonParagraph,
+  SelectField,
+  Button,
+  Dialog,
+  DialogContent,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "zaytra/admin";
+import { useCurrentUser } from "@/domains/auth/hooks";
+import { useBreadcrumbs } from "@/layouts/shell";
 import { SettingsLayout } from "../../layout";
-import { DangerZone } from "zaytra/admin";
-import { EmptyState } from "zaytra/admin";
 
 import {
   useDeleteOrganizationModal,
@@ -23,6 +48,8 @@ import {
   useDeleteOrganization,
   useCreateProject,
   useRemoveMember,
+  useRemoveMemberAccess,
+  useTransferOwnership,
   useChangeMemberRole,
   useCreateRole,
   useUpdateRole,
@@ -37,7 +64,6 @@ import {
   OrganizationInfoHeader,
 } from "./components";
 import { useIntl, FormattedMessage } from "react-intl";
-import { useConfirm } from "zaytra/admin";
 
 export default function OrganizationPage({ pathParams }: ModulePageProps) {
   const adminIntl = useIntl();
@@ -45,15 +71,26 @@ export default function OrganizationPage({ pathParams }: ModulePageProps) {
   const toast = useToast();
   const confirm = useConfirm();
   const orgName = pathParams.orgName as string;
+  const { user } = useCurrentUser();
   const { push: pushDeleteModal } = useDeleteOrganizationModal();
   const { push: pushEditOrganizationModal } = useEditOrganizationModal();
   const { push: pushInviteModal } = useInviteMemberModal();
   const { push: pushRoleModal } = useRoleModal();
   const { push: pushCreateProjectModal } = useCreateProjectModal();
 
-  const { organization, loading: orgLoading, refetch: refetchOrg } = useOrganization(orgName);
+  const {
+    organization,
+    loading: orgLoading,
+    error: orgError,
+    refetch: refetchOrg,
+  } = useOrganization(orgName);
 
-  const { projects, loading: projectsLoading } = useProjects({
+  const {
+    projects,
+    loading: projectsLoading,
+    error: projectsError,
+    refetch: refetchProjects,
+  } = useProjects({
     organizationId: organization?.id ?? "",
     skip: !organization?.id,
   });
@@ -62,15 +99,17 @@ export default function OrganizationPage({ pathParams }: ModulePageProps) {
   const { deleteOrganization } = useDeleteOrganization();
   const { createProject } = useCreateProject();
   const { removeMember } = useRemoveMember();
+  const { removeMemberAccess } = useRemoveMemberAccess();
+  const { transferOwnership, loading: transferring } = useTransferOwnership();
+  const [transfer, setTransfer] = useState<{ organizationId: string; userId?: string }>();
   const { changeMemberRole } = useChangeMemberRole();
   const { createRole } = useCreateRole();
   const { updateRole } = useUpdateRole();
   const { deleteRole } = useDeleteRole();
 
-  const members = useMemo(
-    () => organization?.membership?.members ?? [],
-    [organization?.membership?.members],
-  );
+  const { grantMemberAccess } = useGrantMemberAccess();
+  const roster = useOrganizationMembers(organization?.id);
+  const { members } = roster;
   const roles = useMemo(
     () => organization?.membership?.roles ?? [],
     [organization?.membership?.roles],
@@ -80,11 +119,12 @@ export default function OrganizationPage({ pathParams }: ModulePageProps) {
     [organization?.membership?.availableResources],
   );
 
-  const memberCount = members.length;
+  const memberCount = roster.totalCount;
   const roleCount = roles.length;
   const projectsCount = projects.length;
 
   const loading = orgLoading || projectsLoading;
+  useBreadcrumbs([{ label: organization?.displayName }]);
 
   const handleEditOrganization = useCallback(() => {
     if (!organization) {
@@ -110,12 +150,14 @@ export default function OrganizationPage({ pathParams }: ModulePageProps) {
           return { userErrors };
         }
 
-        // Logo is already uploaded via useAvatarUpload in the modal
-        // Just refetch to get updated data
-        refetchOrg();
+        if (values.slug !== organization.name) {
+          router.replace(`/workspace/${encodeURIComponent(values.slug)}`);
+          return;
+        }
+        await refetchOrg();
       },
     });
-  }, [organization, pushEditOrganizationModal, updateOrganization, refetchOrg]);
+  }, [organization, pushEditOrganizationModal, updateOrganization, refetchOrg, router]);
 
   const handleDeleteOrganization = useCallback(() => {
     if (!organization) {
@@ -125,7 +167,7 @@ export default function OrganizationPage({ pathParams }: ModulePageProps) {
       organizationName: organization.displayName,
       organizationSlug: organization.name,
       onDelete: async () => {
-        const { userErrors } = await deleteOrganization(organization.id);
+        const { userErrors } = await deleteOrganization(organization.id, organization.name);
 
         if (userErrors.length > 0) {
           return { userErrors };
@@ -136,11 +178,42 @@ export default function OrganizationPage({ pathParams }: ModulePageProps) {
     });
   }, [organization, pushDeleteModal, deleteOrganization, router]);
 
-  const handleTransferOwnership = useCallback(() => {
-    toast.info(
-      "admin.workspace.organization.page.organizationPage.transferOwnershipModalWouldOpen",
-    );
-  }, [toast]);
+  const eligible = members.filter((member) => !member.isOwner && member.role === "admin");
+  const recipient = eligible.find((member) => member.user.id === transfer?.userId);
+  const handleTransferOwnership = async () => {
+    if (!organization || transfer?.organizationId !== organization.id || !recipient) {
+      return;
+    }
+    try {
+      const payload = await transferOwnership(organization.id, recipient.user.id);
+      if (!payload) {
+        return;
+      }
+      if (payload.userErrors.length) {
+        toast.error(
+          payload.userErrors[0]?.code === "FORBIDDEN"
+            ? "admin.workspace.ownership.ownerRequired"
+            : "admin.workspace.ownership.ineligible",
+        );
+        return;
+      }
+      setTransfer(undefined);
+      toast.success("admin.workspace.ownership.proposed");
+    } catch {
+      toast.error("admin.workspace.ownership.unknownProposal");
+    }
+  };
+
+  const handleRevokeRole = async (userId: string) => {
+    if (!organization) {
+      return;
+    }
+    const result = await removeMemberAccess(organization.id, userId, "org");
+    if (toast.userErrors(result.userErrors) || !result.changed) {
+      return;
+    }
+    toast.success("admin.workspace.organization.page.organizationPage.memberRoleUpdated");
+  };
 
   const handleProjectClick = useCallback(
     (project: ApiProject) => {
@@ -161,21 +234,19 @@ export default function OrganizationPage({ pathParams }: ModulePageProps) {
       ) => {
         const { project, userErrors } = await createProject({
           organizationId: organization.id,
-          name: values.name.toLowerCase().replace(/\s+/g, "-"),
-          displayName: values.name,
-          locales: values.locales,
+          name: values.name,
+          displayName: values.displayName,
         });
 
         if (userErrors.length > 0) {
-          // Server errors go to a shared banner: the field may be on another wizard step
-          return { userErrors: userErrors.map((err) => ({ message: err.message })) };
+          return { userErrors };
         }
 
         if (project) {
           toast.success(
             adminIntl.formatMessage(
               { id: "admin.workspace.organization.page.organizationPage.projectCreated" },
-              { name: values.name },
+              { name: values.displayName },
             ),
           );
         }
@@ -203,7 +274,7 @@ export default function OrganizationPage({ pathParams }: ModulePageProps) {
         return;
       }
 
-      const { userErrors } = await changeMemberRole(
+      const { userErrors, changed } = await (member.role ? changeMemberRole : grantMemberAccess)(
         organization.id,
         member.user.id,
         "org",
@@ -214,10 +285,12 @@ export default function OrganizationPage({ pathParams }: ModulePageProps) {
         return;
       }
 
-      toast.success("admin.workspace.organization.page.organizationPage.memberRoleUpdated");
+      if (changed) {
+        toast.success("admin.workspace.organization.page.organizationPage.memberRoleUpdated");
+      }
       refetchOrg();
     },
-    [organization, members, changeMemberRole, refetchOrg, toast],
+    [organization, members, changeMemberRole, grantMemberAccess, refetchOrg, toast],
   );
 
   const handleRemoveMember = useCallback(
@@ -230,13 +303,15 @@ export default function OrganizationPage({ pathParams }: ModulePageProps) {
         return;
       }
 
-      const { userErrors } = await removeMember(organization.id, member.user.id);
+      const { userErrors, changed } = await removeMember(organization.id, member.user.id);
 
       if (toast.userErrors(userErrors)) {
         return;
       }
 
-      toast.success("admin.workspace.organization.page.organizationPage.memberRemoved");
+      if (changed) {
+        toast.success("admin.workspace.organization.page.organizationPage.memberRemoved");
+      }
       refetchOrg();
     },
     [organization, members, removeMember, refetchOrg, toast],
@@ -351,7 +426,7 @@ export default function OrganizationPage({ pathParams }: ModulePageProps) {
   if (loading && !organization) {
     return (
       <SettingsLayout name="organization">
-        <Skeleton active paragraph={{ rows: 4 }} />
+        <SkeletonParagraph rows={4} />
       </SettingsLayout>
     );
   }
@@ -359,11 +434,16 @@ export default function OrganizationPage({ pathParams }: ModulePageProps) {
   if (!organization) {
     return (
       <SettingsLayout name="organization">
-        <EmptyState
-          title={
-            <FormattedMessage id="admin.workspace.organization.page.organizationPage.organizationNotFound" />
-          }
-        />
+        {orgError ? (
+          <ErrorState description={orgError.message} onRetry={refetchOrg} />
+        ) : (
+          <EmptyState
+            heading
+            title={
+              <FormattedMessage id="admin.workspace.organization.page.organizationPage.organizationNotFound" />
+            }
+          />
+        )}
       </SettingsLayout>
     );
   }
@@ -407,62 +487,133 @@ export default function OrganizationPage({ pathParams }: ModulePageProps) {
         ]}
       />
 
-      <ProjectsSection
-        projects={projects}
-        loading={projectsLoading}
-        onProjectClick={handleProjectClick}
-        onCreateProject={handleCreateProject}
-      />
+      <OwnershipOffers organization={{ id: organization.id, name: organization.name }} />
 
-      <MembersSection
-        members={members}
-        roles={roles}
-        loading={orgLoading}
-        onInviteMember={handleInviteMember}
-        onChangeRole={handleChangeRole}
-        onRemoveMember={handleRemoveMember}
-      />
+      <WorkspaceExtensions
+        key={`extensions:${organization.id}`}
+        organizationId={organization.id}
+        orgName={organization.name}
+        label={adminIntl.formatMessage({
+          id: "admin.workspace.organization.page.organizationPage.organization",
+        })}
+      >
+        <ProjectsSection
+          projects={projects}
+          loading={projectsLoading}
+          error={projectsError}
+          onRetry={refetchProjects}
+          onProjectClick={handleProjectClick}
+          onCreateProject={handleCreateProject}
+        />
 
-      <RolesSection
-        roles={roles}
-        loading={orgLoading}
-        onCreateRole={handleCreateRole}
-        onEditRole={handleEditRole}
-        onDeleteRole={handleDeleteRole}
-      />
+        <MembersSection
+          {...roster}
+          roles={roles}
+          loading={orgLoading || roster.loading}
+          onInviteMember={handleInviteMember}
+          onChangeRole={handleChangeRole}
+          onRevokeRole={handleRevokeRole}
+          onRemoveMember={handleRemoveMember}
+        />
 
-      <DangerZone
-        rows={[
-          {
-            key: "transfer",
-            confirmDisabled: true,
-            title: adminIntl.formatMessage({
-              id: "admin.workspace.organization.page.organizationPage.transferOwnership",
-            }),
-            description: adminIntl.formatMessage({
-              id: "admin.workspace.organization.page.organizationPage.transferThisOrganizationToAnotherAdminMemb",
-            }),
-            actionLabel: adminIntl.formatMessage({
-              id: "admin.workspace.organization.page.organizationPage.transfer",
-            }),
-            onAction: handleTransferOwnership,
-          },
-          {
-            key: "delete",
-            confirmDisabled: true,
-            title: adminIntl.formatMessage({
-              id: "admin.workspace.organization.page.organizationPage.deleteOrganization",
-            }),
-            description: adminIntl.formatMessage({
-              id: "admin.workspace.organization.page.organizationPage.permanentlyDeleteThisOrganizationAndAllIts",
-            }),
-            actionLabel: adminIntl.formatMessage({
-              id: "admin.workspace.organization.page.organizationPage.delete",
-            }),
-            onAction: handleDeleteOrganization,
-          },
-        ]}
-      />
+        <RolesSection
+          roles={roles}
+          loading={orgLoading}
+          onCreateRole={handleCreateRole}
+          onEditRole={handleEditRole}
+          onDeleteRole={handleDeleteRole}
+        />
+
+        <Dialog
+          open={transfer?.organizationId === organization.id}
+          onOpenChange={(open) => {
+            if (!open && !transferring) {
+              setTransfer(undefined);
+            }
+          }}
+        >
+          <DialogContent
+            className="sm:max-w-[520px]"
+            closeLabel={adminIntl.formatMessage({ id: "admin.core.modalHeader.closeModal" })}
+          >
+            <DialogHeader>
+              <DialogTitle className="text-lg font-semibold">
+                {adminIntl.formatMessage({
+                  id: "admin.workspace.organization.page.organizationPage.transferOwnership",
+                })}
+              </DialogTitle>
+            </DialogHeader>
+            <div className="flex flex-col gap-2">
+              <FormattedMessage id="admin.workspace.organization.page.organizationPage.selectAdminOnPage" />
+              <SelectField
+                value={recipient?.user.id}
+                options={eligible.map(({ user }) => ({ value: user.id, label: user.email }))}
+                onChange={(userId) => setTransfer({ organizationId: organization.id, userId })}
+              />
+            </div>
+            <DialogFooter>
+              <Button variant="outline" type="button" onClick={() => setTransfer(undefined)}>
+                {adminIntl.formatMessage({ id: "admin.core.confirm.cancel" })}
+              </Button>
+              <Button
+                variant="destructive"
+                type="button"
+                disabled={!recipient}
+                loading={transferring}
+                onClick={() => void handleTransferOwnership()}
+              >
+                {adminIntl.formatMessage({
+                  id: "admin.workspace.organization.page.organizationPage.transfer",
+                })}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
+
+        <Capacity />
+        <OrganizationHistory organizationId={organization.id} key={organization.id} />
+        {/* IAM accepts both commands only from the owner. */}
+        {roster.viewerIsOwner && (
+          <DangerZone
+            rows={[
+              {
+                key: "transfer",
+                confirmDisabled: true,
+                title: adminIntl.formatMessage({
+                  id: "admin.workspace.organization.page.organizationPage.transferOwnership",
+                }),
+                description: adminIntl.formatMessage({
+                  id: "admin.workspace.organization.page.organizationPage.transferThisOrganizationToAnotherAdminMemb",
+                }),
+                actionLabel: adminIntl.formatMessage({
+                  id: "admin.workspace.organization.page.organizationPage.transfer",
+                }),
+                icon: <LuSend />,
+                onAction: () => setTransfer({ organizationId: organization.id }),
+              },
+              {
+                key: "delete",
+                confirmDisabled: true,
+                // The deletion also needs a verified address.
+                disabled: !user?.emailVerified,
+                title: adminIntl.formatMessage({
+                  id: "admin.workspace.organization.page.organizationPage.deleteOrganization",
+                }),
+                description: adminIntl.formatMessage({
+                  id: user?.emailVerified
+                    ? "admin.workspace.organization.page.organizationPage.organizationRecoveryWindow"
+                    : "admin.workspace.organization.page.organizationPage.deleteNeedsVerifiedEmail",
+                }),
+                actionLabel: adminIntl.formatMessage({
+                  id: "admin.workspace.organization.page.organizationPage.delete",
+                }),
+                icon: <LuTrash2 />,
+                onAction: handleDeleteOrganization,
+              },
+            ]}
+          />
+        )}
+      </WorkspaceExtensions>
     </SettingsLayout>
   );
 }

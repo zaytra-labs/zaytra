@@ -1,9 +1,6 @@
 ALTER TABLE "iam"."application_oauth_client"
   ADD COLUMN "previous_client_secret" text,
   ADD COLUMN "previous_client_secret_expires_at" timestamp with time zone,
-  ADD COLUMN "headless_enabled" boolean DEFAULT false NOT NULL,
-  ADD CONSTRAINT "application_oauth_client_headless_check"
-    CHECK (NOT "headless_enabled" OR (NOT "public" AND "skip_consent")),
   ADD CONSTRAINT "application_oauth_client_previous_secret_check"
     CHECK (
       ("previous_client_secret" IS NULL) = ("previous_client_secret_expires_at" IS NULL)
@@ -11,11 +8,11 @@ ALTER TABLE "iam"."application_oauth_client"
     );
 
 ALTER TABLE "iam"."application_authorization_context"
-  ADD COLUMN "channel" varchar(16) DEFAULT 'hosted' NOT NULL,
+  ADD COLUMN "channel" varchar(16) DEFAULT 'headless' NOT NULL,
   ADD COLUMN "failed_attempts" smallint DEFAULT 0 NOT NULL,
   ADD COLUMN "started_at" timestamp with time zone DEFAULT now() NOT NULL,
   ADD CONSTRAINT "application_authorization_context_channel_check"
-    CHECK ("channel" IN ('hosted', 'headless')),
+    CHECK ("channel" = 'headless'),
   ADD CONSTRAINT "application_authorization_context_failed_attempts_check"
     CHECK ("failed_attempts" >= 0),
   ADD CONSTRAINT "application_authorization_context_started_at_check"
@@ -26,6 +23,7 @@ CREATE TABLE "iam"."application_headless_social_ticket" (
   "application_id" uuid NOT NULL,
   "context_id" text NOT NULL,
   "kind" varchar(16) NOT NULL,
+  "verify_uri" text,
   "provider" varchar(64) NOT NULL,
   "expires_at" timestamp with time zone NOT NULL,
   "consumed_at" timestamp with time zone,

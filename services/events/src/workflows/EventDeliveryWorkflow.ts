@@ -1,3 +1,5 @@
+import { AUDIT_FACT } from "@zaytra/event-contracts/platform";
+import { eventScope, type EventScope } from "@zaytra/event-contracts";
 import { createHash } from "node:crypto";
 import { Injectable, type Logger } from "@nestjs/common";
 import {
@@ -33,6 +35,9 @@ export interface EventDeliveryInput extends EventDeliveryPlan {
   readonly orderingKey: string;
 }
 export interface EventDeliveryResult {
+  readonly failures?: readonly (import("@zaytra/event-contracts").EventFailure & {
+    attempts: number;
+  })[];
   readonly succeededEventIds: readonly string[];
   readonly failedEventIds: readonly string[];
   readonly attempts: number;
@@ -52,14 +57,20 @@ export function deliveryIdentity(eventId: string, handlerAction: string): string
 }
 export function deliveryWorkflowId(input: EventDeliveryPlan): string {
   const identities = input.eventRefs
-    .map((event) => deliveryIdentity(event.eventId, input.handler.action))
+    .map((event) => {
+      const key = deliveryIdentity(
+        event.eventId,
+        JSON.stringify([eventScope(event.context), input.handler.action]),
+      );
+      return event.redelivery ? key + ":redelivery:" + event.redelivery : key;
+    })
     .sort();
   return `events:delivery:${createHash("sha256").update(JSON.stringify(identities)).digest("hex")}`;
 }
 
 /**
  * Deliveries of one key start strictly in page order. A batch action already names its event
- * type, so all batches of one handler in an organization share a key regardless of source.
+ * type, so all batches of one handler within a scope share a key regardless of source.
  */
 export function eventDeliveryOrderingKey(input: EventDeliveryPlan): string {
   const first = input.eventRefs[0];
@@ -67,9 +78,10 @@ export function eventDeliveryOrderingKey(input: EventDeliveryPlan): string {
     throw new Error("Event delivery ordering requires at least one event");
   }
   if (input.kind === "batch") {
-    return JSON.stringify(["batch", input.handler.action]);
+    return JSON.stringify([eventScope(first.context), "batch", input.handler.action]);
   }
   return JSON.stringify([
+    eventScope(first.context),
     "subject",
     first.eventType,
     input.handler.action,
@@ -128,7 +140,10 @@ async function callEventHandler(
     },
   );
   const deliveries: EventHandlerDelivery[] = input.eventRefs.map((event) => ({
-    jobId: deliveryIdentity(event.eventId, input.handler.action),
+    jobId: deliveryIdentity(
+      event.eventId,
+      JSON.stringify([eventScope(event.context), input.handler.action]),
+    ),
     idempotencyKey: `${event.eventId}:${input.handler.action}`,
     attempt: input.attempt,
     maxAttempts: input.handler.retryPolicy.maxAttempts,
@@ -167,7 +182,7 @@ async function callEventHandler(
     const failure = toOperationError(error);
     logger.warn(
       {
-        error,
+        error: first.eventType === AUDIT_FACT ? { code: failure.code } : error,
         handler: input.handler.action,
         kind: input.kind,
         attempt: input.attempt,
@@ -179,7 +194,7 @@ async function callEventHandler(
     return {
       success: false,
       error: {
-        message: failure.message,
+        message: first.eventType === AUDIT_FACT ? "Audit handler unavailable" : failure.message,
         code: failure.code,
         retryable: isRetryableHandlerException(error, failure.code),
       },
@@ -281,18 +296,18 @@ export class EventDeliveryWorkflow extends BrokerWorkflows<
         ),
       sleep: (ms) => DBOS.sleep(ms),
     });
-    return this.finish(first.context.organizationId, result);
+    return this.finish(eventScope(first.context), result);
   }
 
   private async finish(
-    organizationId: string,
+    scope: EventScope,
     result: EventDeliveryResult,
   ): Promise<EventDeliveryResult> {
     const workflowId = DBOS.workflowID!;
     // A failed write is an infrastructure fault: an ERROR here would turn a known handler result
     // into EVENT_DELIVERY_OUTCOME_UNKNOWN.
     await retryMechanismStep("events.deliver", "recordOutcome", () =>
-      this.recordOutcome({ workflowId, organizationId, result }),
+      this.recordOutcome({ workflowId, scope, result }),
     );
     return result;
   }
@@ -300,7 +315,7 @@ export class EventDeliveryWorkflow extends BrokerWorkflows<
   @TransactionalStep()
   private recordOutcome(input: {
     workflowId: string;
-    organizationId: string;
+    scope: EventScope;
     result: EventDeliveryResult;
   }): Promise<void> {
     return this.transactionKernel.executeScript(RecordDeliveryOutcomeScript, input);
@@ -328,26 +343,48 @@ export async function runDeliveryAttempts(
   const { maxAttempts, intervalSeconds, backoffRate } = input.handler.retryPolicy;
   let pending = [...input.eventRefs];
   const succeededEventIds: string[] = [];
+  const terminal: NonNullable<EventDeliveryResult["failures"]>[number][] = [];
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const response =
       attempt === 1 ? await runner.first(pending) : await runner.retry(pending, attempt);
     if (response.success) {
-      succeededEventIds.push(...pending.map((event) => event.eventId));
-      return { succeededEventIds, failedEventIds: [], attempts: attempt };
+      succeededEventIds.push(...pending.map((e) => e.eventId));
+      pending = [];
+    } else {
+      const byId = new Map(response.failures?.map((f) => [f.eventId, f] as const));
+      const reported = new Set(
+        response.failedEventIds?.filter((id) => pending.some((ref) => ref.eventId === id)),
+      );
+      pending = pending.filter(({ eventId }) => {
+        if (reported.size && !reported.has(eventId)) {
+          succeededEventIds.push(eventId);
+          return false;
+        }
+        const failure = byId.get(eventId) ?? response.error;
+        if (failure.retryable && attempt < maxAttempts) {
+          return true;
+        }
+        terminal.push({
+          eventId,
+          attempts: attempt,
+          code: failure.code ?? "DELIVERY_FAILED",
+          message: failure.message,
+          retryable: failure.retryable,
+        });
+        return false;
+      });
     }
-    const ids = new Set(pending.map((event) => event.eventId));
-    const reported = response.failedEventIds?.filter((id) => ids.has(id));
-    const failed = new Set(reported?.length ? reported : ids);
-    succeededEventIds.push(
-      ...pending.filter((event) => !failed.has(event.eventId)).map((event) => event.eventId),
-    );
-    pending = pending.filter((event) => failed.has(event.eventId));
-    if (!response.error.retryable || attempt === maxAttempts) {
+    if (!pending.length) {
+      const first = terminal[0];
+      if (!first) {
+        return { succeededEventIds, failedEventIds: [], attempts: attempt };
+      }
       return {
         succeededEventIds,
-        failedEventIds: pending.map((event) => event.eventId),
+        failedEventIds: terminal.map((f) => f.eventId),
         attempts: attempt,
-        error: response.error,
+        failures: terminal,
+        error: { code: first.code, message: first.message, retryable: first.retryable },
       };
     }
     await runner.sleep(Math.min(86_400_000, intervalSeconds * 1000 * backoffRate ** (attempt - 1)));
@@ -361,11 +398,12 @@ function assertCompatibleReferences(refs: readonly EventReference[]): void {
     refs.some(
       (ref) =>
         ref.source !== first.source ||
+        ref.context.instanceId !== first.context.instanceId ||
         ref.context.organizationId !== first.context.organizationId ||
         ref.eventType !== first.eventType,
     )
   ) {
-    throw new Error("Event delivery group must have one organization, producer, and event type");
+    throw new Error("Event delivery group must have one scope, producer, and event type");
   }
   if (new Set(refs.map((ref) => ref.eventId)).size !== refs.length) {
     throw new Error("Event delivery group contains duplicate events");

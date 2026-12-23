@@ -50,12 +50,6 @@ if (service?.startsWith("gateway-")) {
   const renderedPath = path.join(schemaDirectory, `supergraph-${surface}.graphql`);
   fs.writeFileSync(renderedPath, print(document), { mode: 0o600 });
   gatewaySchema = { schemaArgument, renderedPath };
-  const addresses = Object.values(os.networkInterfaces())
-    .flat()
-    .filter((a) => a && !a.internal && a.family === "IPv4");
-  const internal = addresses.find((a) => a.address.startsWith("10.80."));
-  if (!internal) throw new Error("Internal overlay address for the gateway callback not found");
-  process.env.ZAYTRA_GATEWAY_CALLBACK_HOST = internal.address;
 }
 const [command, ...args] = process.argv.slice(2);
 if (!command) throw new Error("Process command is not set");

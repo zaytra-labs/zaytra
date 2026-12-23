@@ -35,6 +35,9 @@
   ],
   "author": "",
   "license": "ISC",
+  "dependencies": {
+    "@zaytra/service-config": "*"
+  },
   "devDependencies": {
     "typescript": "^5.4.5"
   }

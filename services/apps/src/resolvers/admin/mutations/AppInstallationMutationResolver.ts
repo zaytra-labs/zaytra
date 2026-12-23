@@ -24,9 +24,9 @@ import {
   AppInstallationUpdateInputSchema,
 } from "../../../api/graphql-admin/generated/schemas.js";
 import type {
-  AppsMutationAppInstallationCreateArgs,
-  AppsMutationAppInstallationDeleteArgs,
-  AppsMutationAppInstallationUpdateArgs,
+  MutationAppInstallationCreateArgs,
+  MutationAppInstallationDeleteArgs,
+  MutationAppInstallationUpdateArgs,
 } from "../../../api/graphql-admin/generated/types.js";
 import {
   mapAppInstallationUpdateInput,
@@ -48,8 +48,9 @@ export class AppInstallationMutationResolver extends AppsType<Record<string, nev
       await this.authorize("configure");
       const installationId = this.decodeInstallationId(args.appInstallationId);
       const installation = await this.$ctx.loaders.installation.load(installationId);
-      if (!installation)
+      if (!installation) {
         throw new AppsUserInputError("Application not found.", ["appInstallationId"], "NOT_FOUND");
+      }
       const readiness = await this.$ctx.broker.call(
         "apps.checkCapabilityReadiness",
         {
@@ -62,12 +63,14 @@ export class AppInstallationMutationResolver extends AppsType<Record<string, nev
       );
       return { readiness, userErrors: [] };
     } catch (error) {
-      if (!isAppsUserFacingError(error)) throw error;
+      if (!isAppsUserFacingError(error)) {
+        throw error;
+      }
       return { readiness: null, userErrors: toAppsUserErrors(error) };
     }
   }
 
-  async appInstallationCreate(args: AppsMutationAppInstallationCreateArgs) {
+  async appInstallationCreate(args: MutationAppInstallationCreateArgs) {
     try {
       await this.authorize("install");
       const input = AppInstallationCreateInputSchema().parse(args.input);
@@ -122,7 +125,7 @@ export class AppInstallationMutationResolver extends AppsType<Record<string, nev
     }
   }
 
-  async appInstallationUpdate(args: AppsMutationAppInstallationUpdateArgs) {
+  async appInstallationUpdate(args: MutationAppInstallationUpdateArgs) {
     try {
       await this.authorize("configure");
       const appInstallationId = this.decodeInstallationId(args.appInstallationId);
@@ -200,7 +203,7 @@ export class AppInstallationMutationResolver extends AppsType<Record<string, nev
     }
   }
 
-  async appInstallationDelete(args: AppsMutationAppInstallationDeleteArgs) {
+  async appInstallationDelete(args: MutationAppInstallationDeleteArgs) {
     try {
       await this.authorize("uninstall");
       const appInstallationId = this.decodeInstallationId(args.appInstallationId);
@@ -257,7 +260,9 @@ export class AppInstallationMutationResolver extends AppsType<Record<string, nev
     appCode: string,
     secrets: readonly { readonly name: string; readonly value: string }[] | undefined,
   ): Promise<readonly AppInstallationCreateSecret[] | undefined> {
-    if (!secrets || secrets.length === 0) return undefined;
+    if (!secrets || secrets.length === 0) {
+      return undefined;
+    }
     const manifest = this.$ctx.runtimes.get(appCode)?.definition.manifest;
     const adminWritable = manifest ? adminWritableSecretNames(manifest) : new Set<string>();
     const denied = secrets.find((secret) => !adminWritable.has(secret.name));
@@ -373,7 +378,7 @@ export class AppInstallationMutationResolver extends AppsType<Record<string, nev
     return {
       organizationId: this.$ctx.project.organizationId,
       projectId: this.$ctx.project.id,
-      locale: this.$ctx.project.defaultLocale,
+      locale: "en",
       requestId: this.$ctx.requestId,
       userId: this.$ctx.hasUser ? this.$ctx.user.id : undefined,
     };

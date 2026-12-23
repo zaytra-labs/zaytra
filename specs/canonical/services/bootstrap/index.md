@@ -2,15 +2,18 @@
 id: "bt0s"
 type: service
 title: Bootstrap service specification
-status: draft
 service: bootstrap
 owners:
   - bootstrap
 implementation:
   - services/bootstrap/src/main.ts
+  - services/bootstrap/src/history/historyRetention.ts
   - services/bootstrap/src/bootstrap.module.ts
   - services/bootstrap/src/service-registry.ts
+  - services/bootstrap/src/securitySignals.ts
 includes:
+  - spec: "hgc1"
+    ref: "[[specs/canonical/shared/workflow-history]]"
   - spec: "w6t9"
     ref: "[[specs/canonical/shared/service-runtime-routing]]"
   - spec: "k3m8"
@@ -24,4 +27,6 @@ includes:
 tags:
   - bootstrap
   - runtime
+related:
+  - "[[specs/canonical/shared/broker-workflow-invocation]]"
 ---

@@ -1,3 +1,5 @@
+import { randomUUID } from "node:crypto";
+import { accessSnapshot } from "./support/accessSnapshot.js";
 import { jest } from "@jest/globals";
 import {
   ServiceLinkedResourceAuthorizationError,
@@ -30,12 +32,11 @@ const linkedOwner = Object.freeze({
   linkedOwnerId: protectedApplicationWithOwner.ownerId,
 });
 
-const applicationWriterAdminContext: AdminAuthorizationContext = Object.freeze({
+const applicationWriterAdminContext = Object.freeze<AdminAuthorizationContext>({
   user: { id: "platform-user" },
   organizationId: protectedApplication.organizationId,
   project: null,
   permissions: [{ domain: "org", resource: "org.applications", action: "write" }],
-  isSiteAdmin: false,
   isOrganizationOwner: false,
 });
 
@@ -97,7 +98,6 @@ describe("separate RBAC and protected-resource authorization contracts", () => {
   it("keeps RBAC authorization independent from service-linked bindings", async () => {
     const services = createServices({
       bindingByResource: linkedOwner,
-      casbinAllowed: true,
     });
 
     await expect(authorizeRbac(services)).resolves.toBe(true);
@@ -105,7 +105,7 @@ describe("separate RBAC and protected-resource authorization contracts", () => {
   });
 
   it("keeps batch RBAC authorization independent from service-linked bindings", async () => {
-    const services = createServices({ batchCasbinResults: [true] });
+    const services = createServices({});
 
     await expect(runBatchAuthorize(services)).resolves.toEqual({
       results: [true],
@@ -268,31 +268,24 @@ function withIamContext<T>(
 function createServices(input: {
   managementMode?: "organization" | "service" | null;
   bindingByResource?: typeof linkedOwner | null;
-  casbinAllowed?: boolean;
-  batchCasbinResults?: boolean[];
 }) {
+  const { organizationId } = protectedApplication;
+  const scope = { kind: "org" as const, organizationId };
+  const userId = "platform-user";
+  const snapshot = accessSnapshot(scope, {
+    memberships: [{ organizationId, userId, membershipId: randomUUID() }],
+    assignments: [{ scope, userId, assignmentId: randomUUID(), role: "admin" }],
+  });
   return {
     repository: {
-      user: {
-        isAdmin: jest.fn(async () => false),
-        findAdminUserIds: jest.fn(async () => []),
-      },
-      organization: {
-        isOwner: jest.fn(async () => false),
-        findOwner: jest.fn(async () => null),
-      },
-      casbin: {
-        enforce: jest.fn(async () => input.casbinAllowed ?? false),
-        batchEnforce: jest.fn(async () => input.batchCasbinResults ?? []),
+      authorization: {
+        readCurrent: jest.fn(async () => ({ kind: "ready", snapshot, invites: [] })),
       },
       serviceLinkedResource: {
         findManagementMode: jest.fn(async () => input.managementMode ?? "organization"),
         findActiveByResource: jest.fn(async () => input.bindingByResource ?? null),
         findActiveByResources: jest.fn(async () => []),
       },
-    },
-    nameResolver: {
-      resolveOrganizationId: jest.fn(),
     },
     logger: {
       error: jest.fn(),

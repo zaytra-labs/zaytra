@@ -1,52 +1,11 @@
 import { gql } from "@apollo/client";
-
-/**
- * Core GraphQL fragments for workspace domain entities.
- * These fragments define the fields we typically need for each entity.
- */
-
-// File reference fragment - minimal fields for avatar/logo
-export const FILE_REF_FRAGMENT = gql`
-  fragment FileRefFields on File {
-    id
-    url
-  }
-`;
-
-// User fragment - basic user information
-export const USER_FRAGMENT = gql`
-  fragment UserFields on User {
-    id
-    email
-    firstName
-    lastName
-    avatar {
-      ...FileRefFields
-    }
-    locale
-    isAdmin
-    emailVerified
-    isDeleted
-    isForbidden
-    createdAt
-    updatedAt
-  }
-  ${FILE_REF_FRAGMENT}
-`;
-
-// User fragment - minimal info for lists and references
-export const USER_BASIC_FRAGMENT = gql`
-  fragment UserBasicFields on User {
-    id
-    email
-    firstName
-    lastName
-    avatar {
-      ...FileRefFields
-    }
-  }
-  ${FILE_REF_FRAGMENT}
-`;
+import { USER_BASIC_FRAGMENT, FILE_REF_FRAGMENT } from "@/domains/profile/graphql/fragments";
+export {
+  USER_BASIC_FRAGMENT,
+  FILE_REF_FRAGMENT,
+  USER_FRAGMENT,
+  USER_ERROR_FRAGMENT,
+} from "@/domains/profile/graphql/fragments";
 
 // Role permission fragment
 export const ROLE_PERMISSION_FRAGMENT = gql`
@@ -112,14 +71,11 @@ export const RESOURCE_DEFINITION_FRAGMENT = gql`
   }
 `;
 
-// Membership fragment - members and roles for a domain
+// Common domain metadata must be readable without access to the roster.
 export const MEMBERSHIP_FRAGMENT = gql`
   fragment MembershipFields on Membership {
     domain
     organizationId
-    members {
-      ...MemberFields
-    }
     roles {
       ...RoleFields
     }
@@ -127,7 +83,6 @@ export const MEMBERSHIP_FRAGMENT = gql`
       ...ResourceDefinitionFields
     }
   }
-  ${MEMBER_FRAGMENT}
   ${ROLE_FRAGMENT}
   ${RESOURCE_DEFINITION_FRAGMENT}
 `;
@@ -165,29 +120,6 @@ export const ORGANIZATION_BASIC_FRAGMENT = gql`
   ${FILE_REF_FRAGMENT}
 `;
 
-// Auth token fragment
-export const AUTH_TOKEN_FRAGMENT = gql`
-  fragment AuthTokenFields on AuthTokenPayload {
-    accessToken
-    refreshToken
-    expiresIn
-  }
-`;
-
-// Generic user error fragment
-export const USER_ERROR_FRAGMENT = gql`
-  fragment UserErrorFields on GenericUserError {
-    code
-    field
-    message
-  }
-`;
-
-// ============================================
-// Project Fragments
-// ============================================
-
-// Project fragment - minimal info for lists and selectors
 export const PROJECT_BASIC_FRAGMENT = gql`
   fragment ProjectBasicFields on Project {
     id
@@ -205,10 +137,6 @@ export const PROJECT_FRAGMENT = gql`
     name
     displayName
     status
-    timezone
-    email
-    locales
-    defaultLocale
     createdAt
     updatedAt
     organization {
@@ -229,18 +157,19 @@ export const CURRENT_PROJECT_FRAGMENT = gql`
     id
     name
     displayName
-    brand {
-      squareLogo {
-        ...FileRefFields
-      }
-    }
     status
-    timezone
-    email
-    locales
-    defaultLocale
     createdAt
     updatedAt
   }
-  ${FILE_REF_FRAGMENT}
+`;
+
+export const ORGANIZATION_MEMBER_FRAGMENT = gql`
+  fragment OrganizationMemberFields on OrganizationMember {
+    id
+    isOwner
+    user {
+      ...UserBasicFields
+    }
+  }
+  ${USER_BASIC_FRAGMENT}
 `;

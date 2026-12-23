@@ -1,7 +1,15 @@
 import { useMemo, type CSSProperties, type ReactNode } from "react";
-import { Flex, Button, Select, Typography, Tooltip } from "antd";
 import { LuChevronLeft as LeftOutlined, LuChevronRight as RightOutlined } from "react-icons/lu";
-import { FormattedMessage } from "react-intl";
+import { FormattedMessage, useIntl } from "react-intl";
+import {
+  cn,
+  Button,
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
+  Text,
+  SelectField,
+} from "zaytra/admin";
 
 const DEFAULT_PAGE_SIZE_OPTIONS = [10, 20, 50, 100];
 
@@ -42,8 +50,11 @@ export function CursorPagination({
   onPrev,
   onPageSizeChange,
   disabled = false,
-  disabledReason = "Save or discard changes to navigate",
+  disabledReason,
 }: CursorPaginationProps) {
+  const intl = useIntl();
+  const disabledHint =
+    disabledReason ?? intl.formatMessage({ id: "admin.core.cursorPagination.disabledReason" });
   const selectOptions = useMemo(
     () => pageSizeOptions.map((size) => ({ value: size, label: String(size) })),
     [pageSizeOptions],
@@ -51,81 +62,106 @@ export function CursorPagination({
 
   const prevButton = (
     <Button
+      variant="ghost"
+      size="sm"
+      type="button"
       data-testid={name ? `${name}-pagination-prev-button` : undefined}
-      size="small"
-      icon={<LeftOutlined />}
       disabled={!hasPrev || disabled}
       onClick={onPrev}
-    />
+    >
+      <LeftOutlined />
+      <FormattedMessage id="admin.core.cursorPagination.previous" />
+    </Button>
   );
 
   const nextButton = (
     <Button
+      variant="ghost"
+      size="sm"
+      type="button"
       data-testid={name ? `${name}-pagination-next-button` : undefined}
-      size="small"
-      icon={<RightOutlined />}
       disabled={!hasNext || disabled}
       onClick={onNext}
-    />
+    >
+      <FormattedMessage id="admin.core.cursorPagination.next" />
+      <RightOutlined />
+    </Button>
   );
 
   const navButtons = disabled ? (
-    <Tooltip title={disabledReason}>
-      <Flex gap="small">
-        {prevButton}
-        {nextButton}
-      </Flex>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <div className="flex gap-2">
+          {prevButton}
+          {nextButton}
+        </div>
+      </TooltipTrigger>
+      <TooltipContent>{disabledHint}</TooltipContent>
     </Tooltip>
   ) : (
-    <Flex gap="small">
+    <div className="flex gap-2">
       {prevButton}
       {nextButton}
-    </Flex>
+    </div>
   );
 
   return (
-    <Flex justify="space-between" align="center" style={{ padding: "12px 0", ...style }}>
+    <div
+      className={cn(
+        "flex flex-wrap items-center gap-x-4 gap-y-2 py-3",
+        showPageSizeSelector ? "justify-end" : "justify-between",
+      )}
+      style={style}
+    >
       {showPageSizeSelector ? (
-        <Flex align="center" gap="small">
-          <Typography.Text type="secondary">
+        <div className="flex gap-2 items-center">
+          <Text className="font-medium">
             <FormattedMessage id="admin.core.cursorPagination.rowsPerPage" />
-          </Typography.Text>
+          </Text>
           {disabled ? (
-            <Tooltip title={disabledReason}>
-              <Select
-                data-testid={name ? `${name}-pagination-page-size-select` : undefined}
-                value={pageSize}
-                onChange={onPageSizeChange}
-                options={selectOptions}
-                size="small"
-                style={{ width: 70 }}
-                disabled
-              />
+            <Tooltip>
+              <TooltipTrigger asChild>
+                <SelectField
+                  size="sm"
+                  data-testid={name ? `${name}-pagination-page-size-select` : undefined}
+                  value={pageSize}
+                  onChange={(size) => {
+                    if (size !== undefined) {
+                      onPageSizeChange?.(size);
+                    }
+                  }}
+                  options={selectOptions}
+                  style={{ width: 80 }}
+                  disabled
+                />
+              </TooltipTrigger>
+              <TooltipContent>{disabledHint}</TooltipContent>
             </Tooltip>
           ) : (
-            <Select
+            <SelectField
+              size="sm"
               data-testid={name ? `${name}-pagination-page-size-select` : undefined}
               value={pageSize}
-              onChange={onPageSizeChange}
+              onChange={(size) => {
+                if (size !== undefined) {
+                  onPageSizeChange?.(size);
+                }
+              }}
               options={selectOptions}
-              size="small"
-              style={{ width: 70 }}
+              style={{ width: 80 }}
             />
           )}
-        </Flex>
+        </div>
       ) : (
-        <Typography.Text type="secondary">{totalLabel ?? `${total} rows`}</Typography.Text>
+        <Text tone="secondary">{totalLabel ?? `${total} rows`}</Text>
       )}
 
-      <Flex align="center" gap="middle">
-        <Typography.Text
-          type="secondary"
-          data-testid={name ? `${name}-pagination-range` : undefined}
-        >
+      <div className="flex gap-4 items-center">
+        <Text tone="secondary" data-testid={name ? `${name}-pagination-range` : undefined}>
           {rangeStart}–{rangeEnd} <FormattedMessage id="admin.core.cursorPagination.of" /> {total}
-        </Typography.Text>
+        </Text>
         {navButtons}
-      </Flex>
-    </Flex>
+      </div>
+    </div>
   );
 }

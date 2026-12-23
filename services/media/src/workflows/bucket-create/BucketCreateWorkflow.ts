@@ -46,45 +46,54 @@ export class BucketCreateWorkflow extends BrokerWorkflows<
   ): Promise<BucketCreateWorkflowResult> {
     const context: RunScriptContext = { ...input.context };
     return this.kernel.runWithWorkflowContext(context, async () => {
-      const result = await this.createBucket(input, context);
+      const { result, application } = await this.createBucket(input, context);
       if (result.bucket) {
-        await this.emitCreated(input, result.bucket.id, workflowContext);
+        await this.emitCreated(input, result.bucket.id, application!, workflowContext);
       }
       return result;
     });
   }
   @TransactionalStep()
-  private createBucket(input: BucketCreateWorkflowInput, context: RunScriptContext) {
-    return this.kernel.runScript(BucketCreateScript, input.params, context);
+  private async createBucket(input: BucketCreateWorkflowInput, context: RunScriptContext) {
+    const result = await this.kernel.runScript(BucketCreateScript, input.params, context);
+    const application = result.bucket
+      ? await this.kernel.repository.commandResults.application(
+          { type: GlobalIdEntity.Bucket, id: result.bucket.id },
+          [0],
+        )
+      : undefined;
+    return { result, application };
   }
   @ChildWorkflowStep()
   private async emitCreated(
     input: BucketCreateWorkflowInput,
     bucketId: string,
+    application: import("@zaytra/event-contracts").CommandApplicationFact,
     workflowContext?: WorkflowExecutionContext,
   ): Promise<void> {
     await emitPlatformEvent(
       this.broker,
       {
         eventType: "bucketCreated",
+        audit: aggregateMutationAudit("bucketCreated", {
+          applications: [application],
+          projectId: input.context.projectId,
+          action: "CREATE",
+          command: "bucketCreate",
+          aggregate: { type: GlobalIdEntity.Bucket, id: bucketId },
+          operations: [
+            {
+              position: 0,
+              type: "bucketCreate",
+              action: "CREATE",
+              target: { type: GlobalIdEntity.Bucket, id: bucketId },
+              changes: [],
+            },
+          ],
+        }),
         payload: {
           bucketId,
           projectId: input.context.projectId,
-          audit: aggregateMutationAudit("bucketCreated", {
-            projectId: input.context.projectId,
-            action: "CREATE",
-            command: "bucketCreate",
-            aggregate: { type: GlobalIdEntity.Bucket, id: bucketId },
-            operations: [
-              {
-                position: 0,
-                type: "bucketCreate",
-                action: "CREATE",
-                target: { type: GlobalIdEntity.Bucket, id: bucketId },
-                changes: [],
-              },
-            ],
-          }),
         },
         context: { organizationId: input.context.organizationId, userId: input.context.userId },
         subject: { type: GlobalIdEntity.Bucket, id: bucketId },

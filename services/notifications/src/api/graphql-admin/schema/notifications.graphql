@@ -5,29 +5,15 @@ extend schema
   )
 
 type Query {
-  notificationsQuery: NotificationsQuery!
+  notificationDefinitions(key: String): [NotificationDefinition!]!
+  notificationStaffRecipients: [StaffNotificationRecipient!]!
+  notificationPreview(input: NotificationPreviewInput!): NotificationPreviewPayload!
 }
 
 type Mutation {
-  notificationsMutation: NotificationsMutation!
-}
-
-type NotificationsQuery {
-  definitions: [NotificationDefinition!]!
-  channelSettings(key: String!): [NotificationChannelSetting!]!
-  template(
-    key: String!
-    channel: NotificationChannel!
-    locale: LocaleCode!
-  ): NotificationEffectiveTemplate!
-  staffRecipients: [StaffNotificationRecipient!]!
-}
-
-type NotificationsMutation {
   notificationConfigurationUpdate(
     operations: NotificationConfigurationUpdateInput!
   ): NotificationConfigurationUpdatePayload!
-  notificationPreview(input: NotificationPreviewInput!): NotificationPreviewPayload!
   notificationSendTest(input: NotificationTestMessageInput!): NotificationSendTestPayload!
 }
 
@@ -48,6 +34,8 @@ enum NotificationAudience {
 }
 
 type NotificationDefinition {
+  channelSettings: [NotificationChannelSetting!]!
+  template(channel: NotificationChannel!, locale: LocaleCode!): NotificationEffectiveTemplate!
   key: String!
   title: String!
   audience: NotificationAudience!

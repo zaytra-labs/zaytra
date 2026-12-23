@@ -2,7 +2,6 @@
 
 import { useCallback, useId, useMemo, useState } from "react";
 import type { MouseEvent } from "react";
-import { Input, Popover, theme } from "antd";
 import { useIntl } from "react-intl";
 import { filterOptionMatches, type IFilterOptionMatch } from "../../core/filter-options";
 import { getNextActiveIndex } from "../../core/filter-bar-state";
@@ -11,7 +10,9 @@ import { FilterFieldStop } from "./filter-field-stop";
 import { useScrollActiveOption } from "./use-scroll-active-option";
 import { isFilterArrowKey } from "./filter-navigation";
 import { moveCaretToEnd } from "./move-caret-to-end";
-import { fieldRootStyle, useStyles } from "./styles";
+import { AnchoredPopover } from "./anchored-popover";
+import { fieldInputClass, filterStyles as styles } from "./styles";
+import { Input, cn } from "zaytra/admin";
 
 export interface IFilterKeyControlProps {
   /** Path of the selected filter, for example `owner.email`. */
@@ -42,8 +43,6 @@ export function FilterKeyControl({
   onSelect,
 }: IFilterKeyControlProps) {
   const intl = useIntl();
-  const { styles } = useStyles();
-  const { token } = theme.useToken();
   const baseId = useId();
   const listId = `${baseId}-list`;
   const getOptionId = useCallback((index: number) => `${baseId}-option-${index}`, [baseId]);
@@ -80,13 +79,9 @@ export function FilterKeyControl({
 
   return (
     <FilterFieldStop>
-      <Popover
-        trigger={[]}
-        placement="bottomLeft"
-        arrow={false}
+      <AnchoredPopover
         open={listOpen}
-        classNames={{ root: styles.autocomplete }}
-        styles={{ container: { padding: token.paddingXS } }}
+        className={styles.autocomplete}
         content={
           <div onMouseDown={keepInputFocus}>
             <FilterAutocomplete
@@ -101,6 +96,7 @@ export function FilterKeyControl({
         }
       >
         <Input
+          className={cn(fieldInputClass, styles.field, styles.keyField, styles.autoWidthInput)}
           role="combobox"
           aria-expanded={listOpen}
           aria-controls={listOpen ? listId : undefined}
@@ -110,11 +106,7 @@ export function FilterKeyControl({
           aria-autocomplete="list"
           aria-haspopup="listbox"
           aria-label={intl.formatMessage({ id: "admin.core.filters.filterWidget.filter" })}
-          size="small"
-          variant="borderless"
           readOnly={readOnly}
-          classNames={{ root: `${styles.field} ${styles.keyField}`, input: styles.autoWidthInput }}
-          styles={{ root: fieldRootStyle }}
           data-testid="filter-key-input"
           tabIndex={-1}
           value={draft ?? label}
@@ -184,7 +176,7 @@ export function FilterKeyControl({
             }
           }}
         />
-      </Popover>
+      </AnchoredPopover>
     </FilterFieldStop>
   );
 }

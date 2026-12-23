@@ -56,6 +56,7 @@ export async function createCommand(directory: string, options: CreateCommandOpt
           ]),
       "  docker compose up -d",
       `  ${run} zaytra db migrate`,
+      `  ${run} zaytra build`,
       `  ${run} zaytra dev`,
       "",
       "  # in a second terminal: the admin gateway and the admin panel on http://localhost:8080",

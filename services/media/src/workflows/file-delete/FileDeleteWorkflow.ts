@@ -11,13 +11,14 @@ import {
   Policy,
   ServiceBroker,
   Workflow,
-  WorkflowStep,
   emitEvent,
 } from "@zaytra/service-runtime";
 import { Kernel } from "../../kernel/Kernel.js";
 import type { RunScriptContext } from "../../kernel/types.js";
 import { TransactionalStep } from "../MediaTransactionalStep.js";
-import { FileDeleteReadScript, FileDeleteScript } from "./scripts/index.js";
+import { CommandEffects } from "../CommandEffects.js";
+import type { FileHardDeleteOutput } from "../file-hard-delete/dto/index.js";
+import { FileDeleteScript } from "./scripts/index.js";
 import type { FileDeleteWorkflowInput, FileDeleteWorkflowResult } from "./dto/index.js";
 
 @Injectable()
@@ -49,53 +50,71 @@ export class FileDeleteWorkflow extends BrokerWorkflows<
   ): Promise<FileDeleteWorkflowResult> {
     const context: RunScriptContext = { ...input.context };
     return this.kernel.runWithWorkflowContext(context, async () => {
-      const errors = await this.prevalidate(input, context);
-      if (errors.length > 0) {
-        return { deletedFileId: null, userErrors: errors };
-      }
-      const result = await this.deleteFile(input, context);
-      if (!result.deletedFileId) {
+      const { result, application } = await this.deleteFile(input, context, workflowContext);
+      if (!result.deletedFileId || !result.generation) {
         return result;
       }
+      if (application) {
+        await new CommandEffects(this.transactionKernel, workflowContext).run("emitDeleted", () =>
+          this.emitDeleted(input, application, workflowContext),
+        );
+      }
       if (input.permanent) {
-        await this.startHardDelete(input, workflowContext);
+        const outcome = await this.startHardDelete(input, result.generation, workflowContext);
+        if (!outcome.deleted) {
+          let code = "DELETION_BLOCKED";
+          if (outcome.skipped === "in_use") {
+            code = "FILE_IN_USE";
+          } else if (outcome.skipped === "busy") {
+            code = "FILE_BEING_DELETED";
+          }
+          return {
+            deletedFileId: null,
+            userErrors: [
+              { field: ["fileId"], code, message: "Permanent deletion could not be completed" },
+            ],
+          };
+        }
       }
-      if (result.changed) {
-        await this.emitDeleted(input, workflowContext);
-      }
-      return result;
+      return { deletedFileId: result.deletedFileId, userErrors: result.userErrors };
     });
   }
 
-  @WorkflowStep()
-  private async prevalidate(input: FileDeleteWorkflowInput, context: RunScriptContext) {
-    const file = await this.kernel.runScript(
-      FileDeleteReadScript,
-      { fileId: input.fileId },
-      context,
-    );
-    return file.exists
-      ? []
-      : [{ message: "File not found", field: ["fileId"], code: "FILE_NOT_FOUND" }];
-  }
-
   @TransactionalStep()
-  private deleteFile(input: FileDeleteWorkflowInput, context: RunScriptContext) {
-    return this.kernel.runScript(
-      FileDeleteScript,
-      { id: input.fileId, permanent: input.permanent },
-      context,
-    );
+  private deleteFile(
+    input: FileDeleteWorkflowInput,
+    context: RunScriptContext,
+    registry?: WorkflowExecutionContext,
+  ) {
+    return this.kernel.repository.commandResults.once(registry, "fileDelete", async () => {
+      const result = await this.kernel.runScript(
+        FileDeleteScript,
+        { id: input.fileId, permanent: input.permanent },
+        context,
+      );
+      const application = result.changed
+        ? await this.kernel.repository.commandResults.application(
+            { type: GlobalIdEntity.File, id: input.fileId },
+            [0],
+          )
+        : undefined;
+      return { result, application };
+    });
   }
 
   @ChildWorkflowStep()
-  private async startHardDelete(
+  private startHardDelete(
     input: FileDeleteWorkflowInput,
+    generation: string,
     workflowContext?: WorkflowExecutionContext,
-  ): Promise<void> {
-    await this.broker.runWorkflow(
+  ) {
+    return this.broker.runWorkflow<FileHardDeleteOutput>(
       "media.fileHardDelete",
-      { fileId: input.fileId, context: { organizationId: input.context.organizationId } },
+      {
+        fileId: input.fileId,
+        generation,
+        context: { organizationId: input.context.organizationId },
+      },
       {
         source: "workflow",
         workflowId: DBOS.workflowID!,
@@ -110,30 +129,32 @@ export class FileDeleteWorkflow extends BrokerWorkflows<
   @ChildWorkflowStep()
   private async emitDeleted(
     input: FileDeleteWorkflowInput,
+    application: import("@zaytra/event-contracts").CommandApplicationFact,
     workflowContext?: WorkflowExecutionContext,
   ): Promise<void> {
-    await emitEvent(
+    const accepted = await emitEvent(
       this.broker,
       {
         eventType: "fileDeleted",
+        audit: aggregateMutationAudit("fileDeleted", {
+          applications: [application],
+          projectId: input.context.projectId,
+          action: "DELETE",
+          command: "fileDelete",
+          aggregate: { type: GlobalIdEntity.File, id: input.fileId },
+          operations: [
+            {
+              position: 0,
+              type: "fileDelete",
+              action: "DELETE",
+              target: { type: GlobalIdEntity.File, id: input.fileId },
+              changes: [],
+            },
+          ],
+        }),
         payload: {
           fileId: input.fileId,
           projectId: input.context.projectId,
-          audit: aggregateMutationAudit("fileDeleted", {
-            projectId: input.context.projectId,
-            action: "DELETE",
-            command: "fileDelete",
-            aggregate: { type: GlobalIdEntity.File, id: input.fileId },
-            operations: [
-              {
-                position: 0,
-                type: "fileDelete",
-                action: "DELETE",
-                target: { type: GlobalIdEntity.File, id: input.fileId },
-                changes: [],
-              },
-            ],
-          }),
         },
         context: { organizationId: input.context.organizationId, userId: input.context.userId },
         subject: { type: GlobalIdEntity.File, id: input.fileId },
@@ -142,12 +163,15 @@ export class FileDeleteWorkflow extends BrokerWorkflows<
       },
       {
         source: "workflow",
-        workflowId: DBOS.workflowID!,
+        workflowId: workflowContext!.commandId!,
         stepId: "emitFileDeleted",
         callId: input.fileId,
         organizationId: input.context.organizationId,
       },
       { workflowContext: eventWorkflowContext(input.context.organizationId, workflowContext) },
     );
+    if (!accepted?.eventId || accepted.status !== "pending") {
+      throw new Error("MEDIA_SOFT_EVENT_NOT_ACCEPTED");
+    }
   }
 }

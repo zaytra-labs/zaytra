@@ -124,8 +124,9 @@ export async function executeCompensations(
           typeof error === "object" &&
           "NON_COMPENSABLE" in error &&
           error.NON_COMPENSABLE === true)
-      )
+      ) {
         throw error;
+      }
       const compensationError = error instanceof Error ? error : new Error(String(error));
       options.logger.error(
         {

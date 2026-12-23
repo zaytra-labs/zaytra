@@ -1,7 +1,7 @@
 "use client";
 
 import { useQuery } from "@apollo/client/react";
-import { ORGANIZATION_QUERY } from "../graphql";
+import { ORGANIZATION_BASIC_QUERY, ORGANIZATION_QUERY } from "../graphql";
 import type { ApiOrganization } from "@/graphql/types";
 
 interface UseOrganizationOptions {
@@ -17,7 +17,7 @@ interface UseOrganizationReturn {
 
 /**
  * Hook for fetching a single organization with full membership details.
- * Includes all members, roles, and available resources.
+ * Includes roles and resources. The roster is queried separately.
  *
  * @param name - The organization name (URL-friendly identifier) to fetch
  * @param options - Optional configuration
@@ -28,18 +28,29 @@ export function useOrganization(
 ): UseOrganizationReturn {
   const { skip = false } = options;
 
-  const { data, loading, error, refetch } = useQuery<{
-    organizationQuery: { organizations: { edges: Array<{ node: ApiOrganization }> } };
-  }>(ORGANIZATION_QUERY, {
+  // A direct workspace link has no cached ID. Resolve it without selecting
+  // membership first, so that the gateway can scope the second request.
+  const lookup = useQuery<{ organization: Pick<ApiOrganization, "id" | "name"> | null }>(
+    ORGANIZATION_BASIC_QUERY,
+    {
+      variables: { name },
+      context: { withoutSelection: true },
+      skip: skip || !name,
+      fetchPolicy: "cache-first",
+    },
+  );
+  const selected =
+    !skip && !!name && lookup.data?.organization?.name === name && !!lookup.data.organization.id;
+  const details = useQuery<{ organization: ApiOrganization | null }>(ORGANIZATION_QUERY, {
     variables: { name },
-    skip: skip || !name,
+    skip: !selected,
     fetchPolicy: "cache-and-network",
   });
-
+  const organization = details.data?.organization;
   return {
-    organization: data?.organizationQuery.organizations.edges[0]?.node ?? null,
-    loading,
-    error: error ?? null,
-    refetch: () => void refetch(),
+    organization: selected && organization?.name === name ? organization : null,
+    loading: lookup.loading || (selected && details.loading),
+    error: lookup.error ?? details.error ?? null,
+    refetch: () => void (selected ? details.refetch() : lookup.refetch()),
   };
 }

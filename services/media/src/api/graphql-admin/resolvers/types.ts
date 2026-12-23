@@ -2,8 +2,6 @@ import { parseGraphqlInfo } from "@zaytra/graphql-resolver";
 import type { GraphQLResolveInfo } from "graphql";
 import type { ServiceContext } from "../../../context/index.js";
 import { FileResolver } from "../../../resolvers/admin/FileResolver.js";
-import { CdnConfigurationResolver } from "../../../resolvers/admin/CdnConfigurationResolver.js";
-import { CdnRoutingRuleResolver } from "../../../resolvers/admin/CdnRoutingRuleResolver.js";
 import { decodeGlobalIdByType } from "@zaytra/graphql-global-id";
 import { GlobalIdEntity } from "@zaytra/graphql-global-id";
 import { GraphQLUpload } from "graphql-upload-minimal";
@@ -30,20 +28,8 @@ export const typeResolvers = {
       if (obj instanceof FileResolver) {
         return "File";
       }
-      if (obj instanceof CdnConfigurationResolver) {
-        return "CdnConfiguration";
-      }
-      if (obj instanceof CdnRoutingRuleResolver) {
-        return "CdnRoutingRule";
-      }
       if ("provider" in obj) {
         return "File";
-      }
-      if ("baseUrl" in obj) {
-        return "CdnConfiguration";
-      }
-      if ("cdnConfigurationId" in obj && "conditions" in obj) {
-        return "CdnRoutingRule";
       }
       return null;
     },

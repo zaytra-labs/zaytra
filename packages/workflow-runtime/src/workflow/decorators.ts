@@ -49,6 +49,8 @@ export const WORKFLOW_EXECUTION_SCOPE = Symbol.for("zaytra.workflow.execution-sc
  * builds `declaration.json`, and the runtime checks the service declaration against them.
  */
 export interface WorkflowDeclarationOptions {
+  authorization?: "account" | "tenant";
+  serviceAccess?: import("@zaytra/service-config").WorkflowDeclaration["serviceAccess"];
   execution?: "direct" | "queued";
   queue?: string;
   group?: string;
@@ -168,8 +170,9 @@ export function Workflow(
               error instanceof DBOSWorkflowConflictError ||
               error instanceof DBOSErrors.DBOSWorkflowCancelledError ||
               error instanceof DBOSErrors.DBOSAwaitedWorkflowCancelledError
-            )
+            ) {
               throw error;
+            }
             if (
               error &&
               typeof error === "object" &&
@@ -178,8 +181,9 @@ export function Workflow(
               ) ||
                 [24, 27].includes(Number((error as Record<string, unknown>).dbosErrorCode)) ||
                 (error as Record<string, unknown>).NON_COMPENSABLE === true)
-            )
+            ) {
               throw error;
+            }
             if (
               typeof error === "object" &&
               error !== null &&

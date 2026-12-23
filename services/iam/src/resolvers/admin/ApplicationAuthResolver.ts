@@ -8,7 +8,6 @@ import {
 } from "../../auth/applicationSocialProviders.js";
 import type { ApplicationAuthAdminView } from "../../repositories/ApplicationAuthAdminQueryRepository.js";
 import type {
-  ApplicationAuthBranding,
   ApplicationAuthDeliveryProfile,
   ApplicationAuthOrigin,
 } from "../../repositories/models/application-auth.js";
@@ -40,13 +39,9 @@ interface ApplicationAuthProviderCallbackUrl {
 
 interface ApplicationAuthProtocolUrls {
   issuer: string;
-  oidcDiscoveryUrl: string;
-  oauthAuthorizationServerMetadataUrl: string;
-  authorizationUrl: string;
   tokenUrl: string;
   jwksUrl: string;
   revocationUrl: string;
-  endSessionUrl: string;
   providerCallbackUrls: readonly ApplicationAuthProviderCallbackUrl[];
 }
 
@@ -101,10 +96,6 @@ export class ApplicationAuthConfigurationResolver extends IAMType<
     return (await this.$get("configuration")).emailVerificationRequired;
   }
 
-  async consentMode() {
-    return (await this.$get("configuration")).consentMode.toUpperCase();
-  }
-
   async accessTokenTtlSeconds() {
     return (await this.$get("configuration")).accessTokenTtlSeconds;
   }
@@ -119,10 +110,6 @@ export class ApplicationAuthConfigurationResolver extends IAMType<
 
   async sessionTtlSeconds() {
     return (await this.$get("configuration")).sessionTtlSeconds;
-  }
-
-  async branding() {
-    return this.resolvers.applicationAuthBranding((await this.$get("configuration")).brandingJson);
   }
 
   async defaultLocale() {
@@ -345,29 +332,6 @@ export class ApplicationAuthMethodResolver extends IAMType<ApplicationAuthMethod
   }
 }
 
-/** Hosted authentication UI branding resolver. */
-export class ApplicationAuthBrandingResolver extends IAMType<ApplicationAuthBranding> {
-  displayName() {
-    return this.$props.displayName ?? null;
-  }
-
-  headline() {
-    return this.$props.headline ?? null;
-  }
-
-  logoUrl() {
-    return this.$props.logoUrl ?? null;
-  }
-
-  primaryColor() {
-    return this.$props.primaryColor?.toUpperCase() ?? null;
-  }
-
-  backgroundColor() {
-    return this.$props.backgroundColor?.toUpperCase() ?? null;
-  }
-}
-
 /** Trusted origin resolver. */
 export class ApplicationAuthTrustedOriginResolver extends IAMType<ApplicationAuthOrigin> {
   origin() {
@@ -396,18 +360,6 @@ export class ApplicationAuthProtocolUrlsResolver extends IAMType<ApplicationAuth
     return this.$props.issuer;
   }
 
-  oidcDiscoveryUrl() {
-    return this.$props.oidcDiscoveryUrl;
-  }
-
-  oauthAuthorizationServerMetadataUrl() {
-    return this.$props.oauthAuthorizationServerMetadataUrl;
-  }
-
-  authorizationUrl() {
-    return this.$props.authorizationUrl;
-  }
-
   tokenUrl() {
     return this.$props.tokenUrl;
   }
@@ -418,10 +370,6 @@ export class ApplicationAuthProtocolUrlsResolver extends IAMType<ApplicationAuth
 
   revocationUrl() {
     return this.$props.revocationUrl;
-  }
-
-  endSessionUrl() {
-    return this.$props.endSessionUrl;
   }
 
   providerCallbackUrls() {
@@ -478,14 +426,9 @@ function createProtocolUrls(
   const issuer = `${baseUrl}/auth/applications/${applicationId}`;
   return {
     issuer,
-    oidcDiscoveryUrl: `${issuer}/.well-known/openid-configuration`,
-    oauthAuthorizationServerMetadataUrl:
-      `${baseUrl}/.well-known/oauth-authorization-server` + `/auth/applications/${applicationId}`,
-    authorizationUrl: `${issuer}/oauth2/authorize`,
     tokenUrl: `${issuer}/oauth2/token`,
     jwksUrl: `${issuer}/jwks`,
     revocationUrl: `${issuer}/oauth2/revoke`,
-    endSessionUrl: `${issuer}/oauth2/end-session`,
     providerCallbackUrls: APPLICATION_AUTH_PROVIDER_NAMES.map((provider) => ({
       provider,
       url: `${issuer}/callback/${provider}`,

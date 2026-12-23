@@ -29,7 +29,7 @@ const resolved = (
 };
 
 describe("buildFilterWhere", () => {
-  it("builds the text operators shown in the filter menu", () => {
+  it("SC-nx6t: builds the text operators shown in the filter menu", () => {
     const cases: [FilterOperator, object][] = [
       [FilterOperator.Eq, { title: { _eq: "red" } }],
       [FilterOperator.NotEq, { _not: { title: { _eq: "red" } } }],

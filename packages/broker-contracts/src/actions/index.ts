@@ -41,6 +41,9 @@ export type {
   NotificationTemplateVariable,
   NotificationTemplateVariableType,
   NotificationDefinitionMetadata,
+  ProtectedNotificationContent,
+  NotificationContentBinding,
+  SealNotificationContent,
   EnqueueNotificationParams,
   EnqueueNotificationResult,
   NotificationDeliveryInputBase,
@@ -56,17 +59,6 @@ export type {
   GetNotificationDeliveryParams,
   ListNotificationDeliveryAttemptsParams,
 } from "./notifications.js";
-
-// Project service actions
-export * as Project from "./project.js";
-export { ProjectProfileActions } from "./project.js";
-export type {
-  GetProjectProfileParams,
-  GetProjectProfileResult,
-  ProjectProfile,
-  ProjectProfileAddress,
-  ProjectProfileBrand,
-} from "./project.js";
 
 // Media service actions
 export * as Media from "./media.js";
@@ -105,11 +97,6 @@ export * as IAM from "./iam.js";
 export type {
   // Roles
   Permission,
-  RoleConfig,
-  CreateRolesParams,
-  CreateRolesResult,
-  AssignRoleParams,
-  AssignRoleResult,
   // Authorization
   AuthorizeParams,
   BrokerAuthorizeParams,
@@ -121,3 +108,4 @@ export type {
   GetCurrentUserParams,
   GetCurrentUserResult,
 } from "./iam.js";
+export type * as Operations from "./operations.js";

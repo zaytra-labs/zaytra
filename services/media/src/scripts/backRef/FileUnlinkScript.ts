@@ -7,6 +7,7 @@ export class FileUnlinkScript extends BaseScript<FileUnlinkParams, FileUnlinkRes
 
     await this.repository.fileBackRef.unlink({
       fileId,
+      attachmentId: params.attachmentId,
       service: entityRef.service,
       entityType: entityRef.entityType,
       entityId: entityRef.entityId,

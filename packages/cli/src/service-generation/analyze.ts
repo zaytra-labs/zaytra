@@ -146,6 +146,8 @@ const workflowKeys = new Set([
   "queue",
   "group",
   "partition",
+  "authorization",
+  "serviceAccess",
   "partitionDiscriminatorPath",
   "waitsFor",
   "configName",
@@ -185,7 +187,7 @@ export function analyzeService(unit: ProjectUnit): Analysis {
   let externalSdl: string[] = [];
   const graphql = options.get("graphql");
   if (graphql) {
-    const admin = properties(graphql, new Set(["admin"])).get("admin");
+    const admin = properties(graphql, new Set(["admin", "ops"])).get("admin");
     const external = admin && properties(admin, new Set(["externalSdl"])).get("externalSdl");
     if (external) {
       const files = literal(external);
@@ -320,7 +322,7 @@ export function analyzeService(unit: ProjectUnit): Analysis {
           className: statement.name.text,
           policies,
           ...Object.fromEntries(
-            ["configName", "idempotencyStrategy", "waitsFor"]
+            ["configName", "idempotencyStrategy", "waitsFor", "authorization", "serviceAccess"]
               .filter((k) => metadata[k] !== undefined)
               .map((k) => [k, metadata[k]]),
           ),
@@ -390,9 +392,6 @@ export function analyzeService(unit: ProjectUnit): Analysis {
   for (const workflow of declaration.workflows) {
     if (workflow.execution === "queued" && !declaration.groups.includes(workflow.group)) {
       throw new Error(`${workflow.name}: undeclared group ${workflow.group}`);
-    }
-    if (workflow.partition && !["global", "organization", "project"].includes(workflow.partition)) {
-      throw new Error(`${workflow.name}: invalid partition`);
     }
   }
   staticDeclarationSchema.parse(declaration);

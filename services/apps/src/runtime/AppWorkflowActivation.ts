@@ -11,8 +11,9 @@ import {
   FatalError,
   Workflow,
   WorkflowStep,
+  type WorkflowExecutionContext,
 } from "@zaytra/service-runtime";
-import { AppContextRunner } from "./AppContextRunner.js";
+import { AppContextRunner, bindAppWorkflow } from "./AppContextRunner.js";
 import type { PlatformAppInstallationContextProvider } from "./AppInstallationContextProvider.js";
 import { restrictGrantedScopes } from "./AppManifestContracts.js";
 import {
@@ -47,14 +48,17 @@ export class AppWorkflowActivation extends ConfiguredInstance {
   }
 
   @Workflow("appActivation")
-  async run(invocation: AppWorkflowInvocation<unknown>): Promise<unknown> {
+  async run(
+    invocation: AppWorkflowInvocation<unknown>,
+    execution: WorkflowExecutionContext,
+  ): Promise<unknown> {
     // The wrapper, not App code, records a scheduled launch's outcome: the dispatcher must not
     // depend on DBOS history, which is removed once the workflow finishes.
     const workflowId = DBOS.workflowID;
     const scheduleLaunchId = isAppScheduleWorkflowId(workflowId) ? workflowId : undefined;
     let result: unknown;
     try {
-      result = await this.execute(invocation);
+      result = await this.execute(invocation, execution);
     } catch (error) {
       if (scheduleLaunchId) {
         await this.recordScheduleOutcome(scheduleLaunchId, APP_SCHEDULE_WORKFLOW_FAILED);
@@ -67,10 +71,14 @@ export class AppWorkflowActivation extends ConfiguredInstance {
     return result;
   }
 
-  private async execute(invocation: AppWorkflowInvocation<unknown>): Promise<unknown> {
+  private async execute(
+    invocation: AppWorkflowInvocation<unknown>,
+    execution: WorkflowExecutionContext,
+  ): Promise<unknown> {
     const reference = this.assertInvocation(invocation);
     const resolved = await this.resolveInstallation(reference);
     const context = this.restoreContext(reference, resolved);
+    bindAppWorkflow(context, execution);
     return this.contextRunner.run(context, () => this.workflow.run(invocation.input));
   }
 

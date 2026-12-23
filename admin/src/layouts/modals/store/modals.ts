@@ -19,6 +19,11 @@ interface IModalStackState {
   pop: (uuid?: string) => void;
 
   /**
+   * Remove exactly these items; anything opened in the meantime stays
+   */
+  remove: (uuids: readonly string[]) => void;
+
+  /**
    * Clear all items from the modal stack
    */
   clear: () => void;
@@ -87,27 +92,16 @@ export const useModalStackStore = create<IModalStackState>((set, get) => ({
   },
 
   pop: (uuid) => {
-    const items = get().items;
-    const itemIdx = uuid ? items.findIndex((item) => item.uuid === uuid) : items.length - 1;
-    const removed = itemIdx < 0 ? [] : items.slice(itemIdx);
+    const { items, remove } = get();
+    const index = uuid ? items.findIndex((item) => item.uuid === uuid) : items.length - 1;
+    if (index >= 0) {
+      remove(items.slice(index).map((item) => item.uuid));
+    }
+  },
 
-    set((state) => {
-      // If no uuid provided, pop the top item
-      if (!uuid) {
-        if (state.items.length === 0) {
-          return state;
-        }
-        return { items: state.items.slice(0, -1) };
-      }
-
-      // Pop by uuid - also removes all items above it
-      const itemIdx = state.items.findIndex((it) => it.uuid === uuid);
-      if (itemIdx === -1) {
-        return state;
-      }
-      return { items: state.items.slice(0, itemIdx) };
-    });
-
+  remove: (uuids) => {
+    const removed = get().items.filter((item) => uuids.includes(item.uuid));
+    set((state) => ({ items: state.items.filter((item) => !uuids.includes(item.uuid)) }));
     removed.forEach((item) => item.onRemoved?.("closed"));
   },
 

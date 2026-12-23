@@ -3,11 +3,12 @@
 CREATE TABLE "media"."file_back_refs" (
   "file_id" uuid NOT NULL,
   "service" varchar(64) NOT NULL,
-  "entity_type" varchar(64) NOT NULL,
+  "entity_type" varchar(128) NOT NULL,
   "entity_id" varchar(255) NOT NULL,
-  "role" varchar(32) NOT NULL,
+  "role" varchar(128) NOT NULL,
+  "attachment_id" varchar(128) DEFAULT '' NOT NULL,
   "created_at" timestamp with time zone DEFAULT now() NOT NULL,
-  CONSTRAINT "file_back_refs_file_id_service_entity_type_entity_id_role_pk" PRIMARY KEY ("file_id", "service", "entity_type", "entity_id", "role"),
+  CONSTRAINT "file_back_refs_pkey" PRIMARY KEY ("file_id", "service", "entity_type", "entity_id", "role", "attachment_id"),
   CONSTRAINT "file_back_refs_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "media"."files" ("id") ON DELETE CASCADE ON UPDATE NO ACTION
 );
 

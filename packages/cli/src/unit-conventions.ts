@@ -1,7 +1,6 @@
-import { isGeneratedService } from "./service-generation/analyze.js";
-import { analyzeService } from "./service-generation/analyze.js";
+import { analyzeService, isGeneratedService } from "./service-generation/analyze.js";
 import { existsSync, readdirSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, join, sep } from "node:path";
 import { getProject, importSourceModule, type Project } from "./project.js";
 import type { ProjectUnit, ProjectUnitKind } from "./project-units.js";
 
@@ -73,6 +72,23 @@ export function sharedSchemaFiles(project: Project = getProject()): string[] {
     join(project.root, "packages", "graphql-admin-foundation", "graphql", "foundation.graphql"),
     ...graphqlFiles(join(project.root, "packages", "reference-data", "graphql")),
   ];
+}
+
+/** Codegen, subgraph export and runtime assets must include the same additional SDL files. */
+export function adminSchemaSources(unit: ProjectUnit, project: Project) {
+  const shared = hasAdminSubgraph(unit.path) ? sharedSchemaFiles(project) : [];
+  const external =
+    unit.kind === "service" && existsSync(join(unit.path, "src/service.ts"))
+      ? analyzeService(unit).externalSdl
+      : [];
+  const localDirectory = join(unit.path, ADMIN_SCHEMA_DIR) + sep;
+  return {
+    shared,
+    external: [...new Set(external)].filter(
+      (file) =>
+        !shared.includes(file) && !(file.startsWith(localDirectory) && file.endsWith(".graphql")),
+    ),
+  };
 }
 
 /** Unit migration journal schema: the service name (`-` → `_`) or `app_<code>` for an App. */

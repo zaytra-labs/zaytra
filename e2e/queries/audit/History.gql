@@ -1,0 +1,89 @@
+fragment HistoryEntry on AuditEntry {
+  id
+  eventId
+  sequence
+  eventType
+  occurredAt
+  recordedAt
+  action
+  command
+  scope
+  commandId
+  groupId
+  aggregate {
+    type
+    id
+  }
+  actor {
+    type
+    id
+    user {
+      id
+      firstName
+      lastName
+      avatar {
+        id
+      }
+    }
+  }
+  applications {
+    groupId
+    positions
+    subject {
+      type
+      id
+    }
+    appliedAt
+    applicationSequence
+  }
+  operations {
+    position
+    type
+    action
+    target {
+      type
+      id
+    }
+    changes {
+      path
+      kind
+      before {
+        state
+        value
+      }
+      after {
+        state
+        value
+      }
+    }
+  }
+  source {
+    service
+    workflowId
+    correlationId
+  }
+}
+
+query History(
+  $first: Int
+  $after: String
+  $last: Int
+  $before: String
+  $where: AuditEntryWhereInput
+) {
+  auditEntries(first: $first, after: $after, last: $last, before: $before, where: $where) {
+    edges {
+      node {
+        ...HistoryEntry
+      }
+      cursor
+    }
+    pageInfo {
+      hasNextPage
+      hasPreviousPage
+      startCursor
+      endCursor
+    }
+    totalCount
+  }
+}

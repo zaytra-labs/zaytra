@@ -27,7 +27,9 @@ export class FileGarbageCollectorScheduler {
 
   @Cron(CronExpression.EVERY_HOUR)
   async handleGarbageCollection(): Promise<void> {
-    if (!serviceHasRole("media", "scheduler")) return;
+    if (!serviceHasRole("media", "scheduler")) {
+      return;
+    }
     if (!Kernel.isInitialized()) {
       this.logger.warn("Kernel not initialized, skipping GC run");
       return;

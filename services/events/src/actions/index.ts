@@ -1,3 +1,4 @@
+import { scopeContext } from "@zaytra/event-contracts";
 import { randomUUID } from "node:crypto";
 import { Injectable } from "@nestjs/common";
 import { Action, BrokerActions, InjectBroker, ServiceBroker } from "@zaytra/service-runtime";
@@ -28,21 +29,20 @@ export class EventsBrokerActions extends BrokerActions {
     return this.kernel.repository;
   }
 
-  /** Administrative start of the organization coordinator; deduplicated like every other start. */
+  /** Administrative start of the scope coordinator; deduplicated like every other start. */
   @Action("dispatch")
   async dispatch(params: EventDispatchInput): Promise<{ workflowId: string; status: "started" }> {
-    if (typeof params.organizationId !== "string" || !params.organizationId.trim()) {
-      throw new Error("organizationId is required");
-    }
+    scopeContext(params.scope);
     return startDispatchCoordinator(this.broker, {
-      organizationId: params.organizationId,
-      workflowId: `events:dispatch:${params.organizationId}:action:${randomUUID()}`,
+      scope: params.scope,
+      workflowId: `events:dispatch:${params.scope.scopeType}:${params.scope.scopeId}:action:${randomUUID()}`,
       idempotency: {
         source: "content",
-        organizationId: params.organizationId,
-        resourceId: params.organizationId,
+        organizationId:
+          params.scope.scopeType === "organization" ? params.scope.scopeId : undefined,
+        resourceId: params.scope.scopeId,
         operation: "dispatch",
-        content: { organizationId: params.organizationId },
+        content: { scope: params.scope },
       },
     });
   }
@@ -55,9 +55,7 @@ export class EventsBrokerActions extends BrokerActions {
   @Action("awaitDelivery", { readOnly: true })
   async awaitDelivery(params: EventAwaitDeliveryInput): Promise<EventAwaitDeliveryResult> {
     const eventIds = [...new Set(params.eventIds)];
-    if (!params.organizationId?.trim()) {
-      throw new Error("organizationId is required");
-    }
+    scopeContext(params.scope);
     if (eventIds.length === 0 || eventIds.length > AWAIT_DELIVERY_MAX_EVENTS) {
       throw new Error(`eventIds must contain 1..${AWAIT_DELIVERY_MAX_EVENTS} events`);
     }
@@ -70,7 +68,7 @@ export class EventsBrokerActions extends BrokerActions {
     }
     const deadline = Date.now() + params.timeoutMs;
     for (;;) {
-      const statuses = await this.repository.readDeliveryStatuses(params.organizationId, eventIds);
+      const statuses = await this.repository.readDeliveryStatuses(params.scope, eventIds);
       const events = eventIds.map((eventId) => ({
         eventId,
         status: statuses.get(eventId) ?? ("missing" as const),

@@ -91,6 +91,13 @@ function pack(outDir: string): PackResult {
   }
   // `zaytra specs sync` writes these into customer projects.
   for (const required of [
+    "dist/services/billing/runtime.js",
+    "dist/services/billing/declaration.json",
+    "dist/services/billing/declaration.meta.json",
+    "dist/services/billing/migrations/domains/0000_foundation/0000_foundation__schema.sql",
+    "dist/services/billing/schema/billing.graphql",
+    "dist/services/billing/schema-ops/billing.graphql",
+    "dist/specs/canonical/services/billing/index.md",
     "dist/specs/AGENTS.md",
     "dist/specs/docs/AGENTS.md",
     "dist/specs/schema/spec.schema.json",
@@ -110,7 +117,7 @@ function exportedSubpaths(): { node: string[]; all: string[] } {
     exports: Record<string, unknown>;
   };
   const all = Object.keys(manifest.exports).map((key) => key.slice(2));
-  // `zaytra/admin` is a browser SDK: its shared packages (React, antd) are installed only by a project with modules.
+  // `zaytra/admin` is a browser SDK: its shared packages (React, Apollo) are installed only by a project with modules.
   const node = Object.entries(manifest.exports)
     .filter(([key, target]) => typeof target === "object" && key !== "./admin")
     .map(([key]) => key.slice(2));
@@ -324,6 +331,7 @@ function ephemeralSecrets(): Record<string, string> {
   const kid = "smoke";
   const secret = () => randomBytes(32).toString("base64");
   return {
+    ADMIN_AUTH_CLIENT_SECRET: randomBytes(32).toString("base64url"),
     ADMIN_CONTEXT_RESOLVER_INTERNAL_TOKEN: randomBytes(32).toString("base64url"),
     ADMIN_CONTEXT_ACTIVE_KID: kid,
     ADMIN_CONTEXT_PRIVATE_KEY: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
@@ -398,6 +406,34 @@ async function main() {
     install(projectDir, join(workDir, packed.filename), packCli(workDir));
     const { node } = exportedSubpaths();
     importSubpaths(projectDir, node);
+    step("SC-f8y2 embedded Billing service");
+    writeFileSync(join(projectDir, "zaytra.yml"), "services: {}\n");
+    run(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+      import assert from "node:assert/strict";
+      import {readFileSync} from "node:fs";
+      import {resolve} from "node:path";
+      import {pathToFileURL} from "node:url";
+      const dist = resolve("node_modules/zaytra/dist");
+      const {services} = JSON.parse(readFileSync(resolve(dist, "platform.json"), "utf8"));
+      const unit = services.billing;
+      assert.equal(unit.migrations.schema, "billing");
+      assert.equal(unit.subgraph.name, "billing-admin");
+      assert.equal(unit.opsSubgraph.name, "billing-ops");
+      const runtime = await import(pathToFileURL(resolve(dist, unit.entry)));
+      const declaration = runtime.loadGeneratedDeclaration(resolve(dist, unit.assets));
+      assert.equal(declaration.contributions.adminUi[0].module, "billing");
+      const definition = await runtime.loadServiceDefinition();
+      assert.equal(await definition.options.services.billing.create({config:{}}), null);
+      for (const workflow of definition.workflows) assert.equal(typeof await workflow.load(), "function");
+    `,
+      ],
+      projectDir,
+    );
     checkCliBin(projectDir, workDir);
     checkTypescript(projectDir);
     checkEslint(projectDir);

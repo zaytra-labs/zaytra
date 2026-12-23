@@ -1,6 +1,7 @@
-import type { TransactionManager } from "@zaytra/service-runtime";
-import { ReadOnly } from "@zaytra/service-runtime";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, getTableColumns, getViewSelectedFields, inArray } from "drizzle-orm";
+import { owningApplication } from "./models/auth.js";
+import { readyOrganization } from "./organization/organizationReadiness.js";
+import { ReadOnly, type TransactionManager } from "@zaytra/service-runtime";
 import { applicationAuthProviderScopesSchema } from "../auth/applicationAuthConfiguration.js";
 import {
   assertApplicationSocialProviderScopes,
@@ -62,16 +63,13 @@ export class ApplicationAuthAdminQueryRepository extends BaseRepository {
     const configurations = await this.connection
       .select({
         organizationId: application.organizationId,
-        configuration: applicationAuthConfiguration,
+        configuration: getViewSelectedFields(applicationAuthConfiguration),
       })
       .from(applicationAuthConfiguration)
       .innerJoin(application, eq(application.id, applicationAuthConfiguration.applicationId))
       .innerJoin(organization, eq(organization.id, application.organizationId))
       .where(
-        and(
-          inArray(applicationAuthConfiguration.applicationId, applicationIds),
-          isNull(organization.deletedAt),
-        ),
+        and(inArray(applicationAuthConfiguration.applicationId, applicationIds), readyOrganization),
       );
     const allowedKeys = new Set(
       keys.map(({ id, organizationId }) => `${organizationId ?? "*"}:${id}`),
@@ -81,29 +79,34 @@ export class ApplicationAuthAdminQueryRepository extends BaseRepository {
         allowedKeys.has(`*:${configuration.applicationId}`) ||
         allowedKeys.has(`${organizationId}:${configuration.applicationId}`),
     );
-    const allowedApplicationIds = allowedConfigurations.map(
-      ({ configuration }) => configuration.applicationId,
-    );
-    if (allowedApplicationIds.length === 0) {
+    const allowedRealmIds = allowedConfigurations.map(({ configuration }) => configuration.realmId);
+    if (allowedRealmIds.length === 0) {
       return [];
     }
 
     const [origins, deliveryProfiles, providers] = await Promise.all([
       this.connection
-        .select()
+        .select({
+          ...getTableColumns(applicationAuthOrigin),
+          applicationId: owningApplication(applicationAuthOrigin.realmId),
+        })
         .from(applicationAuthOrigin)
-        .where(inArray(applicationAuthOrigin.applicationId, allowedApplicationIds))
-        .orderBy(applicationAuthOrigin.applicationId, applicationAuthOrigin.origin),
+        .where(inArray(applicationAuthOrigin.realmId, allowedRealmIds))
+        .orderBy(applicationAuthOrigin.realmId, applicationAuthOrigin.origin),
       this.connection
-        .select()
+        .select({
+          ...getTableColumns(applicationAuthDeliveryProfile),
+          applicationId: owningApplication(applicationAuthDeliveryProfile.realmId),
+        })
         .from(applicationAuthDeliveryProfile)
-        .where(inArray(applicationAuthDeliveryProfile.applicationId, allowedApplicationIds)),
+        .where(inArray(applicationAuthDeliveryProfile.realmId, allowedRealmIds)),
       this.connection
         .select({
           id: applicationAuthProvider.id,
-          applicationId: applicationAuthProvider.applicationId,
+          applicationId: owningApplication(applicationAuthProvider.realmId),
           provider: applicationAuthProvider.provider,
           enabled: applicationAuthProvider.enabled,
+          realmId: applicationAuthProvider.realmId,
           encryptedClientId: applicationAuthProvider.encryptedClientId,
           secretKeyVersion: applicationAuthProvider.secretKeyVersion,
           scopesJson: applicationAuthProvider.scopesJson,
@@ -111,8 +114,8 @@ export class ApplicationAuthAdminQueryRepository extends BaseRepository {
           updatedBy: applicationAuthProvider.updatedBy,
         })
         .from(applicationAuthProvider)
-        .where(inArray(applicationAuthProvider.applicationId, allowedApplicationIds))
-        .orderBy(applicationAuthProvider.applicationId, applicationAuthProvider.provider),
+        .where(inArray(applicationAuthProvider.realmId, allowedRealmIds))
+        .orderBy(applicationAuthProvider.realmId, applicationAuthProvider.provider),
     ]);
 
     const originsByApplication = groupBy(origins, ({ applicationId }) => applicationId);
@@ -136,7 +139,7 @@ export class ApplicationAuthAdminQueryRepository extends BaseRepository {
           throw new Error("Application auth provider key version mismatch");
         }
         const clientId = this.keyring.decrypt(provider.encryptedClientId, {
-          applicationId: provider.applicationId,
+          realmId: provider.realmId,
           model: "provider",
           provider: providerName,
           field: "clientId",

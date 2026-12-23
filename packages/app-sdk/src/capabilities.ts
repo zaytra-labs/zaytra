@@ -50,15 +50,20 @@ export const AppCapabilityContractSchema = z
   })
   .strict()
   .superRefine((contract, context) => {
-    if (!contract.operations) return;
-    for (const purpose of ["SERVICING", "CONFIGURATION"] as const)
-      for (const operation of contract.serving?.[purpose] ?? [])
-        if (!contract.operations.includes(operation))
+    if (!contract.operations) {
+      return;
+    }
+    for (const purpose of ["SERVICING", "CONFIGURATION"] as const) {
+      for (const operation of contract.serving?.[purpose] ?? []) {
+        if (!contract.operations.includes(operation)) {
           context.addIssue({
             code: z.ZodIssueCode.custom,
             path: ["serving", purpose],
             message: `Serving operation "${operation}" is not a contract operation`,
           });
+        }
+      }
+    }
   });
 
 export type AppCapabilityContract = z.infer<typeof AppCapabilityContractSchema>;
@@ -116,8 +121,9 @@ export class AppCapabilityContractRegistry {
   constructor(contracts: Iterable<unknown> = []) {
     for (const input of contracts) {
       const contract = Object.freeze(AppCapabilityContractSchema.parse(input));
-      if (this.contracts.has(contract.key))
+      if (this.contracts.has(contract.key)) {
         throw new Error(`Capability contract "${contract.key}" is registered twice`);
+      }
       this.contracts.set(contract.key, contract);
     }
   }
@@ -131,24 +137,32 @@ export class AppCapabilityContractRegistry {
     const violations: string[] = [];
     for (const capability of manifest.capabilities) {
       const contract = this.contracts.get(capability.key);
-      if (!contract) continue;
-      if (contract.routingMode && capability.routingMode !== contract.routingMode)
+      if (!contract) {
+        continue;
+      }
+      if (contract.routingMode && capability.routingMode !== contract.routingMode) {
         violations.push(`${capability.key}: routingMode must be ${contract.routingMode}`);
+      }
       if (
         contract.assignmentMode &&
         (capability.assignmentMode ?? "project") !== contract.assignmentMode
-      )
+      ) {
         violations.push(`${capability.key}: assignmentMode must be ${contract.assignmentMode}`);
-      for (const operation of Object.keys(capability.operations))
-        if (contract.operations && !contract.operations.includes(operation))
+      }
+      for (const operation of Object.keys(capability.operations)) {
+        if (contract.operations && !contract.operations.includes(operation)) {
           violations.push(`${capability.key}: unknown operation "${operation}"`);
+        }
+      }
     }
     return violations;
   }
 
   /** Whether the capability operation may run for the purpose. */
   isServingOperation(capability: string, operation: string, purpose: AppServingPurpose): boolean {
-    if (purpose === "ADMISSION") return true;
+    if (purpose === "ADMISSION") {
+      return true;
+    }
     return this.contracts.get(capability)?.serving?.[purpose]?.includes(operation) ?? false;
   }
 

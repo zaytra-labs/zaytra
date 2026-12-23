@@ -171,8 +171,11 @@ describe("@Cacheable live reads", () => {
       expect((await repository.find("a")).load).toBe(2);
       expect((await repository.find("a")).load).toBe(3);
     } finally {
-      if (previous === undefined) delete process.env.CACHE_FORCE_NO_STORE;
-      else process.env.CACHE_FORCE_NO_STORE = previous;
+      if (previous === undefined) {
+        delete process.env.CACHE_FORCE_NO_STORE;
+      } else {
+        process.env.CACHE_FORCE_NO_STORE = previous;
+      }
     }
     expect(await read()).toBe(1);
     expect((await repository.find("a")).load).toBe(1);

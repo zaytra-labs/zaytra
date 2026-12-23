@@ -8,11 +8,12 @@ const script =
 function credentials() {
   const url = process.env.UPSTASH_REDIS_REST_URL;
   const token = process.env.UPSTASH_REDIS_REST_TOKEN;
-  if (!url || !token)
+  if (!url || !token) {
     throw new KernelError(
       "APP_HTTP_REDIS_CONFIGURATION_REQUIRED",
       "APP_HTTP_REDIS_CONFIGURATION_REQUIRED",
     );
+  }
   return { url, token };
 }
 
@@ -24,8 +25,9 @@ export async function pingUpstash(): Promise<void> {
     body: JSON.stringify(["PING"]),
     signal: AbortSignal.timeout(2000),
   });
-  if (!response.ok || ((await response.json()) as { result?: string }).result !== "PONG")
+  if (!response.ok || ((await response.json()) as { result?: string }).result !== "PONG") {
     throw new KernelError("APP_HTTP_REDIS_UNAVAILABLE", "APP_HTTP_REDIS_UNAVAILABLE");
+  }
 }
 
 type RateLimitScope = "ip" | "installation" | "route";
@@ -51,11 +53,13 @@ export async function consumeRateLimit(
   } catch {
     throw new KernelError("APP_HTTP_REDIS_UNAVAILABLE", "APP_HTTP_REDIS_UNAVAILABLE");
   }
-  if (!response.ok)
+  if (!response.ok) {
     throw new KernelError("APP_HTTP_REDIS_UNAVAILABLE", "APP_HTTP_REDIS_UNAVAILABLE");
+  }
   const value = (await response.json()) as { result?: [number, number]; error?: string };
-  if (!value.result || value.error)
+  if (!value.result || value.error) {
     throw new KernelError("APP_HTTP_REDIS_UNAVAILABLE", "APP_HTTP_REDIS_UNAVAILABLE");
+  }
   return { current: value.result[0], ttl: value.result[1] };
 }
 
@@ -75,10 +79,10 @@ export function upstashRateLimitStore(
       credentials();
     }
 
-    incr(key: string, callback: StoreCallback): void {
+    incr(key: string, report: StoreCallback): void {
       void this.increment(key).then(
-        (result) => callback(null, result),
-        () => callback(new KernelError("APP_HTTP_REDIS_UNAVAILABLE", "APP_HTTP_REDIS_UNAVAILABLE")),
+        (result) => report(null, result),
+        () => report(new KernelError("APP_HTTP_REDIS_UNAVAILABLE", "APP_HTTP_REDIS_UNAVAILABLE")),
       );
     }
 

@@ -105,7 +105,9 @@ export function materializeStackAssets(
         ...((definition.secrets ?? []) as Array<{ source: string; target: string }>),
         ...attached.filter((key) => !mounted.has(key)).map((key) => ({ source: key, target: key })),
       ];
-      if (definition.secrets.length === 0) delete definition.secrets;
+      if (definition.secrets.length === 0) {
+        delete definition.secrets;
+      }
       for (const key of attached) {
         const binding = env.secrets[key];
         const requirement =
@@ -123,15 +125,21 @@ export function materializeStackAssets(
             secrets.set(key, created);
             return created;
           })();
-        if (!requirement.stacks.includes(stack)) requirement.stacks.push(stack);
-        if (!requirement.consumers.includes(service)) requirement.consumers.push(service);
+        if (!requirement.stacks.includes(stack)) {
+          requirement.stacks.push(stack);
+        }
+        if (!requirement.consumers.includes(service)) {
+          requirement.consumers.push(service);
+        }
         document.secrets[key] = { external: true, name: requirement.name };
       }
 
       // The connector token belongs to the platform and never ends up in the environment profile:
       // the orchestrator creates the secret from the executor's environment variable.
       for (const mount of (definition.secrets ?? []) as Array<{ source: string; target: string }>) {
-        if (env.secrets[mount.source]) continue;
+        if (env.secrets[mount.source]) {
+          continue;
+        }
         assert(mount.source === "tunnel", `Unknown secret source ${mount.source}`);
         const requirement =
           secrets.get(mount.source) ??
@@ -148,8 +156,12 @@ export function materializeStackAssets(
             secrets.set(mount.source, created);
             return created;
           })();
-        if (!requirement.stacks.includes(stack)) requirement.stacks.push(stack);
-        if (!requirement.consumers.includes(service)) requirement.consumers.push(service);
+        if (!requirement.stacks.includes(stack)) {
+          requirement.stacks.push(stack);
+        }
+        if (!requirement.consumers.includes(service)) {
+          requirement.consumers.push(service);
+        }
         document.secrets[mount.source] = { external: true, name: requirement.name };
       }
     }
@@ -169,10 +181,15 @@ export function materializeStackAssets(
  */
 export function escapeStackInterpolation<T>(document: T): T {
   const visit = (node: unknown): unknown => {
-    if (typeof node === "string") return node.replaceAll("$", "$$$$");
-    if (Array.isArray(node)) return node.map(visit);
-    if (node && typeof node === "object")
+    if (typeof node === "string") {
+      return node.replaceAll("$", "$$$$");
+    }
+    if (Array.isArray(node)) {
+      return node.map(visit);
+    }
+    if (node && typeof node === "object") {
       return Object.fromEntries(Object.entries(node).map(([key, value]) => [key, visit(value)]));
+    }
     return node;
   };
   return visit(document) as T;

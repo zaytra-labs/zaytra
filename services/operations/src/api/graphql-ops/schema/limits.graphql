@@ -1,0 +1,236 @@
+enum OperationsLimitKind {
+  GAUGE
+  MAX
+  GATE
+}
+enum OperationsMode {
+  HARD
+  UNLIMITED
+}
+enum OperationsUnit {
+  count
+  bytes
+}
+enum OperationsScope {
+  instance
+  organization
+  project
+}
+
+input OperationsTermInput {
+  key: String!
+  kind: OperationsLimitKind!
+  unit: OperationsUnit
+  mode: OperationsMode
+  enabled: Boolean
+  value: Float
+}
+input OperationsOverrideInput {
+  term: OperationsTermInput!
+  projectId: ID
+  expiresAt: String
+}
+
+type OperationsTerm {
+  key: String!
+  kind: OperationsLimitKind!
+  unit: OperationsUnit
+  mode: OperationsMode
+  enabled: Boolean
+  value: Float
+}
+type OperationsLimit {
+  key: String!
+  scope: OperationsScope!
+  kind: OperationsLimitKind!
+  unit: OperationsUnit
+  modes: [OperationsMode!]!
+  min: Float
+  max: Float
+  ceiling: Float
+  countedAs: String
+  available: Boolean!
+  defaultTerm: OperationsTerm
+}
+type OperationsProfile {
+  id: ID!
+  code: String!
+  draft: [OperationsTerm!]!
+  published: Int!
+  versions: [OperationsVersion!]!
+}
+type OperationsVersion {
+  id: ID!
+  version: Int!
+  terms: [OperationsTerm!]!
+}
+type OperationsOverride {
+  term: OperationsTerm!
+  projectId: ID
+  expiresAt: String
+}
+type OperationsAssignment {
+  code: String!
+  version: Int!
+  active: Boolean!
+  activationError: String
+  overrides: [OperationsOverride!]!
+  scheduled: [OperationsSwitch!]!
+}
+type OperationsSwitch {
+  effectiveAt: String!
+  profileCode: String
+  version: Int
+  overrides: [OperationsOverride!]!
+}
+type OperationsSnapshot {
+  service: String!
+  revision: Float!
+  limits: [OperationsTerm!]!
+  projects: [OperationsOverride!]!
+}
+type OperationsObservation {
+  key: String!
+  target: String!
+  projectId: ID
+  value: Float
+  reserved: Float
+  observedAt: String
+  stale: Boolean!
+  available: Boolean!
+}
+type OperationsDelivery {
+  desired: OperationsSnapshot!
+  installed: OperationsSnapshot
+  effective: OperationsSnapshot
+  lag: Float!
+  unavailableKeys: [String!]!
+  error: String
+  updatedAt: String!
+  confirmedAt: String
+  observations: [OperationsObservation!]!
+}
+type OperationsState {
+  catalog: [OperationsLimit!]!
+  profile: OperationsAssignment
+  services: [OperationsDelivery!]!
+}
+
+type Query {
+  topology: [RuntimePlacement!]!
+  executors: [ExecutorHeartbeat!]!
+  dependencyHealth: [DependencyObservation!]!
+  runs(id: ID, cursor: ID, limit: Int, operation: String, status: String): RetainedRuns!
+  auditedPayload(id: ID!, reason: String!): RedactedPayload
+  instanceSettings: InstanceSettingsState!
+  instanceNotices: [InstanceNoticeState!]!
+  entitlementProfiles: [OperationsProfile!]!
+  entitlementState(organizationId: ID): OperationsState!
+}
+type Mutation {
+  updateInstanceSettings(commandKey: String!, settings: InstanceSettingsInput!): Int!
+  setMaintenance(commandKey: String!, maintenance: Boolean!, banner: String!): Int!
+  scheduleInstanceNotice(commandKey: String!, subject: String!, text: String!, sendAt: String!): ID!
+  applyEntitlements(
+    organizationId: ID!
+    commandKey: String!
+    profileCode: String!
+    overrides: [OperationsOverrideInput!]!
+    effectiveAt: String
+    replacePending: Boolean
+    reason: String!
+  ): ID!
+  saveProfile(code: String!, commandKey: String!, terms: [OperationsTermInput!]!): Boolean!
+  publishProfile(code: String!, commandKey: String!): Boolean!
+  setInstanceLimits(commandKey: String!, terms: [OperationsTermInput!]!): Boolean!
+  retrySnapshots: Boolean!
+}
+
+enum RegistrationPolicy {
+  OPEN
+  INVITE_ONLY
+  CLOSED
+}
+input InstanceSettingsInput {
+  name: String!
+  defaultLocale: String!
+  passwordSignIn: Boolean!
+  requireMfa: Boolean!
+  emailOtpSignIn: Boolean!
+  socialSignIn: Boolean!
+  sessionTtlSeconds: Int!
+  refreshTtlSeconds: Int!
+  registration: RegistrationPolicy!
+}
+type InstancePolicy {
+  name: String!
+  defaultLocale: String!
+  passwordSignIn: Boolean!
+  requireMfa: Boolean!
+  emailOtpSignIn: Boolean!
+  socialSignIn: Boolean!
+  sessionTtlSeconds: Int!
+  refreshTtlSeconds: Int!
+  registration: RegistrationPolicy!
+  revision: Int!
+  maintenance: Boolean!
+  banner: String!
+}
+type InstanceSettingsState {
+  desired: InstancePolicy!
+  installed: InstancePolicy
+  confirmedAt: String
+  error: String
+}
+type InstanceNoticeState {
+  id: ID!
+  subject: String!
+  text: String!
+  sendAt: String!
+  acceptedAt: String
+  recipients: Int
+  error: String
+}
+
+type RuntimePlacement {
+  name: String!
+  application: String
+  services: [String!]!
+  roles: [String!]!
+  workerGroups: [String!]!
+}
+type ExecutorHeartbeat {
+  id: ID!
+  runtime: String!
+  application: String!
+  version: String!
+  state: String!
+  lastHeartbeatAt: String!
+  stale: Boolean!
+}
+type DependencyObservation {
+  dependency: String!
+  state: String!
+  observedAt: String!
+  latencyMs: Int!
+}
+type RetainedRun {
+  id: ID!
+  operation: String!
+  application: String!
+  queue: String
+  attempts: Int!
+  status: String!
+  startedAt: String!
+  updatedAt: String!
+}
+type RetainedRuns {
+  items: [RetainedRun!]!
+  nextCursor: ID
+}
+type RedactedPayload {
+  id: ID!
+  input: String
+  output: String
+  failed: Boolean!
+}

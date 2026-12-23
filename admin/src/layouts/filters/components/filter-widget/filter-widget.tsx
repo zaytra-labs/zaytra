@@ -1,13 +1,18 @@
 "use client";
 
-import { useCallback, useEffect, useId, useMemo, useReducer, useRef, useState } from "react";
-import type { KeyboardEvent, MouseEvent, ReactNode } from "react";
-import { Button, Divider, Input, Popover, Typography, theme } from "antd";
-import type { InputRef, PopoverProps } from "antd";
+import {
+  useCallback,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useReducer,
+  useRef,
+  useState,
+} from "react";
+import type { KeyboardEvent, MouseEvent, ReactNode, Ref } from "react";
 import { LuSearch as SearchOutlined } from "react-icons/lu";
 import { useIntl } from "react-intl";
-import { formatAdminMessage } from "zaytra/admin";
-import { AIButton } from "@/ui-kit/ai-button";
+import { formatAdminMessage, Button, Text, cn, Input } from "zaytra/admin";
 import type { FilterOperator, FilterScalar, IFilterSchema, IFilterValue } from "../../core/types";
 import {
   createFilterValue,
@@ -18,7 +23,7 @@ import {
 } from "../../core/filter-value";
 import {
   flattenFilterOptions,
-  matchFilterOptions,
+  filterOptionMatches,
   type IFilterOptionMatch,
 } from "../../core/filter-options";
 import {
@@ -33,7 +38,8 @@ import { FilterPicker } from "./filter-picker";
 import { FilterAutocomplete, type AutocompleteItem } from "./filter-autocomplete";
 import { useScrollActiveOption } from "./use-scroll-active-option";
 import { filterStopProps, handleFilterNavigationKey } from "./filter-navigation";
-import { fieldRootStyle, useStyles } from "./styles";
+import { AnchoredPopover } from "./anchored-popover";
+import { fieldInputClass, filterStyles as styles } from "./styles";
 
 export interface IFilterWidgetSearchProps {
   searchValue: string;
@@ -46,7 +52,14 @@ export interface IFilterWidgetSearchProps {
   onChangeSearchPosition?: (position: number | null) => void;
 }
 
+/** Commands of the widget for controls outside it, such as `AddFilterButton`. */
+export interface IFilterWidgetHandle {
+  /** Focuses the query field, which opens the list of filters. */
+  open: () => void;
+}
+
 export interface IFilterWidgetProps {
+  ref?: Ref<IFilterWidgetHandle>;
   /** Available filter schemas */
   options: IFilterSchema[];
   /** Current filter values */
@@ -68,23 +81,8 @@ export interface IFilterWidgetProps {
 /** The popup does not take focus from the input field: items are selected with virtual focus. */
 const keepInputFocus = (event: MouseEvent) => event.preventDefault();
 
-/** Element width; the filter picker popover matches the filter bar in width. */
-function useElementWidth<T extends HTMLElement>() {
-  const ref = useRef<T>(null);
-  const [width, setWidth] = useState<number>();
-  useEffect(() => {
-    const element = ref.current;
-    if (!element) {
-      return;
-    }
-    const observer = new ResizeObserver(([entry]) => setWidth(entry.borderBoxSize[0]?.inlineSize));
-    observer.observe(element);
-    return () => observer.disconnect();
-  }, []);
-  return [ref, width] as const;
-}
-
 export const FilterWidget = ({
+  ref,
   options,
   value,
   onChange,
@@ -93,14 +91,12 @@ export const FilterWidget = ({
   error,
 }: IFilterWidgetProps) => {
   const intl = useIntl();
-  const { styles } = useStyles();
-  const { token } = theme.useToken();
   const baseId = useId();
   const [state, dispatch] = useReducer(filterBarReducer, initialFilterBarState);
   const [localSearchLink, setLocalSearchLink] = useState<"and" | "or">("and");
-  const inputRef = useRef<InputRef>(null);
-  const [containerRef, containerWidth] = useElementWidth<HTMLDivElement>();
-  const searchTokenRef = useRef<InputRef>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
+  const containerRef = useRef<HTMLDivElement>(null);
+  const searchTokenRef = useRef<HTMLInputElement>(null);
   const tokenRefs = useRef(new Map<string, HTMLDivElement>());
   // Token handlers are stable and read current values via a ref.
   const latest = useRef({ value, onChange });
@@ -115,18 +111,18 @@ export const FilterWidget = ({
 
   const filters = useMemo(() => resolveFilters(value, options), [value, options]);
   const pickerOptions = useMemo(
-    () => flattenFilterOptions(options, intl.locale),
-    [intl.locale, options],
+    () => flattenFilterOptions(options, intl.locale, (id) => intl.formatMessage({ id })),
+    [intl, options],
   );
   const autocompleteItems = useMemo<AutocompleteItem[]>(
     () => [
       { kind: "search", text: state.query, disabled: !searchProps },
-      ...matchFilterOptions(options, query, intl.locale).map((match) => ({
+      ...filterOptionMatches(pickerOptions, query, intl.locale).map((match) => ({
         kind: "filter" as const,
         match,
       })),
     ],
-    [intl.locale, options, query, searchProps, state.query],
+    [intl.locale, pickerOptions, query, searchProps, state.query],
   );
   const isAutocomplete = query !== "";
   const enabledItems = isAutocomplete
@@ -146,6 +142,7 @@ export const FilterWidget = ({
   );
 
   const focusInput = useCallback(() => inputRef.current?.focus(), []);
+  useImperativeHandle(ref, () => ({ open: focusInput }), [focusInput]);
   /** The filter value was applied; focus moves after the control's dropdown closes. */
   const submitValue = useCallback(() => requestAnimationFrame(focusInput), [focusInput]);
   const openPopup = () => {
@@ -347,11 +344,12 @@ export const FilterWidget = ({
     const label = isOr ? "OR" : "AND";
     return (
       <Button
-        key={`link-${filter.id}`}
-        size="small"
-        type="text"
-        {...filterStopProps}
+        variant="ghost"
+        size="sm"
+        type="button"
         className={styles.linkButton}
+        key={`link-${filter.id}`}
+        {...filterStopProps}
         data-testid="filter-link"
         data-link={isOr ? "or" : "and"}
         aria-label={intl.formatMessage(
@@ -378,10 +376,11 @@ export const FilterWidget = ({
     const label = searchLink === "or" ? "OR" : "AND";
     return (
       <Button
-        size="small"
-        type="text"
-        {...filterStopProps}
+        variant="ghost"
+        size="sm"
+        type="button"
         className={styles.linkButton}
+        {...filterStopProps}
         data-testid="filter-link"
         data-link={searchLink}
         aria-label={intl.formatMessage(
@@ -415,31 +414,14 @@ export const FilterWidget = ({
   };
 
   // Popovers open and close together with input field focus, without their own triggers.
-  const popupProps: Pick<PopoverProps, "trigger" | "placement" | "arrow"> = {
-    trigger: [],
-    placement: "bottomLeft",
-    arrow: false,
-  };
-  const popupContainer = { padding: token.paddingXS };
-  const popupContent = (content: ReactNode) => (
-    <div onMouseDown={keepInputFocus}>
-      {content}
-      <Divider className={styles.footerDivider} />
-      <div className={styles.footer}>
-        <AIButton onClick={() => {}}>
-          {intl.formatMessage({ id: "admin.core.filters.filterWidget.askAiToBuildQuery" })}
-        </AIButton>
-      </div>
-    </div>
-  );
+  const popupContent = (content: ReactNode) => <div onMouseDown={keepInputFocus}>{content}</div>;
   const activeDescendant =
     state.open && state.activeIndex >= 0 ? getOptionId(state.activeIndex) : undefined;
 
   return (
-    <Popover
-      {...popupProps}
+    <AnchoredPopover
       open={pickerOpen}
-      styles={{ root: { width: containerWidth }, container: popupContainer }}
+      className={styles.picker}
       content={popupContent(
         <FilterPicker
           listId={listId}
@@ -469,7 +451,6 @@ export const FilterWidget = ({
           }
         }}
       >
-        <SearchOutlined className={styles.searchIcon} aria-hidden="true" />
         {filters.slice(0, searchPosition).map((_, index) => renderToken(index))}
         {renderSearchLink()}
         {hasSearch && (
@@ -483,11 +464,9 @@ export const FilterWidget = ({
           />
         )}
         {filters.slice(searchPosition).map((_, index) => renderToken(searchPosition + index))}
-        <Popover
-          {...popupProps}
+        <AnchoredPopover
           open={autocompleteOpen}
-          classNames={{ root: styles.autocomplete }}
-          styles={{ container: popupContainer }}
+          className={styles.autocomplete}
           content={popupContent(
             <FilterAutocomplete
               listId={listId}
@@ -500,6 +479,7 @@ export const FilterWidget = ({
           )}
         >
           <Input
+            className={cn(fieldInputClass, styles.searchInput)}
             ref={inputRef}
             role="combobox"
             aria-expanded={pickerOpen || autocompleteOpen}
@@ -507,12 +487,9 @@ export const FilterWidget = ({
             aria-activedescendant={activeDescendant}
             aria-autocomplete="list"
             aria-haspopup="listbox"
-            className={styles.searchInput}
-            styles={{ root: fieldRootStyle }}
             data-filter-query-input=""
             data-filter-stop=""
             data-testid="search-input"
-            variant="borderless"
             placeholder={intl.formatMessage({ id: "admin.core.filters.filterWidget.search" })}
             value={state.query}
             onFocus={openPopup}
@@ -521,13 +498,14 @@ export const FilterWidget = ({
             onChange={({ target }) => dispatch({ type: "setQuery", query: target.value })}
             onKeyDown={handleInputKeyDown}
           />
-        </Popover>
+        </AnchoredPopover>
+        <SearchOutlined className={styles.searchIcon} aria-hidden="true" />
         {error && (
-          <Typography.Text type="danger" className={styles.error} data-testid="filter-error">
+          <Text tone="danger" className={styles.error} data-testid="filter-error">
             {formatAdminMessage(intl, error)}
-          </Typography.Text>
+          </Text>
         )}
       </div>
-    </Popover>
+    </AnchoredPopover>
   );
 };

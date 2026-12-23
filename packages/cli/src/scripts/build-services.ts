@@ -8,10 +8,10 @@
  */
 
 import { generateService, copyServiceDeclaration } from "../service-generation/generate.js";
-import { analyzeService, isGeneratedService } from "../service-generation/analyze.js";
+import { isGeneratedService } from "../service-generation/analyze.js";
 import { build, type Plugin } from "esbuild";
 import { builtinModules } from "node:module";
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { basename, dirname, join, relative } from "node:path";
 import { glob } from "glob";
 import { getProject, type Project } from "../project.js";
@@ -22,8 +22,8 @@ import {
   DIST_SCHEMA_DIR,
   DIST_SHARED_SCHEMA_DIR,
   MIGRATIONS_DIR,
+  adminSchemaSources,
   hasAdminSubgraph,
-  sharedSchemaFiles,
   unitBuildDir,
   unitEntryFile,
   unitEntrySource,
@@ -54,6 +54,9 @@ export function builtEntryPath(unit: ProjectUnit, project: Project = getProject(
 /** Unit assets by convention: SDL with the shared SDL and migrations preserving `domains/<NNNN_name>/`. */
 function conventionAssets(unitPath: string): AssetConfig[] {
   return [
+    ...(existsSync(join(unitPath, "src/api/graphql-ops/schema"))
+      ? [{ include: "src/api/graphql-ops/schema/**/*.graphql", outDir: "schema-ops" }]
+      : []),
     ...(hasAdminSubgraph(unitPath)
       ? [{ include: `${ADMIN_SCHEMA_DIR}/**/*.graphql`, outDir: DIST_SCHEMA_DIR }]
       : []),
@@ -68,11 +71,12 @@ function conventionAssets(unitPath: string): AssetConfig[] {
  * `dist/services/<name>/` and `dist/apps/<code>/` of the `zaytra` package, or the client's `.zaytra/build/...`.
  */
 export async function copyUnitAssets(
-  unitPath: string,
+  unit: ProjectUnit,
   targetDir: string,
   quiet?: boolean,
   project: Project = getProject(),
 ) {
+  const unitPath = unit.path;
   for (const asset of conventionAssets(unitPath)) {
     const baseDir = join(unitPath, asset.include.slice(0, asset.include.indexOf("/**")));
     const outDir = join(targetDir, asset.outDir);
@@ -89,27 +93,21 @@ export async function copyUnitAssets(
     }
   }
 
-  const serviceUnit: ProjectUnit = { kind: "service", name: basename(unitPath), path: unitPath };
-  if (existsSync(join(unitPath, "src/service.ts"))) {
-    const external = analyzeService(serviceUnit).externalSdl;
-    for (const [index, file] of external.entries()) {
-      if (sharedSchemaFiles(project).includes(file)) {
-        continue;
-      }
-      const destination = join(
-        targetDir,
-        DIST_SCHEMA_DIR,
-        "__external__",
-        `${index}-${basename(file)}`,
-      );
-      mkdirSync(dirname(destination), { recursive: true });
-      copyFileSync(file, destination);
-    }
+  const { shared, external } = adminSchemaSources(unit, project);
+  for (const [index, file] of external.entries()) {
+    const destination = join(
+      targetDir,
+      DIST_SCHEMA_DIR,
+      "__external__",
+      `${index}-${basename(file).replace(/\.gql$/, ".graphql")}`,
+    );
+    mkdirSync(dirname(destination), { recursive: true });
+    copyFileSync(file, destination);
   }
-  if (hasAdminSubgraph(unitPath)) {
+  if (shared.length > 0) {
     const sharedDir = join(targetDir, DIST_SHARED_SCHEMA_DIR);
     mkdirSync(sharedDir, { recursive: true });
-    for (const file of sharedSchemaFiles(project)) {
+    for (const file of shared) {
       copyFileSync(file, join(sharedDir, basename(file)));
     }
   }
@@ -134,6 +132,8 @@ interface ExternalImport {
  * is recorded for the dependency check.
  */
 function clientResolvePlugin(project: Project, externals: ExternalImport[]): Plugin {
+  // esbuild resolves symlinks, including the macOS /tmp -> /private/tmp alias.
+  const root = realpathSync(project.root);
   return {
     name: "zaytra-client-resolve",
     setup(build) {
@@ -150,7 +150,7 @@ function clientResolvePlugin(project: Project, externals: ExternalImport[]): Plu
           });
           if (
             resolved.errors.length === 0 &&
-            resolved.path.startsWith(`${project.root}/`) &&
+            resolved.path.startsWith(`${root}/`) &&
             !resolved.path.includes("/node_modules/")
           ) {
             return { path: resolved.path };
@@ -250,7 +250,7 @@ export async function buildProjectUnit(
     if (!quiet) {
       console.log(`  ✅ Built ${relative(project.root, outFile)}`);
     }
-    await copyUnitAssets(unit.path, outDir, quiet, project);
+    await copyUnitAssets(unit, outDir, quiet, project);
     copyServiceDeclaration(unit, outDir, project);
 
     const duration = Date.now() - startTime;

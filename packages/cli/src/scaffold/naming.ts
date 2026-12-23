@@ -7,12 +7,12 @@ const UNIT_NAME = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 export function assertUnitName(kind: string, name: string): void {
   if (!UNIT_NAME.test(name)) {
     throw new Error(
-      `Invalid ${kind} name "${name}": use kebab-case of lowercase letters and digits, for example "billing" or "crm-sync"`,
+      `Invalid ${kind} name "${name}": use kebab-case of lowercase letters and digits, for example "reports" or "crm-sync"`,
     );
   }
 }
 
-/** Unit template variables: `billing-sync` → `BillingSync`, `billingSync`, `billing_sync`. */
+/** Unit template variables: `reports-sync` → `ReportsSync`, `reportsSync`, `reports_sync`. */
 export function unitVariables(name: string): Record<string, string> {
   const words = name.split("-");
   const pascal = words.map((word) => word[0]!.toUpperCase() + word.slice(1)).join("");

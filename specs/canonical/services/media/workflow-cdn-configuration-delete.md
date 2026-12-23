@@ -1,8 +1,7 @@
 ---
 id: "1nes"
 type: feature
-title: "`cdnConfigurationDelete` workflow"
-status: draft
+title: "Internal `cdnConfigurationDelete` workflow"
 service: media
 owners:
   - media
@@ -34,20 +33,19 @@ this project only.
 
 #### SC-cd1c — ID of another project's setting
 
-The command passes a global ID of a configuration of another tenant. The payload contains
-`NOT_FOUND`, `deletedConfigurationId` is `null`, and the foreign record does not change.
+The command passes the ID of a configuration of another tenant. The result contains `NOT_FOUND`,
+`deletedConfigurationId` is `null`, and the foreign record does not change.
 
-### BR-cd2v — ID and existence are checked before an observable deletion
+### BR-cd2v — Existence is checked before an observable deletion
 
-The Admin API must accept a valid global ID of type CdnConfiguration; a wrong format or type must
-return `INVALID_ID` for `cdnConfigurationId` before the workflow starts. If the current asset group
-has no configuration with the decoded ID, the result must contain `NOT_FOUND`, perform no write, and
-publish no event. An infrastructure read or delete error must not be masked as `NOT_FOUND`.
+The command must accept the internal ID of a CDN configuration. If the current asset group has no
+configuration with this ID, the result must contain `NOT_FOUND`, perform no write, and publish no
+event. An infrastructure read or delete error must not be masked as `NOT_FOUND`.
 
-#### SC-cd2w — Wrong global ID type
+#### SC-cd2w — ID of another entity
 
-An ID of another entity is passed instead of a CdnConfiguration. The response contains `INVALID_ID`,
-and media settings are neither read nor changed.
+The ID of a routing rule is passed instead of a configuration. The result contains `NOT_FOUND`, and
+the media settings do not change.
 
 #### SC-cd2x — The configuration is already gone
 
@@ -115,9 +113,8 @@ deleted ID and an empty `userErrors`; on a business error the ID is `null` and t
 
 #### SC-cd5u — Successful deletion payload
 
-The configuration and its rules are deleted. The response contains a global ID of type
-CdnConfiguration and empty errors, and Events receives one event with the correct tenant, actor, and
-audit.
+The configuration and its rules are deleted. The result contains its ID and empty errors, and Events
+receives one event with the correct tenant, actor, and audit.
 
 #### SC-cd5w — Publication failure after deletion
 
@@ -127,21 +124,21 @@ success.
 
 ### BR-cd7m — Deletion immediately excludes the configuration from new routing
 
-After the local commit, new previews and `File.url` must not select the deleted configuration or its
-rules from a cross-request cache. A request-scoped snapshot started before the commit may complete
-with the old consistent state, but the next request must see the deletion. The deletion event is not
-a precondition for local cache invalidation, and its transient failure must not return the deleted
-record to routing.
+After the local commit, new resolutions of `File.url` must not select the deleted configuration or
+its rules from a cross-request cache. A request-scoped snapshot started before the commit may
+complete with the old consistent state, but the next request must see the deletion. The deletion
+event is not a precondition for local cache invalidation, and its transient failure must not return
+the deleted record to routing.
 
 #### SC-cd7n — Preview after deletion
 
-Immediately after the commit, a new preview request does not select the deleted default
+Immediately after the commit, a new delivery request does not select the deleted default
 configuration and uses the origin fallback, even if the event is still being retried.
 
 ### BR-cd8p — Delete uses short idempotency without turning a new command into a success
 
-A public delete must use a `time-window` of 5000 milliseconds with the tenant, the configuration ID,
-and the `cdnConfigurationDelete` operation. A retry within the window gets the original successful
+A delete must use a `time-window` of 5000 milliseconds with the tenant, the configuration ID, and
+the `cdnConfigurationDelete` operation. A retry within the window gets the original successful
 result; after the window, a new command for a missing configuration gets `NOT_FOUND`. Actor, request
 ID, and timestamp are not part of the semantic identity.
 

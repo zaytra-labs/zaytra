@@ -32,15 +32,23 @@ export function collectPlaceholders(value: unknown): string[] {
     if (typeof node === "string") {
       for (const match of node.matchAll(PLACEHOLDER_PATTERN)) {
         // A variable with an explicit fallback does not require a mandatory deploy binding.
-        if (!match[1].includes(":-")) names.add(match[1]);
+        if (!match[1].includes(":-")) {
+          names.add(match[1]);
+        }
       }
       return;
     }
     if (Array.isArray(node)) {
-      for (const item of node) visit(item);
+      for (const item of node) {
+        visit(item);
+      }
       return;
     }
-    if (node && typeof node === "object") for (const item of Object.values(node)) visit(item);
+    if (node && typeof node === "object") {
+      for (const item of Object.values(node)) {
+        visit(item);
+      }
+    }
   };
   visit(value);
   return [...names];

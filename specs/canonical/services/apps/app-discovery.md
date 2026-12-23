@@ -2,13 +2,15 @@
 id: "apd4"
 type: feature
 title: Config-driven discovery of apps and their workflows
-status: draft
 service: apps
 owners:
   - apps
 parent: "[[specs/canonical/services/apps/index]]"
 implementation:
   - services/apps/src/runtime/app-discovery.ts
+  - services/apps/src/runtime/app-admission.ts
+  - services/apps/src/runtime/AppsRuntimeHost.ts
+  - services/apps/src/repositories/secret/AppInstallationSecretRepository.ts
   - packages/service-config/src/platform-manifest.ts
   - packages/service-config/src/unit-registry.ts
   - services/apps/src/runtime.ts
@@ -16,6 +18,8 @@ implementation:
 tags:
   - app-sdk
   - workflow
+related:
+  - "[[specs/canonical/shared/broker-workflow-invocation]]"
 ---
 
 ## Requirements
@@ -60,6 +64,38 @@ Apps startup fails with an error naming the key path, before the apps are regist
 A test app is enabled in the live environment configuration. Apps startup stops with an error; in
 sandbox the same app starts.
 
+### BR-apa1 — A live deployment runs only approved Apps
+
+In a live environment every enabled App must have an `approval` in its configuration entry. The
+approval must name the owner, the supplier, the reviewed version, the approved permissions, the
+external destinations and the data that leaves the platform. A missing or invalid approval, another
+App version, a manifest permission outside the approval or a placeholder of the project template
+must stop startup before any code of the App runs. A sandbox may omit the approval, but it must
+check one that is present.
+
+For every running App the host must log one inventory record with the approval, the capabilities,
+the workflows and the names of the secrets. The record must not contain secret values.
+
+#### SC-apa1 — An App update asks for a new permission
+
+The approval of `crm` covers version `1.2.0` and one permission. The new build has version `1.3.0`
+and asks for a second permission. Startup in staging fails and names the version. After the review
+the deployment changes the approval, and the App starts.
+
+### BR-apa2 — Withdrawing an App revokes its credentials
+
+A disabled App must not receive new calls, schedules or deliveries. An entry with `withdrawn: true`
+must also be disabled. At startup the host must then revoke the stored secrets and receiver tokens
+of all its installations and delete its staged values. A repeated start must not change anything.
+The revoked names and the installations must remain available for review.
+
+#### SC-apa2 — Withdraw a provider in every project
+
+The provider `crm` is installed in two projects. An engineer sets `enabled: false` and
+`withdrawn: true` in a reviewed change and deploys it. Calls to `crm` are refused, and no
+installation has a readable secret. The configuration change identifies who authorized the
+withdrawal.
+
 ### BR-apd2 — App workflows are declared in the manifest
 
 Every workflow or saga an App registers must be declared in the manifest `workflows` with an
@@ -69,6 +105,9 @@ workflows must be derived from the manifests of the enabled apps; the Apps servi
 workflows of individual Apps. Registering an undeclared workflow must be rejected with the error
 `APP_WORKFLOW_NOT_DECLARED`, and a workflow that is declared but not registered must stop App
 startup.
+
+Combining manifest workflows with platform workflows must preserve the platform audit contracts,
+including declarations for private events.
 
 #### SC-apd3 — App registers an undeclared workflow
 

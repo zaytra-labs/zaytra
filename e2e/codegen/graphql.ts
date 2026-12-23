@@ -28,10 +28,10 @@ export type Scalars = {
   Email: { input: string; output: string };
   /** A JSON-serializable value with secrets excluded. */
   JSON: { input: unknown; output: unknown };
-  TransportOptions: { input: unknown; output: unknown };
   /** An absolute RFC 3986 or RFC 3987 URL string. */
   URL: { input: string; output: string };
   Upload: { input: unknown; output: unknown };
+  join__DirectiveArguments: { input: unknown; output: unknown };
   join__FieldSet: { input: unknown; output: unknown };
   link__Import: { input: unknown; output: unknown };
 };
@@ -303,21 +303,6 @@ export type ApplicationArchiveInput = {
   organizationId: Scalars["ID"]["input"];
 };
 
-/** Allowed background colors for hosted authentication UI. */
-export enum ApplicationAuthBackgroundColor {
-  Slate = "SLATE",
-  White = "WHITE",
-}
-
-/** Branding values for the hosted authentication UI. */
-export type ApplicationAuthBrandingInput = {
-  backgroundColor?: InputMaybe<ApplicationAuthBackgroundColor>;
-  displayName?: InputMaybe<Scalars["String"]["input"]>;
-  headline?: InputMaybe<Scalars["String"]["input"]>;
-  logoUrl?: InputMaybe<Scalars["String"]["input"]>;
-  primaryColor?: InputMaybe<ApplicationAuthPrimaryColor>;
-};
-
 /** References to a preconfigured email transport and message templates. */
 export type ApplicationAuthEmailDeliveryInput = {
   /** Email sign-in code template. For the `notifications` profile, `iam.auth.login_code`. */
@@ -347,14 +332,6 @@ export type ApplicationAuthMethodUpdateInput = {
   enabledCapabilities: Array<ApplicationAuthMethodCapability>;
   methodId: Scalars["ApplicationAuthMethodId"]["input"];
 };
-
-/** Allowed primary colors for hosted authentication UI. */
-export enum ApplicationAuthPrimaryColor {
-  Blue = "BLUE",
-  Emerald = "EMERALD",
-  Indigo = "INDIGO",
-  Violet = "VIOLET",
-}
 
 /** Input for configuring credentials and scopes of a social provider. */
 export type ApplicationAuthProviderConfigureInput = {
@@ -404,18 +381,6 @@ export type ApplicationAuthProviderUpdateInput = {
   scopes?: InputMaybe<Array<Scalars["String"]["input"]>>;
 };
 
-/** Input for safely validating a social provider configuration. */
-export type ApplicationAuthProviderValidateInput = {
-  provider: ApplicationAuthProviderName;
-};
-
-/** Result status of a safe provider configuration validation. */
-export enum ApplicationAuthProviderValidationStatus {
-  Invalid = "INVALID",
-  Unavailable = "UNAVAILABLE",
-  Valid = "VALID",
-}
-
 /** Input for enabling or disabling an application realm. */
 export type ApplicationAuthRealmEnabledSetInput = {
   enabled: Scalars["Boolean"]["input"];
@@ -424,22 +389,17 @@ export type ApplicationAuthRealmEnabledSetInput = {
 /** Input for updating application authentication policy and presentation. */
 export type ApplicationAuthUpdateInput = {
   accessTokenTtlSeconds?: InputMaybe<Scalars["Int"]["input"]>;
-  branding?: InputMaybe<ApplicationAuthBrandingInput>;
   defaultLocale?: InputMaybe<LocaleCode>;
   emailDelivery?: InputMaybe<ApplicationAuthEmailDeliveryInput>;
   emailVerificationRequired?: InputMaybe<Scalars["Boolean"]["input"]>;
   idTokenTtlSeconds?: InputMaybe<Scalars["Int"]["input"]>;
+  /** Initial callback URLs for provisioning the confidential web client. */
+  redirectUris?: InputMaybe<Array<Scalars["String"]["input"]>>;
   refreshTokenTtlSeconds?: InputMaybe<Scalars["Int"]["input"]>;
   registrationMode?: InputMaybe<ApplicationRegistrationMode>;
   sessionTtlSeconds?: InputMaybe<Scalars["Int"]["input"]>;
   trustedOrigins?: InputMaybe<Array<Scalars["String"]["input"]>>;
 };
-
-/** Consent policy supported by the current protocol version. */
-export enum ApplicationConsentMode {
-  /** Authorization requires explicit user consent when consent is applicable. */
-  Explicit = "EXPLICIT",
-}
 
 /** Input for creating an application. */
 export type ApplicationCreateInput = {
@@ -478,17 +438,6 @@ export enum ApplicationLifecycleStatus {
   Archived = "ARCHIVED",
 }
 
-/** Input for creating an OAuth client with fixed protocol policy. */
-export type ApplicationOAuthClientCreateInput = {
-  clientType: ApplicationOAuthClientType;
-  enableEndSession?: InputMaybe<Scalars["Boolean"]["input"]>;
-  environment: ApplicationOAuthClientEnvironment;
-  name: Scalars["String"]["input"];
-  postLogoutRedirectUris?: InputMaybe<Array<Scalars["String"]["input"]>>;
-  redirectUris: Array<Scalars["String"]["input"]>;
-  skipConsent?: InputMaybe<Scalars["Boolean"]["input"]>;
-};
-
 /** Input for enabling or disabling an OAuth client. */
 export type ApplicationOAuthClientEnabledSetInput = {
   enabled: Scalars["Boolean"]["input"];
@@ -501,20 +450,15 @@ export enum ApplicationOAuthClientEnvironment {
 }
 
 export enum ApplicationOAuthClientOperationAction {
-  Archive = "ARCHIVE",
-  Create = "CREATE",
   RotateSecret = "ROTATE_SECRET",
   SetEnabled = "SET_ENABLED",
-  SetSkipConsent = "SET_SKIP_CONSENT",
   Update = "UPDATE",
 }
 
 export type ApplicationOAuthClientOperationInput = {
   action: ApplicationOAuthClientOperationAction;
   clientId?: InputMaybe<Scalars["String"]["input"]>;
-  create?: InputMaybe<ApplicationOAuthClientCreateInput>;
   enabled?: InputMaybe<Scalars["Boolean"]["input"]>;
-  skipConsent?: InputMaybe<Scalars["Boolean"]["input"]>;
   update?: InputMaybe<ApplicationOAuthClientUpdateInput>;
 };
 
@@ -531,23 +475,15 @@ export enum ApplicationOAuthClientOrderField {
   UpdatedAt = "UPDATED_AT",
 }
 
-/** Input for changing first-party consent bypass policy. */
-export type ApplicationOAuthClientSkipConsentSetInput = {
-  skipConsent: Scalars["Boolean"]["input"];
-};
-
 /** OAuth client confidentiality classification. */
 export enum ApplicationOAuthClientType {
   Confidential = "CONFIDENTIAL",
-  Public = "PUBLIC",
 }
 
 /** Input for updating mutable OAuth client metadata. */
 export type ApplicationOAuthClientUpdateInput = {
-  enableEndSession?: InputMaybe<Scalars["Boolean"]["input"]>;
   environment?: InputMaybe<ApplicationOAuthClientEnvironment>;
   name?: InputMaybe<Scalars["String"]["input"]>;
-  postLogoutRedirectUris?: InputMaybe<Array<Scalars["String"]["input"]>>;
   redirectUris?: InputMaybe<Array<Scalars["String"]["input"]>>;
 };
 
@@ -563,7 +499,6 @@ export type ApplicationOAuthClientWhereInput = {
 /** Token endpoint authentication method enforced by IAM. */
 export enum ApplicationOAuthTokenEndpointAuthMethod {
   ClientSecretBasic = "CLIENT_SECRET_BASIC",
-  None = "NONE",
 }
 
 export enum ApplicationOperationType {
@@ -697,6 +632,7 @@ export enum AuditChangeKind {
 }
 
 export type AuditCommentCreateInput = {
+  clientMutationId: Scalars["ID"]["input"];
   entityId: Scalars["ID"]["input"];
   message: Scalars["String"]["input"];
 };
@@ -705,9 +641,15 @@ export type AuditEntryWhereInput = {
   actions?: InputMaybe<Array<AuditAction>>;
   actorId?: InputMaybe<Scalars["ID"]["input"]>;
   aggregateId?: InputMaybe<Scalars["ID"]["input"]>;
+  aggregateType?: InputMaybe<Scalars["String"]["input"]>;
   commands?: InputMaybe<Array<Scalars["String"]["input"]>>;
+  correlationId?: InputMaybe<Scalars["String"]["input"]>;
+  eventType?: InputMaybe<Scalars["String"]["input"]>;
+  historyBefore?: InputMaybe<Scalars["DateTime"]["input"]>;
+  historyFrom?: InputMaybe<Scalars["DateTime"]["input"]>;
   occurredFrom?: InputMaybe<Scalars["DateTime"]["input"]>;
   occurredTo?: InputMaybe<Scalars["DateTime"]["input"]>;
+  sourceService?: InputMaybe<Scalars["String"]["input"]>;
   targetId?: InputMaybe<Scalars["ID"]["input"]>;
 };
 
@@ -738,6 +680,12 @@ export type AuthorizeInput = {
   resource: Scalars["String"]["input"];
 };
 
+export enum BillingCheckoutStatus {
+  Canceled = "CANCELED",
+  Pending = "PENDING",
+  Success = "SUCCESS",
+}
+
 /** Filter operators for Boolean fields */
 export type BooleanFilter = {
   /** Equals */
@@ -748,104 +696,6 @@ export type BooleanFilter = {
   _isNot?: InputMaybe<Scalars["Boolean"]["input"]>;
   /** Not equals */
   _neq?: InputMaybe<Scalars["Boolean"]["input"]>;
-};
-
-/** Input for creating a bucket. */
-export type BucketCreateInput = {
-  /** S3 bucket name (must be unique). */
-  bucketName: Scalars["String"]["input"];
-  /** Custom endpoint URL (for S3-compatible storage). */
-  endpointUrl?: InputMaybe<Scalars["String"]["input"]>;
-  /** Priority for bucket selection (default: 0). */
-  priority?: InputMaybe<Scalars["Int"]["input"]>;
-  /** AWS region (default: us-east-1). */
-  region?: InputMaybe<Scalars["String"]["input"]>;
-  /** Bucket status (default: active). */
-  status?: InputMaybe<Scalars["String"]["input"]>;
-};
-
-export type CdnConfigurationCreateInput = {
-  baseUrl: Scalars["String"]["input"];
-  enabled?: InputMaybe<Scalars["Boolean"]["input"]>;
-  name: Scalars["String"]["input"];
-  pathPrefix?: InputMaybe<Scalars["String"]["input"]>;
-  provider: Scalars["String"]["input"];
-  providerConfig?: InputMaybe<Scalars["JSON"]["input"]>;
-  secretRef?: InputMaybe<Scalars["String"]["input"]>;
-  signingMode?: InputMaybe<Scalars["String"]["input"]>;
-  transformConfig?: InputMaybe<Scalars["JSON"]["input"]>;
-  transformStrategy?: InputMaybe<Scalars["String"]["input"]>;
-  urlTemplate?: InputMaybe<Scalars["String"]["input"]>;
-};
-
-export type CdnConfigurationFieldsInput = {
-  baseUrl?: InputMaybe<Scalars["String"]["input"]>;
-  enabled?: InputMaybe<Scalars["Boolean"]["input"]>;
-  isDefault?: InputMaybe<Scalars["Boolean"]["input"]>;
-  name?: InputMaybe<Scalars["String"]["input"]>;
-  pathPrefix?: InputMaybe<Scalars["String"]["input"]>;
-  provider?: InputMaybe<Scalars["String"]["input"]>;
-  providerConfig?: InputMaybe<Scalars["JSON"]["input"]>;
-  secretRef?: InputMaybe<Scalars["String"]["input"]>;
-  signingMode?: InputMaybe<Scalars["String"]["input"]>;
-  transformConfig?: InputMaybe<Scalars["JSON"]["input"]>;
-  transformStrategy?: InputMaybe<Scalars["String"]["input"]>;
-  urlTemplate?: InputMaybe<Scalars["String"]["input"]>;
-};
-
-export enum CdnConfigurationLifecycleAction {
-  SetDefault = "SET_DEFAULT",
-}
-
-export type CdnConfigurationLifecycleOperationInput = {
-  action: CdnConfigurationLifecycleAction;
-};
-
-export enum CdnConfigurationOperationType {
-  Fields = "FIELDS",
-  Lifecycle = "LIFECYCLE",
-  RoutingRule = "ROUTING_RULE",
-}
-
-export type CdnConfigurationTestInput = {
-  configuration: CdnConfigurationCreateInput;
-  objectPath: Scalars["String"]["input"];
-  transform?: InputMaybe<ImageTransformInput>;
-};
-
-export type CdnConfigurationUpdateInput = {
-  fields?: InputMaybe<CdnConfigurationFieldsInput>;
-  lifecycle?: InputMaybe<CdnConfigurationLifecycleOperationInput>;
-  routingRules?: InputMaybe<Array<CdnRoutingRuleOperationInput>>;
-};
-
-export type CdnRoutingRuleCreateInput = {
-  conditions?: InputMaybe<Scalars["JSON"]["input"]>;
-  enabled?: InputMaybe<Scalars["Boolean"]["input"]>;
-  name: Scalars["String"]["input"];
-  priority?: InputMaybe<Scalars["Int"]["input"]>;
-  transformOverrides?: InputMaybe<Scalars["JSON"]["input"]>;
-};
-
-export enum CdnRoutingRuleOperationAction {
-  Create = "CREATE",
-  Delete = "DELETE",
-  Update = "UPDATE",
-}
-
-export type CdnRoutingRuleOperationInput = {
-  action: CdnRoutingRuleOperationAction;
-  create?: InputMaybe<CdnRoutingRuleCreateInput>;
-  routingRuleId?: InputMaybe<Scalars["ID"]["input"]>;
-  update?: InputMaybe<CdnRoutingRuleUpdateInput>;
-};
-
-export type CdnRoutingRuleUpdateInput = {
-  conditions?: InputMaybe<Scalars["JSON"]["input"]>;
-  enabled?: InputMaybe<Scalars["Boolean"]["input"]>;
-  name?: InputMaybe<Scalars["String"]["input"]>;
-  priority?: InputMaybe<Scalars["Int"]["input"]>;
-  transformOverrides?: InputMaybe<Scalars["JSON"]["input"]>;
 };
 
 /** Filter operators for DateTime fields */
@@ -866,317 +716,6 @@ export type DateTimeFilter = {
   _lte?: InputMaybe<Scalars["DateTime"]["input"]>;
   /** Not equals */
   _neq?: InputMaybe<Scalars["DateTime"]["input"]>;
-};
-
-/** Ordering configuration for DbosApplication */
-export type DbosApplicationOrderByInput = {
-  /** Sort direction */
-  direction: SortDirection;
-  /** Field to order by */
-  field: DbosApplicationOrderField;
-};
-
-/** Fields available for sorting DbosApplication */
-export enum DbosApplicationOrderField {
-  /** Sort by createdAt */
-  CreatedAt = "createdAt",
-  /** Sort by enabled */
-  Enabled = "enabled",
-  /** Sort by environment */
-  Environment = "environment",
-  /** Sort by executorTimeoutSeconds */
-  ExecutorTimeoutSeconds = "executorTimeoutSeconds",
-  /** Sort by name */
-  Name = "name",
-  /** Sort by systemSchema */
-  SystemSchema = "systemSchema",
-  /** Sort by updatedAt */
-  UpdatedAt = "updatedAt",
-}
-
-/** Filter conditions for DbosApplication */
-export type DbosApplicationWhereInput = {
-  /** Logical AND of multiple conditions */
-  _and?: InputMaybe<Array<DbosApplicationWhereInput>>;
-  /** Negate the condition */
-  _not?: InputMaybe<DbosApplicationWhereInput>;
-  /** Logical OR of multiple conditions */
-  _or?: InputMaybe<Array<DbosApplicationWhereInput>>;
-  /** Filter by createdAt */
-  createdAt?: InputMaybe<DateTimeFilter>;
-  /** Filter by enabled */
-  enabled?: InputMaybe<BooleanFilter>;
-  /** Filter by environment */
-  environment?: InputMaybe<StringFilter>;
-  /** Filter by executorTimeoutSeconds */
-  executorTimeoutSeconds?: InputMaybe<IntFilter>;
-  /** Filter by name */
-  name?: InputMaybe<StringFilter>;
-  /** Filter by systemSchema */
-  systemSchema?: InputMaybe<StringFilter>;
-  /** Filter by updatedAt */
-  updatedAt?: InputMaybe<DateTimeFilter>;
-};
-
-/** Ordering configuration for DbosExecutor */
-export type DbosExecutorOrderByInput = {
-  /** Sort direction */
-  direction: SortDirection;
-  /** Field to order by */
-  field: DbosExecutorOrderField;
-};
-
-/** Fields available for sorting DbosExecutor */
-export enum DbosExecutorOrderField {
-  /** Sort by applicationVersion */
-  ApplicationVersion = "applicationVersion",
-  /** Sort by disconnectedAt */
-  DisconnectedAt = "disconnectedAt",
-  /** Sort by executorId */
-  ExecutorId = "executorId",
-  /** Sort by instance */
-  Instance = "instance",
-  /** Sort by lastHeartbeatAt */
-  LastHeartbeatAt = "lastHeartbeatAt",
-  /** Sort by registeredAt */
-  RegisteredAt = "registeredAt",
-  /** Sort by retiredAt */
-  RetiredAt = "retiredAt",
-  /** Sort by runtime */
-  Runtime = "runtime",
-  /** Sort by state */
-  State = "state",
-}
-
-export type DbosExecutorRecoverInput = {
-  /**
-   * Global ID of the exact executor incarnation to recover.
-   *
-   * The stable DBOS executor ID is resolved from that incarnation and is not accepted from input.
-   */
-  executorIncarnationId: Scalars["ID"]["input"];
-  reason?: InputMaybe<Scalars["String"]["input"]>;
-};
-
-export enum DbosExecutorState {
-  Connected = "CONNECTED",
-  Dead = "DEAD",
-  Disconnected = "DISCONNECTED",
-  Retired = "RETIRED",
-}
-
-/** Filter conditions for DbosExecutor */
-export type DbosExecutorWhereInput = {
-  /** Logical AND of multiple conditions */
-  _and?: InputMaybe<Array<DbosExecutorWhereInput>>;
-  /** Negate the condition */
-  _not?: InputMaybe<DbosExecutorWhereInput>;
-  /** Logical OR of multiple conditions */
-  _or?: InputMaybe<Array<DbosExecutorWhereInput>>;
-  /** Filter by applicationVersion */
-  applicationVersion?: InputMaybe<StringFilter>;
-  /** Filter by disconnectedAt */
-  disconnectedAt?: InputMaybe<DateTimeFilter>;
-  /** Filter by executorId */
-  executorId?: InputMaybe<StringFilter>;
-  /** Filter by instance */
-  instance?: InputMaybe<StringFilter>;
-  /** Filter by lastHeartbeatAt */
-  lastHeartbeatAt?: InputMaybe<DateTimeFilter>;
-  /** Filter by registeredAt */
-  registeredAt?: InputMaybe<DateTimeFilter>;
-  /** Filter by retiredAt */
-  retiredAt?: InputMaybe<DateTimeFilter>;
-  /** Filter by runtime */
-  runtime?: InputMaybe<StringFilter>;
-  /** Filter by state */
-  state?: InputMaybe<StringFilter>;
-};
-
-export type DbosMetricsInput = {
-  from: Scalars["DateTime"]["input"];
-  metricClass: Scalars["String"]["input"];
-  to: Scalars["DateTime"]["input"];
-};
-
-export type DbosScheduleWhereInput = {
-  includeContext?: InputMaybe<Scalars["Boolean"]["input"]>;
-  namePrefixes?: InputMaybe<Array<Scalars["String"]["input"]>>;
-  statuses?: InputMaybe<Array<Scalars["String"]["input"]>>;
-  workflowNames?: InputMaybe<Array<Scalars["String"]["input"]>>;
-};
-
-export type DbosStepAggregateInput = {
-  completedFrom?: InputMaybe<Scalars["DateTime"]["input"]>;
-  completedTo?: InputMaybe<Scalars["DateTime"]["input"]>;
-  functionNames?: InputMaybe<Array<Scalars["String"]["input"]>>;
-  groupByFunctionName?: InputMaybe<Scalars["Boolean"]["input"]>;
-  groupByStatus?: InputMaybe<Scalars["Boolean"]["input"]>;
-  includeCount?: InputMaybe<Scalars["Boolean"]["input"]>;
-  includeMaximumDurationMilliseconds?: InputMaybe<Scalars["Boolean"]["input"]>;
-  statuses?: InputMaybe<Array<Scalars["String"]["input"]>>;
-  timeBucketMilliseconds?: InputMaybe<Scalars["BigInt"]["input"]>;
-  workflowIdPrefixes?: InputMaybe<Array<Scalars["String"]["input"]>>;
-};
-
-export type DbosWorkflowAggregateInput = {
-  groupByApplicationVersion?: InputMaybe<Scalars["Boolean"]["input"]>;
-  groupByExecutorId?: InputMaybe<Scalars["Boolean"]["input"]>;
-  groupByQueueName?: InputMaybe<Scalars["Boolean"]["input"]>;
-  groupByStatus?: InputMaybe<Scalars["Boolean"]["input"]>;
-  groupByWorkflowName?: InputMaybe<Scalars["Boolean"]["input"]>;
-  includeCount?: InputMaybe<Scalars["Boolean"]["input"]>;
-  includeEarliestCreatedAt?: InputMaybe<Scalars["Boolean"]["input"]>;
-  includeMaximumQueueWaitMilliseconds?: InputMaybe<Scalars["Boolean"]["input"]>;
-  includeMaximumTotalLatencyMilliseconds?: InputMaybe<Scalars["Boolean"]["input"]>;
-  timeBucketMilliseconds?: InputMaybe<Scalars["BigInt"]["input"]>;
-  where?: InputMaybe<DbosWorkflowWhereInput>;
-};
-
-export type DbosWorkflowCancelInput = {
-  cancelChildren?: InputMaybe<Scalars["Boolean"]["input"]>;
-  reason?: InputMaybe<Scalars["String"]["input"]>;
-  workflowId: Scalars["ID"]["input"];
-};
-
-/** Ordering configuration for DbosWorkflowDefinition */
-export type DbosWorkflowDefinitionOrderByInput = {
-  /** Sort direction */
-  direction: SortDirection;
-  /** Field to order by */
-  field: DbosWorkflowDefinitionOrderField;
-};
-
-/** Fields available for sorting DbosWorkflowDefinition */
-export enum DbosWorkflowDefinitionOrderField {
-  /** Sort by applicationVersion */
-  ApplicationVersion = "applicationVersion",
-  /** Sort by queueName */
-  QueueName = "queueName",
-  /** Sort by service */
-  Service = "service",
-  /** Sort by workerGroup */
-  WorkerGroup = "workerGroup",
-  /** Sort by workflowClassName */
-  WorkflowClassName = "workflowClassName",
-  /** Sort by workflowName */
-  WorkflowName = "workflowName",
-}
-
-/** Filter conditions for DbosWorkflowDefinition */
-export type DbosWorkflowDefinitionWhereInput = {
-  /** Logical AND of multiple conditions */
-  _and?: InputMaybe<Array<DbosWorkflowDefinitionWhereInput>>;
-  /** Negate the condition */
-  _not?: InputMaybe<DbosWorkflowDefinitionWhereInput>;
-  /** Logical OR of multiple conditions */
-  _or?: InputMaybe<Array<DbosWorkflowDefinitionWhereInput>>;
-  /** Filter by applicationVersion */
-  applicationVersion?: InputMaybe<StringFilter>;
-  /** Filter by queueName */
-  queueName?: InputMaybe<StringFilter>;
-  /** Filter by service */
-  service?: InputMaybe<StringFilter>;
-  /** Filter by workerGroup */
-  workerGroup?: InputMaybe<StringFilter>;
-  /** Filter by workflowClassName */
-  workflowClassName?: InputMaybe<StringFilter>;
-  /** Filter by workflowName */
-  workflowName?: InputMaybe<StringFilter>;
-};
-
-export type DbosWorkflowForkInput = {
-  applicationVersion?: InputMaybe<Scalars["String"]["input"]>;
-  newWorkflowId?: InputMaybe<Scalars["String"]["input"]>;
-  queueName?: InputMaybe<Scalars["String"]["input"]>;
-  queuePartitionKey?: InputMaybe<Scalars["String"]["input"]>;
-  reason?: InputMaybe<Scalars["String"]["input"]>;
-  startStep: Scalars["Int"]["input"];
-  workflowId: Scalars["ID"]["input"];
-};
-
-/** Ordering configuration for DbosWorkflow */
-export type DbosWorkflowOrderByInput = {
-  /** Sort direction */
-  direction: SortDirection;
-  /** Field to order by */
-  field: DbosWorkflowOrderField;
-};
-
-/** Fields available for sorting DbosWorkflow */
-export enum DbosWorkflowOrderField {
-  /** Sort by applicationVersion */
-  ApplicationVersion = "applicationVersion",
-  /** Sort by completedAt */
-  CompletedAt = "completedAt",
-  /** Sort by createdAt */
-  CreatedAt = "createdAt",
-  /** Sort by executorId */
-  ExecutorId = "executorId",
-  /** Sort by forkedFromWorkflowId */
-  ForkedFromWorkflowId = "forkedFromWorkflowId",
-  /** Sort by parentWorkflowId */
-  ParentWorkflowId = "parentWorkflowId",
-  /** Sort by queueName */
-  QueueName = "queueName",
-  /** Sort by recoveryAttempts */
-  RecoveryAttempts = "recoveryAttempts",
-  /** Sort by service */
-  Service = "service",
-  /** Sort by sourceUpdatedAt */
-  SourceUpdatedAt = "sourceUpdatedAt",
-  /** Sort by status */
-  Status = "status",
-  /** Sort by workflowClassName */
-  WorkflowClassName = "workflowClassName",
-  /** Sort by workflowId */
-  WorkflowId = "workflowId",
-  /** Sort by workflowName */
-  WorkflowName = "workflowName",
-}
-
-export type DbosWorkflowResumeInput = {
-  queueName?: InputMaybe<Scalars["String"]["input"]>;
-  reason?: InputMaybe<Scalars["String"]["input"]>;
-  workflowId: Scalars["ID"]["input"];
-};
-
-/** Filter conditions for DbosWorkflow */
-export type DbosWorkflowWhereInput = {
-  /** Logical AND of multiple conditions */
-  _and?: InputMaybe<Array<DbosWorkflowWhereInput>>;
-  /** Negate the condition */
-  _not?: InputMaybe<DbosWorkflowWhereInput>;
-  /** Logical OR of multiple conditions */
-  _or?: InputMaybe<Array<DbosWorkflowWhereInput>>;
-  /** Filter by applicationVersion */
-  applicationVersion?: InputMaybe<StringFilter>;
-  /** Filter by completedAt */
-  completedAt?: InputMaybe<DateTimeFilter>;
-  /** Filter by createdAt */
-  createdAt?: InputMaybe<DateTimeFilter>;
-  /** Filter by executorId */
-  executorId?: InputMaybe<StringFilter>;
-  /** Filter by forkedFromWorkflowId */
-  forkedFromWorkflowId?: InputMaybe<StringFilter>;
-  /** Filter by parentWorkflowId */
-  parentWorkflowId?: InputMaybe<StringFilter>;
-  /** Filter by queueName */
-  queueName?: InputMaybe<StringFilter>;
-  /** Filter by recoveryAttempts */
-  recoveryAttempts?: InputMaybe<IntFilter>;
-  /** Filter by service */
-  service?: InputMaybe<StringFilter>;
-  /** Filter by sourceUpdatedAt */
-  sourceUpdatedAt?: InputMaybe<DateTimeFilter>;
-  /** Filter by status */
-  status?: InputMaybe<StringFilter>;
-  /** Filter by workflowClassName */
-  workflowClassName?: InputMaybe<StringFilter>;
-  /** Filter by workflowId */
-  workflowId?: InputMaybe<StringFilter>;
-  /** Filter by workflowName */
-  workflowName?: InputMaybe<StringFilter>;
 };
 
 /**
@@ -1204,6 +743,12 @@ export type FileCreateExternalInput = {
   url: Scalars["String"]["input"];
   /** Image width in pixels. */
   width?: InputMaybe<Scalars["Int"]["input"]>;
+};
+
+/** Choose a multipart upload or an external reference. An external reference is never downloaded. */
+export type FileCreateInput = {
+  external?: InputMaybe<FileCreateExternalInput>;
+  upload?: InputMaybe<FileUploadInput>;
 };
 
 export type FileFieldsUpdateInput = {
@@ -1245,12 +790,6 @@ export type FileOrderByInput = {
 
 /** Fields available for sorting File */
 export enum FileOrderField {
-  /** Sort by altText */
-  AltText = "altText",
-  /** Sort by assetGroupId */
-  AssetGroupId = "assetGroupId",
-  /** Sort by contentHash */
-  ContentHash = "contentHash",
   /** Sort by createdAt */
   CreatedAt = "createdAt",
   /** Sort by durationMs */
@@ -1261,38 +800,22 @@ export enum FileOrderField {
   Height = "height",
   /** Sort by id */
   Id = "id",
-  /** Sort by idempotencyKey */
-  IdempotencyKey = "idempotencyKey",
   /** Sort by isProcessed */
   IsProcessed = "isProcessed",
   /** Sort by mediaType */
   MediaType = "mediaType",
-  /** Sort by meta */
-  Meta = "meta",
   /** Sort by mimeType */
   MimeType = "mimeType",
   /** Sort by originalName */
   OriginalName = "originalName",
-  /** Sort by previewFileId */
-  PreviewFileId = "previewFileId",
-  /** Sort by processedAt */
-  ProcessedAt = "processedAt",
-  /** Sort by processingError */
-  ProcessingError = "processingError",
   /** Sort by processingStatus */
   ProcessingStatus = "processingStatus",
   /** Sort by provider */
   Provider = "provider",
   /** Sort by sizeBytes */
   SizeBytes = "sizeBytes",
-  /** Sort by sourceUrl */
-  SourceUrl = "sourceUrl",
-  /** Sort by thumbhash */
-  Thumbhash = "thumbhash",
   /** Sort by updatedAt */
   UpdatedAt = "updatedAt",
-  /** Sort by url */
-  Url = "url",
   /** Sort by width */
   Width = "width",
 }
@@ -1386,12 +909,6 @@ export type FileWhereInput = {
   _not?: InputMaybe<FileWhereInput>;
   /** Logical OR of multiple conditions */
   _or?: InputMaybe<Array<FileWhereInput>>;
-  /** Filter by altText */
-  altText?: InputMaybe<StringFilter>;
-  /** Filter by assetGroupId */
-  assetGroupId?: InputMaybe<IdFilter>;
-  /** Filter by contentHash */
-  contentHash?: InputMaybe<StringFilter>;
   /** Filter by createdAt */
   createdAt?: InputMaybe<DateTimeFilter>;
   /** Filter by durationMs */
@@ -1402,38 +919,22 @@ export type FileWhereInput = {
   height?: InputMaybe<IntFilter>;
   /** Filter by id */
   id?: InputMaybe<IdFilter>;
-  /** Filter by idempotencyKey */
-  idempotencyKey?: InputMaybe<StringFilter>;
   /** Filter by isProcessed */
   isProcessed?: InputMaybe<BooleanFilter>;
   /** Filter by mediaType */
   mediaType?: InputMaybe<StringFilter>;
-  /** Filter by meta */
-  meta?: InputMaybe<StringFilter>;
   /** Filter by mimeType */
   mimeType?: InputMaybe<StringFilter>;
   /** Filter by originalName */
   originalName?: InputMaybe<StringFilter>;
-  /** Filter by previewFileId */
-  previewFileId?: InputMaybe<IdFilter>;
-  /** Filter by processedAt */
-  processedAt?: InputMaybe<DateTimeFilter>;
-  /** Filter by processingError */
-  processingError?: InputMaybe<StringFilter>;
   /** Filter by processingStatus */
   processingStatus?: InputMaybe<StringFilter>;
   /** Filter by provider */
   provider?: InputMaybe<StringFilter>;
   /** Filter by sizeBytes */
   sizeBytes?: InputMaybe<IntFilter>;
-  /** Filter by sourceUrl */
-  sourceUrl?: InputMaybe<StringFilter>;
-  /** Filter by thumbhash */
-  thumbhash?: InputMaybe<StringFilter>;
   /** Filter by updatedAt */
   updatedAt?: InputMaybe<DateTimeFilter>;
-  /** Filter by url */
-  url?: InputMaybe<StringFilter>;
   /** Filter by related usage */
   usage?: InputMaybe<FileUsageWhereInput>;
   /** Filter by width */
@@ -1858,6 +1359,13 @@ export enum MediaType {
   Video = "VIDEO",
 }
 
+/** Grant the first role in this domain to an existing organization member. */
+export type MemberAccessGrantInput = {
+  domain: Scalars["String"]["input"];
+  role: Scalars["String"]["input"];
+  userId: Scalars["ID"]["input"];
+};
+
 /** Input for removing member's access. */
 export type MemberAccessRemoveInput = {
   /** Domain to remove access from. */
@@ -1972,8 +1480,12 @@ export type NotificationTestMessageInput = {
 
 /** Input for creating an organization. */
 export type OrganizationCreateInput = {
+  /** Optional retry key of 1 to 200 characters after trimming. */
+  commandKey?: InputMaybe<Scalars["String"]["input"]>;
   /** Display name. */
   displayName: Scalars["String"]["input"];
+  /** Invitation accepted by the verified recipient. */
+  invitationId?: InputMaybe<Scalars["ID"]["input"]>;
   /** URL-friendly unique identifier. */
   name: Scalars["String"]["input"];
 };
@@ -1987,8 +1499,15 @@ export type OrganizationFieldsInput = {
   name?: InputMaybe<Scalars["String"]["input"]>;
 };
 
+/** Supply exactly one non-empty organization key. */
+export type OrganizationLookupInput = {
+  id?: InputMaybe<Scalars["ID"]["input"]>;
+  name?: InputMaybe<Scalars["String"]["input"]>;
+};
+
 export enum OrganizationMemberOperationAction {
   ChangeRole = "CHANGE_ROLE",
+  GrantAccess = "GRANT_ACCESS",
   Invite = "INVITE",
   Remove = "REMOVE",
   RemoveAccess = "REMOVE_ACCESS",
@@ -1997,6 +1516,7 @@ export enum OrganizationMemberOperationAction {
 export type OrganizationMemberOperationInput = {
   action: OrganizationMemberOperationAction;
   changeRole?: InputMaybe<MemberRoleChangeInput>;
+  grantAccess?: InputMaybe<MemberAccessGrantInput>;
   invite?: InputMaybe<MemberInviteInput>;
   remove?: InputMaybe<MemberRemoveInput>;
   removeAccess?: InputMaybe<MemberAccessRemoveInput>;
@@ -2006,6 +1526,7 @@ export enum OrganizationOperationType {
   Fields = "FIELDS",
   Member = "MEMBER",
   Ownership = "OWNERSHIP",
+  Role = "ROLE",
 }
 
 /** Ordering configuration for Organization. */
@@ -2029,7 +1550,33 @@ export enum OrganizationOrderField {
 }
 
 export type OrganizationOwnershipOperationInput = {
-  newOwnerId: Scalars["ID"]["input"];
+  /** Stable retry key for the entire atomic update. */
+  commandKey: Scalars["String"]["input"];
+  /** Open proposal addressed to the authenticated recipient. */
+  proposalId: Scalars["ID"]["input"];
+};
+
+export type OrganizationRoleDeleteInput = {
+  roleId: Scalars["ID"]["input"];
+};
+
+export enum OrganizationRoleOperationAction {
+  Create = "CREATE",
+  Delete = "DELETE",
+  Update = "UPDATE",
+}
+
+/** Supply exactly the branch matching action. Role IDs must already exist. */
+export type OrganizationRoleOperationInput = {
+  action: OrganizationRoleOperationAction;
+  create?: InputMaybe<RoleCreateInput>;
+  delete?: InputMaybe<OrganizationRoleDeleteInput>;
+  update?: InputMaybe<OrganizationRoleUpdateInput>;
+};
+
+export type OrganizationRoleUpdateInput = {
+  operations: RoleUpdateInput;
+  roleId: Scalars["ID"]["input"];
 };
 
 /** Input for updating organization. */
@@ -2037,6 +1584,7 @@ export type OrganizationUpdateInput = {
   fields?: InputMaybe<OrganizationFieldsInput>;
   members?: InputMaybe<Array<OrganizationMemberOperationInput>>;
   ownership?: InputMaybe<OrganizationOwnershipOperationInput>;
+  roles?: InputMaybe<Array<OrganizationRoleOperationInput>>;
 };
 
 /** Filter conditions for Organization. */
@@ -2059,108 +1607,29 @@ export type OrganizationWhereInput = {
   updatedAt?: InputMaybe<DateTimeFilter>;
 };
 
-/** Input for transferring organization ownership. */
-export type OwnershipTransferInput = {
-  /** User ID of the new owner. Must be an admin of the organization. */
-  newOwnerId: Scalars["ID"]["input"];
-};
-
-export type ProjectAddressUpdateInput = {
-  addressLine1?: InputMaybe<Scalars["String"]["input"]>;
-  addressLine2?: InputMaybe<Scalars["String"]["input"]>;
-  administrativeArea?: InputMaybe<Scalars["String"]["input"]>;
-  city?: InputMaybe<Scalars["String"]["input"]>;
-  companyName?: InputMaybe<Scalars["String"]["input"]>;
-  countryCode: Scalars["String"]["input"];
-  postalCode?: InputMaybe<Scalars["String"]["input"]>;
-};
-
-export type ProjectBrandUpdateInput = {
-  coverImageId?: InputMaybe<Scalars["ID"]["input"]>;
-  defaultLogoId?: InputMaybe<Scalars["ID"]["input"]>;
-  primaryColor: Scalars["String"]["input"];
-  secondaryColor: Scalars["String"]["input"];
-  shortDescription?: InputMaybe<Scalars["String"]["input"]>;
-  slogan?: InputMaybe<Scalars["String"]["input"]>;
-  socialLinks: Array<ProjectSocialLinkInput>;
-  squareLogoId?: InputMaybe<Scalars["ID"]["input"]>;
-};
-
-export type ProjectContactDetailsUpdateInput = {
-  email?: InputMaybe<Scalars["Email"]["input"]>;
-  name: Scalars["String"]["input"];
-  phoneNumbers: Array<Scalars["String"]["input"]>;
-  slug: Scalars["String"]["input"];
-};
-
-/** Input for creating a new project. */
 export type ProjectCreateInput = {
-  /** Display name of the project. */
   displayName: Scalars["String"]["input"];
-  /** Contact email address. */
-  email?: InputMaybe<Scalars["Email"]["input"]>;
-  /** Initial list of locale codes to enable. */
-  locales: Array<LocaleCode>;
-  /** URL-friendly unique identifier. */
   name: Scalars["String"]["input"];
-  /** ID of the organization where the project will be created. */
   organizationId: Scalars["ID"]["input"];
-  /** Initial status of the project. */
   status?: InputMaybe<ProjectStatus>;
-  /** IANA timezone identifier. */
-  timezone?: InputMaybe<Scalars["String"]["input"]>;
 };
 
-export type ProjectDefaultsUpdateInput = {
-  timezone: Scalars["String"]["input"];
+export type ProjectIdentityInput = {
+  displayName: Scalars["String"]["input"];
+  name: Scalars["String"]["input"];
 };
 
-export enum ProjectLocaleOperationAction {
-  Create = "CREATE",
-  Delete = "DELETE",
-  SetActive = "SET_ACTIVE",
-  SetDefault = "SET_DEFAULT",
-}
-
-/**
- * Operation on a locale owned by the project. The order of items in this list is
- * preserved by projectUpdate.
- */
-export type ProjectLocaleOperationInput = {
-  action: ProjectLocaleOperationAction;
-  code: LocaleCode;
-  /** Required for CREATE and SET_ACTIVE; ignored by DELETE and SET_DEFAULT. */
-  isActive?: InputMaybe<Scalars["Boolean"]["input"]>;
-};
-
-export type ProjectSocialLinkInput = {
-  platform: Scalars["String"]["input"];
-  url: Scalars["String"]["input"];
-};
-
-/** Status of a project. */
 export enum ProjectStatus {
-  /** Project is active and operational */
   Active = "ACTIVE",
-  /** Project is inactive and not processing requests */
   Inactive = "INACTIVE",
 }
 
-/** Independent sections accepted by the unified project update mutation. */
 export type ProjectUpdateInput = {
-  address?: InputMaybe<ProjectAddressUpdateInput>;
-  brand?: InputMaybe<ProjectBrandUpdateInput>;
-  contactDetails?: InputMaybe<ProjectContactDetailsUpdateInput>;
-  defaults?: InputMaybe<ProjectDefaultsUpdateInput>;
-  locales?: InputMaybe<Array<ProjectLocaleOperationInput>>;
+  identity: ProjectIdentityInput;
 };
 
 export enum ProjectUpdateOperationType {
-  AddressUpdate = "ADDRESS_UPDATE",
-  BrandUpdate = "BRAND_UPDATE",
-  ContactDetailsUpdate = "CONTACT_DETAILS_UPDATE",
-  DefaultsUpdate = "DEFAULTS_UPDATE",
-  Locale = "LOCALE",
+  IdentityUpdate = "IDENTITY_UPDATE",
 }
 
 /** How an IAM resource lifecycle is managed. */
@@ -2193,16 +1662,9 @@ export type RoleCreateInput = {
   domain: Scalars["String"]["input"];
   /** Unique role name (slug). */
   name: Scalars["String"]["input"];
-  /** Organization ID where the role will be created. */
-  organizationId: Scalars["ID"]["input"];
   /** Role permissions. */
   permissions: Array<RolePermissionInput>;
 };
-
-export enum RoleOperationType {
-  Fields = "FIELDS",
-  Permissions = "PERMISSIONS",
-}
 
 /** Input for role permission. */
 export type RolePermissionInput = {
@@ -2220,12 +1682,6 @@ export type RoleUpdateInput = {
   displayName?: InputMaybe<Scalars["String"]["input"]>;
   /** New permissions (completely replaces existing). */
   permissions?: InputMaybe<Array<RolePermissionInput>>;
-};
-
-/** Input for revoking a specific session. */
-export type SessionRevokeInput = {
-  /** The ID of the session to revoke. */
-  sessionId: Scalars["ID"]["input"];
 };
 
 export type SmtpConfigurationCreateInput = {
@@ -2327,6 +1783,10 @@ export type StringFilter = {
   _contains?: InputMaybe<Scalars["String"]["input"]>;
   /** Contains substring (case-insensitive) */
   _containsi?: InputMaybe<Scalars["String"]["input"]>;
+  /** Ends with (case-sensitive) */
+  _endsWith?: InputMaybe<Scalars["String"]["input"]>;
+  /** Ends with (case-insensitive) */
+  _endsWithi?: InputMaybe<Scalars["String"]["input"]>;
   /** Equals */
   _eq?: InputMaybe<Scalars["String"]["input"]>;
   /** In array */
@@ -2337,6 +1797,10 @@ export type StringFilter = {
   _isNot?: InputMaybe<Scalars["Boolean"]["input"]>;
   /** Not equals */
   _neq?: InputMaybe<Scalars["String"]["input"]>;
+  /** Does not contain substring (case-sensitive) */
+  _notContains?: InputMaybe<Scalars["String"]["input"]>;
+  /** Does not contain substring (case-insensitive) */
+  _notContainsi?: InputMaybe<Scalars["String"]["input"]>;
   /** Not in array */
   _notIn?: InputMaybe<Array<Scalars["String"]["input"]>>;
   /** Starts with (case-sensitive) */
@@ -2346,71 +1810,11 @@ export type StringFilter = {
 };
 
 export enum UserOperationType {
-  Email = "EMAIL",
-  Password = "PASSWORD",
   Profile = "PROFILE",
-  Session = "SESSION",
 }
-
-export enum UserSessionOperationAction {
-  Revoke = "REVOKE",
-  RevokeAll = "REVOKE_ALL",
-}
-
-export type UserSessionOperationInput = {
-  action: UserSessionOperationAction;
-  sessionId?: InputMaybe<Scalars["ID"]["input"]>;
-};
-
-/** Input for admin user authentication. */
-export type UserSignInInput = {
-  /** Email address. */
-  email: Scalars["Email"]["input"];
-  /** Password. */
-  password: Scalars["String"]["input"];
-};
-
-/** Input for admin user sign out. */
-export type UserSignOutInput = {
-  /** Sign out from all sessions. */
-  allSessions?: InputMaybe<Scalars["Boolean"]["input"]>;
-};
-
-/** Input for admin user sign up. */
-export type UserSignUpInput = {
-  /** Email address. */
-  email: Scalars["Email"]["input"];
-  /** Password. */
-  password: Scalars["String"]["input"];
-};
-
-/** Input for refreshing admin user access token. */
-export type UserTokenRefreshInput = {
-  /** Refresh token to use for obtaining new access token. */
-  refreshToken: Scalars["String"]["input"];
-};
-
-/** Input for updating user email. */
-export type UserUpdateEmailInput = {
-  /** Current password, required to change the platform login email. */
-  currentPassword: Scalars["String"]["input"];
-  /** New email address. */
-  newEmail: Scalars["Email"]["input"];
-};
 
 export type UserUpdateInput = {
-  email?: InputMaybe<UserUpdateEmailInput>;
-  password?: InputMaybe<UserUpdatePasswordInput>;
-  profile?: InputMaybe<UserUpdateProfileInput>;
-  sessions?: InputMaybe<Array<UserSessionOperationInput>>;
-};
-
-/** Input for updating user password. */
-export type UserUpdatePasswordInput = {
-  /** Current password. */
-  currentPassword: Scalars["String"]["input"];
-  /** New password. */
-  newPassword: Scalars["String"]["input"];
+  profile: UserUpdateProfileInput;
 };
 
 /** Input for updating user profile. */
@@ -2429,11 +1833,11 @@ export enum Join__Graph {
   AppsAdmin = "APPS_ADMIN",
   AppsZaytraSmtpAdmin = "APPS_ZAYTRA_SMTP_ADMIN",
   AuditAdmin = "AUDIT_ADMIN",
+  BillingAdmin = "BILLING_ADMIN",
   IamAdmin = "IAM_ADMIN",
   MediaAdmin = "MEDIA_ADMIN",
   NotificationsAdmin = "NOTIFICATIONS_ADMIN",
-  ProjectAdmin = "PROJECT_ADMIN",
-  WorkflowControlAdmin = "WORKFLOW_CONTROL_ADMIN",
+  OperationsAdmin = "OPERATIONS_ADMIN",
 }
 
 export enum Link__Purpose {
@@ -2443,28 +1847,120 @@ export enum Link__Purpose {
   Security = "SECURITY",
 }
 
+export type AppInstallationAdministrationQueryVariables = Exact<{
+  id: Scalars["ID"]["input"];
+}>;
+
+export type AppInstallationAdministrationQuery = {
+  __typename?: "Query";
+  appInstallation?: {
+    __typename?: "AppInstallation";
+    id: string;
+    status: AppInstallationStatus;
+    configuration: unknown;
+    configuredSecretNames: Array<string>;
+    capabilities: Array<{ __typename?: "AppCapabilityBinding"; capability: string }>;
+    readiness: Array<{
+      __typename?: "AppCapabilityReadiness";
+      capability?: string | null;
+      status: AppCapabilityReadinessStatus;
+      reasonCode?: string | null;
+    }>;
+  } | null;
+};
+
+export type AppReadinessCheckMutationVariables = Exact<{
+  id: Scalars["ID"]["input"];
+}>;
+
+export type AppReadinessCheckMutation = {
+  __typename?: "Mutation";
+  appInstallationCheckReadiness: {
+    __typename?: "AppInstallationCheckReadinessPayload";
+    readiness?: {
+      __typename?: "AppCapabilityReadiness";
+      capability?: string | null;
+      status: AppCapabilityReadinessStatus;
+    } | null;
+    userErrors: Array<{ __typename?: "GenericUserError"; code?: string | null }>;
+  };
+};
+
+export type AppInstallationChangeMutationVariables = Exact<{
+  id: Scalars["ID"]["input"];
+  operations: AppInstallationUpdateInput;
+}>;
+
+export type AppInstallationChangeMutation = {
+  __typename?: "Mutation";
+  appInstallationUpdate: {
+    __typename?: "AppInstallationUpdatePayload";
+    appInstallation?: { __typename?: "AppInstallation"; id: string } | null;
+    operationResults: Array<{
+      __typename?: "AppInstallationOperationResult";
+      applied: boolean;
+      errors: Array<{ __typename?: "GenericUserError"; code?: string | null }>;
+    }>;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+      message: string;
+    }>;
+  };
+};
+
+export type AppByCodeQueryVariables = Exact<{
+  code: Scalars["String"]["input"];
+}>;
+
+export type AppByCodeQuery = {
+  __typename?: "Query";
+  apps: {
+    __typename?: "AppConnection";
+    totalCount: number;
+    edges: Array<{
+      __typename?: "AppEdge";
+      cursor: string;
+      node: {
+        __typename?: "AppDefinition";
+        code: string;
+        installation?: {
+          __typename?: "AppInstallation";
+          id: string;
+          status: AppInstallationStatus;
+        } | null;
+      };
+    }>;
+    pageInfo: {
+      __typename?: "PageInfo";
+      hasNextPage: boolean;
+      hasPreviousPage: boolean;
+      startCursor?: string | null;
+      endCursor?: string | null;
+    };
+  };
+};
+
 export type MigrationInstallMutationVariables = Exact<{
   input: AppInstallationCreateInput;
 }>;
 
 export type MigrationInstallMutation = {
   __typename?: "Mutation";
-  appsMutation: {
-    __typename?: "AppsMutation";
-    appInstallationCreate: {
-      __typename?: "AppInstallationCreatePayload";
-      appInstallation?: {
-        __typename?: "AppInstallation";
-        id: string;
-        status: AppInstallationStatus;
-      } | null;
-      userErrors: Array<{
-        __typename?: "GenericUserError";
-        code?: string | null;
-        field?: Array<string> | null;
-        message: string;
-      }>;
-    };
+  appInstallationCreate: {
+    __typename?: "AppInstallationCreatePayload";
+    appInstallation?: {
+      __typename?: "AppInstallation";
+      id: string;
+      status: AppInstallationStatus;
+    } | null;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+      message: string;
+    }>;
   };
 };
 
@@ -2474,13 +1970,132 @@ export type MigrationInstallationQueryVariables = Exact<{
 
 export type MigrationInstallationQuery = {
   __typename?: "Query";
-  appsQuery: {
-    __typename?: "AppsQuery";
-    appInstallation?: {
-      __typename?: "AppInstallation";
-      id: string;
-      status: AppInstallationStatus;
+  appInstallation?: {
+    __typename?: "AppInstallation";
+    id: string;
+    status: AppInstallationStatus;
+  } | null;
+};
+
+export type MigrationSmtpConfigurationMutationVariables = Exact<{
+  input: SmtpConfigurationCreateInput;
+}>;
+
+export type MigrationSmtpConfigurationMutation = {
+  __typename?: "Mutation";
+  smtpConfigurationCreate: {
+    __typename?: "SmtpConfigurationCreatePayload";
+    smtpConfiguration?: {
+      __typename?: "SmtpConfiguration";
+      status: SmtpConfigurationStatus;
     } | null;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+    }>;
+  };
+};
+
+export type SmtpCreateMutationVariables = Exact<{
+  name: Scalars["String"]["input"];
+}>;
+
+export type SmtpCreateMutation = {
+  __typename?: "Mutation";
+  smtpConfigurationCreate: {
+    __typename?: "SmtpConfigurationCreatePayload";
+    smtpConfiguration?: {
+      __typename?: "SmtpConfiguration";
+      id: string;
+      displayName: string;
+      status: SmtpConfigurationStatus;
+      hasPassword: boolean;
+    } | null;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+    }>;
+  };
+};
+
+export type SmtpDetailsQueryVariables = Exact<{
+  id: Scalars["ID"]["input"];
+}>;
+
+export type SmtpDetailsQuery = {
+  __typename?: "Query";
+  smtpConfiguration?: {
+    __typename?: "SmtpConfiguration";
+    id: string;
+    displayName: string;
+    status: SmtpConfigurationStatus;
+  } | null;
+  smtpConfigurations: {
+    __typename?: "SmtpConfigurationConnection";
+    totalCount: number;
+    edges: Array<{
+      __typename?: "SmtpConfigurationEdge";
+      cursor: string;
+      node: { __typename?: "SmtpConfiguration"; id: string; status: SmtpConfigurationStatus };
+    }>;
+    pageInfo: {
+      __typename?: "PageInfo";
+      hasNextPage: boolean;
+      hasPreviousPage: boolean;
+      startCursor?: string | null;
+      endCursor?: string | null;
+    };
+  };
+};
+
+export type SmtpDisconnectMutationVariables = Exact<{
+  id: Scalars["ID"]["input"];
+}>;
+
+export type SmtpDisconnectMutation = {
+  __typename?: "Mutation";
+  smtpConfigurationDelete: {
+    __typename?: "SmtpConfigurationDeletePayload";
+    deletedSmtpConfigurationId?: string | null;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+    }>;
+  };
+};
+
+export type SmtpEditAndActivateMutationVariables = Exact<{
+  id: Scalars["ID"]["input"];
+}>;
+
+export type SmtpEditAndActivateMutation = {
+  __typename?: "Mutation";
+  smtpConfigurationUpdate: {
+    __typename?: "SmtpConfigurationUpdatePayload";
+    smtpConfiguration?: {
+      __typename?: "SmtpConfiguration";
+      id: string;
+      displayName: string;
+      status: SmtpConfigurationStatus;
+    } | null;
+    operationResults: Array<{
+      __typename?: "SmtpConfigurationOperationResult";
+      type: SmtpConfigurationOperationType;
+      applied: boolean;
+      errors: Array<{
+        __typename?: "GenericUserError";
+        code?: string | null;
+        field?: Array<string> | null;
+      }>;
+    }>;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+    }>;
   };
 };
 
@@ -2488,14 +2103,354 @@ export type MigrationSmtpPresetsQueryVariables = Exact<{ [key: string]: never }>
 
 export type MigrationSmtpPresetsQuery = {
   __typename?: "Query";
-  smtpAppQuery: {
-    __typename?: "SmtpAppQuery";
-    smtpProviderPresets: Array<{
-      __typename?: "SmtpProviderPreset";
-      provider: SmtpConfigurationProvider;
-      label: string;
-      port: number;
-      security: SmtpConfigurationSecurity;
+  smtpProviderPresets: Array<{
+    __typename?: "SmtpProviderPreset";
+    provider: SmtpConfigurationProvider;
+    label: string;
+    port: number;
+    security: SmtpConfigurationSecurity;
+  }>;
+};
+
+export type ActivityQueryVariables = Exact<{
+  entityId: Scalars["ID"]["input"];
+}>;
+
+export type ActivityQuery = {
+  __typename?: "Query";
+  auditActivityLog: {
+    __typename?: "AuditActivityConnection";
+    totalCount: number;
+    edges: Array<{
+      __typename?: "AuditActivityEdge";
+      cursor: string;
+      node:
+        | { __typename: "AuditComment"; id: string; message: string }
+        | { __typename: "AuditEntry"; id: string; command: string };
+    }>;
+    pageInfo: {
+      __typename?: "PageInfo";
+      hasNextPage: boolean;
+      hasPreviousPage: boolean;
+      startCursor?: string | null;
+      endCursor?: string | null;
+    };
+  };
+};
+
+export type ActivityPageQueryVariables = Exact<{
+  entityId: Scalars["ID"]["input"];
+  first?: InputMaybe<Scalars["Int"]["input"]>;
+  after?: InputMaybe<Scalars["String"]["input"]>;
+  last?: InputMaybe<Scalars["Int"]["input"]>;
+  before?: InputMaybe<Scalars["String"]["input"]>;
+}>;
+
+export type ActivityPageQuery = {
+  __typename?: "Query";
+  auditActivityLog: {
+    __typename?: "AuditActivityConnection";
+    canComment: boolean;
+    totalCount: number;
+    edges: Array<{
+      __typename?: "AuditActivityEdge";
+      cursor: string;
+      node:
+        | {
+            __typename: "AuditComment";
+            id: string;
+            message: string;
+            createdAt: string;
+            entity: { __typename?: "AuditTarget"; type: string; id: string };
+            author: { __typename?: "AuditActor"; type: AuditActorType; id?: string | null };
+          }
+        | { __typename: "AuditEntry"; id: string; eventId: string };
+    }>;
+    pageInfo: {
+      __typename?: "PageInfo";
+      hasNextPage: boolean;
+      hasPreviousPage: boolean;
+      startCursor?: string | null;
+      endCursor?: string | null;
+    };
+  };
+};
+
+export type ActorNameMutationVariables = Exact<{
+  profile: UserUpdateProfileInput;
+}>;
+
+export type ActorNameMutation = {
+  __typename?: "Mutation";
+  userUpdate: {
+    __typename?: "UserUpdatePayload";
+    user?: {
+      __typename?: "User";
+      id: string;
+      firstName?: string | null;
+      lastName?: string | null;
+    } | null;
+    userErrors: Array<{ __typename?: "GenericUserError"; code?: string | null }>;
+  };
+};
+
+export type AuditPageQueryVariables = Exact<{
+  first?: InputMaybe<Scalars["Int"]["input"]>;
+  after?: InputMaybe<Scalars["String"]["input"]>;
+  last?: InputMaybe<Scalars["Int"]["input"]>;
+  before?: InputMaybe<Scalars["String"]["input"]>;
+  where: AuditEntryWhereInput;
+}>;
+
+export type AuditPageQuery = {
+  __typename?: "Query";
+  auditEntries: {
+    __typename?: "AuditEntryConnection";
+    totalCount: number;
+    edges: Array<{
+      __typename?: "AuditEntryEdge";
+      cursor: string;
+      node: {
+        __typename?: "AuditEntry";
+        id: string;
+        action: AuditAction;
+        command: string;
+        occurredAt: string;
+      };
+    }>;
+    pageInfo: {
+      __typename?: "PageInfo";
+      hasNextPage: boolean;
+      hasPreviousPage: boolean;
+      startCursor?: string | null;
+      endCursor?: string | null;
+    };
+  };
+};
+
+export type CommentMutationVariables = Exact<{
+  input: AuditCommentCreateInput;
+}>;
+
+export type CommentMutation = {
+  __typename?: "Mutation";
+  auditCommentCreate: {
+    __typename?: "AuditCommentCreatePayload";
+    comment?: { __typename?: "AuditComment"; id: string; message: string } | null;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+    }>;
+  };
+};
+
+export type CommentDetailsMutationVariables = Exact<{
+  input: AuditCommentCreateInput;
+}>;
+
+export type CommentDetailsMutation = {
+  __typename?: "Mutation";
+  auditCommentCreate: {
+    __typename?: "AuditCommentCreatePayload";
+    comment?: {
+      __typename?: "AuditComment";
+      id: string;
+      message: string;
+      createdAt: string;
+      entity: { __typename?: "AuditTarget"; type: string; id: string };
+      author: {
+        __typename?: "AuditActor";
+        type: AuditActorType;
+        id?: string | null;
+        user?: { __typename?: "User"; id: string } | null;
+      };
+    } | null;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+    }>;
+  };
+};
+
+export type HistoryEntryFragment = {
+  __typename?: "AuditEntry";
+  id: string;
+  eventId: string;
+  sequence: number;
+  eventType: string;
+  occurredAt: string;
+  recordedAt: string;
+  action: AuditAction;
+  command: string;
+  scope: string;
+  commandId: string;
+  groupId: string;
+  aggregate: { __typename?: "AuditTarget"; type: string; id: string };
+  actor: {
+    __typename?: "AuditActor";
+    type: AuditActorType;
+    id?: string | null;
+    user?: {
+      __typename?: "User";
+      id: string;
+      firstName?: string | null;
+      lastName?: string | null;
+      avatar?: { __typename?: "File"; id: string } | null;
+    } | null;
+  };
+  applications: Array<{
+    __typename?: "AuditCommandApplication";
+    groupId: string;
+    positions: Array<number>;
+    appliedAt: string;
+    applicationSequence: string;
+    subject: { __typename?: "AuditTarget"; type: string; id: string };
+  }>;
+  operations: Array<{
+    __typename?: "AuditOperation";
+    position: number;
+    type: string;
+    action: AuditOperationAction;
+    target?: { __typename?: "AuditTarget"; type: string; id: string } | null;
+    changes: Array<{
+      __typename?: "AuditChange";
+      path: string;
+      kind: AuditChangeKind;
+      before?: { __typename?: "AuditValue"; state: AuditValueState; value?: unknown | null } | null;
+      after?: { __typename?: "AuditValue"; state: AuditValueState; value?: unknown | null } | null;
+    }>;
+  }>;
+  source: {
+    __typename?: "AuditSource";
+    service: string;
+    workflowId?: string | null;
+    correlationId: string;
+  };
+};
+
+export type HistoryQueryVariables = Exact<{
+  first?: InputMaybe<Scalars["Int"]["input"]>;
+  after?: InputMaybe<Scalars["String"]["input"]>;
+  last?: InputMaybe<Scalars["Int"]["input"]>;
+  before?: InputMaybe<Scalars["String"]["input"]>;
+  where?: InputMaybe<AuditEntryWhereInput>;
+}>;
+
+export type HistoryQuery = {
+  __typename?: "Query";
+  auditEntries: {
+    __typename?: "AuditEntryConnection";
+    totalCount: number;
+    edges: Array<{
+      __typename?: "AuditEntryEdge";
+      cursor: string;
+      node: {
+        __typename?: "AuditEntry";
+        id: string;
+        eventId: string;
+        sequence: number;
+        eventType: string;
+        occurredAt: string;
+        recordedAt: string;
+        action: AuditAction;
+        command: string;
+        scope: string;
+        commandId: string;
+        groupId: string;
+        aggregate: { __typename?: "AuditTarget"; type: string; id: string };
+        actor: {
+          __typename?: "AuditActor";
+          type: AuditActorType;
+          id?: string | null;
+          user?: {
+            __typename?: "User";
+            id: string;
+            firstName?: string | null;
+            lastName?: string | null;
+            avatar?: { __typename?: "File"; id: string } | null;
+          } | null;
+        };
+        applications: Array<{
+          __typename?: "AuditCommandApplication";
+          groupId: string;
+          positions: Array<number>;
+          appliedAt: string;
+          applicationSequence: string;
+          subject: { __typename?: "AuditTarget"; type: string; id: string };
+        }>;
+        operations: Array<{
+          __typename?: "AuditOperation";
+          position: number;
+          type: string;
+          action: AuditOperationAction;
+          target?: { __typename?: "AuditTarget"; type: string; id: string } | null;
+          changes: Array<{
+            __typename?: "AuditChange";
+            path: string;
+            kind: AuditChangeKind;
+            before?: {
+              __typename?: "AuditValue";
+              state: AuditValueState;
+              value?: unknown | null;
+            } | null;
+            after?: {
+              __typename?: "AuditValue";
+              state: AuditValueState;
+              value?: unknown | null;
+            } | null;
+          }>;
+        }>;
+        source: {
+          __typename?: "AuditSource";
+          service: string;
+          workflowId?: string | null;
+          correlationId: string;
+        };
+      };
+    }>;
+    pageInfo: {
+      __typename?: "PageInfo";
+      hasNextPage: boolean;
+      hasPreviousPage: boolean;
+      startCursor?: string | null;
+      endCursor?: string | null;
+    };
+  };
+};
+
+export type OrganizationHistoryQueryVariables = Exact<{
+  first?: InputMaybe<Scalars["Int"]["input"]>;
+  after?: InputMaybe<Scalars["String"]["input"]>;
+  where?: InputMaybe<AuditEntryWhereInput>;
+  details: Scalars["Boolean"]["input"];
+}>;
+
+export type OrganizationHistoryQuery = {
+  __typename?: "Query";
+  organizationAuditEntries: {
+    __typename?: "AuditEntryConnection";
+    totalCount?: number;
+    edges: Array<{
+      __typename?: "AuditEntryEdge";
+      cursor: string;
+      node: {
+        __typename?: "AuditEntry";
+        id: string;
+        eventId: string;
+        eventType: string;
+        scope: string;
+        command: string;
+        aggregate: { __typename?: "AuditTarget"; type: string; id: string };
+        actor: { __typename?: "AuditActor"; type: AuditActorType; id?: string | null };
+        operations?: Array<{
+          __typename?: "AuditOperation";
+          position: number;
+          type: string;
+          target?: { __typename?: "AuditTarget"; type: string; id: string } | null;
+        }>;
+      };
     }>;
   };
 };
@@ -2506,23 +2461,79 @@ export type TimelineQueryVariables = Exact<{
 
 export type TimelineQuery = {
   __typename?: "Query";
-  auditQuery: {
-    __typename?: "AuditQuery";
-    timeline: {
-      __typename?: "AuditEntryConnection";
-      totalCount: number;
-      edges: Array<{
-        __typename?: "AuditEntryEdge";
-        node: {
-          __typename?: "AuditEntry";
-          id: string;
-          action: AuditAction;
-          source: { __typename?: "AuditSource"; service: string };
-          aggregate: { __typename?: "AuditTarget"; id: string; type: string };
-        };
+  auditEntries: {
+    __typename?: "AuditEntryConnection";
+    totalCount: number;
+    edges: Array<{
+      __typename?: "AuditEntryEdge";
+      node: {
+        __typename?: "AuditEntry";
+        id: string;
+        action: AuditAction;
+        source: { __typename?: "AuditSource"; service: string };
+        aggregate: { __typename?: "AuditTarget"; id: string; type: string };
+      };
+    }>;
+  };
+};
+
+export type AccessRolesQueryVariables = Exact<{
+  id: Scalars["ID"]["input"];
+}>;
+
+export type AccessRolesQuery = {
+  __typename?: "Query";
+  organization?: {
+    __typename?: "Organization";
+    membership: {
+      __typename?: "Membership";
+      roles: Array<{
+        __typename?: "Role";
+        id: string;
+        domain: string;
+        name: string;
+        displayName: string;
+        description?: string | null;
+        isSystem: boolean;
+        permissions: Array<{
+          __typename?: "RolePermission";
+          resource: string;
+          actions: Array<string>;
+        }>;
       }>;
     };
-  };
+  } | null;
+  currentProject?: {
+    __typename?: "Project";
+    membership: {
+      __typename?: "Membership";
+      roles: Array<{
+        __typename?: "Role";
+        id: string;
+        domain: string;
+        name: string;
+        displayName: string;
+        description?: string | null;
+        isSystem: boolean;
+        permissions: Array<{
+          __typename?: "RolePermission";
+          resource: string;
+          actions: Array<string>;
+        }>;
+      }>;
+    };
+  } | null;
+};
+
+export type AccessRoleFragment = {
+  __typename?: "Role";
+  id: string;
+  domain: string;
+  name: string;
+  displayName: string;
+  description?: string | null;
+  isSystem: boolean;
+  permissions: Array<{ __typename?: "RolePermission"; resource: string; actions: Array<string> }>;
 };
 
 export type ApplicationCreateMutationVariables = Exact<{
@@ -2531,28 +2542,180 @@ export type ApplicationCreateMutationVariables = Exact<{
 
 export type ApplicationCreateMutation = {
   __typename?: "Mutation";
-  applicationMutation: {
-    __typename?: "ApplicationMutation";
-    applicationCreate: {
-      __typename?: "ApplicationCreatePayload";
-      application?: {
-        __typename?: "Application";
-        id: string;
-        name: string;
-        auth: {
-          __typename?: "ApplicationAuthConfiguration";
-          realmEnabled: boolean;
-          protocolUrls: { __typename?: "ApplicationAuthProtocolUrls"; issuer: string };
-        };
-      } | null;
-      userErrors: Array<{
+  applicationCreate: {
+    __typename?: "ApplicationCreatePayload";
+    application?: {
+      __typename?: "Application";
+      id: string;
+      name: string;
+      auth: {
+        __typename?: "ApplicationAuthConfiguration";
+        realmEnabled: boolean;
+        protocolUrls: { __typename?: "ApplicationAuthProtocolUrls"; issuer: string };
+      };
+    } | null;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+      message: string;
+    }>;
+  };
+};
+
+export type ApplicationEnableMutationVariables = Exact<{
+  organizationId: Scalars["ID"]["input"];
+  applicationId: Scalars["ID"]["input"];
+}>;
+
+export type ApplicationEnableMutation = {
+  __typename?: "Mutation";
+  applicationUpdate: {
+    __typename?: "ApplicationUpdatePayload";
+    operationResults: Array<{
+      __typename?: "ApplicationOperationResult";
+      applied: boolean;
+      errors: Array<{
         __typename?: "GenericUserError";
         code?: string | null;
         field?: Array<string> | null;
         message: string;
       }>;
-    };
+    }>;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+      message: string;
+    }>;
   };
+};
+
+export type ApplicationProfileFragment = {
+  __typename?: "Application";
+  id: string;
+  organizationId: string;
+  name: string;
+  displayName: string;
+  description?: string | null;
+  status: ApplicationLifecycleStatus;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+  archivedAt?: string | null;
+};
+
+export type ApplicationPageQueryVariables = Exact<{
+  by: OrganizationLookupInput;
+  first?: InputMaybe<Scalars["Int"]["input"]>;
+  after?: InputMaybe<Scalars["String"]["input"]>;
+  last?: InputMaybe<Scalars["Int"]["input"]>;
+  before?: InputMaybe<Scalars["String"]["input"]>;
+  where?: InputMaybe<ApplicationWhereInput>;
+  orderBy?: InputMaybe<Array<ApplicationOrderByInput> | ApplicationOrderByInput>;
+}>;
+
+export type ApplicationPageQuery = {
+  __typename?: "Query";
+  apps?: {
+    __typename?: "Organization";
+    list: {
+      __typename?: "ApplicationConnection";
+      totalCount: number;
+      edges: Array<{
+        __typename?: "ApplicationEdge";
+        cursor: string;
+        node: {
+          __typename?: "Application";
+          id: string;
+          organizationId: string;
+          name: string;
+          displayName: string;
+          description?: string | null;
+          status: ApplicationLifecycleStatus;
+          revision: number;
+          createdAt: string;
+          updatedAt: string;
+          archivedAt?: string | null;
+        };
+      }>;
+      pageInfo: {
+        __typename?: "PageInfo";
+        hasNextPage: boolean;
+        hasPreviousPage: boolean;
+        startCursor?: string | null;
+        endCursor?: string | null;
+      };
+    };
+  } | null;
+};
+
+export type ApplicationByAliasQueryVariables = Exact<{
+  by: OrganizationLookupInput;
+  id: Scalars["ID"]["input"];
+}>;
+
+export type ApplicationByAliasQuery = {
+  __typename?: "Query";
+  apps?: {
+    __typename?: "Organization";
+    realm?: {
+      __typename?: "Application";
+      id: string;
+      organizationId: string;
+      name: string;
+      displayName: string;
+      description?: string | null;
+      status: ApplicationLifecycleStatus;
+      revision: number;
+      createdAt: string;
+      updatedAt: string;
+      archivedAt?: string | null;
+    } | null;
+  } | null;
+};
+
+export type ApplicationPageMemberCursorQueryVariables = Exact<{
+  by: OrganizationLookupInput;
+}>;
+
+export type ApplicationPageMemberCursorQuery = {
+  __typename?: "Query";
+  organization?: {
+    __typename?: "Organization";
+    members: {
+      __typename?: "OrganizationMemberConnection";
+      pageInfo: { __typename?: "PageInfo"; endCursor?: string | null };
+    };
+  } | null;
+};
+
+export type ApplicationRealmUsersQueryVariables = Exact<{
+  by: OrganizationLookupInput;
+  id: Scalars["ID"]["input"];
+}>;
+
+export type ApplicationRealmUsersQuery = {
+  __typename?: "Query";
+  organization?: {
+    __typename?: "Organization";
+    application?: {
+      __typename?: "Application";
+      users: {
+        __typename?: "ApplicationUserConnection";
+        edges: Array<{
+          __typename?: "ApplicationUserEdge";
+          node: {
+            __typename?: "ApplicationUser";
+            id: string;
+            email?: string | null;
+            emailVerified: boolean;
+            status: ApplicationUserStatus;
+          };
+        }>;
+      };
+    } | null;
+  } | null;
 };
 
 export type ApplicationUpdateMutationVariables = Exact<{
@@ -2563,29 +2726,98 @@ export type ApplicationUpdateMutationVariables = Exact<{
 
 export type ApplicationUpdateMutation = {
   __typename?: "Mutation";
-  applicationMutation: {
-    __typename?: "ApplicationMutation";
-    applicationUpdate: {
-      __typename?: "ApplicationUpdatePayload";
-      application?: { __typename?: "Application"; id: string } | null;
-      operationResults: Array<{
-        __typename?: "ApplicationOperationResult";
-        applied: boolean;
-        errors: Array<{
-          __typename?: "GenericUserError";
-          code?: string | null;
-          message: string;
-          field?: Array<string> | null;
-        }>;
-        oauthClient?: { __typename?: "ApplicationOAuthClient"; clientId: string } | null;
+  applicationUpdate: {
+    __typename?: "ApplicationUpdatePayload";
+    application?: { __typename?: "Application"; id: string } | null;
+    operationResults: Array<{
+      __typename?: "ApplicationOperationResult";
+      applied: boolean;
+      clientSecret?: string | null;
+      errors: Array<{
+        __typename?: "GenericUserError";
+        code?: string | null;
+        message: string;
+        field?: Array<string> | null;
       }>;
-      userErrors: Array<{
+      oauthClient?: { __typename?: "ApplicationOAuthClient"; clientId: string } | null;
+    }>;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+      message: string;
+    }>;
+  };
+};
+
+export type ChangeOrganizationRolesMutationVariables = Exact<{
+  id: Scalars["ID"]["input"];
+  operations: OrganizationUpdateInput;
+}>;
+
+export type ChangeOrganizationRolesMutation = {
+  __typename?: "Mutation";
+  organizationUpdate: {
+    __typename?: "OrganizationUpdatePayload";
+    operationResults: Array<{
+      __typename?: "OrganizationOperationResult";
+      position: number;
+      type: OrganizationOperationType;
+      applied: boolean;
+      entityId?: string | null;
+      role?: { __typename?: "Role"; id: string; name: string; displayName: string } | null;
+      errors: Array<{
+        __typename?: "GenericUserError";
+        code?: string | null;
+        field?: Array<string> | null;
+      }>;
+    }>;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+    }>;
+  };
+};
+
+export type CheckAccessQueryVariables = Exact<{
+  input: AuthorizeInput;
+}>;
+
+export type CheckAccessQuery = {
+  __typename?: "Query";
+  check: { __typename?: "AuthorizePayload"; allowed: boolean; deniedReason?: string | null };
+};
+
+export type CreateAccessRoleMutationVariables = Exact<{
+  id: Scalars["ID"]["input"];
+  input: RoleCreateInput;
+}>;
+
+export type CreateAccessRoleMutation = {
+  __typename?: "Mutation";
+  organizationUpdate: {
+    __typename?: "OrganizationUpdatePayload";
+    operationResults: Array<{
+      __typename?: "OrganizationOperationResult";
+      position: number;
+      type: OrganizationOperationType;
+      applied: boolean;
+      entityId?: string | null;
+      role?: { __typename?: "Role"; id: string; name: string } | null;
+      errors: Array<{
         __typename?: "GenericUserError";
         code?: string | null;
         field?: Array<string> | null;
         message: string;
       }>;
-    };
+    }>;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+      message: string;
+    }>;
   };
 };
 
@@ -2593,10 +2825,80 @@ export type CurrentQueryVariables = Exact<{ [key: string]: never }>;
 
 export type CurrentQuery = {
   __typename?: "Query";
-  userQuery: {
-    __typename?: "UserQuery";
-    current?: { __typename?: "User"; id: string; email: string } | null;
+  currentUser?: { __typename?: "User"; id: string; email: string } | null;
+};
+
+export type DeleteAccessRoleMutationVariables = Exact<{
+  id: Scalars["ID"]["input"];
+  roleId: Scalars["ID"]["input"];
+}>;
+
+export type DeleteAccessRoleMutation = {
+  __typename?: "Mutation";
+  organizationUpdate: {
+    __typename?: "OrganizationUpdatePayload";
+    operationResults: Array<{
+      __typename?: "OrganizationOperationResult";
+      position: number;
+      type: OrganizationOperationType;
+      applied: boolean;
+      entityId?: string | null;
+      errors: Array<{
+        __typename?: "GenericUserError";
+        code?: string | null;
+        field?: Array<string> | null;
+        message: string;
+      }>;
+    }>;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+      message: string;
+    }>;
   };
+};
+
+export type LookupOrganizationQueryVariables = Exact<{
+  id: Scalars["ID"]["input"];
+  name: Scalars["String"]["input"];
+}>;
+
+export type LookupOrganizationQuery = {
+  __typename?: "Query";
+  selected?: { __typename?: "Organization"; id: string; name: string } | null;
+  named?: { __typename?: "Organization"; id: string; name: string } | null;
+};
+
+export type OrganizationApplicationsQueryVariables = Exact<{
+  by: OrganizationLookupInput;
+  id: Scalars["ID"]["input"];
+  where?: InputMaybe<ApplicationWhereInput>;
+}>;
+
+export type OrganizationApplicationsQuery = {
+  __typename?: "Query";
+  organization?: {
+    __typename?: "Organization";
+    id: string;
+    selected?: { __typename?: "Application"; id: string; name: string } | null;
+    applications: {
+      __typename?: "ApplicationConnection";
+      totalCount: number;
+      edges: Array<{
+        __typename?: "ApplicationEdge";
+        cursor: string;
+        node: { __typename?: "Application"; id: string; name: string };
+      }>;
+      pageInfo: {
+        __typename?: "PageInfo";
+        hasNextPage: boolean;
+        hasPreviousPage: boolean;
+        startCursor?: string | null;
+        endCursor?: string | null;
+      };
+    };
+  } | null;
 };
 
 export type OrganizationCreateMutationVariables = Exact<{
@@ -2605,50 +2907,169 @@ export type OrganizationCreateMutationVariables = Exact<{
 
 export type OrganizationCreateMutation = {
   __typename?: "Mutation";
-  organizationMutation: {
-    __typename?: "OrganizationMutation";
-    organizationCreate: {
-      __typename?: "OrganizationCreatePayload";
-      organization?: { __typename?: "Organization"; id: string; name: string } | null;
-      userErrors: Array<{
-        __typename?: "GenericUserError";
-        code?: string | null;
-        field?: Array<string> | null;
-        message: string;
-      }>;
-    };
+  organizationCreate: {
+    __typename?: "OrganizationCreatePayload";
+    organization?: { __typename?: "Organization"; id: string; name: string } | null;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+      message: string;
+    }>;
   };
 };
 
-export type SessionsQueryVariables = Exact<{ [key: string]: never }>;
-
-export type SessionsQuery = {
-  __typename?: "Query";
-  userQuery: {
-    __typename?: "UserQuery";
-    mySessions: Array<{ __typename?: "Session"; id: string }>;
-  };
-};
-
-export type SignUpMutationVariables = Exact<{
-  input: UserSignUpInput;
+export type UpdateAccessRoleMutationVariables = Exact<{
+  id: Scalars["ID"]["input"];
+  roleId: Scalars["ID"]["input"];
+  operations: RoleUpdateInput;
 }>;
 
-export type SignUpMutation = {
+export type UpdateAccessRoleMutation = {
   __typename?: "Mutation";
-  authMutation: {
-    __typename?: "AuthMutation";
-    signUp: {
-      __typename?: "UserSignUpPayload";
-      user?: { __typename?: "User"; id: string; email: string } | null;
-      token?: { __typename?: "AuthTokenPayload"; accessToken: string } | null;
-      userErrors: Array<{
+  organizationUpdate: {
+    __typename?: "OrganizationUpdatePayload";
+    operationResults: Array<{
+      __typename?: "OrganizationOperationResult";
+      position: number;
+      type: OrganizationOperationType;
+      applied: boolean;
+      entityId?: string | null;
+      role?: { __typename?: "Role"; id: string; name: string; displayName: string } | null;
+      errors: Array<{
         __typename?: "GenericUserError";
         code?: string | null;
         field?: Array<string> | null;
         message: string;
       }>;
-    };
+    }>;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+      message: string;
+    }>;
+  };
+};
+
+export type UserProfileFragment = {
+  __typename?: "User";
+  id: string;
+  email: string;
+  emailVerified?: boolean | null;
+  firstName?: string | null;
+  lastName?: string | null;
+  locale?: LocaleCode | null;
+  isForbidden?: boolean | null;
+  isDeleted?: boolean | null;
+  createdAt?: string | null;
+  updatedAt?: string | null;
+  isProfileComplete: boolean;
+  avatar?: { __typename?: "File"; id: string } | null;
+};
+
+export type UserProfileCurrentQueryVariables = Exact<{ [key: string]: never }>;
+
+export type UserProfileCurrentQuery = {
+  __typename?: "Query";
+  currentUser?: {
+    __typename?: "User";
+    id: string;
+    email: string;
+    emailVerified?: boolean | null;
+    firstName?: string | null;
+    lastName?: string | null;
+    locale?: LocaleCode | null;
+    isForbidden?: boolean | null;
+    isDeleted?: boolean | null;
+    createdAt?: string | null;
+    updatedAt?: string | null;
+    isProfileComplete: boolean;
+    avatar?: { __typename?: "File"; id: string } | null;
+  } | null;
+};
+
+export type UserProfileUpdateMutationVariables = Exact<{
+  profile: UserUpdateProfileInput;
+}>;
+
+export type UserProfileUpdateMutation = {
+  __typename?: "Mutation";
+  userUpdate: {
+    __typename?: "UserUpdatePayload";
+    user?: {
+      __typename?: "User";
+      id: string;
+      email: string;
+      emailVerified?: boolean | null;
+      firstName?: string | null;
+      lastName?: string | null;
+      locale?: LocaleCode | null;
+      isForbidden?: boolean | null;
+      isDeleted?: boolean | null;
+      createdAt?: string | null;
+      updatedAt?: string | null;
+      isProfileComplete: boolean;
+      avatar?: { __typename?: "File"; id: string } | null;
+    } | null;
+    operationResults: Array<{
+      __typename?: "UserOperationResult";
+      type: UserOperationType;
+      applied: boolean;
+      entityId?: string | null;
+      errors: Array<{
+        __typename?: "GenericUserError";
+        code?: string | null;
+        field?: Array<string> | null;
+      }>;
+    }>;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+    }>;
+  };
+};
+
+export type UserAvatarUploadMutationVariables = Exact<{
+  input: FileUploadInput;
+}>;
+
+export type UserAvatarUploadMutation = {
+  __typename?: "Mutation";
+  profileAvatarUpload: {
+    __typename?: "FileUploadPayload";
+    file?: { __typename?: "File"; id: string } | null;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+    }>;
+  };
+};
+
+export type ExternalFileMutationVariables = Exact<{
+  externalId: Scalars["String"]["input"];
+  name: Scalars["String"]["input"];
+  url: Scalars["String"]["input"];
+}>;
+
+export type ExternalFileMutation = {
+  __typename?: "Mutation";
+  fileCreate: {
+    __typename?: "FileCreatePayload";
+    file?: {
+      __typename?: "File";
+      id: string;
+      provider: FileProvider;
+      originalName?: string | null;
+      originUrl: string;
+    } | null;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      field?: Array<string> | null;
+      code?: string | null;
+    }>;
   };
 };
 
@@ -2658,8 +3079,604 @@ export type MigrationFileQueryVariables = Exact<{
 
 export type MigrationFileQuery = {
   __typename?: "Query";
-  mediaQuery: {
-    __typename?: "MediaQuery";
+  file?: {
+    __typename?: "File";
+    id: string;
+    mimeType?: string | null;
+    sizeBytes: string;
+    originalName?: string | null;
+    originUrl: string;
+  } | null;
+};
+
+export type MigrationFileSourcesQueryVariables = Exact<{
+  id: Scalars["ID"]["input"];
+}>;
+
+export type MigrationFileSourcesQuery = {
+  __typename?: "Query";
+  file?: {
+    __typename?: "File";
+    sources: Array<{
+      __typename?: "MediaSource";
+      sourceFile: { __typename?: "File"; id: string; originUrl: string };
+    }>;
+  } | null;
+};
+
+export type MigrationDeleteAttachedMutationVariables = Exact<{
+  id: Scalars["ID"]["input"];
+}>;
+
+export type MigrationDeleteAttachedMutation = {
+  __typename?: "Mutation";
+  fileDelete: {
+    __typename?: "FileDeletePayload";
+    deletedFileId?: string | null;
+    usage?: {
+      __typename?: "FileUsageSummary";
+      totalCount: number;
+      fileActive: boolean;
+      byEntity: Array<{ __typename?: "FileUsageCount"; entityType: string; count: number }>;
+    } | null;
+    userErrors: Array<{ __typename?: "GenericUserError"; code?: string | null }>;
+  };
+};
+
+export type FilePageQueryVariables = Exact<{
+  first?: InputMaybe<Scalars["Int"]["input"]>;
+  after?: InputMaybe<Scalars["String"]["input"]>;
+  last?: InputMaybe<Scalars["Int"]["input"]>;
+  before?: InputMaybe<Scalars["String"]["input"]>;
+  where?: InputMaybe<FileWhereInput>;
+}>;
+
+export type FilePageQuery = {
+  __typename?: "Query";
+  files: {
+    __typename?: "FileConnection";
+    totalCount: number;
+    edges: Array<{
+      __typename?: "FileEdge";
+      cursor: string;
+      node: { __typename?: "File"; id: string; originalName?: string | null };
+    }>;
+    pageInfo: {
+      __typename?: "PageInfo";
+      hasNextPage: boolean;
+      hasPreviousPage: boolean;
+      startCursor?: string | null;
+      endCursor?: string | null;
+    };
+  };
+};
+
+export type LibraryFileFragment = {
+  __typename?: "File";
+  id: string;
+  provider: FileProvider;
+  url: string;
+  originUrl: string;
+  mimeType?: string | null;
+  ext?: string | null;
+  sizeBytes: string;
+  originalName?: string | null;
+  durationMs?: number | null;
+  altText?: string | null;
+  mediaType: MediaType;
+  thumbhash?: string | null;
+  processingStatus: MediaProcessingStatus;
+  processingError?: string | null;
+  processedAt?: string | null;
+  isProcessed: boolean;
+  sourceUrl?: string | null;
+  meta?: unknown | null;
+  createdAt: string;
+  updatedAt: string;
+  deletedAt?: string | null;
+  deletionState: string;
+  deletionErrorCode?: string | null;
+  lastDeletionError?: string | null;
+  failedAt?: string | null;
+  dimensions?: { __typename?: "MediaDimensions"; width: number; height: number } | null;
+  previewFile?: { __typename?: "File"; id: string } | null;
+  sources: Array<{
+    __typename?: "MediaSource";
+    kind: string;
+    format: string;
+    sortOrder: number;
+    sourceFile: { __typename?: "File"; id: string };
+  }>;
+  s3Data?: {
+    __typename?: "S3ObjectData";
+    bucketId: string;
+    objectKey: string;
+    etag?: string | null;
+    storageClass: string;
+  } | null;
+  externalData?: {
+    __typename?: "ExternalMediaData";
+    externalId: string;
+    providerMeta?: unknown | null;
+  } | null;
+  usage: {
+    __typename?: "FileUsageSummary";
+    totalCount: number;
+    fileActive: boolean;
+    byEntity: Array<{ __typename?: "FileUsageCount"; entityType: string; count: number }>;
+  };
+};
+
+export type LibraryFileReadQueryVariables = Exact<{
+  id: Scalars["ID"]["input"];
+}>;
+
+export type LibraryFileReadQuery = {
+  __typename?: "Query";
+  file?: {
+    __typename?: "File";
+    id: string;
+    provider: FileProvider;
+    url: string;
+    originUrl: string;
+    mimeType?: string | null;
+    ext?: string | null;
+    sizeBytes: string;
+    originalName?: string | null;
+    durationMs?: number | null;
+    altText?: string | null;
+    mediaType: MediaType;
+    thumbhash?: string | null;
+    processingStatus: MediaProcessingStatus;
+    processingError?: string | null;
+    processedAt?: string | null;
+    isProcessed: boolean;
+    sourceUrl?: string | null;
+    meta?: unknown | null;
+    createdAt: string;
+    updatedAt: string;
+    deletedAt?: string | null;
+    deletionState: string;
+    deletionErrorCode?: string | null;
+    lastDeletionError?: string | null;
+    failedAt?: string | null;
+    dimensions?: { __typename?: "MediaDimensions"; width: number; height: number } | null;
+    previewFile?: { __typename?: "File"; id: string } | null;
+    sources: Array<{
+      __typename?: "MediaSource";
+      kind: string;
+      format: string;
+      sortOrder: number;
+      sourceFile: { __typename?: "File"; id: string };
+    }>;
+    s3Data?: {
+      __typename?: "S3ObjectData";
+      bucketId: string;
+      objectKey: string;
+      etag?: string | null;
+      storageClass: string;
+    } | null;
+    externalData?: {
+      __typename?: "ExternalMediaData";
+      externalId: string;
+      providerMeta?: unknown | null;
+    } | null;
+    usage: {
+      __typename?: "FileUsageSummary";
+      totalCount: number;
+      fileActive: boolean;
+      byEntity: Array<{ __typename?: "FileUsageCount"; entityType: string; count: number }>;
+    };
+  } | null;
+};
+
+export type LibraryFileDeliveryQueryVariables = Exact<{
+  id: Scalars["ID"]["input"];
+  transform?: InputMaybe<ImageTransformInput>;
+  country?: InputMaybe<Scalars["String"]["input"]>;
+}>;
+
+export type LibraryFileDeliveryQuery = {
+  __typename?: "Query";
+  file?: { __typename?: "File"; url: string; originUrl: string } | null;
+};
+
+export type LibraryFilesQueryVariables = Exact<{
+  state?: InputMaybe<FileStateScope>;
+  where?: InputMaybe<FileWhereInput>;
+}>;
+
+export type LibraryFilesQuery = {
+  __typename?: "Query";
+  files: {
+    __typename?: "FileConnection";
+    totalCount: number;
+    edges: Array<{
+      __typename?: "FileEdge";
+      node: {
+        __typename?: "File";
+        id: string;
+        provider: FileProvider;
+        url: string;
+        originUrl: string;
+        mimeType?: string | null;
+        ext?: string | null;
+        sizeBytes: string;
+        originalName?: string | null;
+        durationMs?: number | null;
+        altText?: string | null;
+        mediaType: MediaType;
+        thumbhash?: string | null;
+        processingStatus: MediaProcessingStatus;
+        processingError?: string | null;
+        processedAt?: string | null;
+        isProcessed: boolean;
+        sourceUrl?: string | null;
+        meta?: unknown | null;
+        createdAt: string;
+        updatedAt: string;
+        deletedAt?: string | null;
+        deletionState: string;
+        deletionErrorCode?: string | null;
+        lastDeletionError?: string | null;
+        failedAt?: string | null;
+        dimensions?: { __typename?: "MediaDimensions"; width: number; height: number } | null;
+        previewFile?: { __typename?: "File"; id: string } | null;
+        sources: Array<{
+          __typename?: "MediaSource";
+          kind: string;
+          format: string;
+          sortOrder: number;
+          sourceFile: { __typename?: "File"; id: string };
+        }>;
+        s3Data?: {
+          __typename?: "S3ObjectData";
+          bucketId: string;
+          objectKey: string;
+          etag?: string | null;
+          storageClass: string;
+        } | null;
+        externalData?: {
+          __typename?: "ExternalMediaData";
+          externalId: string;
+          providerMeta?: unknown | null;
+        } | null;
+        usage: {
+          __typename?: "FileUsageSummary";
+          totalCount: number;
+          fileActive: boolean;
+          byEntity: Array<{ __typename?: "FileUsageCount"; entityType: string; count: number }>;
+        };
+      };
+    }>;
+    pageInfo: {
+      __typename?: "PageInfo";
+      hasNextPage: boolean;
+      hasPreviousPage: boolean;
+      startCursor?: string | null;
+      endCursor?: string | null;
+    };
+  };
+};
+
+export type LibraryFileCreateMutationVariables = Exact<{
+  input: FileCreateInput;
+}>;
+
+export type LibraryFileCreateMutation = {
+  __typename?: "Mutation";
+  fileCreate: {
+    __typename?: "FileCreatePayload";
+    file?: {
+      __typename?: "File";
+      id: string;
+      provider: FileProvider;
+      url: string;
+      originUrl: string;
+      mimeType?: string | null;
+      ext?: string | null;
+      sizeBytes: string;
+      originalName?: string | null;
+      durationMs?: number | null;
+      altText?: string | null;
+      mediaType: MediaType;
+      thumbhash?: string | null;
+      processingStatus: MediaProcessingStatus;
+      processingError?: string | null;
+      processedAt?: string | null;
+      isProcessed: boolean;
+      sourceUrl?: string | null;
+      meta?: unknown | null;
+      createdAt: string;
+      updatedAt: string;
+      deletedAt?: string | null;
+      deletionState: string;
+      deletionErrorCode?: string | null;
+      lastDeletionError?: string | null;
+      failedAt?: string | null;
+      dimensions?: { __typename?: "MediaDimensions"; width: number; height: number } | null;
+      previewFile?: { __typename?: "File"; id: string } | null;
+      sources: Array<{
+        __typename?: "MediaSource";
+        kind: string;
+        format: string;
+        sortOrder: number;
+        sourceFile: { __typename?: "File"; id: string };
+      }>;
+      s3Data?: {
+        __typename?: "S3ObjectData";
+        bucketId: string;
+        objectKey: string;
+        etag?: string | null;
+        storageClass: string;
+      } | null;
+      externalData?: {
+        __typename?: "ExternalMediaData";
+        externalId: string;
+        providerMeta?: unknown | null;
+      } | null;
+      usage: {
+        __typename?: "FileUsageSummary";
+        totalCount: number;
+        fileActive: boolean;
+        byEntity: Array<{ __typename?: "FileUsageCount"; entityType: string; count: number }>;
+      };
+    } | null;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+    }>;
+  };
+};
+
+export type LibraryFileUpdateMutationVariables = Exact<{
+  fileId: Scalars["ID"]["input"];
+  operations: FileUpdateInput;
+}>;
+
+export type LibraryFileUpdateMutation = {
+  __typename?: "Mutation";
+  fileUpdate: {
+    __typename?: "FileUpdatePayload";
+    file?: {
+      __typename?: "File";
+      id: string;
+      provider: FileProvider;
+      url: string;
+      originUrl: string;
+      mimeType?: string | null;
+      ext?: string | null;
+      sizeBytes: string;
+      originalName?: string | null;
+      durationMs?: number | null;
+      altText?: string | null;
+      mediaType: MediaType;
+      thumbhash?: string | null;
+      processingStatus: MediaProcessingStatus;
+      processingError?: string | null;
+      processedAt?: string | null;
+      isProcessed: boolean;
+      sourceUrl?: string | null;
+      meta?: unknown | null;
+      createdAt: string;
+      updatedAt: string;
+      deletedAt?: string | null;
+      deletionState: string;
+      deletionErrorCode?: string | null;
+      lastDeletionError?: string | null;
+      failedAt?: string | null;
+      dimensions?: { __typename?: "MediaDimensions"; width: number; height: number } | null;
+      previewFile?: { __typename?: "File"; id: string } | null;
+      sources: Array<{
+        __typename?: "MediaSource";
+        kind: string;
+        format: string;
+        sortOrder: number;
+        sourceFile: { __typename?: "File"; id: string };
+      }>;
+      s3Data?: {
+        __typename?: "S3ObjectData";
+        bucketId: string;
+        objectKey: string;
+        etag?: string | null;
+        storageClass: string;
+      } | null;
+      externalData?: {
+        __typename?: "ExternalMediaData";
+        externalId: string;
+        providerMeta?: unknown | null;
+      } | null;
+      usage: {
+        __typename?: "FileUsageSummary";
+        totalCount: number;
+        fileActive: boolean;
+        byEntity: Array<{ __typename?: "FileUsageCount"; entityType: string; count: number }>;
+      };
+    } | null;
+    operationResults: Array<{
+      __typename?: "FileOperationResult";
+      type: FileOperationType;
+      applied: boolean;
+      entityId?: string | null;
+      source?: {
+        __typename?: "MediaSource";
+        kind: string;
+        format: string;
+        sortOrder: number;
+        sourceFile: { __typename?: "File"; id: string };
+      } | null;
+      errors: Array<{
+        __typename?: "GenericUserError";
+        code?: string | null;
+        field?: Array<string> | null;
+      }>;
+    }>;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+    }>;
+  };
+};
+
+export type LibraryFileDeleteMutationVariables = Exact<{
+  fileId: Scalars["ID"]["input"];
+  permanent?: InputMaybe<Scalars["Boolean"]["input"]>;
+}>;
+
+export type LibraryFileDeleteMutation = {
+  __typename?: "Mutation";
+  fileDelete: {
+    __typename?: "FileDeletePayload";
+    deletedFileId?: string | null;
+    usage?: {
+      __typename?: "FileUsageSummary";
+      totalCount: number;
+      fileActive: boolean;
+      byEntity: Array<{ __typename?: "FileUsageCount"; entityType: string; count: number }>;
+    } | null;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+    }>;
+  };
+};
+
+export type ProfileAvatarUploadMutationVariables = Exact<{
+  input: FileUploadInput;
+}>;
+
+export type ProfileAvatarUploadMutation = {
+  __typename?: "Mutation";
+  profileAvatarUpload: {
+    __typename?: "FileUploadPayload";
+    file?: { __typename?: "File"; id: string; originUrl: string; mimeType?: string | null } | null;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+    }>;
+  };
+};
+
+export type OrganizationLogoUploadMutationVariables = Exact<{
+  input: FileUploadInput;
+}>;
+
+export type OrganizationLogoUploadMutation = {
+  __typename?: "Mutation";
+  organizationLogoUpload: {
+    __typename?: "FileUploadPayload";
+    file?: { __typename?: "File"; id: string; originUrl: string; mimeType?: string | null } | null;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+    }>;
+  };
+};
+
+export type UploadFromUrlMutationVariables = Exact<{
+  input: FileUploadFromUrlInput;
+}>;
+
+export type UploadFromUrlMutation = {
+  __typename?: "Mutation";
+  fileUploadFromUrl: {
+    __typename?: "FileUploadFromUrlPayload";
+    job?: {
+      __typename?: "FileUploadFromUrlJob";
+      id: string;
+      status: FileUploadFromUrlJobStatus;
+      finishedAt?: string | null;
+      totalCount: number;
+      completedCount: number;
+      succeededCount: number;
+      failedCount: number;
+      items: Array<{
+        __typename?: "FileUploadFromUrlItem";
+        position: number;
+        sourceUrl: string;
+        status: FileUploadFromUrlItemStatus;
+        file?: { __typename?: "File"; id: string } | null;
+        userErrors: Array<{ __typename?: "GenericUserError"; code?: string | null }>;
+      }>;
+    } | null;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+    }>;
+  };
+};
+
+export type UploadFromUrlJobQueryVariables = Exact<{
+  id: Scalars["ID"]["input"];
+}>;
+
+export type UploadFromUrlJobQuery = {
+  __typename?: "Query";
+  fileUploadFromUrlJob?: {
+    __typename?: "FileUploadFromUrlJob";
+    id: string;
+    status: FileUploadFromUrlJobStatus;
+    finishedAt?: string | null;
+    totalCount: number;
+    completedCount: number;
+    succeededCount: number;
+    failedCount: number;
+    items: Array<{
+      __typename?: "FileUploadFromUrlItem";
+      position: number;
+      sourceUrl: string;
+      status: FileUploadFromUrlItemStatus;
+      file?: { __typename?: "File"; id: string } | null;
+      userErrors: Array<{ __typename?: "GenericUserError"; code?: string | null }>;
+    }>;
+  } | null;
+};
+
+export type UploadJobFragment = {
+  __typename?: "FileUploadFromUrlJob";
+  id: string;
+  status: FileUploadFromUrlJobStatus;
+  finishedAt?: string | null;
+  totalCount: number;
+  completedCount: number;
+  succeededCount: number;
+  failedCount: number;
+  items: Array<{
+    __typename?: "FileUploadFromUrlItem";
+    position: number;
+    sourceUrl: string;
+    status: FileUploadFromUrlItemStatus;
+    file?: { __typename?: "File"; id: string } | null;
+    userErrors: Array<{ __typename?: "GenericUserError"; code?: string | null }>;
+  }>;
+};
+
+export type OrganizationLogoQueryVariables = Exact<{
+  id: Scalars["ID"]["input"];
+}>;
+
+export type OrganizationLogoQuery = {
+  __typename?: "Query";
+  organization?: {
+    __typename?: "Organization";
+    logo?: { __typename?: "File"; id: string; originUrl: string } | null;
+  } | null;
+};
+
+export type MigrationUploadMutationVariables = Exact<{
+  input: FileCreateInput;
+}>;
+
+export type MigrationUploadMutation = {
+  __typename?: "Mutation";
+  fileCreate: {
+    __typename?: "FileCreatePayload";
     file?: {
       __typename?: "File";
       id: string;
@@ -2668,35 +3685,335 @@ export type MigrationFileQuery = {
       originalName?: string | null;
       originUrl: string;
     } | null;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+      message: string;
+    }>;
   };
 };
 
-export type MigrationUploadMutationVariables = Exact<{
-  input: FileUploadInput;
+export type MigrationNotificationChannelMutationVariables = Exact<{
+  operations: NotificationConfigurationUpdateInput;
 }>;
 
-export type MigrationUploadMutation = {
+export type MigrationNotificationChannelMutation = {
   __typename?: "Mutation";
-  mediaMutation: {
-    __typename?: "MediaMutation";
-    fileUpload: {
-      __typename?: "FileUploadPayload";
-      file?: {
-        __typename?: "File";
+  notificationConfigurationUpdate: {
+    __typename?: "NotificationConfigurationUpdatePayload";
+    operationResults: Array<{
+      __typename?: "NotificationConfigurationOperationResult";
+      applied: boolean;
+      errors: Array<{
+        __typename?: "GenericUserError";
+        code?: string | null;
+        field?: Array<string> | null;
+      }>;
+    }>;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+    }>;
+  };
+};
+
+export type NotificationDefinitionChildrenQueryVariables = Exact<{
+  first: LocaleCode;
+  second: LocaleCode;
+}>;
+
+export type NotificationDefinitionChildrenQuery = {
+  __typename?: "Query";
+  notificationDefinitions: Array<{
+    __typename?: "NotificationDefinition";
+    key: string;
+    defaultChannels: Array<NotificationChannel>;
+    channelSettings: Array<{
+      __typename?: "NotificationChannelSetting";
+      definitionKey: string;
+      channel: NotificationChannel;
+      enabled: boolean;
+    }>;
+    first: {
+      __typename?: "NotificationEffectiveTemplate";
+      key: string;
+      channel: NotificationChannel;
+      locale: LocaleCode;
+      source: string;
+      bodyTemplate: string;
+    };
+    second: {
+      __typename?: "NotificationEffectiveTemplate";
+      key: string;
+      channel: NotificationChannel;
+      locale: LocaleCode;
+      source: string;
+      bodyTemplate: string;
+    };
+  }>;
+};
+
+export type InactiveProjectNotificationsMutationVariables = Exact<{ [key: string]: never }>;
+
+export type InactiveProjectNotificationsMutation = {
+  __typename?: "Mutation";
+  notificationSendTest: {
+    __typename?: "NotificationSendTestPayload";
+    workflow?: { __typename?: "NotificationWorkflowPayload"; accepted: boolean } | null;
+    userErrors: Array<{ __typename?: "GenericUserError"; code?: string | null; message: string }>;
+  };
+};
+
+export type InactiveProjectPreviewQueryVariables = Exact<{ [key: string]: never }>;
+
+export type InactiveProjectPreviewQuery = {
+  __typename?: "Query";
+  notificationPreview: {
+    __typename?: "NotificationPreviewPayload";
+    preview?: { __typename?: "NotificationPreview"; text: string } | null;
+    userErrors: Array<{ __typename?: "GenericUserError"; code?: string | null; message: string }>;
+  };
+};
+
+export type NotificationDraftQueryVariables = Exact<{
+  key: Scalars["String"]["input"];
+  body: Scalars["String"]["input"];
+}>;
+
+export type NotificationDraftQuery = {
+  __typename?: "Query";
+  notificationPreview: {
+    __typename?: "NotificationPreviewPayload";
+    preview?: {
+      __typename?: "NotificationPreview";
+      html?: string | null;
+      subject?: string | null;
+    } | null;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+    }>;
+  };
+};
+
+export type NotificationSettingsQueryVariables = Exact<{
+  key: Scalars["String"]["input"];
+}>;
+
+export type NotificationSettingsQuery = {
+  __typename?: "Query";
+  notificationDefinitions: Array<{
+    __typename?: "NotificationDefinition";
+    key: string;
+    channelSettings: Array<{
+      __typename?: "NotificationChannelSetting";
+      definitionKey: string;
+      channel: NotificationChannel;
+      enabled: boolean;
+    }>;
+    email: {
+      __typename?: "NotificationEffectiveTemplate";
+      key: string;
+      channel: NotificationChannel;
+      locale: LocaleCode;
+      revisionId?: string | null;
+      bodyTemplate: string;
+    };
+    sms: {
+      __typename?: "NotificationEffectiveTemplate";
+      key: string;
+      channel: NotificationChannel;
+      locale: LocaleCode;
+      revisionId?: string | null;
+      bodyTemplate: string;
+    };
+  }>;
+};
+
+export type CountMembersQueryVariables = Exact<{
+  id: Scalars["ID"]["input"];
+  after?: InputMaybe<Scalars["String"]["input"]>;
+}>;
+
+export type CountMembersQuery = {
+  __typename?: "Query";
+  organization?: {
+    __typename?: "Organization";
+    roster: { __typename?: "OrganizationMemberConnection"; totalCount: number };
+  } | null;
+};
+
+export type OrganizationDeleteMutationVariables = Exact<{
+  organizationId: Scalars["ID"]["input"];
+  handle: Scalars["String"]["input"];
+  commandKey: Scalars["String"]["input"];
+}>;
+
+export type OrganizationDeleteMutation = {
+  __typename?: "Mutation";
+  organizationDelete: {
+    __typename?: "OrganizationDeletePayload";
+    organizationId?: string | null;
+    state?: string | null;
+    requestId?: string | null;
+    cutoffAt?: string | null;
+    purgeDeadlineAt?: string | null;
+    lifecycleGeneration?: number | null;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+      message: string;
+    }>;
+  };
+};
+
+export type OrganizationVisibilityQueryVariables = Exact<{
+  id: Scalars["ID"]["input"];
+}>;
+
+export type OrganizationVisibilityQuery = {
+  __typename?: "Query";
+  organization?: { __typename?: "Organization"; id: string; name: string } | null;
+  organizations: {
+    __typename?: "OrganizationConnection";
+    totalCount: number;
+    edges: Array<{
+      __typename?: "OrganizationEdge";
+      node: { __typename?: "Organization"; id: string };
+    }>;
+  };
+};
+
+export type OrganizationsPageQueryVariables = Exact<{
+  first?: InputMaybe<Scalars["Int"]["input"]>;
+  after?: InputMaybe<Scalars["String"]["input"]>;
+  last?: InputMaybe<Scalars["Int"]["input"]>;
+  before?: InputMaybe<Scalars["String"]["input"]>;
+  where?: InputMaybe<OrganizationWhereInput>;
+  orderBy?: InputMaybe<Array<OrganizationOrderByInput> | OrganizationOrderByInput>;
+}>;
+
+export type OrganizationsPageQuery = {
+  __typename?: "Query";
+  organizations: {
+    __typename?: "OrganizationConnection";
+    totalCount: number;
+    edges: Array<{
+      __typename?: "OrganizationEdge";
+      cursor: string;
+      node: { __typename?: "Organization"; id: string; name: string; displayName: string };
+    }>;
+    pageInfo: {
+      __typename?: "PageInfo";
+      hasNextPage: boolean;
+      hasPreviousPage: boolean;
+      startCursor?: string | null;
+      endCursor?: string | null;
+    };
+  };
+};
+
+export type RosterQueryVariables = Exact<{
+  id: Scalars["ID"]["input"];
+  first?: InputMaybe<Scalars["Int"]["input"]>;
+  last?: InputMaybe<Scalars["Int"]["input"]>;
+  after?: InputMaybe<Scalars["String"]["input"]>;
+  before?: InputMaybe<Scalars["String"]["input"]>;
+}>;
+
+export type RosterQuery = {
+  __typename?: "Query";
+  organization?: {
+    __typename?: "Organization";
+    id: string;
+    displayName: string;
+    members: {
+      __typename?: "OrganizationMemberConnection";
+      totalCount: number;
+      edges: Array<{
+        __typename?: "OrganizationMemberEdge";
+        cursor: string;
+        node: {
+          __typename?: "OrganizationMember";
+          id: string;
+          isOwner: boolean;
+          user: { __typename?: "User"; id: string };
+        };
+      }>;
+      pageInfo: {
+        __typename?: "PageInfo";
+        startCursor?: string | null;
+        endCursor?: string | null;
+        hasNextPage: boolean;
+        hasPreviousPage: boolean;
+      };
+    };
+    membership: {
+      __typename?: "Membership";
+      domain: string;
+      members: Array<{
+        __typename?: "Member";
         id: string;
-        mimeType?: string | null;
-        sizeBytes: string;
-        originalName?: string | null;
-        originUrl: string;
+        role: string;
+        user: { __typename?: "User"; id: string };
+      }>;
+      roles: Array<{ __typename?: "Role"; name: string }>;
+    };
+  } | null;
+};
+
+export type UpdateMembersMutationVariables = Exact<{
+  id: Scalars["ID"]["input"];
+  operations: OrganizationUpdateInput;
+}>;
+
+export type UpdateMembersMutation = {
+  __typename?: "Mutation";
+  organizationUpdate: {
+    __typename?: "OrganizationUpdatePayload";
+    organization?: { __typename?: "Organization"; id: string; displayName: string } | null;
+    operationResults: Array<{
+      __typename?: "OrganizationOperationResult";
+      type: OrganizationOperationType;
+      applied: boolean;
+      entityId?: string | null;
+      member?: {
+        __typename?: "Member";
+        id: string;
+        role: string;
+        grantedAt: string;
+        user: { __typename?: "User"; id: string };
+        grantedBy?: { __typename?: "User"; id: string } | null;
       } | null;
-      userErrors: Array<{
+      errors: Array<{
         __typename?: "GenericUserError";
         code?: string | null;
         field?: Array<string> | null;
         message: string;
       }>;
-    };
+    }>;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+      message: string;
+    }>;
   };
+};
+
+export type AliasedProjectPageQueryVariables = Exact<{
+  organizationId: Scalars["ID"]["input"];
+  first?: InputMaybe<Scalars["Int"]["input"]>;
+  after?: InputMaybe<Scalars["String"]["input"]>;
+}>;
+
+export type AliasedProjectPageQuery = {
+  __typename?: "Query";
+  list: { __typename?: "ProjectConnection"; totalCount: number };
 };
 
 export type ProjectCreateMutationVariables = Exact<{
@@ -2705,19 +4022,120 @@ export type ProjectCreateMutationVariables = Exact<{
 
 export type ProjectCreateMutation = {
   __typename?: "Mutation";
-  projectMutation: {
-    __typename?: "ProjectMutation";
-    projectCreate: {
-      __typename?: "ProjectCreatePayload";
-      project?: { __typename?: "Project"; id: string; name: string; displayName: string } | null;
-      userErrors: Array<{
-        __typename?: "GenericUserError";
-        code?: string | null;
-        field?: Array<string> | null;
-        message: string;
+  projectCreate: {
+    __typename?: "ProjectCreatePayload";
+    project?: { __typename?: "Project"; id: string; name: string; displayName: string } | null;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+      message: string;
+    }>;
+  };
+};
+
+export type CurrentProjectQueryVariables = Exact<{ [key: string]: never }>;
+
+export type CurrentProjectQuery = {
+  __typename?: "Query";
+  currentProject?: {
+    __typename?: "Project";
+    id: string;
+    name: string;
+    displayName: string;
+    status: ProjectStatus;
+    organization?: { __typename?: "Organization"; id: string } | null;
+    membership: { __typename?: "Membership"; domain: string };
+  } | null;
+};
+
+export type ProjectDeleteMutationVariables = Exact<{
+  projectId: Scalars["ID"]["input"];
+  commandKey: Scalars["String"]["input"];
+}>;
+
+export type ProjectDeleteMutation = {
+  __typename?: "Mutation";
+  projectDelete: {
+    __typename?: "ProjectDeletePayload";
+    projectId?: string | null;
+    state?: string | null;
+    requestId?: string | null;
+    cutoffAt?: string | null;
+    purgeDeadlineAt?: string | null;
+    lifecycleGeneration?: number | null;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+      message: string;
+    }>;
+  };
+};
+
+export type ProjectAssignmentsQueryVariables = Exact<{ [key: string]: never }>;
+
+export type ProjectAssignmentsQuery = {
+  __typename?: "Query";
+  currentProject?: {
+    __typename?: "Project";
+    membership: {
+      __typename?: "Membership";
+      domain: string;
+      roles: Array<{ __typename?: "Role"; name: string }>;
+      members: Array<{
+        __typename?: "Member";
+        id: string;
+        role: string;
+        user: { __typename?: "User"; id: string };
       }>;
     };
+  } | null;
+};
+
+export type ProjectPageQueryVariables = Exact<{
+  organizationId: Scalars["ID"]["input"];
+  first?: InputMaybe<Scalars["Int"]["input"]>;
+  last?: InputMaybe<Scalars["Int"]["input"]>;
+  after?: InputMaybe<Scalars["String"]["input"]>;
+  before?: InputMaybe<Scalars["String"]["input"]>;
+}>;
+
+export type ProjectPageQuery = {
+  __typename?: "Query";
+  projects: {
+    __typename?: "ProjectConnection";
+    totalCount: number;
+    edges: Array<{
+      __typename?: "ProjectEdge";
+      cursor: string;
+      node: { __typename?: "Project"; id: string };
+    }>;
+    pageInfo: {
+      __typename?: "PageInfo";
+      hasNextPage: boolean;
+      hasPreviousPage: boolean;
+      startCursor?: string | null;
+      endCursor?: string | null;
+    };
   };
+};
+
+export type ProjectProfileQueryVariables = Exact<{ [key: string]: never }>;
+
+export type ProjectProfileQuery = {
+  __typename?: "Query";
+  currentProject?: {
+    __typename?: "Project";
+    id: string;
+    name: string;
+    displayName: string;
+    status: ProjectStatus;
+    createdAt: string;
+    updatedAt: string;
+    organization?: { __typename?: "Organization"; id: string; name: string } | null;
+    membership: { __typename?: "Membership"; domain: string };
+  } | null;
 };
 
 export type ProjectsQueryVariables = Exact<{
@@ -2726,16 +4144,13 @@ export type ProjectsQueryVariables = Exact<{
 
 export type ProjectsQuery = {
   __typename?: "Query";
-  projectQuery: {
-    __typename?: "ProjectQuery";
-    projects: {
-      __typename?: "ProjectConnection";
-      totalCount: number;
-      edges: Array<{
-        __typename?: "ProjectEdge";
-        node: { __typename?: "Project"; id: string; name: string; displayName: string };
-      }>;
-    };
+  projects: {
+    __typename?: "ProjectConnection";
+    totalCount: number;
+    edges: Array<{
+      __typename?: "ProjectEdge";
+      node: { __typename?: "Project"; id: string; name: string; displayName: string };
+    }>;
   };
 };
 
@@ -2746,21 +4161,783 @@ export type ProjectUpdateMutationVariables = Exact<{
 
 export type ProjectUpdateMutation = {
   __typename?: "Mutation";
-  projectMutation: {
-    __typename?: "ProjectMutation";
-    projectUpdate: {
-      __typename?: "ProjectUpdatePayload";
-      project?: { __typename?: "Project"; id: string; name: string; timezone: string } | null;
-      userErrors: Array<{
-        __typename?: "GenericUserError";
-        code?: string | null;
-        field?: Array<string> | null;
-        message: string;
-      }>;
-    };
+  projectUpdate: {
+    __typename?: "ProjectUpdatePayload";
+    project?: { __typename?: "Project"; id: string; name: string; displayName: string } | null;
+    operationResults: Array<{
+      __typename?: "ProjectUpdateOperationResult";
+      applied: boolean;
+      type: ProjectUpdateOperationType;
+      entityId?: string | null;
+      errors: Array<{ __typename?: "GenericUserError"; code?: string | null }>;
+    }>;
+    userErrors: Array<{
+      __typename?: "GenericUserError";
+      code?: string | null;
+      field?: Array<string> | null;
+      message: string;
+    }>;
   };
 };
 
+export const HistoryEntryFragmentDoc = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "HistoryEntry" },
+      typeCondition: { kind: "NamedType", name: { kind: "Name", value: "AuditEntry" } },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          { kind: "Field", name: { kind: "Name", value: "id" } },
+          { kind: "Field", name: { kind: "Name", value: "eventId" } },
+          { kind: "Field", name: { kind: "Name", value: "sequence" } },
+          { kind: "Field", name: { kind: "Name", value: "eventType" } },
+          { kind: "Field", name: { kind: "Name", value: "occurredAt" } },
+          { kind: "Field", name: { kind: "Name", value: "recordedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "action" } },
+          { kind: "Field", name: { kind: "Name", value: "command" } },
+          { kind: "Field", name: { kind: "Name", value: "scope" } },
+          { kind: "Field", name: { kind: "Name", value: "commandId" } },
+          { kind: "Field", name: { kind: "Name", value: "groupId" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "aggregate" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "type" } },
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "actor" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "type" } },
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "user" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "firstName" } },
+                      { kind: "Field", name: { kind: "Name", value: "lastName" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "avatar" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "applications" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "groupId" } },
+                { kind: "Field", name: { kind: "Name", value: "positions" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "subject" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "type" } },
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                    ],
+                  },
+                },
+                { kind: "Field", name: { kind: "Name", value: "appliedAt" } },
+                { kind: "Field", name: { kind: "Name", value: "applicationSequence" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "operations" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "position" } },
+                { kind: "Field", name: { kind: "Name", value: "type" } },
+                { kind: "Field", name: { kind: "Name", value: "action" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "target" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "type" } },
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "changes" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "path" } },
+                      { kind: "Field", name: { kind: "Name", value: "kind" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "before" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "state" } },
+                            { kind: "Field", name: { kind: "Name", value: "value" } },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "after" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "state" } },
+                            { kind: "Field", name: { kind: "Name", value: "value" } },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "source" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "service" } },
+                { kind: "Field", name: { kind: "Name", value: "workflowId" } },
+                { kind: "Field", name: { kind: "Name", value: "correlationId" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<HistoryEntryFragment, unknown>;
+export const AccessRoleFragmentDoc = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "AccessRole" },
+      typeCondition: { kind: "NamedType", name: { kind: "Name", value: "Role" } },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          { kind: "Field", name: { kind: "Name", value: "id" } },
+          { kind: "Field", name: { kind: "Name", value: "domain" } },
+          { kind: "Field", name: { kind: "Name", value: "name" } },
+          { kind: "Field", name: { kind: "Name", value: "displayName" } },
+          { kind: "Field", name: { kind: "Name", value: "description" } },
+          { kind: "Field", name: { kind: "Name", value: "isSystem" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "permissions" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "resource" } },
+                { kind: "Field", name: { kind: "Name", value: "actions" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<AccessRoleFragment, unknown>;
+export const ApplicationProfileFragmentDoc = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "ApplicationProfile" },
+      typeCondition: { kind: "NamedType", name: { kind: "Name", value: "Application" } },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          { kind: "Field", name: { kind: "Name", value: "id" } },
+          { kind: "Field", name: { kind: "Name", value: "organizationId" } },
+          { kind: "Field", name: { kind: "Name", value: "name" } },
+          { kind: "Field", name: { kind: "Name", value: "displayName" } },
+          { kind: "Field", name: { kind: "Name", value: "description" } },
+          { kind: "Field", name: { kind: "Name", value: "status" } },
+          { kind: "Field", name: { kind: "Name", value: "revision" } },
+          { kind: "Field", name: { kind: "Name", value: "createdAt" } },
+          { kind: "Field", name: { kind: "Name", value: "updatedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "archivedAt" } },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<ApplicationProfileFragment, unknown>;
+export const UserProfileFragmentDoc = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "UserProfile" },
+      typeCondition: { kind: "NamedType", name: { kind: "Name", value: "User" } },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          { kind: "Field", name: { kind: "Name", value: "id" } },
+          { kind: "Field", name: { kind: "Name", value: "email" } },
+          { kind: "Field", name: { kind: "Name", value: "emailVerified" } },
+          { kind: "Field", name: { kind: "Name", value: "firstName" } },
+          { kind: "Field", name: { kind: "Name", value: "lastName" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "avatar" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+            },
+          },
+          { kind: "Field", name: { kind: "Name", value: "locale" } },
+          { kind: "Field", name: { kind: "Name", value: "isForbidden" } },
+          { kind: "Field", name: { kind: "Name", value: "isDeleted" } },
+          { kind: "Field", name: { kind: "Name", value: "createdAt" } },
+          { kind: "Field", name: { kind: "Name", value: "updatedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "isProfileComplete" } },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<UserProfileFragment, unknown>;
+export const LibraryFileFragmentDoc = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "LibraryFile" },
+      typeCondition: { kind: "NamedType", name: { kind: "Name", value: "File" } },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          { kind: "Field", name: { kind: "Name", value: "id" } },
+          { kind: "Field", name: { kind: "Name", value: "provider" } },
+          { kind: "Field", name: { kind: "Name", value: "url" } },
+          { kind: "Field", name: { kind: "Name", value: "originUrl" } },
+          { kind: "Field", name: { kind: "Name", value: "mimeType" } },
+          { kind: "Field", name: { kind: "Name", value: "ext" } },
+          { kind: "Field", name: { kind: "Name", value: "sizeBytes" } },
+          { kind: "Field", name: { kind: "Name", value: "originalName" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "dimensions" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "width" } },
+                { kind: "Field", name: { kind: "Name", value: "height" } },
+              ],
+            },
+          },
+          { kind: "Field", name: { kind: "Name", value: "durationMs" } },
+          { kind: "Field", name: { kind: "Name", value: "altText" } },
+          { kind: "Field", name: { kind: "Name", value: "mediaType" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "previewFile" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+            },
+          },
+          { kind: "Field", name: { kind: "Name", value: "thumbhash" } },
+          { kind: "Field", name: { kind: "Name", value: "processingStatus" } },
+          { kind: "Field", name: { kind: "Name", value: "processingError" } },
+          { kind: "Field", name: { kind: "Name", value: "processedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "isProcessed" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "sources" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "sourceFile" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+                  },
+                },
+                { kind: "Field", name: { kind: "Name", value: "kind" } },
+                { kind: "Field", name: { kind: "Name", value: "format" } },
+                { kind: "Field", name: { kind: "Name", value: "sortOrder" } },
+              ],
+            },
+          },
+          { kind: "Field", name: { kind: "Name", value: "sourceUrl" } },
+          { kind: "Field", name: { kind: "Name", value: "meta" } },
+          { kind: "Field", name: { kind: "Name", value: "createdAt" } },
+          { kind: "Field", name: { kind: "Name", value: "updatedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "deletedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "deletionState" } },
+          { kind: "Field", name: { kind: "Name", value: "deletionErrorCode" } },
+          { kind: "Field", name: { kind: "Name", value: "lastDeletionError" } },
+          { kind: "Field", name: { kind: "Name", value: "failedAt" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "s3Data" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "bucketId" } },
+                { kind: "Field", name: { kind: "Name", value: "objectKey" } },
+                { kind: "Field", name: { kind: "Name", value: "etag" } },
+                { kind: "Field", name: { kind: "Name", value: "storageClass" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "externalData" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "externalId" } },
+                { kind: "Field", name: { kind: "Name", value: "providerMeta" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "usage" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+                { kind: "Field", name: { kind: "Name", value: "fileActive" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "byEntity" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "entityType" } },
+                      { kind: "Field", name: { kind: "Name", value: "count" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<LibraryFileFragment, unknown>;
+export const UploadJobFragmentDoc = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "UploadJob" },
+      typeCondition: { kind: "NamedType", name: { kind: "Name", value: "FileUploadFromUrlJob" } },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          { kind: "Field", name: { kind: "Name", value: "id" } },
+          { kind: "Field", name: { kind: "Name", value: "status" } },
+          { kind: "Field", name: { kind: "Name", value: "finishedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+          { kind: "Field", name: { kind: "Name", value: "completedCount" } },
+          { kind: "Field", name: { kind: "Name", value: "succeededCount" } },
+          { kind: "Field", name: { kind: "Name", value: "failedCount" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "items" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "position" } },
+                { kind: "Field", name: { kind: "Name", value: "sourceUrl" } },
+                { kind: "Field", name: { kind: "Name", value: "status" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "file" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "code" } }],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<UploadJobFragment, unknown>;
+export const AppInstallationAdministrationDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "AppInstallationAdministration" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "appInstallation" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                { kind: "Field", name: { kind: "Name", value: "status" } },
+                { kind: "Field", name: { kind: "Name", value: "configuration" } },
+                { kind: "Field", name: { kind: "Name", value: "configuredSecretNames" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "capabilities" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "capability" } }],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "readiness" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "capability" } },
+                      { kind: "Field", name: { kind: "Name", value: "status" } },
+                      { kind: "Field", name: { kind: "Name", value: "reasonCode" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  AppInstallationAdministrationQuery,
+  AppInstallationAdministrationQueryVariables
+>;
+export const AppReadinessCheckDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "AppReadinessCheck" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "appInstallationCheckReadiness" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "appInstallationId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "readiness" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "capability" } },
+                      { kind: "Field", name: { kind: "Name", value: "status" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "code" } }],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<AppReadinessCheckMutation, AppReadinessCheckMutationVariables>;
+export const AppInstallationChangeDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "AppInstallationChange" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "operations" } },
+          type: {
+            kind: "NonNullType",
+            type: {
+              kind: "NamedType",
+              name: { kind: "Name", value: "AppInstallationUpdateInput" },
+            },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "appInstallationUpdate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "appInstallationId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "operations" },
+                value: { kind: "Variable", name: { kind: "Name", value: "operations" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "appInstallation" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "operationResults" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "applied" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "errors" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [{ kind: "Field", name: { kind: "Name", value: "code" } }],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                      { kind: "Field", name: { kind: "Name", value: "message" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<AppInstallationChangeMutation, AppInstallationChangeMutationVariables>;
+export const AppByCodeDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "AppByCode" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "code" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "apps" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "first" },
+                value: { kind: "IntValue", value: "1" },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "where" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "code" },
+                      value: {
+                        kind: "ObjectValue",
+                        fields: [
+                          {
+                            kind: "ObjectField",
+                            name: { kind: "Name", value: "_eq" },
+                            value: { kind: "Variable", name: { kind: "Name", value: "code" } },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "edges" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "node" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "code" } },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "installation" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  { kind: "Field", name: { kind: "Name", value: "id" } },
+                                  { kind: "Field", name: { kind: "Name", value: "status" } },
+                                ],
+                              },
+                            },
+                          ],
+                        },
+                      },
+                      { kind: "Field", name: { kind: "Name", value: "cursor" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "pageInfo" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "hasNextPage" } },
+                      { kind: "Field", name: { kind: "Name", value: "hasPreviousPage" } },
+                      { kind: "Field", name: { kind: "Name", value: "startCursor" } },
+                      { kind: "Field", name: { kind: "Name", value: "endCursor" } },
+                    ],
+                  },
+                },
+                { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<AppByCodeQuery, AppByCodeQueryVariables>;
 export const MigrationInstallDocument = {
   kind: "Document",
   definitions: [
@@ -2786,46 +4963,37 @@ export const MigrationInstallDocument = {
         selections: [
           {
             kind: "Field",
-            name: { kind: "Name", value: "appsMutation" },
+            name: { kind: "Name", value: "appInstallationCreate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: { kind: "Variable", name: { kind: "Name", value: "input" } },
+              },
+            ],
             selectionSet: {
               kind: "SelectionSet",
               selections: [
                 {
                   kind: "Field",
-                  name: { kind: "Name", value: "appInstallationCreate" },
-                  arguments: [
-                    {
-                      kind: "Argument",
-                      name: { kind: "Name", value: "input" },
-                      value: { kind: "Variable", name: { kind: "Name", value: "input" } },
-                    },
-                  ],
+                  name: { kind: "Name", value: "appInstallation" },
                   selectionSet: {
                     kind: "SelectionSet",
                     selections: [
-                      {
-                        kind: "Field",
-                        name: { kind: "Name", value: "appInstallation" },
-                        selectionSet: {
-                          kind: "SelectionSet",
-                          selections: [
-                            { kind: "Field", name: { kind: "Name", value: "id" } },
-                            { kind: "Field", name: { kind: "Name", value: "status" } },
-                          ],
-                        },
-                      },
-                      {
-                        kind: "Field",
-                        name: { kind: "Name", value: "userErrors" },
-                        selectionSet: {
-                          kind: "SelectionSet",
-                          selections: [
-                            { kind: "Field", name: { kind: "Name", value: "code" } },
-                            { kind: "Field", name: { kind: "Name", value: "field" } },
-                            { kind: "Field", name: { kind: "Name", value: "message" } },
-                          ],
-                        },
-                      },
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "status" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                      { kind: "Field", name: { kind: "Name", value: "message" } },
                     ],
                   },
                 },
@@ -2859,25 +5027,79 @@ export const MigrationInstallationDocument = {
         selections: [
           {
             kind: "Field",
-            name: { kind: "Name", value: "appsQuery" },
+            name: { kind: "Name", value: "appInstallation" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                { kind: "Field", name: { kind: "Name", value: "status" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<MigrationInstallationQuery, MigrationInstallationQueryVariables>;
+export const MigrationSmtpConfigurationDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "MigrationSmtpConfiguration" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "input" } },
+          type: {
+            kind: "NonNullType",
+            type: {
+              kind: "NamedType",
+              name: { kind: "Name", value: "SmtpConfigurationCreateInput" },
+            },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "smtpConfigurationCreate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: { kind: "Variable", name: { kind: "Name", value: "input" } },
+              },
+            ],
             selectionSet: {
               kind: "SelectionSet",
               selections: [
                 {
                   kind: "Field",
-                  name: { kind: "Name", value: "appInstallation" },
-                  arguments: [
-                    {
-                      kind: "Argument",
-                      name: { kind: "Name", value: "id" },
-                      value: { kind: "Variable", name: { kind: "Name", value: "id" } },
-                    },
-                  ],
+                  name: { kind: "Name", value: "smtpConfiguration" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "status" } }],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
                   selectionSet: {
                     kind: "SelectionSet",
                     selections: [
-                      { kind: "Field", name: { kind: "Name", value: "id" } },
-                      { kind: "Field", name: { kind: "Name", value: "status" } },
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
                     ],
                   },
                 },
@@ -2888,7 +5110,375 @@ export const MigrationInstallationDocument = {
       },
     },
   ],
-} as unknown as DocumentNode<MigrationInstallationQuery, MigrationInstallationQueryVariables>;
+} as unknown as DocumentNode<
+  MigrationSmtpConfigurationMutation,
+  MigrationSmtpConfigurationMutationVariables
+>;
+export const SmtpCreateDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "SmtpCreate" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "name" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "smtpConfigurationCreate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "displayName" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "name" } },
+                    },
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "provider" },
+                      value: { kind: "EnumValue", value: "CUSTOM" },
+                    },
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "host" },
+                      value: { kind: "StringValue", value: "smtp.example.test", block: false },
+                    },
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "port" },
+                      value: { kind: "IntValue", value: "587" },
+                    },
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "security" },
+                      value: { kind: "EnumValue", value: "STARTTLS" },
+                    },
+                  ],
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "smtpConfiguration" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "displayName" } },
+                      { kind: "Field", name: { kind: "Name", value: "status" } },
+                      { kind: "Field", name: { kind: "Name", value: "hasPassword" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<SmtpCreateMutation, SmtpCreateMutationVariables>;
+export const SmtpDetailsDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "SmtpDetails" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "smtpConfiguration" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                { kind: "Field", name: { kind: "Name", value: "displayName" } },
+                { kind: "Field", name: { kind: "Name", value: "status" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "smtpConfigurations" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "first" },
+                value: { kind: "IntValue", value: "10" },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "edges" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "node" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "id" } },
+                            { kind: "Field", name: { kind: "Name", value: "status" } },
+                          ],
+                        },
+                      },
+                      { kind: "Field", name: { kind: "Name", value: "cursor" } },
+                    ],
+                  },
+                },
+                { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "pageInfo" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "hasNextPage" } },
+                      { kind: "Field", name: { kind: "Name", value: "hasPreviousPage" } },
+                      { kind: "Field", name: { kind: "Name", value: "startCursor" } },
+                      { kind: "Field", name: { kind: "Name", value: "endCursor" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<SmtpDetailsQuery, SmtpDetailsQueryVariables>;
+export const SmtpDisconnectDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "SmtpDisconnect" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "smtpConfigurationDelete" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "smtpConfigurationId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "deletedSmtpConfigurationId" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<SmtpDisconnectMutation, SmtpDisconnectMutationVariables>;
+export const SmtpEditAndActivateDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "SmtpEditAndActivate" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "smtpConfigurationUpdate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "smtpConfigurationId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "operations" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "fields" },
+                      value: {
+                        kind: "ObjectValue",
+                        fields: [
+                          {
+                            kind: "ObjectField",
+                            name: { kind: "Name", value: "displayName" },
+                            value: { kind: "StringValue", value: "Primary", block: false },
+                          },
+                        ],
+                      },
+                    },
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "lifecycle" },
+                      value: {
+                        kind: "ObjectValue",
+                        fields: [
+                          {
+                            kind: "ObjectField",
+                            name: { kind: "Name", value: "action" },
+                            value: { kind: "EnumValue", value: "ACTIVATE" },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "smtpConfiguration" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "displayName" } },
+                      { kind: "Field", name: { kind: "Name", value: "status" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "operationResults" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "type" } },
+                      { kind: "Field", name: { kind: "Name", value: "applied" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "errors" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "code" } },
+                            { kind: "Field", name: { kind: "Name", value: "field" } },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<SmtpEditAndActivateMutation, SmtpEditAndActivateMutationVariables>;
 export const MigrationSmtpPresetsDocument = {
   kind: "Document",
   definitions: [
@@ -2901,20 +5491,537 @@ export const MigrationSmtpPresetsDocument = {
         selections: [
           {
             kind: "Field",
-            name: { kind: "Name", value: "smtpAppQuery" },
+            name: { kind: "Name", value: "smtpProviderPresets" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "provider" } },
+                { kind: "Field", name: { kind: "Name", value: "label" } },
+                { kind: "Field", name: { kind: "Name", value: "port" } },
+                { kind: "Field", name: { kind: "Name", value: "security" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<MigrationSmtpPresetsQuery, MigrationSmtpPresetsQueryVariables>;
+export const ActivityDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "Activity" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "entityId" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "auditActivityLog" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "entityId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "entityId" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "first" },
+                value: { kind: "IntValue", value: "20" },
+              },
+            ],
             selectionSet: {
               kind: "SelectionSet",
               selections: [
                 {
                   kind: "Field",
-                  name: { kind: "Name", value: "smtpProviderPresets" },
+                  name: { kind: "Name", value: "edges" },
                   selectionSet: {
                     kind: "SelectionSet",
                     selections: [
-                      { kind: "Field", name: { kind: "Name", value: "provider" } },
-                      { kind: "Field", name: { kind: "Name", value: "label" } },
-                      { kind: "Field", name: { kind: "Name", value: "port" } },
-                      { kind: "Field", name: { kind: "Name", value: "security" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "node" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "__typename" } },
+                            {
+                              kind: "InlineFragment",
+                              typeCondition: {
+                                kind: "NamedType",
+                                name: { kind: "Name", value: "AuditEntry" },
+                              },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  { kind: "Field", name: { kind: "Name", value: "id" } },
+                                  { kind: "Field", name: { kind: "Name", value: "command" } },
+                                ],
+                              },
+                            },
+                            {
+                              kind: "InlineFragment",
+                              typeCondition: {
+                                kind: "NamedType",
+                                name: { kind: "Name", value: "AuditComment" },
+                              },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  { kind: "Field", name: { kind: "Name", value: "id" } },
+                                  { kind: "Field", name: { kind: "Name", value: "message" } },
+                                ],
+                              },
+                            },
+                          ],
+                        },
+                      },
+                      { kind: "Field", name: { kind: "Name", value: "cursor" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "pageInfo" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "hasNextPage" } },
+                      { kind: "Field", name: { kind: "Name", value: "hasPreviousPage" } },
+                      { kind: "Field", name: { kind: "Name", value: "startCursor" } },
+                      { kind: "Field", name: { kind: "Name", value: "endCursor" } },
+                    ],
+                  },
+                },
+                { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<ActivityQuery, ActivityQueryVariables>;
+export const ActivityPageDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "ActivityPage" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "entityId" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "first" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Int" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "after" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "last" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Int" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "before" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "auditActivityLog" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "entityId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "entityId" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "first" },
+                value: { kind: "Variable", name: { kind: "Name", value: "first" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "after" },
+                value: { kind: "Variable", name: { kind: "Name", value: "after" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "last" },
+                value: { kind: "Variable", name: { kind: "Name", value: "last" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "before" },
+                value: { kind: "Variable", name: { kind: "Name", value: "before" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "canComment" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "edges" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "node" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "__typename" } },
+                            {
+                              kind: "InlineFragment",
+                              typeCondition: {
+                                kind: "NamedType",
+                                name: { kind: "Name", value: "AuditEntry" },
+                              },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  { kind: "Field", name: { kind: "Name", value: "id" } },
+                                  { kind: "Field", name: { kind: "Name", value: "eventId" } },
+                                ],
+                              },
+                            },
+                            {
+                              kind: "InlineFragment",
+                              typeCondition: {
+                                kind: "NamedType",
+                                name: { kind: "Name", value: "AuditComment" },
+                              },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  { kind: "Field", name: { kind: "Name", value: "id" } },
+                                  { kind: "Field", name: { kind: "Name", value: "message" } },
+                                  { kind: "Field", name: { kind: "Name", value: "createdAt" } },
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "entity" },
+                                    selectionSet: {
+                                      kind: "SelectionSet",
+                                      selections: [
+                                        { kind: "Field", name: { kind: "Name", value: "type" } },
+                                        { kind: "Field", name: { kind: "Name", value: "id" } },
+                                      ],
+                                    },
+                                  },
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "author" },
+                                    selectionSet: {
+                                      kind: "SelectionSet",
+                                      selections: [
+                                        { kind: "Field", name: { kind: "Name", value: "type" } },
+                                        { kind: "Field", name: { kind: "Name", value: "id" } },
+                                      ],
+                                    },
+                                  },
+                                ],
+                              },
+                            },
+                          ],
+                        },
+                      },
+                      { kind: "Field", name: { kind: "Name", value: "cursor" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "pageInfo" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "hasNextPage" } },
+                      { kind: "Field", name: { kind: "Name", value: "hasPreviousPage" } },
+                      { kind: "Field", name: { kind: "Name", value: "startCursor" } },
+                      { kind: "Field", name: { kind: "Name", value: "endCursor" } },
+                    ],
+                  },
+                },
+                { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<ActivityPageQuery, ActivityPageQueryVariables>;
+export const ActorNameDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "ActorName" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "profile" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UserUpdateProfileInput" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "userUpdate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "operations" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "profile" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "profile" } },
+                    },
+                  ],
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "user" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "firstName" } },
+                      { kind: "Field", name: { kind: "Name", value: "lastName" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "code" } }],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<ActorNameMutation, ActorNameMutationVariables>;
+export const AuditPageDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "AuditPage" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "first" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Int" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "after" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "last" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Int" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "before" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "where" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "AuditEntryWhereInput" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "auditEntries" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "first" },
+                value: { kind: "Variable", name: { kind: "Name", value: "first" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "after" },
+                value: { kind: "Variable", name: { kind: "Name", value: "after" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "last" },
+                value: { kind: "Variable", name: { kind: "Name", value: "last" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "before" },
+                value: { kind: "Variable", name: { kind: "Name", value: "before" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "where" },
+                value: { kind: "Variable", name: { kind: "Name", value: "where" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "edges" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "node" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "id" } },
+                            { kind: "Field", name: { kind: "Name", value: "action" } },
+                            { kind: "Field", name: { kind: "Name", value: "command" } },
+                            { kind: "Field", name: { kind: "Name", value: "occurredAt" } },
+                          ],
+                        },
+                      },
+                      { kind: "Field", name: { kind: "Name", value: "cursor" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "pageInfo" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "hasNextPage" } },
+                      { kind: "Field", name: { kind: "Name", value: "hasPreviousPage" } },
+                      { kind: "Field", name: { kind: "Name", value: "startCursor" } },
+                      { kind: "Field", name: { kind: "Name", value: "endCursor" } },
+                    ],
+                  },
+                },
+                { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<AuditPageQuery, AuditPageQueryVariables>;
+export const CommentDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "Comment" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "input" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "AuditCommentCreateInput" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "auditCommentCreate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: { kind: "Variable", name: { kind: "Name", value: "input" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "comment" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "message" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
                     ],
                   },
                 },
@@ -2925,7 +6032,540 @@ export const MigrationSmtpPresetsDocument = {
       },
     },
   ],
-} as unknown as DocumentNode<MigrationSmtpPresetsQuery, MigrationSmtpPresetsQueryVariables>;
+} as unknown as DocumentNode<CommentMutation, CommentMutationVariables>;
+export const CommentDetailsDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "CommentDetails" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "input" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "AuditCommentCreateInput" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "auditCommentCreate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: { kind: "Variable", name: { kind: "Name", value: "input" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "comment" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "message" } },
+                      { kind: "Field", name: { kind: "Name", value: "createdAt" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "entity" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "type" } },
+                            { kind: "Field", name: { kind: "Name", value: "id" } },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "author" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "type" } },
+                            { kind: "Field", name: { kind: "Name", value: "id" } },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "user" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  { kind: "Field", name: { kind: "Name", value: "id" } },
+                                ],
+                              },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<CommentDetailsMutation, CommentDetailsMutationVariables>;
+export const HistoryDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "History" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "first" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Int" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "after" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "last" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Int" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "before" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "where" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "AuditEntryWhereInput" } },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "auditEntries" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "first" },
+                value: { kind: "Variable", name: { kind: "Name", value: "first" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "after" },
+                value: { kind: "Variable", name: { kind: "Name", value: "after" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "last" },
+                value: { kind: "Variable", name: { kind: "Name", value: "last" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "before" },
+                value: { kind: "Variable", name: { kind: "Name", value: "before" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "where" },
+                value: { kind: "Variable", name: { kind: "Name", value: "where" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "edges" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "node" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "FragmentSpread",
+                              name: { kind: "Name", value: "HistoryEntry" },
+                            },
+                          ],
+                        },
+                      },
+                      { kind: "Field", name: { kind: "Name", value: "cursor" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "pageInfo" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "hasNextPage" } },
+                      { kind: "Field", name: { kind: "Name", value: "hasPreviousPage" } },
+                      { kind: "Field", name: { kind: "Name", value: "startCursor" } },
+                      { kind: "Field", name: { kind: "Name", value: "endCursor" } },
+                    ],
+                  },
+                },
+                { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "HistoryEntry" },
+      typeCondition: { kind: "NamedType", name: { kind: "Name", value: "AuditEntry" } },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          { kind: "Field", name: { kind: "Name", value: "id" } },
+          { kind: "Field", name: { kind: "Name", value: "eventId" } },
+          { kind: "Field", name: { kind: "Name", value: "sequence" } },
+          { kind: "Field", name: { kind: "Name", value: "eventType" } },
+          { kind: "Field", name: { kind: "Name", value: "occurredAt" } },
+          { kind: "Field", name: { kind: "Name", value: "recordedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "action" } },
+          { kind: "Field", name: { kind: "Name", value: "command" } },
+          { kind: "Field", name: { kind: "Name", value: "scope" } },
+          { kind: "Field", name: { kind: "Name", value: "commandId" } },
+          { kind: "Field", name: { kind: "Name", value: "groupId" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "aggregate" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "type" } },
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "actor" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "type" } },
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "user" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "firstName" } },
+                      { kind: "Field", name: { kind: "Name", value: "lastName" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "avatar" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "applications" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "groupId" } },
+                { kind: "Field", name: { kind: "Name", value: "positions" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "subject" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "type" } },
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                    ],
+                  },
+                },
+                { kind: "Field", name: { kind: "Name", value: "appliedAt" } },
+                { kind: "Field", name: { kind: "Name", value: "applicationSequence" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "operations" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "position" } },
+                { kind: "Field", name: { kind: "Name", value: "type" } },
+                { kind: "Field", name: { kind: "Name", value: "action" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "target" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "type" } },
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "changes" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "path" } },
+                      { kind: "Field", name: { kind: "Name", value: "kind" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "before" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "state" } },
+                            { kind: "Field", name: { kind: "Name", value: "value" } },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "after" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "state" } },
+                            { kind: "Field", name: { kind: "Name", value: "value" } },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "source" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "service" } },
+                { kind: "Field", name: { kind: "Name", value: "workflowId" } },
+                { kind: "Field", name: { kind: "Name", value: "correlationId" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<HistoryQuery, HistoryQueryVariables>;
+export const OrganizationHistoryDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "OrganizationHistory" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "first" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Int" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "after" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "where" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "AuditEntryWhereInput" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "details" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "Boolean" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "organizationAuditEntries" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "first" },
+                value: { kind: "Variable", name: { kind: "Name", value: "first" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "after" },
+                value: { kind: "Variable", name: { kind: "Name", value: "after" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "where" },
+                value: { kind: "Variable", name: { kind: "Name", value: "where" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "edges" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "node" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "id" } },
+                            { kind: "Field", name: { kind: "Name", value: "eventId" } },
+                            { kind: "Field", name: { kind: "Name", value: "eventType" } },
+                            { kind: "Field", name: { kind: "Name", value: "scope" } },
+                            { kind: "Field", name: { kind: "Name", value: "command" } },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "aggregate" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  { kind: "Field", name: { kind: "Name", value: "type" } },
+                                  { kind: "Field", name: { kind: "Name", value: "id" } },
+                                ],
+                              },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "actor" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  { kind: "Field", name: { kind: "Name", value: "type" } },
+                                  { kind: "Field", name: { kind: "Name", value: "id" } },
+                                ],
+                              },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "operations" },
+                              directives: [
+                                {
+                                  kind: "Directive",
+                                  name: { kind: "Name", value: "include" },
+                                  arguments: [
+                                    {
+                                      kind: "Argument",
+                                      name: { kind: "Name", value: "if" },
+                                      value: {
+                                        kind: "Variable",
+                                        name: { kind: "Name", value: "details" },
+                                      },
+                                    },
+                                  ],
+                                },
+                              ],
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  { kind: "Field", name: { kind: "Name", value: "position" } },
+                                  { kind: "Field", name: { kind: "Name", value: "type" } },
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "target" },
+                                    selectionSet: {
+                                      kind: "SelectionSet",
+                                      selections: [
+                                        { kind: "Field", name: { kind: "Name", value: "type" } },
+                                        { kind: "Field", name: { kind: "Name", value: "id" } },
+                                      ],
+                                    },
+                                  },
+                                ],
+                              },
+                            },
+                          ],
+                        },
+                      },
+                      { kind: "Field", name: { kind: "Name", value: "cursor" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "totalCount" },
+                  directives: [
+                    {
+                      kind: "Directive",
+                      name: { kind: "Name", value: "include" },
+                      arguments: [
+                        {
+                          kind: "Argument",
+                          name: { kind: "Name", value: "if" },
+                          value: { kind: "Variable", name: { kind: "Name", value: "details" } },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<OrganizationHistoryQuery, OrganizationHistoryQueryVariables>;
 export const TimelineDocument = {
   kind: "Document",
   definitions: [
@@ -2948,64 +6588,64 @@ export const TimelineDocument = {
         selections: [
           {
             kind: "Field",
-            name: { kind: "Name", value: "auditQuery" },
-            selectionSet: {
-              kind: "SelectionSet",
-              selections: [
-                {
-                  kind: "Field",
-                  name: { kind: "Name", value: "timeline" },
-                  arguments: [
+            name: { kind: "Name", value: "auditEntries" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "first" },
+                value: { kind: "IntValue", value: "100" },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "where" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
                     {
-                      kind: "Argument",
+                      kind: "ObjectField",
                       name: { kind: "Name", value: "targetId" },
                       value: { kind: "Variable", name: { kind: "Name", value: "targetId" } },
                     },
-                    {
-                      kind: "Argument",
-                      name: { kind: "Name", value: "first" },
-                      value: { kind: "IntValue", value: "100" },
-                    },
                   ],
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "edges" },
                   selectionSet: {
                     kind: "SelectionSet",
                     selections: [
-                      { kind: "Field", name: { kind: "Name", value: "totalCount" } },
                       {
                         kind: "Field",
-                        name: { kind: "Name", value: "edges" },
+                        name: { kind: "Name", value: "node" },
                         selectionSet: {
                           kind: "SelectionSet",
                           selections: [
+                            { kind: "Field", name: { kind: "Name", value: "id" } },
+                            { kind: "Field", name: { kind: "Name", value: "action" } },
                             {
                               kind: "Field",
-                              name: { kind: "Name", value: "node" },
+                              name: { kind: "Name", value: "source" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  { kind: "Field", name: { kind: "Name", value: "service" } },
+                                ],
+                              },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "aggregate" },
                               selectionSet: {
                                 kind: "SelectionSet",
                                 selections: [
                                   { kind: "Field", name: { kind: "Name", value: "id" } },
-                                  { kind: "Field", name: { kind: "Name", value: "action" } },
-                                  {
-                                    kind: "Field",
-                                    name: { kind: "Name", value: "source" },
-                                    selectionSet: {
-                                      kind: "SelectionSet",
-                                      selections: [
-                                        { kind: "Field", name: { kind: "Name", value: "service" } },
-                                      ],
-                                    },
-                                  },
-                                  {
-                                    kind: "Field",
-                                    name: { kind: "Name", value: "aggregate" },
-                                    selectionSet: {
-                                      kind: "SelectionSet",
-                                      selections: [
-                                        { kind: "Field", name: { kind: "Name", value: "id" } },
-                                        { kind: "Field", name: { kind: "Name", value: "type" } },
-                                      ],
-                                    },
-                                  },
+                                  { kind: "Field", name: { kind: "Name", value: "type" } },
                                 ],
                               },
                             },
@@ -3023,6 +6663,130 @@ export const TimelineDocument = {
     },
   ],
 } as unknown as DocumentNode<TimelineQuery, TimelineQueryVariables>;
+export const AccessRolesDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "AccessRoles" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "organization" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "by" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "id" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+                    },
+                  ],
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "membership" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "roles" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "FragmentSpread", name: { kind: "Name", value: "AccessRole" } },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "currentProject" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "membership" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "roles" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "FragmentSpread", name: { kind: "Name", value: "AccessRole" } },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "AccessRole" },
+      typeCondition: { kind: "NamedType", name: { kind: "Name", value: "Role" } },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          { kind: "Field", name: { kind: "Name", value: "id" } },
+          { kind: "Field", name: { kind: "Name", value: "domain" } },
+          { kind: "Field", name: { kind: "Name", value: "name" } },
+          { kind: "Field", name: { kind: "Name", value: "displayName" } },
+          { kind: "Field", name: { kind: "Name", value: "description" } },
+          { kind: "Field", name: { kind: "Name", value: "isSystem" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "permissions" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "resource" } },
+                { kind: "Field", name: { kind: "Name", value: "actions" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<AccessRolesQuery, AccessRolesQueryVariables>;
 export const ApplicationCreateDocument = {
   kind: "Document",
   definitions: [
@@ -3045,18 +6809,274 @@ export const ApplicationCreateDocument = {
         selections: [
           {
             kind: "Field",
-            name: { kind: "Name", value: "applicationMutation" },
+            name: { kind: "Name", value: "applicationCreate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: { kind: "Variable", name: { kind: "Name", value: "input" } },
+              },
+            ],
             selectionSet: {
               kind: "SelectionSet",
               selections: [
                 {
                   kind: "Field",
-                  name: { kind: "Name", value: "applicationCreate" },
+                  name: { kind: "Name", value: "application" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "name" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "auth" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "realmEnabled" } },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "protocolUrls" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  { kind: "Field", name: { kind: "Name", value: "issuer" } },
+                                ],
+                              },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                      { kind: "Field", name: { kind: "Name", value: "message" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<ApplicationCreateMutation, ApplicationCreateMutationVariables>;
+export const ApplicationEnableDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "ApplicationEnable" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "organizationId" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "applicationId" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "applicationUpdate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "organizationId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "organizationId" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "applicationId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "applicationId" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "operations" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "authenticationRealmEnabled" },
+                      value: { kind: "BooleanValue", value: true },
+                    },
+                  ],
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "operationResults" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "applied" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "errors" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "code" } },
+                            { kind: "Field", name: { kind: "Name", value: "field" } },
+                            { kind: "Field", name: { kind: "Name", value: "message" } },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                      { kind: "Field", name: { kind: "Name", value: "message" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<ApplicationEnableMutation, ApplicationEnableMutationVariables>;
+export const ApplicationPageDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "ApplicationPage" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "by" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "OrganizationLookupInput" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "first" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Int" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "after" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "last" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Int" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "before" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "where" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "ApplicationWhereInput" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "orderBy" } },
+          type: {
+            kind: "ListType",
+            type: {
+              kind: "NonNullType",
+              type: { kind: "NamedType", name: { kind: "Name", value: "ApplicationOrderByInput" } },
+            },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            alias: { kind: "Name", value: "apps" },
+            name: { kind: "Name", value: "organization" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "by" },
+                value: { kind: "Variable", name: { kind: "Name", value: "by" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  alias: { kind: "Name", value: "list" },
+                  name: { kind: "Name", value: "applications" },
                   arguments: [
                     {
                       kind: "Argument",
-                      name: { kind: "Name", value: "input" },
-                      value: { kind: "Variable", name: { kind: "Name", value: "input" } },
+                      name: { kind: "Name", value: "first" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "first" } },
+                    },
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "after" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "after" } },
+                    },
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "last" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "last" } },
+                    },
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "before" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "before" } },
+                    },
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "where" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "where" } },
+                    },
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "orderBy" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "orderBy" } },
                     },
                   ],
                   selectionSet: {
@@ -3064,44 +7084,216 @@ export const ApplicationCreateDocument = {
                     selections: [
                       {
                         kind: "Field",
-                        name: { kind: "Name", value: "application" },
+                        name: { kind: "Name", value: "edges" },
                         selectionSet: {
                           kind: "SelectionSet",
                           selections: [
-                            { kind: "Field", name: { kind: "Name", value: "id" } },
-                            { kind: "Field", name: { kind: "Name", value: "name" } },
                             {
                               kind: "Field",
-                              name: { kind: "Name", value: "auth" },
+                              name: { kind: "Name", value: "node" },
                               selectionSet: {
                                 kind: "SelectionSet",
                                 selections: [
-                                  { kind: "Field", name: { kind: "Name", value: "realmEnabled" } },
                                   {
-                                    kind: "Field",
-                                    name: { kind: "Name", value: "protocolUrls" },
-                                    selectionSet: {
-                                      kind: "SelectionSet",
-                                      selections: [
-                                        { kind: "Field", name: { kind: "Name", value: "issuer" } },
-                                      ],
-                                    },
+                                    kind: "FragmentSpread",
+                                    name: { kind: "Name", value: "ApplicationProfile" },
                                   },
                                 ],
                               },
                             },
+                            { kind: "Field", name: { kind: "Name", value: "cursor" } },
                           ],
                         },
                       },
                       {
                         kind: "Field",
-                        name: { kind: "Name", value: "userErrors" },
+                        name: { kind: "Name", value: "pageInfo" },
                         selectionSet: {
                           kind: "SelectionSet",
                           selections: [
-                            { kind: "Field", name: { kind: "Name", value: "code" } },
-                            { kind: "Field", name: { kind: "Name", value: "field" } },
-                            { kind: "Field", name: { kind: "Name", value: "message" } },
+                            { kind: "Field", name: { kind: "Name", value: "hasNextPage" } },
+                            { kind: "Field", name: { kind: "Name", value: "hasPreviousPage" } },
+                            { kind: "Field", name: { kind: "Name", value: "startCursor" } },
+                            { kind: "Field", name: { kind: "Name", value: "endCursor" } },
+                          ],
+                        },
+                      },
+                      { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "ApplicationProfile" },
+      typeCondition: { kind: "NamedType", name: { kind: "Name", value: "Application" } },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          { kind: "Field", name: { kind: "Name", value: "id" } },
+          { kind: "Field", name: { kind: "Name", value: "organizationId" } },
+          { kind: "Field", name: { kind: "Name", value: "name" } },
+          { kind: "Field", name: { kind: "Name", value: "displayName" } },
+          { kind: "Field", name: { kind: "Name", value: "description" } },
+          { kind: "Field", name: { kind: "Name", value: "status" } },
+          { kind: "Field", name: { kind: "Name", value: "revision" } },
+          { kind: "Field", name: { kind: "Name", value: "createdAt" } },
+          { kind: "Field", name: { kind: "Name", value: "updatedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "archivedAt" } },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<ApplicationPageQuery, ApplicationPageQueryVariables>;
+export const ApplicationByAliasDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "ApplicationByAlias" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "by" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "OrganizationLookupInput" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            alias: { kind: "Name", value: "apps" },
+            name: { kind: "Name", value: "organization" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "by" },
+                value: { kind: "Variable", name: { kind: "Name", value: "by" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  alias: { kind: "Name", value: "realm" },
+                  name: { kind: "Name", value: "application" },
+                  arguments: [
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "id" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+                    },
+                  ],
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "FragmentSpread",
+                        name: { kind: "Name", value: "ApplicationProfile" },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "ApplicationProfile" },
+      typeCondition: { kind: "NamedType", name: { kind: "Name", value: "Application" } },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          { kind: "Field", name: { kind: "Name", value: "id" } },
+          { kind: "Field", name: { kind: "Name", value: "organizationId" } },
+          { kind: "Field", name: { kind: "Name", value: "name" } },
+          { kind: "Field", name: { kind: "Name", value: "displayName" } },
+          { kind: "Field", name: { kind: "Name", value: "description" } },
+          { kind: "Field", name: { kind: "Name", value: "status" } },
+          { kind: "Field", name: { kind: "Name", value: "revision" } },
+          { kind: "Field", name: { kind: "Name", value: "createdAt" } },
+          { kind: "Field", name: { kind: "Name", value: "updatedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "archivedAt" } },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<ApplicationByAliasQuery, ApplicationByAliasQueryVariables>;
+export const ApplicationPageMemberCursorDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "ApplicationPageMemberCursor" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "by" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "OrganizationLookupInput" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "organization" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "by" },
+                value: { kind: "Variable", name: { kind: "Name", value: "by" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "members" },
+                  arguments: [
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "first" },
+                      value: { kind: "IntValue", value: "1" },
+                    },
+                  ],
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "pageInfo" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "endCursor" } },
                           ],
                         },
                       },
@@ -3115,7 +7307,116 @@ export const ApplicationCreateDocument = {
       },
     },
   ],
-} as unknown as DocumentNode<ApplicationCreateMutation, ApplicationCreateMutationVariables>;
+} as unknown as DocumentNode<
+  ApplicationPageMemberCursorQuery,
+  ApplicationPageMemberCursorQueryVariables
+>;
+export const ApplicationRealmUsersDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "ApplicationRealmUsers" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "by" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "OrganizationLookupInput" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "organization" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "by" },
+                value: { kind: "Variable", name: { kind: "Name", value: "by" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "application" },
+                  arguments: [
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "id" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+                    },
+                  ],
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "users" },
+                        arguments: [
+                          {
+                            kind: "Argument",
+                            name: { kind: "Name", value: "first" },
+                            value: { kind: "IntValue", value: "10" },
+                          },
+                        ],
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "edges" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "node" },
+                                    selectionSet: {
+                                      kind: "SelectionSet",
+                                      selections: [
+                                        { kind: "Field", name: { kind: "Name", value: "id" } },
+                                        { kind: "Field", name: { kind: "Name", value: "email" } },
+                                        {
+                                          kind: "Field",
+                                          name: { kind: "Name", value: "emailVerified" },
+                                        },
+                                        { kind: "Field", name: { kind: "Name", value: "status" } },
+                                      ],
+                                    },
+                                  },
+                                ],
+                              },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<ApplicationRealmUsersQuery, ApplicationRealmUsersQueryVariables>;
 export const ApplicationUpdateDocument = {
   kind: "Document",
   definitions: [
@@ -3154,76 +7455,334 @@ export const ApplicationUpdateDocument = {
         selections: [
           {
             kind: "Field",
-            name: { kind: "Name", value: "applicationMutation" },
+            name: { kind: "Name", value: "applicationUpdate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "organizationId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "organizationId" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "applicationId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "applicationId" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "operations" },
+                value: { kind: "Variable", name: { kind: "Name", value: "operations" } },
+              },
+            ],
             selectionSet: {
               kind: "SelectionSet",
               selections: [
                 {
                   kind: "Field",
-                  name: { kind: "Name", value: "applicationUpdate" },
-                  arguments: [
-                    {
-                      kind: "Argument",
-                      name: { kind: "Name", value: "organizationId" },
-                      value: { kind: "Variable", name: { kind: "Name", value: "organizationId" } },
-                    },
-                    {
-                      kind: "Argument",
-                      name: { kind: "Name", value: "applicationId" },
-                      value: { kind: "Variable", name: { kind: "Name", value: "applicationId" } },
-                    },
-                    {
-                      kind: "Argument",
-                      name: { kind: "Name", value: "operations" },
-                      value: { kind: "Variable", name: { kind: "Name", value: "operations" } },
-                    },
-                  ],
+                  name: { kind: "Name", value: "application" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "operationResults" },
                   selectionSet: {
                     kind: "SelectionSet",
                     selections: [
+                      { kind: "Field", name: { kind: "Name", value: "applied" } },
                       {
                         kind: "Field",
-                        name: { kind: "Name", value: "application" },
-                        selectionSet: {
-                          kind: "SelectionSet",
-                          selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
-                        },
-                      },
-                      {
-                        kind: "Field",
-                        name: { kind: "Name", value: "operationResults" },
+                        name: { kind: "Name", value: "errors" },
                         selectionSet: {
                           kind: "SelectionSet",
                           selections: [
-                            { kind: "Field", name: { kind: "Name", value: "applied" } },
-                            {
-                              kind: "Field",
-                              name: { kind: "Name", value: "errors" },
-                              selectionSet: {
-                                kind: "SelectionSet",
-                                selections: [
-                                  { kind: "Field", name: { kind: "Name", value: "code" } },
-                                  { kind: "Field", name: { kind: "Name", value: "message" } },
-                                  { kind: "Field", name: { kind: "Name", value: "field" } },
-                                ],
-                              },
-                            },
-                            {
-                              kind: "Field",
-                              name: { kind: "Name", value: "oauthClient" },
-                              selectionSet: {
-                                kind: "SelectionSet",
-                                selections: [
-                                  { kind: "Field", name: { kind: "Name", value: "clientId" } },
-                                ],
-                              },
-                            },
+                            { kind: "Field", name: { kind: "Name", value: "code" } },
+                            { kind: "Field", name: { kind: "Name", value: "message" } },
+                            { kind: "Field", name: { kind: "Name", value: "field" } },
+                          ],
+                        },
+                      },
+                      { kind: "Field", name: { kind: "Name", value: "clientSecret" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "oauthClient" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "clientId" } },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                      { kind: "Field", name: { kind: "Name", value: "message" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<ApplicationUpdateMutation, ApplicationUpdateMutationVariables>;
+export const ChangeOrganizationRolesDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "ChangeOrganizationRoles" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "operations" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "OrganizationUpdateInput" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "organizationUpdate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "organizationId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "operations" },
+                value: { kind: "Variable", name: { kind: "Name", value: "operations" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "operationResults" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "position" } },
+                      { kind: "Field", name: { kind: "Name", value: "type" } },
+                      { kind: "Field", name: { kind: "Name", value: "applied" } },
+                      { kind: "Field", name: { kind: "Name", value: "entityId" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "role" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "id" } },
+                            { kind: "Field", name: { kind: "Name", value: "name" } },
+                            { kind: "Field", name: { kind: "Name", value: "displayName" } },
                           ],
                         },
                       },
                       {
                         kind: "Field",
-                        name: { kind: "Name", value: "userErrors" },
+                        name: { kind: "Name", value: "errors" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "code" } },
+                            { kind: "Field", name: { kind: "Name", value: "field" } },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  ChangeOrganizationRolesMutation,
+  ChangeOrganizationRolesMutationVariables
+>;
+export const CheckAccessDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "CheckAccess" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "input" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "AuthorizeInput" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            alias: { kind: "Name", value: "check" },
+            name: { kind: "Name", value: "authorizationCheck" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: { kind: "Variable", name: { kind: "Name", value: "input" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "allowed" } },
+                { kind: "Field", name: { kind: "Name", value: "deniedReason" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<CheckAccessQuery, CheckAccessQueryVariables>;
+export const CreateAccessRoleDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "CreateAccessRole" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "input" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "RoleCreateInput" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "organizationUpdate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "organizationId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "operations" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "roles" },
+                      value: {
+                        kind: "ListValue",
+                        values: [
+                          {
+                            kind: "ObjectValue",
+                            fields: [
+                              {
+                                kind: "ObjectField",
+                                name: { kind: "Name", value: "action" },
+                                value: { kind: "EnumValue", value: "CREATE" },
+                              },
+                              {
+                                kind: "ObjectField",
+                                name: { kind: "Name", value: "create" },
+                                value: { kind: "Variable", name: { kind: "Name", value: "input" } },
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "operationResults" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "position" } },
+                      { kind: "Field", name: { kind: "Name", value: "type" } },
+                      { kind: "Field", name: { kind: "Name", value: "applied" } },
+                      { kind: "Field", name: { kind: "Name", value: "entityId" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "role" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "id" } },
+                            { kind: "Field", name: { kind: "Name", value: "name" } },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "errors" },
                         selectionSet: {
                           kind: "SelectionSet",
                           selections: [
@@ -3236,6 +7795,18 @@ export const ApplicationUpdateDocument = {
                     ],
                   },
                 },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                      { kind: "Field", name: { kind: "Name", value: "message" } },
+                    ],
+                  },
+                },
               ],
             },
           },
@@ -3243,7 +7814,7 @@ export const ApplicationUpdateDocument = {
       },
     },
   ],
-} as unknown as DocumentNode<ApplicationUpdateMutation, ApplicationUpdateMutationVariables>;
+} as unknown as DocumentNode<CreateAccessRoleMutation, CreateAccessRoleMutationVariables>;
 export const CurrentDocument = {
   kind: "Document",
   definitions: [
@@ -3256,18 +7827,140 @@ export const CurrentDocument = {
         selections: [
           {
             kind: "Field",
-            name: { kind: "Name", value: "userQuery" },
+            name: { kind: "Name", value: "currentUser" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                { kind: "Field", name: { kind: "Name", value: "email" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<CurrentQuery, CurrentQueryVariables>;
+export const DeleteAccessRoleDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "DeleteAccessRole" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "roleId" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "organizationUpdate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "organizationId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "operations" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "roles" },
+                      value: {
+                        kind: "ListValue",
+                        values: [
+                          {
+                            kind: "ObjectValue",
+                            fields: [
+                              {
+                                kind: "ObjectField",
+                                name: { kind: "Name", value: "action" },
+                                value: { kind: "EnumValue", value: "DELETE" },
+                              },
+                              {
+                                kind: "ObjectField",
+                                name: { kind: "Name", value: "delete" },
+                                value: {
+                                  kind: "ObjectValue",
+                                  fields: [
+                                    {
+                                      kind: "ObjectField",
+                                      name: { kind: "Name", value: "roleId" },
+                                      value: {
+                                        kind: "Variable",
+                                        name: { kind: "Name", value: "roleId" },
+                                      },
+                                    },
+                                  ],
+                                },
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
             selectionSet: {
               kind: "SelectionSet",
               selections: [
                 {
                   kind: "Field",
-                  name: { kind: "Name", value: "current" },
+                  name: { kind: "Name", value: "operationResults" },
                   selectionSet: {
                     kind: "SelectionSet",
                     selections: [
-                      { kind: "Field", name: { kind: "Name", value: "id" } },
-                      { kind: "Field", name: { kind: "Name", value: "email" } },
+                      { kind: "Field", name: { kind: "Name", value: "position" } },
+                      { kind: "Field", name: { kind: "Name", value: "type" } },
+                      { kind: "Field", name: { kind: "Name", value: "applied" } },
+                      { kind: "Field", name: { kind: "Name", value: "entityId" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "errors" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "code" } },
+                            { kind: "Field", name: { kind: "Name", value: "field" } },
+                            { kind: "Field", name: { kind: "Name", value: "message" } },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                      { kind: "Field", name: { kind: "Name", value: "message" } },
                     ],
                   },
                 },
@@ -3278,7 +7971,250 @@ export const CurrentDocument = {
       },
     },
   ],
-} as unknown as DocumentNode<CurrentQuery, CurrentQueryVariables>;
+} as unknown as DocumentNode<DeleteAccessRoleMutation, DeleteAccessRoleMutationVariables>;
+export const LookupOrganizationDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "LookupOrganization" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "name" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            alias: { kind: "Name", value: "selected" },
+            name: { kind: "Name", value: "organization" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "by" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "id" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+                    },
+                  ],
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                { kind: "Field", name: { kind: "Name", value: "name" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            alias: { kind: "Name", value: "named" },
+            name: { kind: "Name", value: "organization" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "by" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "name" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "name" } },
+                    },
+                  ],
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                { kind: "Field", name: { kind: "Name", value: "name" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<LookupOrganizationQuery, LookupOrganizationQueryVariables>;
+export const OrganizationApplicationsDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "OrganizationApplications" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "by" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "OrganizationLookupInput" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "where" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "ApplicationWhereInput" } },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "organization" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "by" },
+                value: { kind: "Variable", name: { kind: "Name", value: "by" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                {
+                  kind: "Field",
+                  alias: { kind: "Name", value: "selected" },
+                  name: { kind: "Name", value: "application" },
+                  arguments: [
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "id" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+                    },
+                  ],
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "name" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "applications" },
+                  arguments: [
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "first" },
+                      value: { kind: "IntValue", value: "10" },
+                    },
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "where" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "where" } },
+                    },
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "orderBy" },
+                      value: {
+                        kind: "ListValue",
+                        values: [
+                          {
+                            kind: "ObjectValue",
+                            fields: [
+                              {
+                                kind: "ObjectField",
+                                name: { kind: "Name", value: "field" },
+                                value: { kind: "EnumValue", value: "NAME" },
+                              },
+                              {
+                                kind: "ObjectField",
+                                name: { kind: "Name", value: "direction" },
+                                value: { kind: "EnumValue", value: "asc" },
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "edges" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "node" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  { kind: "Field", name: { kind: "Name", value: "id" } },
+                                  { kind: "Field", name: { kind: "Name", value: "name" } },
+                                ],
+                              },
+                            },
+                            { kind: "Field", name: { kind: "Name", value: "cursor" } },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "pageInfo" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "hasNextPage" } },
+                            { kind: "Field", name: { kind: "Name", value: "hasPreviousPage" } },
+                            { kind: "Field", name: { kind: "Name", value: "startCursor" } },
+                            { kind: "Field", name: { kind: "Name", value: "endCursor" } },
+                          ],
+                        },
+                      },
+                      { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<OrganizationApplicationsQuery, OrganizationApplicationsQueryVariables>;
 export const OrganizationCreateDocument = {
   kind: "Document",
   definitions: [
@@ -3301,46 +8237,37 @@ export const OrganizationCreateDocument = {
         selections: [
           {
             kind: "Field",
-            name: { kind: "Name", value: "organizationMutation" },
+            name: { kind: "Name", value: "organizationCreate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: { kind: "Variable", name: { kind: "Name", value: "input" } },
+              },
+            ],
             selectionSet: {
               kind: "SelectionSet",
               selections: [
                 {
                   kind: "Field",
-                  name: { kind: "Name", value: "organizationCreate" },
-                  arguments: [
-                    {
-                      kind: "Argument",
-                      name: { kind: "Name", value: "input" },
-                      value: { kind: "Variable", name: { kind: "Name", value: "input" } },
-                    },
-                  ],
+                  name: { kind: "Name", value: "organization" },
                   selectionSet: {
                     kind: "SelectionSet",
                     selections: [
-                      {
-                        kind: "Field",
-                        name: { kind: "Name", value: "organization" },
-                        selectionSet: {
-                          kind: "SelectionSet",
-                          selections: [
-                            { kind: "Field", name: { kind: "Name", value: "id" } },
-                            { kind: "Field", name: { kind: "Name", value: "name" } },
-                          ],
-                        },
-                      },
-                      {
-                        kind: "Field",
-                        name: { kind: "Name", value: "userErrors" },
-                        selectionSet: {
-                          kind: "SelectionSet",
-                          selections: [
-                            { kind: "Field", name: { kind: "Name", value: "code" } },
-                            { kind: "Field", name: { kind: "Name", value: "field" } },
-                            { kind: "Field", name: { kind: "Name", value: "message" } },
-                          ],
-                        },
-                      },
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "name" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                      { kind: "Field", name: { kind: "Name", value: "message" } },
                     ],
                   },
                 },
@@ -3352,52 +8279,36 @@ export const OrganizationCreateDocument = {
     },
   ],
 } as unknown as DocumentNode<OrganizationCreateMutation, OrganizationCreateMutationVariables>;
-export const SessionsDocument = {
-  kind: "Document",
-  definitions: [
-    {
-      kind: "OperationDefinition",
-      operation: "query",
-      name: { kind: "Name", value: "Sessions" },
-      selectionSet: {
-        kind: "SelectionSet",
-        selections: [
-          {
-            kind: "Field",
-            name: { kind: "Name", value: "userQuery" },
-            selectionSet: {
-              kind: "SelectionSet",
-              selections: [
-                {
-                  kind: "Field",
-                  name: { kind: "Name", value: "mySessions" },
-                  selectionSet: {
-                    kind: "SelectionSet",
-                    selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
-                  },
-                },
-              ],
-            },
-          },
-        ],
-      },
-    },
-  ],
-} as unknown as DocumentNode<SessionsQuery, SessionsQueryVariables>;
-export const SignUpDocument = {
+export const UpdateAccessRoleDocument = {
   kind: "Document",
   definitions: [
     {
       kind: "OperationDefinition",
       operation: "mutation",
-      name: { kind: "Name", value: "SignUp" },
+      name: { kind: "Name", value: "UpdateAccessRole" },
       variableDefinitions: [
         {
           kind: "VariableDefinition",
-          variable: { kind: "Variable", name: { kind: "Name", value: "input" } },
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
           type: {
             kind: "NonNullType",
-            type: { kind: "NamedType", name: { kind: "Name", value: "UserSignUpInput" } },
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "roleId" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "operations" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "RoleUpdateInput" } },
           },
         },
       ],
@@ -3406,47 +8317,95 @@ export const SignUpDocument = {
         selections: [
           {
             kind: "Field",
-            name: { kind: "Name", value: "authMutation" },
+            name: { kind: "Name", value: "organizationUpdate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "organizationId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "operations" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "roles" },
+                      value: {
+                        kind: "ListValue",
+                        values: [
+                          {
+                            kind: "ObjectValue",
+                            fields: [
+                              {
+                                kind: "ObjectField",
+                                name: { kind: "Name", value: "action" },
+                                value: { kind: "EnumValue", value: "UPDATE" },
+                              },
+                              {
+                                kind: "ObjectField",
+                                name: { kind: "Name", value: "update" },
+                                value: {
+                                  kind: "ObjectValue",
+                                  fields: [
+                                    {
+                                      kind: "ObjectField",
+                                      name: { kind: "Name", value: "roleId" },
+                                      value: {
+                                        kind: "Variable",
+                                        name: { kind: "Name", value: "roleId" },
+                                      },
+                                    },
+                                    {
+                                      kind: "ObjectField",
+                                      name: { kind: "Name", value: "operations" },
+                                      value: {
+                                        kind: "Variable",
+                                        name: { kind: "Name", value: "operations" },
+                                      },
+                                    },
+                                  ],
+                                },
+                              },
+                            ],
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
             selectionSet: {
               kind: "SelectionSet",
               selections: [
                 {
                   kind: "Field",
-                  name: { kind: "Name", value: "signUp" },
-                  arguments: [
-                    {
-                      kind: "Argument",
-                      name: { kind: "Name", value: "input" },
-                      value: { kind: "Variable", name: { kind: "Name", value: "input" } },
-                    },
-                  ],
+                  name: { kind: "Name", value: "operationResults" },
                   selectionSet: {
                     kind: "SelectionSet",
                     selections: [
+                      { kind: "Field", name: { kind: "Name", value: "position" } },
+                      { kind: "Field", name: { kind: "Name", value: "type" } },
+                      { kind: "Field", name: { kind: "Name", value: "applied" } },
+                      { kind: "Field", name: { kind: "Name", value: "entityId" } },
                       {
                         kind: "Field",
-                        name: { kind: "Name", value: "user" },
+                        name: { kind: "Name", value: "role" },
                         selectionSet: {
                           kind: "SelectionSet",
                           selections: [
                             { kind: "Field", name: { kind: "Name", value: "id" } },
-                            { kind: "Field", name: { kind: "Name", value: "email" } },
+                            { kind: "Field", name: { kind: "Name", value: "name" } },
+                            { kind: "Field", name: { kind: "Name", value: "displayName" } },
                           ],
                         },
                       },
                       {
                         kind: "Field",
-                        name: { kind: "Name", value: "token" },
-                        selectionSet: {
-                          kind: "SelectionSet",
-                          selections: [
-                            { kind: "Field", name: { kind: "Name", value: "accessToken" } },
-                          ],
-                        },
-                      },
-                      {
-                        kind: "Field",
-                        name: { kind: "Name", value: "userErrors" },
+                        name: { kind: "Name", value: "errors" },
                         selectionSet: {
                           kind: "SelectionSet",
                           selections: [
@@ -3459,6 +8418,18 @@ export const SignUpDocument = {
                     ],
                   },
                 },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                      { kind: "Field", name: { kind: "Name", value: "message" } },
+                    ],
+                  },
+                },
               ],
             },
           },
@@ -3466,7 +8437,361 @@ export const SignUpDocument = {
       },
     },
   ],
-} as unknown as DocumentNode<SignUpMutation, SignUpMutationVariables>;
+} as unknown as DocumentNode<UpdateAccessRoleMutation, UpdateAccessRoleMutationVariables>;
+export const UserProfileCurrentDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "UserProfileCurrent" },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "currentUser" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "FragmentSpread", name: { kind: "Name", value: "UserProfile" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "UserProfile" },
+      typeCondition: { kind: "NamedType", name: { kind: "Name", value: "User" } },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          { kind: "Field", name: { kind: "Name", value: "id" } },
+          { kind: "Field", name: { kind: "Name", value: "email" } },
+          { kind: "Field", name: { kind: "Name", value: "emailVerified" } },
+          { kind: "Field", name: { kind: "Name", value: "firstName" } },
+          { kind: "Field", name: { kind: "Name", value: "lastName" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "avatar" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+            },
+          },
+          { kind: "Field", name: { kind: "Name", value: "locale" } },
+          { kind: "Field", name: { kind: "Name", value: "isForbidden" } },
+          { kind: "Field", name: { kind: "Name", value: "isDeleted" } },
+          { kind: "Field", name: { kind: "Name", value: "createdAt" } },
+          { kind: "Field", name: { kind: "Name", value: "updatedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "isProfileComplete" } },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<UserProfileCurrentQuery, UserProfileCurrentQueryVariables>;
+export const UserProfileUpdateDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "UserProfileUpdate" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "profile" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "UserUpdateProfileInput" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "userUpdate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "operations" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "profile" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "profile" } },
+                    },
+                  ],
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "user" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "FragmentSpread", name: { kind: "Name", value: "UserProfile" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "operationResults" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "type" } },
+                      { kind: "Field", name: { kind: "Name", value: "applied" } },
+                      { kind: "Field", name: { kind: "Name", value: "entityId" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "errors" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "code" } },
+                            { kind: "Field", name: { kind: "Name", value: "field" } },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "UserProfile" },
+      typeCondition: { kind: "NamedType", name: { kind: "Name", value: "User" } },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          { kind: "Field", name: { kind: "Name", value: "id" } },
+          { kind: "Field", name: { kind: "Name", value: "email" } },
+          { kind: "Field", name: { kind: "Name", value: "emailVerified" } },
+          { kind: "Field", name: { kind: "Name", value: "firstName" } },
+          { kind: "Field", name: { kind: "Name", value: "lastName" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "avatar" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+            },
+          },
+          { kind: "Field", name: { kind: "Name", value: "locale" } },
+          { kind: "Field", name: { kind: "Name", value: "isForbidden" } },
+          { kind: "Field", name: { kind: "Name", value: "isDeleted" } },
+          { kind: "Field", name: { kind: "Name", value: "createdAt" } },
+          { kind: "Field", name: { kind: "Name", value: "updatedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "isProfileComplete" } },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<UserProfileUpdateMutation, UserProfileUpdateMutationVariables>;
+export const UserAvatarUploadDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "UserAvatarUpload" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "input" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "FileUploadInput" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "profileAvatarUpload" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: { kind: "Variable", name: { kind: "Name", value: "input" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "file" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<UserAvatarUploadMutation, UserAvatarUploadMutationVariables>;
+export const ExternalFileDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "ExternalFile" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "externalId" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "name" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "url" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "fileCreate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "external" },
+                      value: {
+                        kind: "ObjectValue",
+                        fields: [
+                          {
+                            kind: "ObjectField",
+                            name: { kind: "Name", value: "provider" },
+                            value: { kind: "EnumValue", value: "URL" },
+                          },
+                          {
+                            kind: "ObjectField",
+                            name: { kind: "Name", value: "externalId" },
+                            value: {
+                              kind: "Variable",
+                              name: { kind: "Name", value: "externalId" },
+                            },
+                          },
+                          {
+                            kind: "ObjectField",
+                            name: { kind: "Name", value: "url" },
+                            value: { kind: "Variable", name: { kind: "Name", value: "url" } },
+                          },
+                          {
+                            kind: "ObjectField",
+                            name: { kind: "Name", value: "originalName" },
+                            value: { kind: "Variable", name: { kind: "Name", value: "name" } },
+                          },
+                        ],
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "file" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "provider" } },
+                      { kind: "Field", name: { kind: "Name", value: "originalName" } },
+                      { kind: "Field", name: { kind: "Name", value: "originUrl" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<ExternalFileMutation, ExternalFileMutationVariables>;
 export const MigrationFileDocument = {
   kind: "Document",
   definitions: [
@@ -3489,28 +8814,80 @@ export const MigrationFileDocument = {
         selections: [
           {
             kind: "Field",
-            name: { kind: "Name", value: "mediaQuery" },
+            name: { kind: "Name", value: "file" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                { kind: "Field", name: { kind: "Name", value: "mimeType" } },
+                { kind: "Field", name: { kind: "Name", value: "sizeBytes" } },
+                { kind: "Field", name: { kind: "Name", value: "originalName" } },
+                { kind: "Field", name: { kind: "Name", value: "originUrl" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<MigrationFileQuery, MigrationFileQueryVariables>;
+export const MigrationFileSourcesDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "MigrationFileSources" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "file" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+              },
+            ],
             selectionSet: {
               kind: "SelectionSet",
               selections: [
                 {
                   kind: "Field",
-                  name: { kind: "Name", value: "file" },
-                  arguments: [
-                    {
-                      kind: "Argument",
-                      name: { kind: "Name", value: "id" },
-                      value: { kind: "Variable", name: { kind: "Name", value: "id" } },
-                    },
-                  ],
+                  name: { kind: "Name", value: "sources" },
                   selectionSet: {
                     kind: "SelectionSet",
                     selections: [
-                      { kind: "Field", name: { kind: "Name", value: "id" } },
-                      { kind: "Field", name: { kind: "Name", value: "mimeType" } },
-                      { kind: "Field", name: { kind: "Name", value: "sizeBytes" } },
-                      { kind: "Field", name: { kind: "Name", value: "originalName" } },
-                      { kind: "Field", name: { kind: "Name", value: "originUrl" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "sourceFile" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "id" } },
+                            { kind: "Field", name: { kind: "Name", value: "originUrl" } },
+                          ],
+                        },
+                      },
                     ],
                   },
                 },
@@ -3521,14 +8898,1187 @@ export const MigrationFileDocument = {
       },
     },
   ],
-} as unknown as DocumentNode<MigrationFileQuery, MigrationFileQueryVariables>;
-export const MigrationUploadDocument = {
+} as unknown as DocumentNode<MigrationFileSourcesQuery, MigrationFileSourcesQueryVariables>;
+export const MigrationDeleteAttachedDocument = {
   kind: "Document",
   definitions: [
     {
       kind: "OperationDefinition",
       operation: "mutation",
-      name: { kind: "Name", value: "MigrationUpload" },
+      name: { kind: "Name", value: "MigrationDeleteAttached" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "fileDelete" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "fileId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "deletedFileId" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "usage" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+                      { kind: "Field", name: { kind: "Name", value: "fileActive" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "byEntity" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "entityType" } },
+                            { kind: "Field", name: { kind: "Name", value: "count" } },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "code" } }],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  MigrationDeleteAttachedMutation,
+  MigrationDeleteAttachedMutationVariables
+>;
+export const FilePageDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "FilePage" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "first" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Int" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "after" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "last" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Int" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "before" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "where" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "FileWhereInput" } },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "files" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "first" },
+                value: { kind: "Variable", name: { kind: "Name", value: "first" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "after" },
+                value: { kind: "Variable", name: { kind: "Name", value: "after" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "last" },
+                value: { kind: "Variable", name: { kind: "Name", value: "last" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "before" },
+                value: { kind: "Variable", name: { kind: "Name", value: "before" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "where" },
+                value: { kind: "Variable", name: { kind: "Name", value: "where" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "orderBy" },
+                value: {
+                  kind: "ListValue",
+                  values: [
+                    {
+                      kind: "ObjectValue",
+                      fields: [
+                        {
+                          kind: "ObjectField",
+                          name: { kind: "Name", value: "field" },
+                          value: { kind: "EnumValue", value: "originalName" },
+                        },
+                        {
+                          kind: "ObjectField",
+                          name: { kind: "Name", value: "direction" },
+                          value: { kind: "EnumValue", value: "asc" },
+                        },
+                      ],
+                    },
+                    {
+                      kind: "ObjectValue",
+                      fields: [
+                        {
+                          kind: "ObjectField",
+                          name: { kind: "Name", value: "field" },
+                          value: { kind: "EnumValue", value: "createdAt" },
+                        },
+                        {
+                          kind: "ObjectField",
+                          name: { kind: "Name", value: "direction" },
+                          value: { kind: "EnumValue", value: "desc" },
+                        },
+                      ],
+                    },
+                  ],
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "edges" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "node" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "id" } },
+                            { kind: "Field", name: { kind: "Name", value: "originalName" } },
+                          ],
+                        },
+                      },
+                      { kind: "Field", name: { kind: "Name", value: "cursor" } },
+                    ],
+                  },
+                },
+                { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "pageInfo" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "hasNextPage" } },
+                      { kind: "Field", name: { kind: "Name", value: "hasPreviousPage" } },
+                      { kind: "Field", name: { kind: "Name", value: "startCursor" } },
+                      { kind: "Field", name: { kind: "Name", value: "endCursor" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<FilePageQuery, FilePageQueryVariables>;
+export const LibraryFileReadDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "LibraryFileRead" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "file" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "FragmentSpread", name: { kind: "Name", value: "LibraryFile" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "LibraryFile" },
+      typeCondition: { kind: "NamedType", name: { kind: "Name", value: "File" } },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          { kind: "Field", name: { kind: "Name", value: "id" } },
+          { kind: "Field", name: { kind: "Name", value: "provider" } },
+          { kind: "Field", name: { kind: "Name", value: "url" } },
+          { kind: "Field", name: { kind: "Name", value: "originUrl" } },
+          { kind: "Field", name: { kind: "Name", value: "mimeType" } },
+          { kind: "Field", name: { kind: "Name", value: "ext" } },
+          { kind: "Field", name: { kind: "Name", value: "sizeBytes" } },
+          { kind: "Field", name: { kind: "Name", value: "originalName" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "dimensions" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "width" } },
+                { kind: "Field", name: { kind: "Name", value: "height" } },
+              ],
+            },
+          },
+          { kind: "Field", name: { kind: "Name", value: "durationMs" } },
+          { kind: "Field", name: { kind: "Name", value: "altText" } },
+          { kind: "Field", name: { kind: "Name", value: "mediaType" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "previewFile" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+            },
+          },
+          { kind: "Field", name: { kind: "Name", value: "thumbhash" } },
+          { kind: "Field", name: { kind: "Name", value: "processingStatus" } },
+          { kind: "Field", name: { kind: "Name", value: "processingError" } },
+          { kind: "Field", name: { kind: "Name", value: "processedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "isProcessed" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "sources" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "sourceFile" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+                  },
+                },
+                { kind: "Field", name: { kind: "Name", value: "kind" } },
+                { kind: "Field", name: { kind: "Name", value: "format" } },
+                { kind: "Field", name: { kind: "Name", value: "sortOrder" } },
+              ],
+            },
+          },
+          { kind: "Field", name: { kind: "Name", value: "sourceUrl" } },
+          { kind: "Field", name: { kind: "Name", value: "meta" } },
+          { kind: "Field", name: { kind: "Name", value: "createdAt" } },
+          { kind: "Field", name: { kind: "Name", value: "updatedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "deletedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "deletionState" } },
+          { kind: "Field", name: { kind: "Name", value: "deletionErrorCode" } },
+          { kind: "Field", name: { kind: "Name", value: "lastDeletionError" } },
+          { kind: "Field", name: { kind: "Name", value: "failedAt" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "s3Data" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "bucketId" } },
+                { kind: "Field", name: { kind: "Name", value: "objectKey" } },
+                { kind: "Field", name: { kind: "Name", value: "etag" } },
+                { kind: "Field", name: { kind: "Name", value: "storageClass" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "externalData" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "externalId" } },
+                { kind: "Field", name: { kind: "Name", value: "providerMeta" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "usage" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+                { kind: "Field", name: { kind: "Name", value: "fileActive" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "byEntity" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "entityType" } },
+                      { kind: "Field", name: { kind: "Name", value: "count" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<LibraryFileReadQuery, LibraryFileReadQueryVariables>;
+export const LibraryFileDeliveryDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "LibraryFileDelivery" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "transform" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "ImageTransformInput" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "country" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "file" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "url" },
+                  arguments: [
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "transform" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "transform" } },
+                    },
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "country" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "country" } },
+                    },
+                  ],
+                },
+                { kind: "Field", name: { kind: "Name", value: "originUrl" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<LibraryFileDeliveryQuery, LibraryFileDeliveryQueryVariables>;
+export const LibraryFilesDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "LibraryFiles" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "state" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "FileStateScope" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "where" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "FileWhereInput" } },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "files" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "first" },
+                value: { kind: "IntValue", value: "50" },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "where" },
+                value: { kind: "Variable", name: { kind: "Name", value: "where" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "state" },
+                value: { kind: "Variable", name: { kind: "Name", value: "state" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "edges" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "node" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "FragmentSpread",
+                              name: { kind: "Name", value: "LibraryFile" },
+                            },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "pageInfo" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "hasNextPage" } },
+                      { kind: "Field", name: { kind: "Name", value: "hasPreviousPage" } },
+                      { kind: "Field", name: { kind: "Name", value: "startCursor" } },
+                      { kind: "Field", name: { kind: "Name", value: "endCursor" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "LibraryFile" },
+      typeCondition: { kind: "NamedType", name: { kind: "Name", value: "File" } },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          { kind: "Field", name: { kind: "Name", value: "id" } },
+          { kind: "Field", name: { kind: "Name", value: "provider" } },
+          { kind: "Field", name: { kind: "Name", value: "url" } },
+          { kind: "Field", name: { kind: "Name", value: "originUrl" } },
+          { kind: "Field", name: { kind: "Name", value: "mimeType" } },
+          { kind: "Field", name: { kind: "Name", value: "ext" } },
+          { kind: "Field", name: { kind: "Name", value: "sizeBytes" } },
+          { kind: "Field", name: { kind: "Name", value: "originalName" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "dimensions" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "width" } },
+                { kind: "Field", name: { kind: "Name", value: "height" } },
+              ],
+            },
+          },
+          { kind: "Field", name: { kind: "Name", value: "durationMs" } },
+          { kind: "Field", name: { kind: "Name", value: "altText" } },
+          { kind: "Field", name: { kind: "Name", value: "mediaType" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "previewFile" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+            },
+          },
+          { kind: "Field", name: { kind: "Name", value: "thumbhash" } },
+          { kind: "Field", name: { kind: "Name", value: "processingStatus" } },
+          { kind: "Field", name: { kind: "Name", value: "processingError" } },
+          { kind: "Field", name: { kind: "Name", value: "processedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "isProcessed" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "sources" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "sourceFile" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+                  },
+                },
+                { kind: "Field", name: { kind: "Name", value: "kind" } },
+                { kind: "Field", name: { kind: "Name", value: "format" } },
+                { kind: "Field", name: { kind: "Name", value: "sortOrder" } },
+              ],
+            },
+          },
+          { kind: "Field", name: { kind: "Name", value: "sourceUrl" } },
+          { kind: "Field", name: { kind: "Name", value: "meta" } },
+          { kind: "Field", name: { kind: "Name", value: "createdAt" } },
+          { kind: "Field", name: { kind: "Name", value: "updatedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "deletedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "deletionState" } },
+          { kind: "Field", name: { kind: "Name", value: "deletionErrorCode" } },
+          { kind: "Field", name: { kind: "Name", value: "lastDeletionError" } },
+          { kind: "Field", name: { kind: "Name", value: "failedAt" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "s3Data" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "bucketId" } },
+                { kind: "Field", name: { kind: "Name", value: "objectKey" } },
+                { kind: "Field", name: { kind: "Name", value: "etag" } },
+                { kind: "Field", name: { kind: "Name", value: "storageClass" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "externalData" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "externalId" } },
+                { kind: "Field", name: { kind: "Name", value: "providerMeta" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "usage" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+                { kind: "Field", name: { kind: "Name", value: "fileActive" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "byEntity" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "entityType" } },
+                      { kind: "Field", name: { kind: "Name", value: "count" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<LibraryFilesQuery, LibraryFilesQueryVariables>;
+export const LibraryFileCreateDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "LibraryFileCreate" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "input" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "FileCreateInput" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "fileCreate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: { kind: "Variable", name: { kind: "Name", value: "input" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "file" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "FragmentSpread", name: { kind: "Name", value: "LibraryFile" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "LibraryFile" },
+      typeCondition: { kind: "NamedType", name: { kind: "Name", value: "File" } },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          { kind: "Field", name: { kind: "Name", value: "id" } },
+          { kind: "Field", name: { kind: "Name", value: "provider" } },
+          { kind: "Field", name: { kind: "Name", value: "url" } },
+          { kind: "Field", name: { kind: "Name", value: "originUrl" } },
+          { kind: "Field", name: { kind: "Name", value: "mimeType" } },
+          { kind: "Field", name: { kind: "Name", value: "ext" } },
+          { kind: "Field", name: { kind: "Name", value: "sizeBytes" } },
+          { kind: "Field", name: { kind: "Name", value: "originalName" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "dimensions" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "width" } },
+                { kind: "Field", name: { kind: "Name", value: "height" } },
+              ],
+            },
+          },
+          { kind: "Field", name: { kind: "Name", value: "durationMs" } },
+          { kind: "Field", name: { kind: "Name", value: "altText" } },
+          { kind: "Field", name: { kind: "Name", value: "mediaType" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "previewFile" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+            },
+          },
+          { kind: "Field", name: { kind: "Name", value: "thumbhash" } },
+          { kind: "Field", name: { kind: "Name", value: "processingStatus" } },
+          { kind: "Field", name: { kind: "Name", value: "processingError" } },
+          { kind: "Field", name: { kind: "Name", value: "processedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "isProcessed" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "sources" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "sourceFile" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+                  },
+                },
+                { kind: "Field", name: { kind: "Name", value: "kind" } },
+                { kind: "Field", name: { kind: "Name", value: "format" } },
+                { kind: "Field", name: { kind: "Name", value: "sortOrder" } },
+              ],
+            },
+          },
+          { kind: "Field", name: { kind: "Name", value: "sourceUrl" } },
+          { kind: "Field", name: { kind: "Name", value: "meta" } },
+          { kind: "Field", name: { kind: "Name", value: "createdAt" } },
+          { kind: "Field", name: { kind: "Name", value: "updatedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "deletedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "deletionState" } },
+          { kind: "Field", name: { kind: "Name", value: "deletionErrorCode" } },
+          { kind: "Field", name: { kind: "Name", value: "lastDeletionError" } },
+          { kind: "Field", name: { kind: "Name", value: "failedAt" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "s3Data" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "bucketId" } },
+                { kind: "Field", name: { kind: "Name", value: "objectKey" } },
+                { kind: "Field", name: { kind: "Name", value: "etag" } },
+                { kind: "Field", name: { kind: "Name", value: "storageClass" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "externalData" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "externalId" } },
+                { kind: "Field", name: { kind: "Name", value: "providerMeta" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "usage" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+                { kind: "Field", name: { kind: "Name", value: "fileActive" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "byEntity" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "entityType" } },
+                      { kind: "Field", name: { kind: "Name", value: "count" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<LibraryFileCreateMutation, LibraryFileCreateMutationVariables>;
+export const LibraryFileUpdateDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "LibraryFileUpdate" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "fileId" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "operations" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "FileUpdateInput" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "fileUpdate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "fileId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "fileId" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "operations" },
+                value: { kind: "Variable", name: { kind: "Name", value: "operations" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "file" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "FragmentSpread", name: { kind: "Name", value: "LibraryFile" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "operationResults" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "type" } },
+                      { kind: "Field", name: { kind: "Name", value: "applied" } },
+                      { kind: "Field", name: { kind: "Name", value: "entityId" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "source" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "kind" } },
+                            { kind: "Field", name: { kind: "Name", value: "format" } },
+                            { kind: "Field", name: { kind: "Name", value: "sortOrder" } },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "sourceFile" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  { kind: "Field", name: { kind: "Name", value: "id" } },
+                                ],
+                              },
+                            },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "errors" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "code" } },
+                            { kind: "Field", name: { kind: "Name", value: "field" } },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "LibraryFile" },
+      typeCondition: { kind: "NamedType", name: { kind: "Name", value: "File" } },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          { kind: "Field", name: { kind: "Name", value: "id" } },
+          { kind: "Field", name: { kind: "Name", value: "provider" } },
+          { kind: "Field", name: { kind: "Name", value: "url" } },
+          { kind: "Field", name: { kind: "Name", value: "originUrl" } },
+          { kind: "Field", name: { kind: "Name", value: "mimeType" } },
+          { kind: "Field", name: { kind: "Name", value: "ext" } },
+          { kind: "Field", name: { kind: "Name", value: "sizeBytes" } },
+          { kind: "Field", name: { kind: "Name", value: "originalName" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "dimensions" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "width" } },
+                { kind: "Field", name: { kind: "Name", value: "height" } },
+              ],
+            },
+          },
+          { kind: "Field", name: { kind: "Name", value: "durationMs" } },
+          { kind: "Field", name: { kind: "Name", value: "altText" } },
+          { kind: "Field", name: { kind: "Name", value: "mediaType" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "previewFile" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+            },
+          },
+          { kind: "Field", name: { kind: "Name", value: "thumbhash" } },
+          { kind: "Field", name: { kind: "Name", value: "processingStatus" } },
+          { kind: "Field", name: { kind: "Name", value: "processingError" } },
+          { kind: "Field", name: { kind: "Name", value: "processedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "isProcessed" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "sources" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "sourceFile" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+                  },
+                },
+                { kind: "Field", name: { kind: "Name", value: "kind" } },
+                { kind: "Field", name: { kind: "Name", value: "format" } },
+                { kind: "Field", name: { kind: "Name", value: "sortOrder" } },
+              ],
+            },
+          },
+          { kind: "Field", name: { kind: "Name", value: "sourceUrl" } },
+          { kind: "Field", name: { kind: "Name", value: "meta" } },
+          { kind: "Field", name: { kind: "Name", value: "createdAt" } },
+          { kind: "Field", name: { kind: "Name", value: "updatedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "deletedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "deletionState" } },
+          { kind: "Field", name: { kind: "Name", value: "deletionErrorCode" } },
+          { kind: "Field", name: { kind: "Name", value: "lastDeletionError" } },
+          { kind: "Field", name: { kind: "Name", value: "failedAt" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "s3Data" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "bucketId" } },
+                { kind: "Field", name: { kind: "Name", value: "objectKey" } },
+                { kind: "Field", name: { kind: "Name", value: "etag" } },
+                { kind: "Field", name: { kind: "Name", value: "storageClass" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "externalData" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "externalId" } },
+                { kind: "Field", name: { kind: "Name", value: "providerMeta" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "usage" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+                { kind: "Field", name: { kind: "Name", value: "fileActive" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "byEntity" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "entityType" } },
+                      { kind: "Field", name: { kind: "Name", value: "count" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<LibraryFileUpdateMutation, LibraryFileUpdateMutationVariables>;
+export const LibraryFileDeleteDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "LibraryFileDelete" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "fileId" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "permanent" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Boolean" } },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "fileDelete" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "fileId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "fileId" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "permanent" },
+                value: { kind: "Variable", name: { kind: "Name", value: "permanent" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "deletedFileId" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "usage" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+                      { kind: "Field", name: { kind: "Name", value: "fileActive" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "byEntity" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "entityType" } },
+                            { kind: "Field", name: { kind: "Name", value: "count" } },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<LibraryFileDeleteMutation, LibraryFileDeleteMutationVariables>;
+export const ProfileAvatarUploadDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "ProfileAvatarUpload" },
       variableDefinitions: [
         {
           kind: "VariableDefinition",
@@ -3544,47 +10094,1529 @@ export const MigrationUploadDocument = {
         selections: [
           {
             kind: "Field",
-            name: { kind: "Name", value: "mediaMutation" },
+            name: { kind: "Name", value: "profileAvatarUpload" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: { kind: "Variable", name: { kind: "Name", value: "input" } },
+              },
+            ],
             selectionSet: {
               kind: "SelectionSet",
               selections: [
                 {
                   kind: "Field",
-                  name: { kind: "Name", value: "fileUpload" },
-                  arguments: [
-                    {
-                      kind: "Argument",
-                      name: { kind: "Name", value: "input" },
-                      value: { kind: "Variable", name: { kind: "Name", value: "input" } },
-                    },
-                  ],
+                  name: { kind: "Name", value: "file" },
                   selectionSet: {
                     kind: "SelectionSet",
                     selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "originUrl" } },
+                      { kind: "Field", name: { kind: "Name", value: "mimeType" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<ProfileAvatarUploadMutation, ProfileAvatarUploadMutationVariables>;
+export const OrganizationLogoUploadDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "OrganizationLogoUpload" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "input" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "FileUploadInput" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "organizationLogoUpload" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: { kind: "Variable", name: { kind: "Name", value: "input" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "file" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "originUrl" } },
+                      { kind: "Field", name: { kind: "Name", value: "mimeType" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  OrganizationLogoUploadMutation,
+  OrganizationLogoUploadMutationVariables
+>;
+export const UploadFromUrlDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "UploadFromUrl" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "input" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "FileUploadFromUrlInput" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "fileUploadFromUrl" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: { kind: "Variable", name: { kind: "Name", value: "input" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "job" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "FragmentSpread", name: { kind: "Name", value: "UploadJob" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "UploadJob" },
+      typeCondition: { kind: "NamedType", name: { kind: "Name", value: "FileUploadFromUrlJob" } },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          { kind: "Field", name: { kind: "Name", value: "id" } },
+          { kind: "Field", name: { kind: "Name", value: "status" } },
+          { kind: "Field", name: { kind: "Name", value: "finishedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+          { kind: "Field", name: { kind: "Name", value: "completedCount" } },
+          { kind: "Field", name: { kind: "Name", value: "succeededCount" } },
+          { kind: "Field", name: { kind: "Name", value: "failedCount" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "items" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "position" } },
+                { kind: "Field", name: { kind: "Name", value: "sourceUrl" } },
+                { kind: "Field", name: { kind: "Name", value: "status" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "file" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "code" } }],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<UploadFromUrlMutation, UploadFromUrlMutationVariables>;
+export const UploadFromUrlJobDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "UploadFromUrlJob" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "fileUploadFromUrlJob" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "id" },
+                value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [{ kind: "FragmentSpread", name: { kind: "Name", value: "UploadJob" } }],
+            },
+          },
+        ],
+      },
+    },
+    {
+      kind: "FragmentDefinition",
+      name: { kind: "Name", value: "UploadJob" },
+      typeCondition: { kind: "NamedType", name: { kind: "Name", value: "FileUploadFromUrlJob" } },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          { kind: "Field", name: { kind: "Name", value: "id" } },
+          { kind: "Field", name: { kind: "Name", value: "status" } },
+          { kind: "Field", name: { kind: "Name", value: "finishedAt" } },
+          { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+          { kind: "Field", name: { kind: "Name", value: "completedCount" } },
+          { kind: "Field", name: { kind: "Name", value: "succeededCount" } },
+          { kind: "Field", name: { kind: "Name", value: "failedCount" } },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "items" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "position" } },
+                { kind: "Field", name: { kind: "Name", value: "sourceUrl" } },
+                { kind: "Field", name: { kind: "Name", value: "status" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "file" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "code" } }],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<UploadFromUrlJobQuery, UploadFromUrlJobQueryVariables>;
+export const OrganizationLogoDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "OrganizationLogo" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "organization" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "by" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "id" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+                    },
+                  ],
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "logo" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "originUrl" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<OrganizationLogoQuery, OrganizationLogoQueryVariables>;
+export const MigrationUploadDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "MigrationUpload" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "input" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "FileCreateInput" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "fileCreate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: { kind: "Variable", name: { kind: "Name", value: "input" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "file" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "mimeType" } },
+                      { kind: "Field", name: { kind: "Name", value: "sizeBytes" } },
+                      { kind: "Field", name: { kind: "Name", value: "originalName" } },
+                      { kind: "Field", name: { kind: "Name", value: "originUrl" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                      { kind: "Field", name: { kind: "Name", value: "message" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<MigrationUploadMutation, MigrationUploadMutationVariables>;
+export const MigrationNotificationChannelDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "MigrationNotificationChannel" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "operations" } },
+          type: {
+            kind: "NonNullType",
+            type: {
+              kind: "NamedType",
+              name: { kind: "Name", value: "NotificationConfigurationUpdateInput" },
+            },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "notificationConfigurationUpdate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "operations" },
+                value: { kind: "Variable", name: { kind: "Name", value: "operations" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "operationResults" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "applied" } },
                       {
                         kind: "Field",
-                        name: { kind: "Name", value: "file" },
-                        selectionSet: {
-                          kind: "SelectionSet",
-                          selections: [
-                            { kind: "Field", name: { kind: "Name", value: "id" } },
-                            { kind: "Field", name: { kind: "Name", value: "mimeType" } },
-                            { kind: "Field", name: { kind: "Name", value: "sizeBytes" } },
-                            { kind: "Field", name: { kind: "Name", value: "originalName" } },
-                            { kind: "Field", name: { kind: "Name", value: "originUrl" } },
-                          ],
-                        },
-                      },
-                      {
-                        kind: "Field",
-                        name: { kind: "Name", value: "userErrors" },
+                        name: { kind: "Name", value: "errors" },
                         selectionSet: {
                           kind: "SelectionSet",
                           selections: [
                             { kind: "Field", name: { kind: "Name", value: "code" } },
                             { kind: "Field", name: { kind: "Name", value: "field" } },
-                            { kind: "Field", name: { kind: "Name", value: "message" } },
                           ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  MigrationNotificationChannelMutation,
+  MigrationNotificationChannelMutationVariables
+>;
+export const NotificationDefinitionChildrenDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "NotificationDefinitionChildren" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "first" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "LocaleCode" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "second" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "LocaleCode" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "notificationDefinitions" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "key" } },
+                { kind: "Field", name: { kind: "Name", value: "defaultChannels" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "channelSettings" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "definitionKey" } },
+                      { kind: "Field", name: { kind: "Name", value: "channel" } },
+                      { kind: "Field", name: { kind: "Name", value: "enabled" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  alias: { kind: "Name", value: "first" },
+                  name: { kind: "Name", value: "template" },
+                  arguments: [
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "channel" },
+                      value: { kind: "EnumValue", value: "EMAIL" },
+                    },
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "locale" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "first" } },
+                    },
+                  ],
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "key" } },
+                      { kind: "Field", name: { kind: "Name", value: "channel" } },
+                      { kind: "Field", name: { kind: "Name", value: "locale" } },
+                      { kind: "Field", name: { kind: "Name", value: "source" } },
+                      { kind: "Field", name: { kind: "Name", value: "bodyTemplate" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  alias: { kind: "Name", value: "second" },
+                  name: { kind: "Name", value: "template" },
+                  arguments: [
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "channel" },
+                      value: { kind: "EnumValue", value: "EMAIL" },
+                    },
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "locale" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "second" } },
+                    },
+                  ],
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "key" } },
+                      { kind: "Field", name: { kind: "Name", value: "channel" } },
+                      { kind: "Field", name: { kind: "Name", value: "locale" } },
+                      { kind: "Field", name: { kind: "Name", value: "source" } },
+                      { kind: "Field", name: { kind: "Name", value: "bodyTemplate" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  NotificationDefinitionChildrenQuery,
+  NotificationDefinitionChildrenQueryVariables
+>;
+export const InactiveProjectNotificationsDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "InactiveProjectNotifications" },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "notificationSendTest" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "key" },
+                      value: { kind: "StringValue", value: "iam.auth.login_code", block: false },
+                    },
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "channel" },
+                      value: { kind: "EnumValue", value: "EMAIL" },
+                    },
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "email" },
+                      value: {
+                        kind: "StringValue",
+                        value: "inactive@example.invalid",
+                        block: false,
+                      },
+                    },
+                  ],
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "workflow" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "accepted" } }],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "message" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<
+  InactiveProjectNotificationsMutation,
+  InactiveProjectNotificationsMutationVariables
+>;
+export const InactiveProjectPreviewDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "InactiveProjectPreview" },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "notificationPreview" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "key" },
+                      value: { kind: "StringValue", value: "iam.auth.login_code", block: false },
+                    },
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "channel" },
+                      value: { kind: "EnumValue", value: "EMAIL" },
+                    },
+                  ],
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "preview" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "text" } }],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "message" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<InactiveProjectPreviewQuery, InactiveProjectPreviewQueryVariables>;
+export const NotificationDraftDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "NotificationDraft" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "key" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "body" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "notificationPreview" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "key" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "key" } },
+                    },
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "channel" },
+                      value: { kind: "EnumValue", value: "EMAIL" },
+                    },
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "locale" },
+                      value: { kind: "EnumValue", value: "en" },
+                    },
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "subjectTemplate" },
+                      value: { kind: "StringValue", value: "Preview", block: false },
+                    },
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "bodyTemplate" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "body" } },
+                    },
+                  ],
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "preview" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "html" } },
+                      { kind: "Field", name: { kind: "Name", value: "subject" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<NotificationDraftQuery, NotificationDraftQueryVariables>;
+export const NotificationSettingsDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "NotificationSettings" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "key" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "notificationDefinitions" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "key" },
+                value: { kind: "Variable", name: { kind: "Name", value: "key" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "key" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "channelSettings" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "definitionKey" } },
+                      { kind: "Field", name: { kind: "Name", value: "channel" } },
+                      { kind: "Field", name: { kind: "Name", value: "enabled" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  alias: { kind: "Name", value: "email" },
+                  name: { kind: "Name", value: "template" },
+                  arguments: [
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "channel" },
+                      value: { kind: "EnumValue", value: "EMAIL" },
+                    },
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "locale" },
+                      value: { kind: "EnumValue", value: "en" },
+                    },
+                  ],
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "key" } },
+                      { kind: "Field", name: { kind: "Name", value: "channel" } },
+                      { kind: "Field", name: { kind: "Name", value: "locale" } },
+                      { kind: "Field", name: { kind: "Name", value: "revisionId" } },
+                      { kind: "Field", name: { kind: "Name", value: "bodyTemplate" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  alias: { kind: "Name", value: "sms" },
+                  name: { kind: "Name", value: "template" },
+                  arguments: [
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "channel" },
+                      value: { kind: "EnumValue", value: "SMS" },
+                    },
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "locale" },
+                      value: { kind: "EnumValue", value: "en" },
+                    },
+                  ],
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "key" } },
+                      { kind: "Field", name: { kind: "Name", value: "channel" } },
+                      { kind: "Field", name: { kind: "Name", value: "locale" } },
+                      { kind: "Field", name: { kind: "Name", value: "revisionId" } },
+                      { kind: "Field", name: { kind: "Name", value: "bodyTemplate" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<NotificationSettingsQuery, NotificationSettingsQueryVariables>;
+export const CountMembersDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "CountMembers" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "after" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "organization" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "by" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "id" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+                    },
+                  ],
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  alias: { kind: "Name", value: "roster" },
+                  name: { kind: "Name", value: "members" },
+                  arguments: [
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "first" },
+                      value: { kind: "IntValue", value: "1" },
+                    },
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "after" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "after" } },
+                    },
+                  ],
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "totalCount" } }],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<CountMembersQuery, CountMembersQueryVariables>;
+export const OrganizationDeleteDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "OrganizationDelete" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "organizationId" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "handle" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "commandKey" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "organizationDelete" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "organizationId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "organizationId" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "handle" },
+                value: { kind: "Variable", name: { kind: "Name", value: "handle" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "commandKey" },
+                value: { kind: "Variable", name: { kind: "Name", value: "commandKey" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "organizationId" } },
+                { kind: "Field", name: { kind: "Name", value: "state" } },
+                { kind: "Field", name: { kind: "Name", value: "requestId" } },
+                { kind: "Field", name: { kind: "Name", value: "cutoffAt" } },
+                { kind: "Field", name: { kind: "Name", value: "purgeDeadlineAt" } },
+                { kind: "Field", name: { kind: "Name", value: "lifecycleGeneration" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                      { kind: "Field", name: { kind: "Name", value: "message" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<OrganizationDeleteMutation, OrganizationDeleteMutationVariables>;
+export const OrganizationVisibilityDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "OrganizationVisibility" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "organization" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "by" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "id" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+                    },
+                  ],
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                { kind: "Field", name: { kind: "Name", value: "name" } },
+              ],
+            },
+          },
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "organizations" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "first" },
+                value: { kind: "IntValue", value: "10" },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "edges" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "node" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+                        },
+                      },
+                    ],
+                  },
+                },
+                { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<OrganizationVisibilityQuery, OrganizationVisibilityQueryVariables>;
+export const OrganizationsPageDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "OrganizationsPage" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "first" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Int" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "after" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "last" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Int" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "before" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "where" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "OrganizationWhereInput" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "orderBy" } },
+          type: {
+            kind: "ListType",
+            type: {
+              kind: "NonNullType",
+              type: {
+                kind: "NamedType",
+                name: { kind: "Name", value: "OrganizationOrderByInput" },
+              },
+            },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "organizations" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "first" },
+                value: { kind: "Variable", name: { kind: "Name", value: "first" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "after" },
+                value: { kind: "Variable", name: { kind: "Name", value: "after" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "last" },
+                value: { kind: "Variable", name: { kind: "Name", value: "last" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "before" },
+                value: { kind: "Variable", name: { kind: "Name", value: "before" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "where" },
+                value: { kind: "Variable", name: { kind: "Name", value: "where" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "orderBy" },
+                value: { kind: "Variable", name: { kind: "Name", value: "orderBy" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "edges" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "node" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "id" } },
+                            { kind: "Field", name: { kind: "Name", value: "name" } },
+                            { kind: "Field", name: { kind: "Name", value: "displayName" } },
+                          ],
+                        },
+                      },
+                      { kind: "Field", name: { kind: "Name", value: "cursor" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "pageInfo" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "hasNextPage" } },
+                      { kind: "Field", name: { kind: "Name", value: "hasPreviousPage" } },
+                      { kind: "Field", name: { kind: "Name", value: "startCursor" } },
+                      { kind: "Field", name: { kind: "Name", value: "endCursor" } },
+                    ],
+                  },
+                },
+                { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<OrganizationsPageQuery, OrganizationsPageQueryVariables>;
+export const RosterDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "Roster" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "first" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Int" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "last" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Int" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "after" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "before" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "organization" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "by" },
+                value: {
+                  kind: "ObjectValue",
+                  fields: [
+                    {
+                      kind: "ObjectField",
+                      name: { kind: "Name", value: "id" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+                    },
+                  ],
+                },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                { kind: "Field", name: { kind: "Name", value: "displayName" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "members" },
+                  arguments: [
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "first" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "first" } },
+                    },
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "after" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "after" } },
+                    },
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "last" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "last" } },
+                    },
+                    {
+                      kind: "Argument",
+                      name: { kind: "Name", value: "before" },
+                      value: { kind: "Variable", name: { kind: "Name", value: "before" } },
+                    },
+                  ],
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "edges" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "node" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  { kind: "Field", name: { kind: "Name", value: "id" } },
+                                  { kind: "Field", name: { kind: "Name", value: "isOwner" } },
+                                  {
+                                    kind: "Field",
+                                    name: { kind: "Name", value: "user" },
+                                    selectionSet: {
+                                      kind: "SelectionSet",
+                                      selections: [
+                                        { kind: "Field", name: { kind: "Name", value: "id" } },
+                                      ],
+                                    },
+                                  },
+                                ],
+                              },
+                            },
+                            { kind: "Field", name: { kind: "Name", value: "cursor" } },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "pageInfo" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "startCursor" } },
+                            { kind: "Field", name: { kind: "Name", value: "endCursor" } },
+                            { kind: "Field", name: { kind: "Name", value: "hasNextPage" } },
+                            { kind: "Field", name: { kind: "Name", value: "hasPreviousPage" } },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "membership" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "domain" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "members" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "id" } },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "user" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  { kind: "Field", name: { kind: "Name", value: "id" } },
+                                ],
+                              },
+                            },
+                            { kind: "Field", name: { kind: "Name", value: "role" } },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "roles" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [{ kind: "Field", name: { kind: "Name", value: "name" } }],
                         },
                       },
                     ],
@@ -3597,7 +11629,201 @@ export const MigrationUploadDocument = {
       },
     },
   ],
-} as unknown as DocumentNode<MigrationUploadMutation, MigrationUploadMutationVariables>;
+} as unknown as DocumentNode<RosterQuery, RosterQueryVariables>;
+export const UpdateMembersDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "UpdateMembers" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "id" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "operations" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "OrganizationUpdateInput" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "organizationUpdate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "organizationId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "id" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "operations" },
+                value: { kind: "Variable", name: { kind: "Name", value: "operations" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "organization" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "displayName" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "operationResults" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "type" } },
+                      { kind: "Field", name: { kind: "Name", value: "applied" } },
+                      { kind: "Field", name: { kind: "Name", value: "entityId" } },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "member" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "id" } },
+                            { kind: "Field", name: { kind: "Name", value: "role" } },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "user" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  { kind: "Field", name: { kind: "Name", value: "id" } },
+                                ],
+                              },
+                            },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "grantedBy" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  { kind: "Field", name: { kind: "Name", value: "id" } },
+                                ],
+                              },
+                            },
+                            { kind: "Field", name: { kind: "Name", value: "grantedAt" } },
+                          ],
+                        },
+                      },
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "errors" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [
+                            { kind: "Field", name: { kind: "Name", value: "code" } },
+                            { kind: "Field", name: { kind: "Name", value: "field" } },
+                            { kind: "Field", name: { kind: "Name", value: "message" } },
+                          ],
+                        },
+                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                      { kind: "Field", name: { kind: "Name", value: "message" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<UpdateMembersMutation, UpdateMembersMutationVariables>;
+export const AliasedProjectPageDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "AliasedProjectPage" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "organizationId" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "first" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Int" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "after" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            alias: { kind: "Name", value: "list" },
+            name: { kind: "Name", value: "projects" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "organizationId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "organizationId" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "first" },
+                value: { kind: "Variable", name: { kind: "Name", value: "first" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "after" },
+                value: { kind: "Variable", name: { kind: "Name", value: "after" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [{ kind: "Field", name: { kind: "Name", value: "totalCount" } }],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<AliasedProjectPageQuery, AliasedProjectPageQueryVariables>;
 export const ProjectCreateDocument = {
   kind: "Document",
   definitions: [
@@ -3620,44 +11846,214 @@ export const ProjectCreateDocument = {
         selections: [
           {
             kind: "Field",
-            name: { kind: "Name", value: "projectMutation" },
+            name: { kind: "Name", value: "projectCreate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "input" },
+                value: { kind: "Variable", name: { kind: "Name", value: "input" } },
+              },
+            ],
             selectionSet: {
               kind: "SelectionSet",
               selections: [
                 {
                   kind: "Field",
-                  name: { kind: "Name", value: "projectCreate" },
-                  arguments: [
-                    {
-                      kind: "Argument",
-                      name: { kind: "Name", value: "input" },
-                      value: { kind: "Variable", name: { kind: "Name", value: "input" } },
-                    },
-                  ],
+                  name: { kind: "Name", value: "project" },
                   selectionSet: {
                     kind: "SelectionSet",
                     selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "name" } },
+                      { kind: "Field", name: { kind: "Name", value: "displayName" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                      { kind: "Field", name: { kind: "Name", value: "message" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<ProjectCreateMutation, ProjectCreateMutationVariables>;
+export const CurrentProjectDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "CurrentProject" },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "currentProject" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                { kind: "Field", name: { kind: "Name", value: "name" } },
+                { kind: "Field", name: { kind: "Name", value: "displayName" } },
+                { kind: "Field", name: { kind: "Name", value: "status" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "organization" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "membership" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "domain" } }],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<CurrentProjectQuery, CurrentProjectQueryVariables>;
+export const ProjectDeleteDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "mutation",
+      name: { kind: "Name", value: "ProjectDelete" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "projectId" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "commandKey" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+          },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "projectDelete" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "projectId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "projectId" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "commandKey" },
+                value: { kind: "Variable", name: { kind: "Name", value: "commandKey" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "projectId" } },
+                { kind: "Field", name: { kind: "Name", value: "state" } },
+                { kind: "Field", name: { kind: "Name", value: "requestId" } },
+                { kind: "Field", name: { kind: "Name", value: "cutoffAt" } },
+                { kind: "Field", name: { kind: "Name", value: "purgeDeadlineAt" } },
+                { kind: "Field", name: { kind: "Name", value: "lifecycleGeneration" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                      { kind: "Field", name: { kind: "Name", value: "message" } },
+                    ],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<ProjectDeleteMutation, ProjectDeleteMutationVariables>;
+export const ProjectAssignmentsDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "ProjectAssignments" },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "currentProject" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "membership" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "domain" } },
                       {
                         kind: "Field",
-                        name: { kind: "Name", value: "project" },
+                        name: { kind: "Name", value: "roles" },
                         selectionSet: {
                           kind: "SelectionSet",
-                          selections: [
-                            { kind: "Field", name: { kind: "Name", value: "id" } },
-                            { kind: "Field", name: { kind: "Name", value: "name" } },
-                            { kind: "Field", name: { kind: "Name", value: "displayName" } },
-                          ],
+                          selections: [{ kind: "Field", name: { kind: "Name", value: "name" } }],
                         },
                       },
                       {
                         kind: "Field",
-                        name: { kind: "Name", value: "userErrors" },
+                        name: { kind: "Name", value: "members" },
                         selectionSet: {
                           kind: "SelectionSet",
                           selections: [
-                            { kind: "Field", name: { kind: "Name", value: "code" } },
-                            { kind: "Field", name: { kind: "Name", value: "field" } },
-                            { kind: "Field", name: { kind: "Name", value: "message" } },
+                            { kind: "Field", name: { kind: "Name", value: "id" } },
+                            {
+                              kind: "Field",
+                              name: { kind: "Name", value: "user" },
+                              selectionSet: {
+                                kind: "SelectionSet",
+                                selections: [
+                                  { kind: "Field", name: { kind: "Name", value: "id" } },
+                                ],
+                              },
+                            },
+                            { kind: "Field", name: { kind: "Name", value: "role" } },
                           ],
                         },
                       },
@@ -3671,7 +12067,169 @@ export const ProjectCreateDocument = {
       },
     },
   ],
-} as unknown as DocumentNode<ProjectCreateMutation, ProjectCreateMutationVariables>;
+} as unknown as DocumentNode<ProjectAssignmentsQuery, ProjectAssignmentsQueryVariables>;
+export const ProjectPageDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "ProjectPage" },
+      variableDefinitions: [
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "organizationId" } },
+          type: {
+            kind: "NonNullType",
+            type: { kind: "NamedType", name: { kind: "Name", value: "ID" } },
+          },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "first" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Int" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "last" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "Int" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "after" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+        {
+          kind: "VariableDefinition",
+          variable: { kind: "Variable", name: { kind: "Name", value: "before" } },
+          type: { kind: "NamedType", name: { kind: "Name", value: "String" } },
+        },
+      ],
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "projects" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "organizationId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "organizationId" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "first" },
+                value: { kind: "Variable", name: { kind: "Name", value: "first" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "after" },
+                value: { kind: "Variable", name: { kind: "Name", value: "after" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "last" },
+                value: { kind: "Variable", name: { kind: "Name", value: "last" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "before" },
+                value: { kind: "Variable", name: { kind: "Name", value: "before" } },
+              },
+            ],
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "edges" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      {
+                        kind: "Field",
+                        name: { kind: "Name", value: "node" },
+                        selectionSet: {
+                          kind: "SelectionSet",
+                          selections: [{ kind: "Field", name: { kind: "Name", value: "id" } }],
+                        },
+                      },
+                      { kind: "Field", name: { kind: "Name", value: "cursor" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "pageInfo" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "hasNextPage" } },
+                      { kind: "Field", name: { kind: "Name", value: "hasPreviousPage" } },
+                      { kind: "Field", name: { kind: "Name", value: "startCursor" } },
+                      { kind: "Field", name: { kind: "Name", value: "endCursor" } },
+                    ],
+                  },
+                },
+                { kind: "Field", name: { kind: "Name", value: "totalCount" } },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<ProjectPageQuery, ProjectPageQueryVariables>;
+export const ProjectProfileDocument = {
+  kind: "Document",
+  definitions: [
+    {
+      kind: "OperationDefinition",
+      operation: "query",
+      name: { kind: "Name", value: "ProjectProfile" },
+      selectionSet: {
+        kind: "SelectionSet",
+        selections: [
+          {
+            kind: "Field",
+            name: { kind: "Name", value: "currentProject" },
+            selectionSet: {
+              kind: "SelectionSet",
+              selections: [
+                { kind: "Field", name: { kind: "Name", value: "id" } },
+                { kind: "Field", name: { kind: "Name", value: "name" } },
+                { kind: "Field", name: { kind: "Name", value: "displayName" } },
+                { kind: "Field", name: { kind: "Name", value: "status" } },
+                { kind: "Field", name: { kind: "Name", value: "createdAt" } },
+                { kind: "Field", name: { kind: "Name", value: "updatedAt" } },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "organization" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "name" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "membership" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [{ kind: "Field", name: { kind: "Name", value: "domain" } }],
+                  },
+                },
+              ],
+            },
+          },
+        ],
+      },
+    },
+  ],
+} as unknown as DocumentNode<ProjectProfileQuery, ProjectProfileQueryVariables>;
 export const ProjectsDocument = {
   kind: "Document",
   definitions: [
@@ -3694,53 +12252,44 @@ export const ProjectsDocument = {
         selections: [
           {
             kind: "Field",
-            name: { kind: "Name", value: "projectQuery" },
+            name: { kind: "Name", value: "projects" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "organizationId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "organizationId" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "first" },
+                value: { kind: "IntValue", value: "100" },
+              },
+            ],
             selectionSet: {
               kind: "SelectionSet",
               selections: [
                 {
                   kind: "Field",
-                  name: { kind: "Name", value: "projects" },
-                  arguments: [
-                    {
-                      kind: "Argument",
-                      name: { kind: "Name", value: "organizationId" },
-                      value: { kind: "Variable", name: { kind: "Name", value: "organizationId" } },
-                    },
-                    {
-                      kind: "Argument",
-                      name: { kind: "Name", value: "first" },
-                      value: { kind: "IntValue", value: "100" },
-                    },
-                  ],
+                  name: { kind: "Name", value: "edges" },
                   selectionSet: {
                     kind: "SelectionSet",
                     selections: [
                       {
                         kind: "Field",
-                        name: { kind: "Name", value: "edges" },
+                        name: { kind: "Name", value: "node" },
                         selectionSet: {
                           kind: "SelectionSet",
                           selections: [
-                            {
-                              kind: "Field",
-                              name: { kind: "Name", value: "node" },
-                              selectionSet: {
-                                kind: "SelectionSet",
-                                selections: [
-                                  { kind: "Field", name: { kind: "Name", value: "id" } },
-                                  { kind: "Field", name: { kind: "Name", value: "name" } },
-                                  { kind: "Field", name: { kind: "Name", value: "displayName" } },
-                                ],
-                              },
-                            },
+                            { kind: "Field", name: { kind: "Name", value: "id" } },
+                            { kind: "Field", name: { kind: "Name", value: "name" } },
+                            { kind: "Field", name: { kind: "Name", value: "displayName" } },
                           ],
                         },
                       },
-                      { kind: "Field", name: { kind: "Name", value: "totalCount" } },
                     ],
                   },
                 },
+                { kind: "Field", name: { kind: "Name", value: "totalCount" } },
               ],
             },
           },
@@ -3779,52 +12328,63 @@ export const ProjectUpdateDocument = {
         selections: [
           {
             kind: "Field",
-            name: { kind: "Name", value: "projectMutation" },
+            name: { kind: "Name", value: "projectUpdate" },
+            arguments: [
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "projectId" },
+                value: { kind: "Variable", name: { kind: "Name", value: "projectId" } },
+              },
+              {
+                kind: "Argument",
+                name: { kind: "Name", value: "operations" },
+                value: { kind: "Variable", name: { kind: "Name", value: "operations" } },
+              },
+            ],
             selectionSet: {
               kind: "SelectionSet",
               selections: [
                 {
                   kind: "Field",
-                  name: { kind: "Name", value: "projectUpdate" },
-                  arguments: [
-                    {
-                      kind: "Argument",
-                      name: { kind: "Name", value: "projectId" },
-                      value: { kind: "Variable", name: { kind: "Name", value: "projectId" } },
-                    },
-                    {
-                      kind: "Argument",
-                      name: { kind: "Name", value: "operations" },
-                      value: { kind: "Variable", name: { kind: "Name", value: "operations" } },
-                    },
-                  ],
+                  name: { kind: "Name", value: "project" },
                   selectionSet: {
                     kind: "SelectionSet",
                     selections: [
+                      { kind: "Field", name: { kind: "Name", value: "id" } },
+                      { kind: "Field", name: { kind: "Name", value: "name" } },
+                      { kind: "Field", name: { kind: "Name", value: "displayName" } },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "operationResults" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "applied" } },
+                      { kind: "Field", name: { kind: "Name", value: "type" } },
+                      { kind: "Field", name: { kind: "Name", value: "entityId" } },
                       {
                         kind: "Field",
-                        name: { kind: "Name", value: "project" },
+                        name: { kind: "Name", value: "errors" },
                         selectionSet: {
                           kind: "SelectionSet",
-                          selections: [
-                            { kind: "Field", name: { kind: "Name", value: "id" } },
-                            { kind: "Field", name: { kind: "Name", value: "name" } },
-                            { kind: "Field", name: { kind: "Name", value: "timezone" } },
-                          ],
+                          selections: [{ kind: "Field", name: { kind: "Name", value: "code" } }],
                         },
                       },
-                      {
-                        kind: "Field",
-                        name: { kind: "Name", value: "userErrors" },
-                        selectionSet: {
-                          kind: "SelectionSet",
-                          selections: [
-                            { kind: "Field", name: { kind: "Name", value: "code" } },
-                            { kind: "Field", name: { kind: "Name", value: "field" } },
-                            { kind: "Field", name: { kind: "Name", value: "message" } },
-                          ],
-                        },
-                      },
+                    ],
+                  },
+                },
+                {
+                  kind: "Field",
+                  name: { kind: "Name", value: "userErrors" },
+                  selectionSet: {
+                    kind: "SelectionSet",
+                    selections: [
+                      { kind: "Field", name: { kind: "Name", value: "code" } },
+                      { kind: "Field", name: { kind: "Name", value: "field" } },
+                      { kind: "Field", name: { kind: "Name", value: "message" } },
                     ],
                   },
                 },

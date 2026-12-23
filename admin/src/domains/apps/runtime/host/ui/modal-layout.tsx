@@ -8,9 +8,9 @@ import type { AdminModalLayoutProps } from "zaytra/admin";
  * explicitly: the extension modal type is dynamic (`<owner>:<modal>`), and e2e and modules rely on
  * the stable testid `admin-app-modal`.
  */
-export function ExtensionModalLayout({ title, children, actions }: AdminModalLayoutProps) {
+export function ExtensionModalLayout({ title, children, actions, size }: AdminModalLayoutProps) {
   return (
-    <ModalFrame name="admin-app" title={title} headerExtra={actions} submit={null}>
+    <ModalFrame name="admin-app" title={title} size={size} headerExtra={actions} submit={null}>
       {children}
     </ModalFrame>
   );

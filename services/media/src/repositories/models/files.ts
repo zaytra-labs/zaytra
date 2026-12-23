@@ -21,9 +21,18 @@ export const files = mediaSchema.table(
     id: uuid("id").primaryKey(),
     assetGroupId: uuid("asset_group_id")
       .notNull()
-      .references(() => assetGroups.id, { onDelete: "cascade" }),
+      .references(() => assetGroups.id, { onDelete: "restrict" }),
     provider: varchar("provider", { length: 32 }).notNull(),
-    url: text("url").notNull(),
+    url: text("url"),
+    origin: text("origin")
+      .$type<"UPLOAD" | "IMPORT" | "EXTERNAL" | "GENERATED" | "DERIVED">()
+      .default("UPLOAD")
+      .notNull(),
+    access: text("access").$type<"PUBLIC" | "PRIVATE">().default("PUBLIC").notNull(),
+    privateOwner: text("private_owner"),
+    evidence: boolean("evidence").default(false).notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }),
+    autoCollect: boolean("auto_collect").default(false).notNull(),
     mimeType: varchar("mime_type", { length: 127 }),
     ext: varchar("ext", { length: 16 }),
     sizeBytes: bigint("size_bytes", { mode: "number" }).notNull().default(0),
@@ -46,7 +55,9 @@ export const files = mediaSchema.table(
     sourceUrl: text("source_url"),
     contentHash: varchar("content_hash", { length: 64 }),
     idempotencyKey: varchar("idempotency_key", { length: 255 }),
-    isProcessed: boolean("is_processed").notNull().default(false),
+    isProcessed: boolean("is_processed")
+      .notNull()
+      .generatedAlwaysAs(sql`processing_status='READY'`),
     meta: jsonb("meta").$type<Record<string, unknown>>(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
       .notNull()

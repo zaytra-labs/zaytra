@@ -8,7 +8,9 @@ const ERROR_MESSAGES: Readonly<Record<string, string>> = {
   MANDATORY_NOTIFICATION_CANNOT_BE_DISABLED: "Mandatory notifications cannot be disabled",
   NOT_A_STAFF_NOTIFICATION:
     "Only staff notification definitions can be assigned to staff recipients",
-  NOTIFICATION_PROJECT_PROFILE_INVALID: "The project profile cannot be shown in notifications",
+  NOTIFICATION_PROJECT_IDENTITY_INVALID: "The project identity cannot be shown in notifications",
+  NOTIFICATION_PROJECT_NOT_FOUND: "The project is unavailable for notifications",
+  NOTIFICATION_PROJECT_OUTSIDE_ORGANIZATION: "The project is unavailable for notifications",
   RECIPIENT_PHONE_INVALID: "Phone number must be a valid E.164 number",
   SENDER_SETTINGS_REQUIRE_EMAIL_CHANNEL: "Sender settings are only supported for the email channel",
   STAFF_RECIPIENT_NOT_FOUND: "Staff notification recipient was not found",

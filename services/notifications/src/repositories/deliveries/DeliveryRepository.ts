@@ -150,11 +150,8 @@ export class DeliveryRepository extends BaseRepository {
     for (const [index, target] of rawTargets.entries()) {
       const email = target.recipient.email?.trim().toLowerCase();
       const phone = target.recipient.phone?.trim();
-      const addressHash = email
-        ? this.protection.hash(email)
-        : phone
-          ? this.protection.hash(phone)
-          : undefined;
+      const address = email || phone;
+      const addressHash = address ? this.protection.hash(address) : undefined;
       const recipientRef =
         target.recipient.recipientId ??
         target.recipient.userId ??
@@ -200,6 +197,15 @@ export class DeliveryRepository extends BaseRepository {
           (channel === "EMAIL" && email && !isValidEmail(email)) ||
           (channel === "SMS" && phone && !isValidPhone(phone)),
         );
+        let status: "PENDING" | "SKIPPED" | "FAILED_PERMANENT" = "PENDING";
+        let lastErrorKind: "SKIPPED_MISSING_ADDRESS" | "VALIDATION" | undefined;
+        if (missingAddress) {
+          status = "SKIPPED";
+          lastErrorKind = "SKIPPED_MISSING_ADDRESS";
+        } else if (invalidAddress) {
+          status = "FAILED_PERMANENT";
+          lastErrorKind = "VALIDATION";
+        }
         await this.connection.insert(notificationDeliveries).values({
           id: deliveryId,
           projectId: this.projectId,
@@ -207,14 +213,10 @@ export class DeliveryRepository extends BaseRepository {
           recipientId,
           channel,
           purpose: input.purpose,
-          status: missingAddress ? "SKIPPED" : invalidAddress ? "FAILED_PERMANENT" : "PENDING",
+          status,
           locale: recipient.locale ?? input.locale,
           idempotencyKey: deliveryId,
-          lastErrorKind: missingAddress
-            ? "SKIPPED_MISSING_ADDRESS"
-            : invalidAddress
-              ? "VALIDATION"
-              : undefined,
+          lastErrorKind,
           lastErrorCode: invalidAddress ? "INVALID_RECIPIENT_ADDRESS" : undefined,
         });
         if (!missingAddress && !invalidAddress) {
@@ -733,18 +735,14 @@ export class DeliveryRepository extends BaseRepository {
         ),
       );
     const counts = rows[0] ?? { total: 0, succeeded: 0, active: 0, failed: 0 };
-    const status =
-      counts.total === 0
-        ? "SKIPPED"
-        : counts.active > 0
-          ? "PROCESSING"
-          : counts.failed === 0
-            ? counts.succeeded > 0
-              ? "COMPLETED"
-              : "SKIPPED"
-            : counts.succeeded > 0
-              ? "PARTIAL"
-              : "FAILED";
+    let status: "SKIPPED" | "PROCESSING" | "COMPLETED" | "PARTIAL" | "FAILED";
+    if (counts.active > 0) {
+      status = "PROCESSING";
+    } else if (counts.succeeded > 0) {
+      status = counts.failed === 0 ? "COMPLETED" : "PARTIAL";
+    } else {
+      status = counts.failed === 0 ? "SKIPPED" : "FAILED";
+    }
     await this.connection
       .update(notificationOccurrences)
       .set({ status, updatedAt: new Date().toISOString() })

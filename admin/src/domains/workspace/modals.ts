@@ -1,14 +1,13 @@
-import { createModalStackHook, type IModalFormResult } from "@/layouts/modals";
+import { createModalStackHook } from "@/layouts/modals";
 import type { IModalStackPayload } from "@/layouts/modals/types";
 import type {
   ApiRole,
   ApiMember,
   ApiRolePermissionInput,
   ApiResourceDefinition,
-  LocaleCode,
 } from "@/graphql/types";
-import type { CountryCode } from "@/defs/localization";
 import type { RoleModalMode } from "./modals/role-modal/types";
+import type { IServerFormResult } from "@/ui-kit/server-form";
 
 // Modal type constants
 export const INVITE_MEMBER_MODAL_TYPE = "workspace-invite-member";
@@ -47,13 +46,13 @@ export interface IRoleModalPayload extends IModalStackPayload {
     permissions: ApiRolePermissionInput[];
     organizationId: string;
     domain: string;
-  }) => Promise<IModalFormResult | void>;
+  }) => Promise<IServerFormResult | void>;
   /** Callback for edit mode */
   onUpdate?: (input: {
     displayName?: string;
     description?: string;
     permissions?: ApiRolePermissionInput[];
-  }) => Promise<IModalFormResult | void>;
+  }) => Promise<IServerFormResult | void>;
 }
 
 export interface IEditOrganizationModalPayload extends IModalStackPayload {
@@ -67,7 +66,7 @@ export interface IEditOrganizationModalPayload extends IModalStackPayload {
     displayName: string;
     slug: string;
     logoId: string | null;
-  }) => Promise<IModalFormResult | void> | IModalFormResult | void;
+  }) => Promise<IServerFormResult | void> | IServerFormResult | void;
 }
 
 export interface ITransferOwnershipModalPayload extends IModalStackPayload {
@@ -80,22 +79,21 @@ export interface IDeleteOrganizationModalPayload extends IModalStackPayload {
   organizationName: string;
   organizationSlug: string;
   /** Returns the server's `userErrors` on rejection: the modal stays open and shows them */
-  onDelete?: () => Promise<IModalFormResult | void> | IModalFormResult | void;
+  onDelete?: () => Promise<IServerFormResult | void> | IServerFormResult | void;
 }
 
 export interface ICreateProjectModalPayload extends IModalStackPayload {
   onCreate?: (values: {
     name: string;
-    country: CountryCode;
-    locales: LocaleCode[];
-  }) => Promise<IModalFormResult | void> | IModalFormResult | void;
+    displayName: string;
+  }) => Promise<IServerFormResult | void> | IServerFormResult | void;
 }
 
 export interface ICreateOrganizationModalPayload extends IModalStackPayload {
   onCreate?: (values: {
     name: string;
     displayName: string;
-  }) => Promise<IModalFormResult | void> | IModalFormResult | void;
+  }) => Promise<IServerFormResult | void> | IServerFormResult | void;
 }
 
 // Create typed hooks

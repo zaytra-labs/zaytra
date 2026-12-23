@@ -1,9 +1,9 @@
 "use client";
 
-import { Input } from "antd";
 import { useIntl } from "react-intl";
 import type { IRelationControlProps } from "../../core/types";
 import { useRelationControl } from "./relation-controls-context";
+import { Input } from "zaytra/admin";
 
 /**
  * Relation control selected by `entity` from RelationControlsProvider.
@@ -15,13 +15,12 @@ export const RelationControl = (props: IRelationControlProps) => {
   if (!Control) {
     return (
       <Input
+        className="h-8 border-0 shadow-none focus-visible:ring-0"
         disabled
-        size="small"
         placeholder={intl.formatMessage(
           { id: "admin.core.filters.relationControl.noControlForValue0" },
           { value0: props.entity },
         )}
-        variant="borderless"
       />
     );
   }

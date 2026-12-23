@@ -26,7 +26,9 @@ export function readyAppConfiguration(configurationRevision: string): AppReadine
 export function aggregateAppReadiness(
   items: readonly AppCapabilityReadiness[],
 ): AppCapabilityReadiness {
-  if (!items.length) throw new Error("APP_READINESS_EMPTY");
+  if (!items.length) {
+    throw new Error("APP_READINESS_EMPTY");
+  }
   const priority = { INVALID: 0, NOT_CONFIGURED: 1, UNAVAILABLE: 2, CHECKING: 3, READY: 4 };
   const first = [...items].sort((a, b) => priority[a.status] - priority[b.status])[0]!;
   return {
@@ -55,8 +57,9 @@ export function registerAppReadiness(
       .object({ capability: z.string().min(1).nullable() })
       .strict()
       .parse(raw);
-    if (capability !== null && !capabilities.includes(capability))
+    if (capability !== null && !capabilities.includes(capability)) {
       throw new Error("APP_CAPABILITY_NOT_DECLARED");
+    }
     return capability;
   };
   const readOne = async (capability: string | null) =>
@@ -71,7 +74,9 @@ export function registerAppReadiness(
   host.broker.register(manifest.lifecycle.checkReadinessAction, async (raw) => {
     const capability = parse(raw);
     await host.authorize("project.apps", "write");
-    if (check) await check();
+    if (check) {
+      await check();
+    }
     return snapshot(capability);
   });
 }

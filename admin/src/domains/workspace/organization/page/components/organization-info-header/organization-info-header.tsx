@@ -2,6 +2,7 @@
 import type { ApiOrganization } from "@/graphql/types";
 import type { IEntityInfoHeaderMetric } from "@/shared/components/entity-info-header";
 import { EntityInfoHeader } from "@/shared/components/entity-info-header";
+import { getInitials } from "@/shared/utils/get-initials";
 import { useIntl } from "react-intl";
 export interface IOrganizationInfoHeaderProps {
   organization: ApiOrganization;
@@ -20,27 +21,16 @@ export const OrganizationInfoHeader = ({
       title={organization.displayName}
       avatar={{
         src: organization.logo?.url,
-        fallback: organization.displayName
-          .split(" ")
-          .map((word) => word[0])
-          .join("")
-          .toUpperCase()
-          .slice(0, 2),
+        fallback: getInitials(organization.displayName),
         icon: "landmark",
+        shape: "square",
         onClick: onEdit,
       }}
-      statuses={[
-        {
-          key: "active",
-          label: adminIntl.formatMessage({
-            id: "admin.workspace.organization.page.organizationInfoHeader.active",
-          }),
-          color: "success",
-          icon: "circle-check",
-        },
-      ]}
       metadata={[
-        `Created ${new Date(organization.createdAt).toLocaleDateString("en-US", { month: "short", day: "numeric", year: "numeric" })}`,
+        adminIntl.formatMessage(
+          { id: "admin.workspace.organization.page.organizationInfoHeader.created" },
+          { date: adminIntl.formatDate(organization.createdAt, { dateStyle: "medium" }) },
+        ),
       ]}
       identifiers={[
         {
@@ -59,7 +49,7 @@ export const OrganizationInfoHeader = ({
           label: adminIntl.formatMessage({
             id: "admin.workspace.organization.page.organizationInfoHeader.copyCurrentAdminUrl",
           }),
-          icon: "link",
+          icon: "copy",
           kind: "copy-admin-url",
         },
       ]}
@@ -71,6 +61,7 @@ export const OrganizationInfoHeader = ({
                 label: adminIntl.formatMessage({
                   id: "admin.workspace.organization.page.organizationInfoHeader.editOrganization",
                 }),
+                icon: "edit",
                 onSelect: onEdit,
               },
             ]

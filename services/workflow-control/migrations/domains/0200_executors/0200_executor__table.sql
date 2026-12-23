@@ -8,7 +8,6 @@ CREATE TABLE "workflow_control"."executor" (
   "runtime" text NOT NULL,
   "instance" text NOT NULL,
   "state" text NOT NULL DEFAULT 'CONNECTED',
-  "capabilities" jsonb NOT NULL DEFAULT '{}'::jsonb,
   "registered_at" timestamp with time zone NOT NULL DEFAULT now(),
   "last_heartbeat_at" timestamp with time zone NOT NULL DEFAULT now(),
   "disconnected_at" timestamp with time zone,
@@ -19,7 +18,6 @@ CREATE TABLE "workflow_control"."executor" (
   CONSTRAINT "executor_fk_0" FOREIGN KEY ("application_id") REFERENCES "workflow_control"."application" ("id") ON DELETE RESTRICT,
   CONSTRAINT "executor_state_valid" CHECK (state IN ('CONNECTED', 'DISCONNECTED', 'DEAD', 'RETIRED')),
   CONSTRAINT "executor_retirement_valid" CHECK ((state = 'RETIRED') = (retired_at IS NOT NULL)),
-  CONSTRAINT "executor_capabilities_object" CHECK (jsonb_typeof(capabilities) = 'object'),
   CONSTRAINT "executor_heartbeat_order" CHECK (last_heartbeat_at >= registered_at),
   CONSTRAINT "executor_identity_nonempty" CHECK (btrim(executor_id) <> '' AND btrim(application_version) <> '' AND btrim(runtime) <> '' AND btrim(instance) <> '')
 );
@@ -28,7 +26,6 @@ CREATE UNIQUE INDEX "executor_live_identity_idx" ON "workflow_control"."executor
 
 CREATE INDEX "executor_heartbeat_idx" ON "workflow_control"."executor" ("application_id", "last_heartbeat_at") WHERE state IN ('CONNECTED', 'DISCONNECTED');
 
--- The operation history must keep describing the original process.
 CREATE FUNCTION "workflow_control"."guard_executor_update"() RETURNS trigger
 LANGUAGE plpgsql AS $$
 BEGIN

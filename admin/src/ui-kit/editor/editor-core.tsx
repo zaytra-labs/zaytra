@@ -8,25 +8,18 @@ import EditorJS, { OutputData, API } from "@editorjs/editorjs";
 import { ContractParagraph, ContractHeader, ContractList } from "./contract-tools";
 import { renderContent } from "./renderers";
 import Delimiter from "@editorjs/delimiter";
-import { createStyles } from "antd-style";
-import { EditorGlobalStyles } from "./editor-global-styles";
+import "./editor-global.css";
 import { EditorToolbar, EditorToolbarSkeleton } from "./editor-toolbar";
 import { toolbarCommandList } from "./toolbar-commands";
 import { useToolbarController } from "@zaytra/editorjs-toolbar/react";
 
-const useStyles = createStyles(({ token }) => ({
-  wrapper: {
-    borderRadius: token.borderRadius,
-    transition: `border-color ${token.motionDurationMid}, box-shadow ${token.motionDurationMid}`,
-    backgroundColor: token.colorBgContainer,
-  },
-  bordered: {
-    border: `1px solid ${token.colorBorder}`,
-  },
-  content: {
-    padding: 16,
-  },
-}));
+import { cn } from "zaytra/admin";
+
+const styles = {
+  wrapper: "rounded-md [transition:border-color_0.2s,_box-shadow_0.2s] bg-card",
+  bordered: "border border-input",
+  content: "p-4",
+};
 
 export interface EditorProps {
   value?: OutputData | null;
@@ -57,7 +50,6 @@ const EditorCore = memo(function EditorCore({
 }: EditorProps) {
   const adminIntl = useIntl();
   const placeholder = formatAdminMessage(adminIntl, placeholderMessage);
-  const { styles, cx } = useStyles();
   const editorRef = useRef<EditorJS | null>(null);
   const [ready, setReady] = useState<{ editor: EditorJS; holder: HTMLElement } | null>(null);
   const mutationRef = useRef<Promise<void>>(Promise.resolve());
@@ -196,8 +188,7 @@ const EditorCore = memo(function EditorCore({
 
   return (
     <>
-      <EditorGlobalStyles />
-      <div className={cx(styles.wrapper, bordered && styles.bordered)} data-testid={dataTestId}>
+      <div className={cn(styles.wrapper, bordered && styles.bordered)} data-testid={dataTestId}>
         {!readOnly &&
           (toolbar ? (
             <EditorToolbar controller={toolbar} extra={toolbarExtra} />

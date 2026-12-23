@@ -6,9 +6,9 @@ export const test = base.extend<{
     gateway: string;
     iam: string;
     proxy: string;
-    conductorToken: string;
     resolverToken: string;
-    databases: { portal: string; zaytra_dbos: string };
+    databases: { business: string; zaytra_dbos: string };
+    brokers: { runtime: string; url: string; token: string }[];
   };
 }>({
   // eslint-disable-next-line no-empty-pattern -- Playwright requires destructuring fixtures.

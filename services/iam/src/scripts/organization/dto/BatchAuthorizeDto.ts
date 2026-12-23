@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { Domain, Resource } from "../../../casbin/CasbinService.js";
+import type { Domain } from "@zaytra/rbac";
 
 /**
  * Single authorization request schema
@@ -28,7 +28,7 @@ export type BatchAuthorizeInput = z.infer<typeof batchAuthorizeInputSchema>;
 export interface AuthorizationRequest {
   userId: string;
   domain?: Domain;
-  resource: Resource;
+  resource: string;
   action: string;
 }
 

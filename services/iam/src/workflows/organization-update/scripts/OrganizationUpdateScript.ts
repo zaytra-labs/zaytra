@@ -1,3 +1,6 @@
+import { z } from "zod";
+import { verifiedRoleActor } from "../../../services/RolePermissionPolicy.js";
+import { applyOrganizationPosition } from "../../../services/organizationCommand.js";
 import {
   BaseScript,
   ZodSchema,
@@ -7,63 +10,50 @@ import {
 import { AuthorizationError } from "@zaytra/service-runtime";
 import {
   organizationUpdateInputSchema,
-  type OrganizationUpdateParams,
   type OrganizationUpdateResult,
 } from "../dto/OrganizationUpdateDto.js";
 
-/**
- * OrganizationUpdateScript - Update organization details
- *
- * Only organization owner can update the organization.
- */
+// This is an internal step input. The workflow supplies the previous logo from its own read.
+const scriptInput = organizationUpdateInputSchema.extend({
+  preparedLogo: z.strictObject({ previous: z.string().min(1).nullable() }).optional(),
+});
+export type OrganizationUpdateScriptInput = z.infer<typeof scriptInput>;
+export type OrganizationUpdateStepResult = OrganizationUpdateResult;
+
+/** Apply a single profile position through the shared transaction writer. */
 export class OrganizationUpdateScript extends BaseScript<
-  OrganizationUpdateParams,
-  OrganizationUpdateResult
+  OrganizationUpdateScriptInput,
+  OrganizationUpdateStepResult
 > {
   @Transactional()
-  @ZodSchema(organizationUpdateInputSchema)
-  protected async execute(params: OrganizationUpdateParams): Promise<OrganizationUpdateResult> {
-    const { organizationId, name, displayName, logoId } = params;
-
-    // Find organization
-    const org = await this.repository.organization.findById(organizationId);
-    if (!org) {
+  @ZodSchema(scriptInput)
+  protected async execute({
+    preparedLogo,
+    ...params
+  }: OrganizationUpdateScriptInput): Promise<OrganizationUpdateStepResult> {
+    const actorId = verifiedRoleActor(this.context, params.organizationId);
+    const outcome = await applyOrganizationPosition(
+      this.repository,
+      actorId,
+      {
+        type: "fields",
+        command: params,
+      },
+      preparedLogo,
+    );
+    if (outcome.kind === "rejected") {
       return {
         organization: null,
-        userErrors: [
-          {
-            code: "NOT_FOUND",
-            message: "Organization not found",
-            field: ["organizationId"],
-          },
-        ],
+        userErrors: [outcome.error],
       };
     }
-
-    // Update organization
-    const updated = await this.repository.organization.update(organizationId, {
-      name,
-      displayName,
-      ...(logoId === undefined ? {} : { logoId }),
-    });
-
-    if (!updated) {
-      return {
-        organization: null,
-        userErrors: [
-          {
-            code: "UPDATE_FAILED",
-            message: "Failed to update organization",
-            field: ["organizationId"],
-          },
-        ],
-      };
+    const organization =
+      outcome.result.organization ??
+      (await this.repository.organization.findById(params.organizationId));
+    if (!organization) {
+      throw new Error("Missing locked organization");
     }
-
-    return {
-      organization: updated,
-      userErrors: [],
-    };
+    return { organization, userErrors: [] };
   }
 
   protected handleError(error: unknown): OrganizationUpdateResult {

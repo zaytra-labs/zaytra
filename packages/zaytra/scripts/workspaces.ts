@@ -57,12 +57,8 @@ export function splitSpecifier(specifier: string): { name: string; subpath: stri
  */
 export function workspaceSource(workspace: Workspace, subpath: string): string {
   const exportsField = workspace.manifest.exports;
-  const entry =
-    typeof exportsField === "string"
-      ? subpath === "."
-        ? exportsField
-        : undefined
-      : (exportsField?.[subpath] as string | Record<string, string> | undefined);
+  const entries = typeof exportsField === "string" ? { ".": exportsField } : exportsField;
+  const entry = entries?.[subpath] as string | Record<string, string> | undefined;
   const candidates: string[] = [];
   if (typeof entry === "string") {
     candidates.push(entry);

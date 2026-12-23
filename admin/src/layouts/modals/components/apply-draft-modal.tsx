@@ -5,8 +5,9 @@ import type { FieldValues, UseFormReturn } from "react-hook-form";
 import type { z } from "zod";
 import type { IModalStackPayload } from "../types";
 import { useModalStackContext } from "../hooks/use-modal-context";
-import { useModalForm, type ModalFormSuccessMessage } from "../hooks/use-modal-form";
+import { useModalForm } from "../hooks/use-modal-form";
 import { ModalFrame, type ModalFrameSize } from "./modal-frame";
+import type { FormSuccessMessage } from "@/ui-kit/server-form";
 
 /** Draft modal payload: the edited item and the apply callback */
 export interface IApplyDraftPayload<TItem> extends IModalStackPayload {
@@ -30,7 +31,7 @@ export interface IApplyDraftModalProps<TItem, TValues extends FieldValues = TIte
   /** Builds the applied item from the form values; by default the form values are returned */
   toItem?: (values: TValues, item: TItem) => TItem;
   /** Optional success toast; without it the modal closes silently */
-  successMessage?: ModalFormSuccessMessage<TValues>;
+  successMessage?: FormSuccessMessage<TValues>;
   /** Form body */
   children: (context: { form: UseFormReturn<TValues>; item: TItem }) => ReactNode;
 }

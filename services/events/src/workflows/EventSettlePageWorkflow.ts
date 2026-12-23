@@ -1,3 +1,4 @@
+import { type EventScope } from "@zaytra/event-contracts";
 import { Injectable } from "@nestjs/common";
 import {
   BrokerWorkflows,
@@ -17,10 +18,11 @@ import { startDispatchCoordinator } from "./EventDispatchCoordinator.js";
 import {
   DELIVERY_OUTCOME_WAIT_MAX_SECONDS,
   DELIVERY_OUTCOME_WAIT_MIN_SECONDS,
+  RUNNING_WORKFLOW_STATUSES,
 } from "./EventDispatchPolicy.js";
 
 export interface SettlePageInput {
-  readonly organizationId: string;
+  readonly scope: EventScope;
   readonly pageId: string;
   /** Only events with at least one delivery; the page itself finalizes the rest. */
   readonly deliveries: ReadonlyArray<{
@@ -39,9 +41,6 @@ export interface SettlePageInput {
 
 type DeliveryOutcome =
   { kind: "result"; result: EventDeliveryResult } | { kind: "unknown"; status: string };
-
-/** DBOS statuses of a delivery that still runs; any other status or no record means it does not. */
-const RUNNING_STATUSES = new Set(["PENDING", "ENQUEUED", "DELAYED"]);
 
 /**
  * Waits for every delivery of one page and writes the outcome of exactly those events. Outcomes
@@ -67,10 +66,10 @@ export class EventSettlePageWorkflow extends BrokerWorkflows<SettlePageInput, vo
     const deliveryWorkflowIds = input.deliveries.map((delivery) => delivery.workflowId);
     // One read for the deliveries that have already finished; only the rest are awaited.
     const recorded = await retryMechanismStep("events.settlePage", "readOutcomes", () =>
-      this.readOutcomes(deliveryWorkflowIds),
+      this.readOutcomes(input.scope, deliveryWorkflowIds),
     );
     const readRecorded = async (workflowId: string) =>
-      (await this.readOutcomes([workflowId]))[workflowId] ?? null;
+      (await this.readOutcomes(input.scope, [workflowId]))[workflowId] ?? null;
     const outcomes: DeliveryOutcome[] = [];
     for (const delivery of input.deliveries) {
       const result = recorded[delivery.workflowId];
@@ -96,10 +95,14 @@ export class EventSettlePageWorkflow extends BrokerWorkflows<SettlePageInput, vo
           continue;
         }
         failed.add(event.eventId);
+        const failure =
+          outcome.kind === "unknown"
+            ? undefined
+            : outcome.result.failures?.find((item) => item.eventId === event.eventId);
         failures.push({
           eventId: event.eventId,
           eventType: event.eventType,
-          organizationId: input.organizationId,
+          scope: input.scope,
           correlationId: event.correlationId,
           handler: { service: delivery.service, action: delivery.action },
           dbosWorkflowId: delivery.workflowId,
@@ -113,9 +116,9 @@ export class EventSettlePageWorkflow extends BrokerWorkflows<SettlePageInput, vo
                 errorCode: "EVENT_DELIVERY_OUTCOME_UNKNOWN",
               }
             : {
-                attempts: outcome.result.attempts,
-                error: outcome.result.error?.message ?? "Event delivery failed",
-                errorCode: outcome.result.error?.code,
+                attempts: failure?.attempts ?? outcome.result.attempts,
+                error: failure?.message ?? outcome.result.error?.message ?? "Event delivery failed",
+                errorCode: failure?.code ?? outcome.result.error?.code,
               }),
         });
       }
@@ -125,6 +128,7 @@ export class EventSettlePageWorkflow extends BrokerWorkflows<SettlePageInput, vo
     ];
     await retryMechanismStep("events.settlePage", "record", () =>
       this.record({
+        scope: input.scope,
         pageId: input.pageId,
         deliveryWorkflowIds,
         dispatched: eventIds.filter((eventId) => !failed.has(eventId)),
@@ -135,17 +139,21 @@ export class EventSettlePageWorkflow extends BrokerWorkflows<SettlePageInput, vo
 
     // The freed window is picked up without waiting for the scheduler.
     await retryMechanismStep("events.settlePage", "enqueueCoordinator", () =>
-      this.enqueueCoordinator(input.organizationId),
+      this.enqueueCoordinator(input.scope),
     );
   }
 
   @TransactionalStep()
-  private readOutcomes(workflowIds: string[]): Promise<Record<string, EventDeliveryResult>> {
-    return this.transactionKernel.executeScript(ReadDeliveryOutcomesScript, workflowIds);
+  private readOutcomes(
+    scope: EventScope,
+    workflowIds: string[],
+  ): Promise<Record<string, EventDeliveryResult>> {
+    return this.transactionKernel.executeScript(ReadDeliveryOutcomesScript, { scope, workflowIds });
   }
 
   @TransactionalStep()
   private record(input: {
+    scope: EventScope;
     pageId: string;
     deliveryWorkflowIds: string[];
     dispatched: string[];
@@ -156,15 +164,15 @@ export class EventSettlePageWorkflow extends BrokerWorkflows<SettlePageInput, vo
   }
 
   @WorkflowStep({ retry: { maxAttempts: 1, intervalSeconds: 0, backoffRate: 1 } })
-  private async enqueueCoordinator(organizationId: string): Promise<void> {
+  private async enqueueCoordinator(scope: EventScope): Promise<void> {
     await startDispatchCoordinator(this.broker, {
-      organizationId,
+      scope,
       workflowId: `${DBOS.workflowID}:dispatch`,
       idempotency: {
         source: "workflow",
         workflowId: DBOS.workflowID!,
         stepId: "dispatch",
-        organizationId,
+        organizationId: scope.scopeType === "organization" ? scope.scopeId : undefined,
       },
     });
   }
@@ -185,7 +193,7 @@ export async function awaitDeliveryOutcome(
 ): Promise<DeliveryOutcome> {
   for (let wait = 0; ; wait++) {
     const status = (await DBOS.getWorkflowStatus(workflowId))?.status;
-    if (status === undefined || !RUNNING_STATUSES.has(status)) {
+    if (status === undefined || !RUNNING_WORKFLOW_STATUSES.has(status)) {
       const result = await readRecorded(workflowId);
       return result ? { kind: "result", result } : { kind: "unknown", status: status ?? "MISSING" };
     }

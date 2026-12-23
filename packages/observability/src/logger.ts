@@ -30,7 +30,7 @@ const descriptors = new Set([
 ]);
 const numbers = new Set(["duration_ms", "attempt", "status_code"]);
 /** Route templates are static server declarations (`/subgraphs/:appCode/graphql`). */
-const route = /^\/[A-Za-z0-9_\/:.*-]{0,255}$/;
+const route = /^\/[A-Za-z0-9_/:.*-]{0,255}$/;
 const messages = new Set([
   "HTTP request completed",
   "Broker operation completed",
@@ -67,23 +67,28 @@ const messages = new Set([
 ]);
 export function safeLogFields(value: unknown): Record<string, unknown> {
   try {
-    if (!value || typeof value !== "object") return {};
+    if (!value || typeof value !== "object") {
+      return {};
+    }
     const fields: Record<string, unknown> = {
       ...safeCorrelation(value as Record<string, unknown>),
     };
     for (const [key, entry] of Object.entries(value)) {
-      if (key === "error" || key === "err") fields.error = normalizeError(entry);
-      else if (key === "service" && entry === currentExecution()?.service) fields.service = entry;
-      else if (
+      if (key === "error" || key === "err") {
+        fields.error = normalizeError(entry);
+      } else if (key === "service" && entry === currentExecution()?.service) {
+        fields.service = entry;
+      } else if (
         descriptors.has(key) &&
         typeof entry === "string" &&
         /^[A-Za-z_][A-Za-z0-9_.-]{0,127}$/.test(entry)
-      )
+      ) {
         fields[key] = entry;
-      else if (key === "route" && typeof entry === "string" && route.test(entry))
+      } else if (key === "route" && typeof entry === "string" && route.test(entry)) {
         fields.route = entry;
-      else if (numbers.has(key) && typeof entry === "number" && Number.isFinite(entry))
+      } else if (numbers.has(key) && typeof entry === "number" && Number.isFinite(entry)) {
         fields[key] = entry;
+      }
     }
     return fields;
   } catch {
@@ -136,12 +141,8 @@ export function createJsonLogger(options: ZaytraLoggerOptions): Logger {
       logMethod(args, method) {
         try {
           const first = args[0] as unknown;
-          const fields =
-            first instanceof Error
-              ? { error: first }
-              : first && typeof first === "object"
-                ? first
-                : {};
+          const context = first && typeof first === "object" ? first : {};
+          const fields = first instanceof Error ? { error: first } : context;
           const text = typeof first === "string" ? first : args[1];
           const message = diagnostic
             ? (diagnosticMessage(text) ??
@@ -201,17 +202,28 @@ export function createNestJsonLogger(logger: Logger) {
     let text: string | undefined = typeof message === "string" ? message : undefined;
     let stack: string | undefined;
     let error: unknown = message instanceof Error ? message : undefined;
-    if (message && typeof message === "object" && !(message instanceof Error))
+    if (message && typeof message === "object" && !(message instanceof Error)) {
       Object.assign(fields, message);
-    for (const arg of rest) {
-      if (arg instanceof Error) error ??= arg;
-      else if (typeof arg === "string") {
-        if (stackFrame.test(arg)) stack = arg;
-        else text ??= arg;
-      } else if (arg && typeof arg === "object") Object.assign(fields, arg);
     }
-    if (!error && fields.err !== undefined) error = fields.err;
-    if (!error && fields.error !== undefined) error = fields.error;
+    for (const arg of rest) {
+      if (arg instanceof Error) {
+        error ??= arg;
+      } else if (typeof arg === "string") {
+        if (stackFrame.test(arg)) {
+          stack = arg;
+        } else {
+          text ??= arg;
+        }
+      } else if (arg && typeof arg === "object") {
+        Object.assign(fields, arg);
+      }
+    }
+    if (!error && fields.err !== undefined) {
+      error = fields.err;
+    }
+    if (!error && fields.error !== undefined) {
+      error = fields.error;
+    }
     delete fields.err;
     if (!error && stack) {
       error = new Error(text ?? "Logged stack");

@@ -72,7 +72,10 @@ export interface ServiceOptions {
   /** `false` means the service has no DB of its own. */
   readonly database?: false | ServiceDatabaseOptions;
   readonly context?: ContextHooks;
-  readonly graphql?: { readonly admin?: AdminGraphqlOptions };
+  readonly graphql?: {
+    readonly admin?: AdminGraphqlOptions;
+    readonly ops?: { readonly capabilities: Readonly<Record<string, string>> };
+  };
   readonly http?: Readonly<Record<string, ServiceHttpOptions>>;
   readonly lifecycle?: {
     readonly onStart?: LifecycleHook;
@@ -117,7 +120,10 @@ export interface ServiceDefinition {
   readonly handlers?: readonly RuntimeClass[];
   readonly schedules?: readonly RuntimeClass[];
   readonly workflows?: readonly WorkflowEntry[];
-  readonly graphql?: { readonly admin?: AdminGraphqlResolvers };
+  readonly graphql?: {
+    readonly admin?: AdminGraphqlResolvers;
+    readonly ops?: AdminGraphqlResolvers;
+  };
 }
 
 const SERVICE_DEFINITION = Symbol.for("zaytra.service-definition");

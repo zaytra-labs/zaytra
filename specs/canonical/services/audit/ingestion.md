@@ -2,7 +2,6 @@
 id: "k9p4"
 type: feature
 title: Change history event ingestion
-status: draft
 service: audit
 owners:
   - audit
@@ -10,10 +9,18 @@ parent: "[[specs/canonical/services/audit/index]]"
 related_adrs:
   - "[[specs/docs/adrs/decisions#ADR-006]]"
 api:
-  - audit batch event subscription to AUDITED_EVENT_TYPES
+  - audit.auditFactRecorded:batch
 implementation:
+  - services/audit/migrations/domains/0000_foundation/0002_foundation__security_history.sql
+  - packages/event-contracts/src/audit-receipt.ts
+  - services/audit/src/repositories/Repository.ts
+  - services/audit/src/repositories/models/auditEntries.ts
+  - packages/event-contracts/src/types.ts
+  - packages/event-contracts/src/platform.ts
   - services/audit/src/handlers/AuditEventHandlers.ts
   - services/audit/src/domain/AuditEvent.ts
+  - services/audit/src/domain/AuditIngestion.ts
+  - services/audit/src/domain/HistoryTargets.ts
   - packages/event-contracts/src/audit.ts
   - packages/event-contracts/src/audit-schema.ts
   - packages/service-framework/src/registries.ts
@@ -26,29 +33,37 @@ tags:
   - events
   - ingestion
   - idempotency
+related:
+  - "[[specs/canonical/services/audit/contract-security-history]]"
+  - "[[specs/canonical/services/events/contract-public-events]]"
 ---
 
 ## Requirements
 
-### BR-g2c7 — Audit subscribes to an explicit list of events with an audit envelope
+### BR-g2c7 — Audit receives one private fact for each applied group
 
-Audit must declare a batch handler only for the types from the shared list `AUDITED_EVENT_TYPES` and
-must not subscribe to all events. The audit envelope must be built by a shared typed builder that
-accepts only a type from this list, so an envelope for an unlisted type, including a computed name,
-is not created. The builder must validate the envelope against the same rules Audit applies on
-delivery and throw on a violation, so the step that publishes the event fails and the event is not
-published. The builder does not undo a mutation committed by an earlier step of the command: a
-producer that must keep the mutation and the envelope atomic builds the envelope inside the step
-that writes the mutation. A new event type with an audit envelope requires extending the list.
-Events of other types are not delivered to Audit. History records are ordered by the event time and
-sequence, not by processing time, so reordered delivery of different types of the same aggregate
-does not change the history.
+Instance changes must carry one private group per commit with its application evidence. The owner
+declares its publications in `auditContracts`. The contract binds the source, scope, commands,
+target types and paths allowed to carry visible values. The shared builder validates the group, and
+Events verifies its source before accepting it. Every applied position belongs to one group and
+retains its original number. The service records the time and sequence of application with the
+result. Audit subscribes only to `auditFactRecorded`. A public event has no embedded history.
 
 #### SC-h7n2 — Delivery of listed types only
 
-A producer publishes an event of a listed type with an audit envelope and an event of an unlisted
-type. Audit receives the first one in a batch call and creates an entry; the second one is not
-delivered to it.
+An audited publication and an unrelated public event produce one private delivery to Audit.
+Integration handlers receive only their own typed public events.
+
+#### SC-aj31 — One organization group with two role changes
+
+Two role changes in one transaction produce two role notifications and one organization history
+entry. Looking up either role in that organization returns the same entry. Recovery preserves the
+original actor and positions. No project history contains that entry.
+
+#### SC-aj32 — Independent positions
+
+Two separately committed updates under one command produce two facts. Retrying publication preserves
+both IDs and the original operation positions.
 
 #### SC-a7n4 — Invalid envelope fails the producer
 
@@ -61,17 +76,16 @@ committed is not rolled back.
 #### SC-p3d8 — Different types of one aggregate processed out of order
 
 For one aggregate, `fileUpdated` is processed before `fileCreated`. Both records are stored, and the
-history returns them in the order of the events' publication time.
+history orders stamped groups by application time and uses publication time for unstamped events.
 
-### BR-q2m7 — Only events with an audit envelope are projected
+### BR-q2m7 — A required fact cannot silently disappear
 
-Audit creates an entry only for an event whose `payload.audit` is an object. An event without an
-audit envelope is acknowledged without creating audit state.
+Events must reject a declared audited publication without its fact. A missing required route
+prevents acceptance. A malformed private delivery returns an explicit terminal outcome.
 
 #### SC-p4c8 — Event without an audit envelope
 
-Events delivers a domain event without a `payload.audit` object. Audit acknowledges the delivery as
-successful without creating an audit entry, operations, or targets.
+An audited publication lacking the required envelope fails before any event is persisted.
 
 #### SC-a9w5 — Valid aggregate mutation event
 
@@ -93,17 +107,18 @@ non-retryable, and no audit state is created.
 
 ### BR-n5v9 — The envelope is consistent with the event identity
 
-Audit accepts an envelope of version `1` in which `payload.projectId` matches `audit.projectId`, and
-the type and ID of the event subject match `audit.aggregate`. The event sequence is positive, and a
-user actor contains an ID. Identity types in the envelope are Global ID types of any owner: a
-platform service, a built-in App, or a project service that declares them in
-`contributions.globalIdTypes`; a type that is not registered in the Audit runtime is rejected,
-because its history could not return a Global ID for it. A type has one owner: two services that
-declare the same type fail runtime startup, and an invalid or taken code fails it with the name of
-the service. An entry stored earlier stays readable when its type is no longer registered, for
-example after its service is removed from the configuration: the history returns the type name and
-the stored ID as it is instead of a Global ID. A violation of any of these conditions returns
-`AUDIT_EVENT_REJECTED` without a partial write.
+An instance envelope must have the configured instance ID and no tenant scope. It must include a
+source, applied positions and a role snapshot for an operator. Optional links are metadata. Audit
+accepts an envelope of version `1` with an explicit scope consistent with `audit.projectId`, and the
+type and ID of the event subject match `audit.aggregate`. The event sequence is positive, and a user
+actor contains an ID. Identity types in the envelope are Global ID types of any owner: a platform
+service, a built-in App, or a project service that declares them in `contributions.globalIdTypes`; a
+type that is not registered in the Audit runtime is rejected, because its history could not return a
+Global ID for it. A type has one owner: two services that declare the same type fail runtime
+startup, and an invalid or taken code fails it with the name of the service. An entry stored earlier
+stays readable when its type is no longer registered, for example after its service is removed from
+the configuration: the history returns the type name and the stored ID as it is instead of a Global
+ID. A violation of any of these conditions returns `AUDIT_EVENT_REJECTED` without a partial write.
 
 #### SC-a7n5 — Aggregate of an App or project type
 
@@ -162,26 +177,23 @@ silently skipped.
 A trusted delivery passes a valid event without `actor`. Audit stores a subject of type `SYSTEM`
 with no ID and does not try to obtain it from the payload, the aggregate, or the delivery metadata.
 
-### BR-h3k7 — The event tenant is verified as a single organization and project pair
+### BR-h3k7 — Audit verifies the scope and optional tenant links
 
-Audit must bind `context.organizationId` and `payload.audit.projectId` into a single tenant identity
-and, before storing, verify that the specified project belongs to this organization. A project
-identifier from an arbitrary payload field, the aggregate identity, the subject, the source, or the
-delivery metadata must not override this pair. A nonexistent project and a project of another
-organization are rejected identically with `AUDIT_EVENT_REJECTED`, without disclosing information
-about the project and without a partial write.
+A linked instance fact and a tenant fact must use the same project ownership check. A project fact
+requires an IAM-confirmed project and organization pair. Audit batches distinct project IDs per
+organization and accepts historical ownership of closed projects. Organization facts carry a null
+project ID. The organization comes from the authenticated publication context. An identical replay
+of a recorded fact succeeds even during an IAM outage.
 
 #### SC-v5m2 — Event contains a consistent tenant identity
 
-A trusted delivery passes a valid event whose organization from `context.organizationId` owns the
-project from `payload.projectId` and `payload.audit.projectId`. Audit stores the organization and
-project as an inseparable scope of the record, operations, and targets.
+IAM confirms the project belongs to the event organization, even after project closure. The worker
+stores the project-scoped fact. Current permissions govern subsequent reads.
 
 #### SC-c7q4 — Project does not belong to the event's organization
 
-The event contains identical `payload.projectId` and `payload.audit.projectId`, but the project does
-not exist or belongs to an organization other than `context.organizationId`. Audit returns the same
-non-retryable `AUDIT_EVENT_REJECTED` and does not create audit state.
+IAM excludes the project from the response. The worker rejects only that record. If IAM is
+unavailable, the worker reports a retryable failure for the unverified records.
 
 ### BR-x3c6 — Operations have an unambiguous order
 
@@ -250,24 +262,19 @@ An operation contains several changes in a specific order, including a repeated 
 without `before` and `after`. Audit stores and returns each change in the original order without
 deduplicating, reordering, or reconstructing values.
 
-### BR-m2z5 — The projection keeps the full event payload
+### BR-m2z5 — Store only the normalized history
 
-Audit must store the full JSON representation of the trusted event's `payload` without removing,
-adding, or changing values, and return it through the Admin API; the order of array elements must be
-preserved. The stored payload is part of the fingerprint of the immutable record. The producer must
-remove secrets and other forbidden data before `events.emit`; Audit must not heuristically mask or
-transform an already accepted event.
+The immutable identity consists of organization, source, command, command ID and group ID. The
+digest covers the applied fact, scope, actor and ordered operations. Transport timestamps,
+correlation IDs and workflow retries cannot change the identity. Integration payloads are excluded.
 
 #### SC-q8c6 — Payload contains data outside the audit envelope
 
-A trusted event contains arbitrary JSON payload fields next to `payload.audit`. Audit stores and
-returns all these fields together with the audit envelope in the same history event.
+A public event contains additional integration fields. None reach Audit storage or GraphQL.
 
-#### SC-v7n1 — A repeat differs only in the payload
+#### SC-v7n1 — A repeat changes an applied value
 
-After the event is stored, a redelivery uses the same event ID and audit envelope but changes
-another `payload` field. Audit rejects the repeat as an immutable record conflict and keeps the
-original payload.
+A repeated group with a different value is rejected as a conflict. The original history remains.
 
 ### BR-w4p8 — A repeated event ID is idempotent and immutable
 
@@ -279,6 +286,9 @@ creating a duplicate. The same event ID with different content is rejected with
 
 If an audit entry for the event ID is already stored, a redelivery of the same event is acknowledged
 as successful. No new entry, operation, or target is created.
+For a linked platform entry, redelivery is compared with the original fact even after only its
+tenant summary remains. The summary identifies the affected Project or Organization as both
+its aggregate and its subject.
 
 #### SC-w6g3 — Conflicting redelivery
 
@@ -287,7 +297,7 @@ immutable content is rejected with `AUDIT_EVENT_REJECTED`. The existing record r
 
 ### BR-p6r1 — The subject sequence uniquely determines the event's place in the history
 
-Within the combination of `organizationId`, the event subject type, and the subject ID, each
+Within the combination of scope type, scope ID, the event subject type, and the subject ID, each
 positive `eventSequence` value may belong to only one event ID. Events may be delivered out of order
 and with gaps in the sequence; Audit stores them without waiting for previous values. A different
 event ID with an already taken subject sequence is rejected with `AUDIT_EVENT_REJECTED` as an
@@ -324,20 +334,21 @@ unique type and ID pair; the timeline returns the entry without duplicates.
 
 ### BR-l6s3 — The stored history is append-only
 
-Stored entries, operations, and targets are not updated or deleted.
+Stored entries, operations, and targets are not updated, deleted or truncated.
 
 #### SC-m8z4 — Attempt to change a historical record
 
 An attempt to update or delete a stored audit entry or its child data is rejected. The entry,
 operations, and targets remain unchanged.
 
-### BR-k7f4 — History is kept indefinitely until a separate retention contract is adopted
+### BR-k7f4 — Tenant history is kept indefinitely until a separate retention contract is adopted
 
-Audit must not assign a deletion date to a record and must not automatically delete history based on
-time, project age, or deletion of the aggregate or project. An unused internal retention field does
-not change the append-only semantics and must not be available through the Admin API. Any future
-physical deletion requires a separate accepted canonical feature with rules for authorization,
-tenant isolation, and observability.
+Tenant retention includes eligible redacted copies. Platform records have a separate 400-day
+default. Audit must not assign a deletion date to a tenant record and must not automatically delete
+history based on time, project age, or deletion of the aggregate or project. An unused internal
+retention field does not change the append-only semantics and must not be available through the
+Admin API. Any future physical deletion requires a separate accepted canonical feature with rules
+for authorization, tenant isolation, and observability.
 
 #### SC-z3m6 — History outlives deletion of the original state
 
@@ -359,3 +370,24 @@ Command A was applied before B, but its event was delivered after recovery, late
 B. The history keeps the smaller applicationSequence and the original appliedAt for A, while
 eventSequence reflects the actual publication order. The author of A remains the same. Pagination by
 delivery is not renumbered.
+
+### BR-gq42 — History keeps role targets of an organization update
+
+An organization audit event must preserve each changed role's typed target and original position.
+Filtering by a repeated target must include the event once and keep its operation order.
+
+#### SC-gq42 — The same role changes twice
+
+Two positions in one committed organization update change a role. The history filtered by that role
+includes the parent event once with both operations. A rolled-back batch contributes no event.
+
+### BR-pa66 — Instance delivery
+
+Audit must accept private instance facts only from Events for the configured instance with a
+nonempty delivery key, registered producer and valid applied group. Tenant retention must not expire
+platform evidence.
+
+#### SC-pa66 — Failed delivery
+
+An invalid producer or instance is rejected. A transient storage failure is retried and an identical
+replay confirms persistence without duplicating either projection.

@@ -2,22 +2,71 @@
 id: "k4hd"
 type: contract
 title: Headless application user authentication for a server-side web client
-status: draft
 service: iam
 owners:
   - iam
 parent: "[[specs/canonical/services/iam/index]]"
 related:
+  - "[[specs/canonical/shared/soc2-ready/s05-authentication]]"
+  - "[[specs/canonical/services/operations/contract-instance-settings]]"
   - "[[specs/canonical/services/iam/contract-application-phone-otp-auth]]"
 related_adrs:
   - "[[specs/docs/adrs/iam-headless-application-auth]]"
+api:
+  - exchangeApplicationOAuthToken
+  - introspectApplicationOAuthToken
+  - revokeApplicationOAuthToken
+  - getApplicationOpenIdUserInfo
+  - postApplicationOpenIdUserInfo
+  - getApplicationJsonWebKeySet
+  - getApplicationHeadlessConfiguration
+  - startApplicationHeadlessTransaction
+  - logoutApplicationUserHeadless
+  - listApplicationUserHeadlessAccountConnections
+  - linkApplicationUserHeadlessAccountConnection
+  - unlinkApplicationUserHeadlessAccountConnection
+  - launchApplicationUserHeadlessAccountConnection
+  - returnApplicationUserHeadlessAccountConnection
+  - signInApplicationUserHeadlessPassword
+  - signUpApplicationUserHeadlessPassword
+  - requestApplicationUserHeadlessPasswordReset
+  - resetApplicationUserHeadlessPassword
+  - openApplicationUserHeadlessPasswordResetLink
+  - resendApplicationUserHeadlessVerificationEmail
+  - openApplicationUserHeadlessEmailVerificationLink
+  - sendApplicationUserHeadlessEmailOtp
+  - verifyApplicationUserHeadlessEmailOtp
+  - sendApplicationUserHeadlessPhoneOtp
+  - verifyApplicationUserHeadlessPhoneOtp
+  - startApplicationUserHeadlessSocial
+  - launchApplicationUserHeadlessSocial
+  - completeApplicationUserHeadlessSocialError
+  - getApplicationSocialCallbackGoogle
+  - postApplicationSocialCallbackGoogle
+  - getApplicationSocialCallbackFacebook
+  - postApplicationSocialCallbackFacebook
 implementation:
+  - services/iam/src/auth/authMethods.ts
+  - services/iam/src/auth/AuthOperations.ts
+  - services/iam/src/auth/socialOperations.ts
+  - services/iam/src/auth/oauthStorage.ts
+  - services/iam/src/auth/providerSession.ts
+  - services/iam/src/auth/authProofs.ts
+  - services/iam/src/services/OAuthClientSecretCodec.ts
+  - services/iam/src/repositories/ApplicationOAuthClientRepository.ts
+  - services/iam/src/api/http/application-auth/headless/ApplicationAuthorizationContextService.ts
+  - services/iam/src/api/http/application-auth/routeManifest.ts
   - services/iam/src/api/http/application-auth/headless/ApplicationAuthHeadlessController.ts
   - services/iam/src/api/http/application-auth/applicationAuthHttpPlugin.ts
   - services/iam/src/auth/applicationAuthRouteManifest.ts
   - services/iam/src/services/ApplicationOAuthClientAuthenticator.ts
   - services/iam/src/repositories/ApplicationAuthorizationContextRepository.ts
   - services/iam/src/auth/applicationAuthSessionPolicy.ts
+  - services/iam/src/api/graphql-admin/schema/application-oauth-client.graphql
+  - services/iam/src/services/ApplicationOAuthClientManagementService.ts
+  - services/iam/src/repositories/ApplicationAuthAdminMutationRepository.ts
+  - packages/broker-contracts/src/actions/iam.ts
+  - services/iam/docs/application-auth.openapi.overrides.yaml
 tags:
   - application-auth
   - headless
@@ -55,15 +104,28 @@ the counter expiry; after the window expires, the request is allowed again.
 
 ### BR-k4h1 — The headless API is available only to a trusted server-side client
 
-The application auth `/headless/v1/*` routes must accept only requests from a confidential OAuth
-client with `client_secret_basic`, the `headlessEnabled` flag enabled and consent skipped. The
-`headlessEnabled` flag is set only for a service-managed web client and cannot be changed through
-the Admin API. A request with an `Origin` header must be rejected with `403`, and a client
-authentication error must return `401 invalid_client` without disclosing the reason.
+Each application with configured callback URLs has exactly one confidential web client. Service
+bootstrap or the initial callback list in Admin authentication settings provisions it. Service
+bootstrap requires an OAuth callback on its trusted origin. Admin and bootstrap accept no browser
+logout settings. The client uses `client_secret_basic` and PKCE S256 with consent skipped. A client
+provisioned from Admin authentication settings holds every account scope; a service-provisioned
+client holds the account scopes its bootstrap lists. A form `client_id` cannot authenticate a client
+for token exchange, introspection or revocation. Only the application server may call the headless
+API to authenticate users. Browser navigation is limited to signed email links and social flows. A
+request with an `Origin` header must be rejected with `403`, and a client authentication error must
+return `401 invalid_client` without disclosing the reason. IAM must reject headless preflights and
+unknown paths with `404` before resolving notification providers. Headless logout must work
+independently of notification delivery.
 
-#### SC-k4h2 — Rejecting a public client and a browser
+#### SC-k4w7 — Client authentication on token endpoints
 
-A public application client sends a request to create a headless transaction and receives
+A service provisions its application with one callback and no logout settings. It exchanges a code
+with HTTP Basic and PKCE. Sending the resulting token with only a form `client_id` to introspection
+or revocation returns `401` and leaves the token active.
+
+#### SC-k4h2 — Rejecting an unauthenticated caller and a browser
+
+A caller without a client secret sends a request to create a headless transaction and receives
 `401 invalid_client`. A server-side web client with a valid secret sends the same request with an
 `Origin` header and receives `403`. The same client without `Origin` and with end-user data receives
 `201` with a transaction ID.
@@ -101,7 +163,16 @@ Creating a transaction must validate the registered `redirect_uri`, the subset o
 its ID with a new one; the previous ID is no longer accepted after that. After five failed attempts
 the transaction must be terminated, and the next step must receive `transaction_expired`. Each ID
 replacement extends the transaction by 10 minutes, but no longer than 30 minutes from its creation.
-A concurrent repeat of a step with the same ID is executed only once.
+A concurrent repeat of a step with the same ID is executed only once. The request must be signed by
+the active realm key and bound to the same attempt. An attempt from an earlier key version must
+expire without carrying the user's decision to its replacement.
+
+#### SC-f2zx — The client changes sign-in steps
+
+A platform client receives a second-factor challenge and starts another password attempt. The new
+transaction cannot complete the previous challenge. A missing, expired or exhausted challenge ends
+verification with `transaction_expired`. A malformed authenticator code is rejected before the
+transaction rotates.
 
 #### SC-k4h6 — Reusing a stale transaction ID
 
@@ -128,17 +199,41 @@ any subsequent step receives `transaction_expired`.
 
 ### BR-k4h8 — A successful sign-in ends with an authorization code
 
+A hold on the owning organization, maintenance or a pending deletion must prevent sign-in and
+completion of an earlier authorization, including exchange and refresh. Reopening access must still
+require a valid transaction and grant.
+
 A successful sign-in, sign-up, one-time code verification or social sign-in step must complete the
 transaction with a response with status `completed`, a single authorization code, the original
 `state` and the application issuer `iss`. The authorization code is exchanged for tokens only
 through `/oauth2/token` with the PKCE verifier of the same transaction and authentication of the
-same client.
+same client. The authorization belongs to the issuing application and session. A platform client
+cannot start or complete an application transaction. Repeating a completed authorization must not
+affect other grants held by the same client and user. Each registered `redirect_uri` is valid for
+the server-side transaction independently of the browser origin allowlist. When email verification
+is disabled, a password step without `verify_uri` must omit the verification callback. A password
+reset request uses its own `reset_uri` and must never substitute an email verification callback.
+
+#### SC-7zrf — The platform client has no application privileges
+
+The platform's Admin client attempts a headless transaction in an application realm. The request
+receives `401 invalid_client` and creates no transaction or session.
 
 #### SC-k4h9 — Password sign-in followed by a code exchange
 
 A user with a verified email enters the correct password. The step response contains `completed`,
 `code`, the transaction `state` and `iss`. Exchanging the code with the correct verifier at
-`/oauth2/token` returns tokens, and a repeated exchange of the same code is rejected.
+`/oauth2/token` returns tokens. A repeated exchange of the same code returns `invalid_grant` and
+closes the original authorization even when no refresh token was issued. Presenting the issued
+access token to the revocation endpoint while it is active returns `unsupported_token_type` and
+leaves the authorization usable.
+
+#### SC-k4w8 — Password steps across registered callback origins
+
+An application registers callbacks on two different origins and leaves its trusted browser origins
+empty. With email verification disabled the user signs up on the first origin and signs in on the
+second. Both steps complete without `verify_uri`. The server exchanges each code with its original
+callback and PKCE verifier.
 
 #### SC-k4ht — Sign-in with a one-time code from email
 
@@ -168,13 +263,15 @@ is issued.
 
 If an internal authentication call fails with a server error, the step must respond with
 `503 temporarily_unavailable`, and with `429 slow_down` when the provider applies its own rate
-limit. Such responses carry a new transaction ID and do not increment the failed attempt counter.
+limit. Such responses carry a new transaction ID and do not increment the failed attempt counter. A
+rate limit must preserve the provider's retry interval in both `Retry-After` and `retry_after`.
 
 #### SC-k4hy — Failure during password sign-in
 
 During password sign-in, the authentication provider responds with a server error. The server-side
 client receives `503 temporarily_unavailable` with a new transaction ID, and the failed attempt
-counter does not change.
+counter does not change. If the provider instead asks the user to wait nine seconds, the client
+receives 429, the rotated transaction ID and the same nine-second wait.
 
 ### BR-k4ha — Sign-in errors do not disclose whether an account exists
 
@@ -210,6 +307,20 @@ with a code.
 The application allows password sign-up but has password sign-in disabled. A new user signs up, and
 the response contains `sign_in_required` with a new transaction ID and no code.
 
+### BR-k4u1 — An email code removes access added before the address was proven
+
+Anyone can sign up with an address that they do not own. When a one-time email code signs in an
+existing user whose email is not verified, IAM must delete the password and all linked accounts of
+this user, end all earlier sessions and mark the email as verified before it issues the new session.
+The user ID and the profile must stay the same. A code for a user with a verified email must not
+remove any sign-in method or session.
+
+#### SC-k4u2 — The owner of the address takes over an unverified sign-up
+
+A person signs up with a password and the email address of someone else, and does not verify it. The
+owner of the address signs in with an email code and receives the same user. Password sign-in with
+the earlier password then returns `invalid_grant`.
+
 ### BR-k4hf — Social sign-in goes through a one-time browser redirect
 
 The social start step must return a one-time redirect URL with a short lifetime. Following this URL
@@ -221,8 +332,16 @@ values `access_denied`, `account_not_linked` or `server_error`.
 The social start step completes the server-side client's transaction: the response does not contain
 a new ID, and if the user did not open the link or came back, a new transaction is needed. If the
 provider returned the browser with a state that cannot be read (the state cookie is missing or has
-expired), the error is shown on the application's hosted error page, because the transaction cannot
-be determined from such a response. Social sign-in link redirects are rate limited by browser IP.
+expired), IAM returns a JSON error without redirecting, because the transaction cannot be determined
+from such a response. IAM must record one `provider_callback` event for the original provider result
+before handling any fallback. Social sign-in link redirects are rate limited by browser IP.
+
+#### SC-k4w9 — Invalid state during social sign-in
+
+A callback arrives without `state`, with an unknown state or without the matching state cookie. IAM
+records `failure` with reason `callback_state_invalid` once and responds with `400` JSON without a
+`Location` header. A user refusal with valid state still returns `access_denied` to the client
+application.
 
 #### SC-k4hg — Reusing a social sign-in link
 
@@ -252,13 +371,17 @@ The user denies access at the social provider. The browser returns to the transa
 The direct Better Auth sign-in and sign-up routes (`/sign-in/email`, `/sign-up/email`,
 `/sign-in/email-otp`, `/email-otp/send-verification-otp`, `/phone-number/send-otp`,
 `/phone-number/verify`, `/sign-in/social`, `/request-password-reset`, `POST /reset-password`,
-`/send-verification-email`) must not be available through the public application auth boundary.
-Sign-in flows are performed only through the hosted UI or the headless API.
+`/send-verification-email`) must not be available through the public application auth boundary. All
+sign-in flows start through the headless API. IAM must return 404 without HTML or a redirect for
+interactive sign-in, consent, session, authorization and discovery endpoints.
 
-#### SC-k4hj — Direct email sign-in is closed
+#### SC-k4hj — Only headless transactions can start sign-in
 
-The client sends `POST /sign-in/email` to the application auth host with valid credentials and
-receives `404`; no session is created.
+A client probes `/login`, `/signup`, `/consent`, `/oauth2/authorize`, `/sign-in/email`,
+`/oauth2/end-session`, the session routes and both discovery documents. Each responds with 404,
+without a session cookie or a redirect. Setting initial callback URLs creates one confidential
+client. A second provisioning attempt fails and preserves the original client. Its server starts a
+transaction and exchanges the resulting code with PKCE.
 
 ### BR-k4hk — Secret rotation keeps the previous secret for 24 hours
 
@@ -270,9 +393,11 @@ window.
 
 #### SC-k4hl — Authentication with the previous secret after rotation
 
-An administrator rotates the web client secret. Within 24 hours the client successfully
-authenticates with both the previous and the new secret, and after the window expires the previous
-secret receives `401 invalid_client`.
+The owning service rotates the service-linked web client secret. Within 24 hours the client
+successfully authenticates with both the previous and the new secret. At the exact end of the window
+the previous secret receives `401 invalid_client`. Token exchange, introspection, revocation and
+headless requests apply the same deadline. A stale client revision cannot extend the window or
+transfer acceptance to a different realm.
 
 #### SC-k4i3 — Immediate revocation of the previous secret
 
@@ -291,19 +416,22 @@ confidential clients do not use the header and are limited by the request IP.
 
 The client application server exchanges codes of two application users from its own IP, passing
 their IPs. Each exchange counts toward the limit of its own application user, not toward the overall
-IP limit of the client application server.
+IP limit of the client application server. A rejection includes the retry interval, regardless of
+which layer enforced the limit.
 
 ### BR-k4i6 — Sign-in settings for a custom UI
 
 `GET configuration` must return the enabled sign-in and sign-up methods, password reset
 availability, password and code requirements, the email verification mode, the default language and
-the configuration revision, as well as an `ETag` based on the revision. A request with a matching
-`If-None-Match` receives `304` without a body.
+the configuration revision, as well as an `ETag` bound to the realm, revision and effective
+settings. A request with a matching `If-None-Match` receives `304` without a body.
 
 #### SC-k4i7 — Repeated settings request without changes
 
 The server-side client receives the settings and the `ETag`, then repeats the request with this
-`ETag` in `If-None-Match` and receives `304`.
+`ETag` in `If-None-Match` and receives `304`. If email delivery then becomes unavailable, a new
+response omits dependent methods. A verified user can still sign in with a password. Mandatory
+verification continues to prevent an unverified user from receiving an authorization code.
 
 ### BR-k4i8 — A headless sign-in session is not extended
 
@@ -315,14 +443,18 @@ rejected and the user signs in again.
 
 A user signed in through the headless API, and the server-side client regularly refreshes tokens.
 After the application session lifetime expires, the refresh is rejected and the server-side client
-starts a new sign-in.
+starts a new sign-in. A live platform login for the same address cannot extend or replace the
+expired application session.
 
 ### BR-k4hm — Sign-out revokes the client session idempotently
 
+Pending deletion, maintenance and holds must preserve the application's sign-out and token
+revocation routes without permitting new authentication.
+
 The sign-out step must accept a refresh token or `id_token_hint` issued to the same client, revoke
-the associated application user session and always respond with `200` with status `logged_out`,
-including for an already revoked or unknown session. Tokens of another client must not revoke the
-session.
+the associated application user session and all its grants, and respond with `200` and status
+`logged_out` even for a rotated predecessor, an already revoked session or an unknown session. A
+required dependency failure must return 503. Tokens of another client must not revoke the session.
 
 #### SC-k4hn — Repeated sign-out
 
@@ -330,18 +462,28 @@ The client calls sign-out with the user's refresh token, the session is revoked 
 token can no longer be exchanged. A repeated call with the same token again returns
 `200 logged_out`.
 
-### BR-k4ho — Headless and hosted sign-in auditing is symmetric
+#### SC-kg14 — Sign-out while the application is on hold
+
+An application goes on hold after issuing two sessions. A second replica rejects normal access and
+refresh, but still accepts revocation of the first grant and sign-out of the second. Both grants
+close and another application remains usable.
+
+### BR-k4ho — Headless sign-in attempts are audited
 
 Audit events for transaction start, sign-in, sign-up, one-time code request and sign-out must
-contain the `headless` or `hosted` channel, the sign-in method and the result category, including
-`rate_limited` and `transaction_expired` in both channels, but not the plaintext user ID, email,
-phone, password or code.
+contain the headless channel, the sign-in method and the result category, including `rate_limited`
+and `transaction_expired`, but not the plaintext user ID, email, phone, password or code.
 
 #### SC-k4hp — Auditing a failed sign-in
 
-A user enters an incorrect password through the headless API, then through the hosted UI. Both audit
-events have the action `sign_in`, the method `password`, the result `failure` with the category
-`invalid_credentials`, and differ only in the channel.
+A failed password sign-in produces a headless sign_in event with method password, result failure and
+category invalid_credentials. The event excludes the email and password.
+
+#### SC-s7hl — A client limit precedes password verification
+
+An authenticated client reaches its request ceiling before password verification. The attempt
+records a rate limit and the absence of provider entry. The credential and the transaction reference
+remain private.
 
 ### BR-k4j1 — Password reset is requested as a transaction step
 
@@ -352,11 +494,14 @@ must have the same origin as the transaction's `redirect_uri`, otherwise the ste
 browser to the client application page with the reset token, or with `error=invalid_token` if the
 token is invalid or expired. The signed redirect must stay valid longer than the reset token, so
 that an expired token leads to the client application page, and must be accepted after key rotation
-as long as its key version is available. The step responds with `reset_link_sent` with a new
-transaction ID identically for an existing and an unknown email, no faster than a fixed minimum
-time; an email delivery failure does not change the response and is recorded in the audit log. The
-step is limited by the password reset request limits per pair of email and end-user IP, per IP and
-per single email.
+as long as its key version is available and the original client still accepts the redirect origin.
+IAM must recheck the active client and ticket when the browser opens the signed link. A valid
+destination with a missing, replaced, cancelled or spent token receives `error=invalid_token`. An
+invalid signed destination produces a JSON error without a redirect. The step responds with
+`reset_link_sent` with a new transaction ID identically for an existing and an unknown email, no
+faster than a fixed minimum time; an email delivery failure does not change the response and is
+recorded in the audit log. The step is limited by the password reset request limits per pair of
+email and end-user IP, per IP and per single email.
 
 #### SC-k4j2 — Password reset via a link to the client application page
 
@@ -426,17 +571,18 @@ and the application user receives a new email with a verification link.
 
 ### BR-k4jl — Email verification by link returns to the client application page
 
-The password sign-in, password sign-up and verification email resend steps must accept an optional
-client application page address `verify_uri` with the same origin as the transaction's
-`redirect_uri`; otherwise the step responds with `invalid_request` with a new transaction ID and no
-email is sent. The link in an email sent by such a step must lead through a signed application auth
-redirect with the verification token to the client application page. The redirect itself verifies
-the token and adds `email_verified=true` only if this redirect verified the email; an invalid,
-expired, missing or used token, including a token for an already verified email, yields
+When email verification is enabled, password sign-in, password sign-up, verification email resend
+and `social/start` for a provider that allows sign-up require a client page address `verify_uri` on
+the same origin as the transaction's `redirect_uri`. Resend always requires both `email` and
+`verify_uri`. A missing or foreign page results in `invalid_request` with a new transaction ID. IAM
+sends no email and issues no social launch URL. The verification email must lead through a signed
+application auth redirect with the verification token to the client application page. The redirect
+itself verifies the token and adds `email_verified=true` only if this redirect verified the email;
+an invalid, expired, missing or used token, including a token for an already verified email, yields
 `error=invalid_token`. The signed redirect must stay valid longer than the verification token and be
-accepted after key rotation as long as its key version is available. Without `verify_uri`, the link
-leads to the application's hosted verification page. The redirect signature is not accepted by the
-password reset redirect, and vice versa.
+accepted after key rotation while its key version is available. Before consuming the proof, IAM must
+recheck the signed client and its registered redirect origins. An empty `ref` is invalid. The
+redirect signature is not accepted by the password reset redirect, and vice versa.
 
 #### SC-k4jm — Email verification on the client application page
 
@@ -452,37 +598,39 @@ An attacker takes the signed redirect from the email address and opens it withou
 browser lands on the client application page with `error=invalid_token`, and the email is not
 verified.
 
-#### SC-k4jn — Verification page with a foreign origin
+#### SC-k4jn — Missing or foreign verification page
 
-The server-side client resends the verification email with a page on an origin that is not in the
-transaction's `redirect_uri`. The step responds with `invalid_request` with a new transaction ID,
-and no email is sent.
+With verification required, the server omits the verification page or supplies a different origin.
+Each attempt returns invalid_request and a fresh transaction identifier. IAM sends no email.
 
 ### BR-k4ja — Linked accounts are available with the application user's access token
 
 Requests to linked social accounts must carry an application user access token issued to the same
 client for the application resource, and the session of this token must be valid; otherwise the
-request receives `401 invalid_token`. The list of links must contain the enabled providers and the
-providers already linked to the user, with an enabled flag and the state `connected`,
-`not_connected` or `conflict`, as well as the `reauthentication_required` flag for a session older
-than 10 minutes.
+request receives `401 invalid_token`. Reading connections must require `account.connections.read`
+and linking or unlinking must require `account.connections.write`. A missing scope must produce
+`403 insufficient_scope` even when the client can skip consent. The list of links must contain the
+enabled providers and the providers already linked to the user, with an enabled flag and the state
+`connected`, `not_connected` or `conflict`, as well as the `reauthentication_required` flag for a
+session older than 10 minutes.
 
 #### SC-k4jb — List of an application user's links
 
 An application user signed in with a password, and Google is enabled in the application. The
-server-side client requests the links with their access token and receives Google in the state
-`not_connected` and `reauthentication_required=false`.
+server-side client requests the links with a token granting `account.connections.read` and receives
+Google in the state `not_connected` and `reauthentication_required=false`.
 
 #### SC-k4jc — Access token of another client
 
-The server-side client requests the links with an access token issued to another client of the
-application and receives `401 invalid_token`.
+The server-side client requests the links with an access token issued to another application's
+client and receives `401 invalid_token`.
 
 ### BR-k4jd — Changing links requires a recent sign-in
 
-Linking and unlinking a provider must require a session no older than 10 minutes, as on the hosted
-links page. A request with an older session receives `403 reauthentication_required` and does not
-change the links.
+Linking and unlinking a provider must require a session no older than 10 minutes. A request with an
+older session receives `403 reauthentication_required` and does not change the links. When a recent
+session reaches the linking rate limit, IAM must return HTTP 429 and record the authenticated actor
+and the selected provider in the audit event.
 
 #### SC-k4je — Changing links after an old sign-in
 
@@ -500,6 +648,7 @@ account of that email's owner to their own account. The redirect consumes the li
 application user session is valid and recent, and redirects the browser to the provider; a repeated
 redirect is rejected. The redirect is also rejected without redirecting to the client application if
 the client is disabled or the return address no longer belongs to the origin of its `redirect_uri`.
+IAM must repeat this check at the provider return before redirecting with either success or failure.
 Application auth session cookies must not reach the browser. After the provider, the browser returns
 to the client application address with `connection=linked` or with `connection_error`, which takes
 the values `access_denied`, `email_mismatch`, `account_conflict`, `reauthentication_required` or

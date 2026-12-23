@@ -41,6 +41,8 @@ export function workflowDeclarationOf(
   const common = {
     name,
     className: Workflow.name,
+    ...(metadata.authorization ? { authorization: metadata.authorization } : {}),
+    ...(metadata.serviceAccess ? { serviceAccess: metadata.serviceAccess } : {}),
     ...(metadata.configName ? { configName: metadata.configName } : {}),
     ...(metadata.idempotencyStrategy ? { idempotencyStrategy: metadata.idempotencyStrategy } : {}),
     policies,
@@ -73,6 +75,8 @@ const COMPARED_FIELDS = [
   "group",
   "queue",
   "partition",
+  "authorization",
+  "serviceAccess",
   "partitionDiscriminatorPath",
   "configName",
   "idempotencyStrategy",

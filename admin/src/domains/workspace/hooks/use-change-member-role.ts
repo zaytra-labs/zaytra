@@ -1,5 +1,6 @@
 "use client";
 
+import { organizationOutcome, refreshRoster } from "./organization-outcome";
 import { useMutation } from "@apollo/client/react";
 import { useCallback } from "react";
 import { CHANGE_MEMBER_ROLE_MUTATION } from "../graphql";
@@ -12,6 +13,8 @@ import type {
 
 interface ChangeMemberRoleResult {
   member: ApiMember | null;
+  success: boolean;
+  changed: boolean;
   userErrors: ApiGenericUserError[];
 }
 
@@ -33,7 +36,7 @@ interface UseChangeMemberRoleReturn {
  */
 export function useChangeMemberRole(): UseChangeMemberRoleReturn {
   const [mutate, { loading, error }] = useMutation<
-    { organizationMutation: { organizationUpdate: ApiOrganizationUpdatePayload } },
+    { organizationUpdate: ApiOrganizationUpdatePayload },
     { organizationId: string; input: ApiMemberRoleChangeInput }
   >(CHANGE_MEMBER_ROLE_MUTATION);
 
@@ -45,16 +48,13 @@ export function useChangeMemberRole(): UseChangeMemberRoleReturn {
       role: string,
     ): Promise<ChangeMemberRoleResult> => {
       const result = await mutate({
+        ...refreshRoster(organizationId),
         variables: { organizationId, input: { userId, domain, role } },
       });
-      const payload = result.data?.organizationMutation.organizationUpdate;
-
+      const payload = result.data?.organizationUpdate;
       return {
-        member: null,
-        userErrors: [
-          ...(payload?.userErrors ?? []),
-          ...(payload?.operationResults.flatMap(({ errors }) => errors) ?? []),
-        ],
+        ...organizationOutcome(payload),
+        member: payload?.operationResults[0]?.member ?? null,
       };
     },
     [mutate],

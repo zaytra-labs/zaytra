@@ -1,7 +1,0 @@
-query Sessions {
-  userQuery {
-    mySessions {
-      id
-    }
-  }
-}

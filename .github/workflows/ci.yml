@@ -5,6 +5,9 @@ on:
   push:
     branches: [main, extensions]
 
+permissions:
+  contents: read
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
@@ -15,9 +18,9 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
@@ -39,10 +42,15 @@ jobs:
     name: Build and test
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      ZAYTRA_TEST_RESULTS: ${{ github.workspace }}/.zaytra/spec-results
+      NODE_TEST_REPORTERS: >-
+        --test-reporter=spec --test-reporter-destination=stdout --test-reporter=${{ github.workspace
+        }}/scripts/test-results/node.mjs --test-reporter-destination=stderr
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
@@ -50,7 +58,7 @@ jobs:
         run: corepack enable
 
       - name: Cache Yarn
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .yarn/cache
           key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
@@ -60,6 +68,8 @@ jobs:
         run: yarn install --immutable
 
       - name: Test release notes and website rendering
+        env:
+          NODE_OPTIONS: ${{ env.NODE_TEST_REPORTERS }}
         run: yarn changelog:test
 
       # The admin shell is a separate Yarn project; the `zaytra` package builds it standalone.
@@ -74,8 +84,12 @@ jobs:
           yarn zaytra codegen
           yarn zaytra schema build
           (cd admin && ./node_modules/.bin/graphql-codegen --config codegen.ts)
-          yarn prettier --write admin/src/graphql/types.ts
-          changes="$(git status --porcelain --untracked-files=all -- services apps infra/federation admin/src/graphql)"
+          yarn prettier --write admin/src/graphql/types.ts admin/src/graphql/ops-types.ts \
+            admin/src/domains/billing/graphql/generated.ts
+          node e2e/scripts/supergraph.mjs
+          yarn admin:contract
+          yarn e2e:migration:codegen
+          changes="$(git status --porcelain --untracked-files=all -- services apps infra/federation admin/src/graphql e2e/codegen)"
           if [ -n "$changes" ]; then
             echo "Generated files are out of date:"
             echo "$changes"
@@ -87,9 +101,14 @@ jobs:
         run: yarn workspace zaytra build
 
       - name: Test
+        env:
+          NODE_OPTIONS: ${{ env.NODE_TEST_REPORTERS }}
         run:
           yarn workspaces foreach --all --exclude '@dbos-inc/*' --exclude '@zaytra/services' run
           test
+
+      - name: Test Admin
+        run: yarn --cwd admin test:run
 
       - name: Test Media query protection
         run: yarn workspace @zaytra/media-service test:query-protection --runInBand
@@ -100,21 +119,93 @@ jobs:
           cp .env.example .env
           yarn zaytra db migrate
 
+      - name: Test authorization metrics
+        env:
+          NODE_OPTIONS: ${{ env.NODE_TEST_REPORTERS }}
+        run:
+          yarn tsx --conditions=zaytra-source --test
+          packages/observability/test/authorization.test.ts
+
+      - name: Test service transactions in isolated PostgreSQL 18 databases
+        env:
+          BILLING_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/zaytra_billing_test
+          AUDIT_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+          ZAYTRA_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/postgres
+          ZAYTRA_PG18_REQUIRED: "1"
+          NODE_OPTIONS: ${{ env.NODE_TEST_REPORTERS }}
+        run: |
+          docker compose exec -T postgres createdb -U postgres zaytra_billing_test
+          yarn workspace @zaytra/billing-service exec tsx --test tests/storage.test.ts
+          yarn workspace @zaytra/audit-service test
+          yarn workspace @zaytra/media-service test:storage --runInBand
+          yarn workspace @zaytra/events-service test --runInBand --runTestsByPath src/__tests__/events-storage.integration.test.ts
+          yarn workspace @zaytra/iam-service test --runInBand --runTestsByPath src/__tests__/application-command.integration.test.ts
+          yarn workspace @zaytra/apps-service exec tsc --noEmit -p tsconfig.test.json
+          yarn workspace @zaytra/apps-service test --runInBand --runTestsByPath tests/command-results.integration.test.ts src/control-plane/AppInstallationObligations.integration.test.ts
+          yarn workspace @zaytra/notifications-service test --runInBand --runTestsByPath src/__tests__/command-results.integration.test.ts
+
       - name: Test DBOS transactions against PostgreSQL
         env:
           DBOS_TRANSACTIONAL_STEP_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/zaytra_transaction_test
         run: |
           docker compose exec -T postgres createdb -U postgres zaytra_transaction_test
           yarn workspace @zaytra/workflow-runtime test --runInBand --runTestsByPath src/transaction/transactionalStep.integration.test.ts
+          yarn workspace @dbos-inc/drizzle-datasource test --reporters=default --reporters="$GITHUB_WORKSPACE/scripts/test-results/jest.mjs" --runInBand --runTestsByPath tests/transaction-replay.test.ts
 
-      - name: Test platform credential changes against PostgreSQL
+      - name: Test command admission, scheduled runs and history retention against PostgreSQL
+        env:
+          NODE_OPTIONS: ${{ env.NODE_TEST_REPORTERS }}
+          COMMAND_WINDOW_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/zaytra_admission_test
+          SCHEDULED_TASK_RUNS_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/zaytra_scheduled_runs_test
+          HISTORY_GC_TEST_ADMIN_URL: postgresql://postgres:postgres@localhost:5432/postgres
+          BOOTSTRAP_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/zaytra_bootstrap_test
+        run: |
+          docker compose exec -T postgres createdb -U postgres zaytra_admission_test
+          docker compose exec -T postgres createdb -U postgres zaytra_scheduled_runs_test
+          docker compose exec -T postgres createdb -U postgres zaytra_bootstrap_test
+          yarn workspace @zaytra/workflow-runtime test --runInBand --runTestsByPath \
+            src/registry/CommandWindow.integration.test.ts \
+            src/registry/IntegrationAdmission.integration.test.ts \
+            src/schedule/ScheduledTaskRuns.integration.test.ts
+          yarn workspace @zaytra/bootstrap-service test
+
+      - name: Test IAM realms, account changes and delivery against PostgreSQL and Redis
         env:
           IAM_RATE_LIMIT_TEST_URL: http://localhost:8079
           IAM_RATE_LIMIT_TEST_TOKEN: zaytra-local-redis-token
           IAM_CREDENTIAL_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/zaytra_iam_credential_test
+          IAM_REALM_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/zaytra_iam_credential_test
         run: |
           docker compose exec -T postgres createdb -U postgres zaytra_iam_credential_test
-          yarn workspace @zaytra/iam-service test --runInBand --runTestsByPath src/__tests__/platform-credentials.integration.test.ts src/__tests__/application-auth-rate-limit.test.ts
+          yarn workspace @zaytra/iam-service test --runInBand --runTestsByPath \
+            src/__tests__/platform-credentials.integration.test.ts \
+            src/__tests__/user-profile.integration.test.ts \
+            src/__tests__/application-auth-rate-limit.test.ts \
+            src/__tests__/realm-invitations.integration.test.ts \
+            src/__tests__/realms.integration.test.ts \
+            src/__tests__/realm-provider.integration.test.ts \
+            src/__tests__/application-social-callback.integration.test.ts \
+            src/__tests__/realm-http.integration.test.ts \
+            src/__tests__/security-audit.integration.test.ts \
+            src/__tests__/operator-access.integration.test.ts \
+            src/__tests__/platform-factor.integration.test.ts \
+            src/__tests__/grant-revocation.integration.test.ts \
+            src/__tests__/tenant-lifecycle.integration.test.ts \
+            src/__tests__/tenant-workflows.integration.test.ts \
+            src/__tests__/admin-reads.integration.test.ts \
+            src/__tests__/platform-delivery.integration.test.ts \
+            src/__tests__/application-delivery.integration.test.ts \
+            src/__tests__/root-key-rotation.integration.test.ts \
+            src/__tests__/oauth-provider-boundary.integration.test.ts
+
+      - name: Test IAM RBAC storage against PostgreSQL 18
+        env:
+          IAM_RBAC_TEST_DATABASE_URL: postgresql://postgres:postgres@localhost:5432/zaytra_iam_rbac_test
+          IAM_RBAC_TEST_REQUIRED: "1"
+        run: |
+          docker compose exec -T postgres createdb -U postgres zaytra_iam_rbac_test
+          yarn workspace @zaytra/iam-service test --runInBand --runTestsByPath src/__tests__/iam-rbac-storage.integration.test.ts src/__tests__/iam-locks.integration.test.ts --json --outputFile="$RUNNER_TEMP/iam-rbac.json"
+          node -e 'const r = require(process.argv[1]); if (!r.numPassedTests || r.numPendingTests || r.numTodoTests) process.exit(1)' "$RUNNER_TEMP/iam-rbac.json"
 
       - name: Test App schedule outcomes against PostgreSQL
         env:
@@ -122,3 +213,214 @@ jobs:
         run: |
           docker compose exec -T postgres createdb -U postgres zaytra_apps_schedule_test
           yarn workspace @zaytra/apps-service test --runInBand --runTestsByPath src/runtime/AppScheduleDispatcher.integration.test.ts
+
+      - name: Upload unit and integration results
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: unit-results
+          path: .zaytra/spec-results/
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
+
+  e2e-build:
+    name: E2E build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Cache Yarn
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .yarn/cache
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: yarn-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: |
+          corepack enable
+          yarn install --immutable
+          yarn --cwd admin install --immutable
+
+      - name: Build platform and Admin shell
+        run: |
+          yarn zaytra build --no-typecheck --no-prettier --no-eslint
+          yarn --cwd admin build:runtime
+
+      # Every ignored file except the dependencies: the coverage report is bound to the generated
+      # sources too, so all jobs need the same ones.
+      - name: Pack the build
+        run: |
+          git ls-files -z --others --ignored --exclude-standard --directory \
+            | grep -zvE '(^|/)(node_modules|\.yarn)/' \
+            | tar -czf "$RUNNER_TEMP/build.tgz" --exclude='admin/.next/cache' --null -T -
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        with:
+          name: e2e-build
+          path: ${{ runner.temp }}/build.tgz
+          compression-level: 0
+          retention-days: 1
+          overwrite: true
+
+  e2e:
+    name: E2E ${{ matrix.shard }} of 6
+    needs: e2e-build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3, 4, 5, 6]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Cache Yarn
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .yarn/cache
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: yarn-${{ runner.os }}-
+
+      - name: Install dependencies and Chromium
+        run: |
+          corepack enable
+          yarn install --immutable
+          yarn playwright install --with-deps chromium
+
+      - name: Download the build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: e2e-build
+          path: ${{ runner.temp }}/build
+      - name: Unpack the build
+        run: tar -xzf "$RUNNER_TEMP/build/build.tgz"
+
+      - name: Start isolated dependencies
+        run: |
+          docker compose -p zaytra-migration -f e2e/compose.yml up -d --wait
+          docker run -d --name e2e-s3 -p 127.0.0.1:19000:9000 \
+            -e RUSTFS_ACCESS_KEY=minioadmin -e RUSTFS_SECRET_KEY=minioadmin rustfs/rustfs:1.0.7
+          # Docker can reset connections while RustFS is still starting.
+          curl --retry 30 --retry-all-errors --retry-delay 1 --max-time 3 --retry-max-time 60 \
+            -fsS http://127.0.0.1:19000/health
+
+      - name: Run a part of the monolith Playwright suite
+        run: yarn e2e:migration:suite monolith --shard=${{ matrix.shard }}/6
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: ${{ !cancelled() }}
+        with:
+          name: e2e-report-${{ matrix.shard }}
+          path: .zaytra/e2e-shards/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          overwrite: true
+
+      - name: Upload the logs and traces of failed batches
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: failure()
+        with:
+          name: e2e-failures-${{ matrix.shard }}
+          path: .zaytra/migration/failures/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+          overwrite: true
+
+  e2e-coverage:
+    name: Test coverage
+    needs: [build-and-test, e2e-build, e2e]
+    if: ${{ !cancelled() && needs.e2e-build.result == 'success' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      ZAYTRA_TEST_RESULTS: ${{ github.workspace }}/.zaytra/spec-results
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 24
+      - name: Cache Yarn
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
+        with:
+          path: .yarn/cache
+          key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
+          restore-keys: yarn-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: |
+          corepack enable
+          yarn install --immutable
+
+      - name: Download the build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: e2e-build
+          path: ${{ runner.temp }}/build
+      - name: Unpack the build
+        run: tar -xzf "$RUNNER_TEMP/build/build.tgz"
+
+      - name: Download the reports
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          pattern: e2e-report-*
+          path: .zaytra/e2e-shards
+          merge-multiple: true
+
+      - name: Merge the reports
+        id: merge
+        run: yarn e2e:migration:suite monolith --merge=.zaytra/e2e-shards
+
+      - name: Download unit and integration results from this run
+        id: units
+        if: ${{ !cancelled() }}
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4
+        with:
+          name: unit-results
+          path: .zaytra/spec-results/unit
+
+      - name: Enforce UI, scenario, GraphQL and workflow coverage
+        if:
+          ${{ !cancelled() && steps.merge.outcome != 'skipped' && steps.units.outcome == 'success'
+          }}
+        run: |
+          yarn zaytra test coverage --topology monolith --results .zaytra/spec-results/unit
+          yarn zaytra test check --topology monolith --results .zaytra/spec-results/unit
+
+      - name: Collect the results
+        if: ${{ !cancelled() }}
+        run: |
+          mkdir -p "$ZAYTRA_TEST_RESULTS"
+          if [ -f .zaytra/test-coverage.monolith.json ]; then
+            cp .zaytra/test-coverage.monolith.json "$ZAYTRA_TEST_RESULTS/"
+          fi
+
+      # The Spec statuses workflow reads the results of a push to main.
+      - name: Mark incomplete results
+        if:
+          ${{ !cancelled() && (needs.build-and-test.result != 'success' || needs.e2e.result !=
+          'success' || steps.merge.outcome != 'success' || steps.units.outcome != 'success') }}
+        run: |
+          mkdir -p "$ZAYTRA_TEST_RESULTS"
+          echo '{"incomplete":true}' > "$ZAYTRA_TEST_RESULTS/incomplete.json"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if:
+          ${{ !cancelled() && github.event_name == 'push' && github.repository ==
+          'zaytra-labs/zaytra' }}
+        with:
+          name: spec-results
+          path: .zaytra/spec-results/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          overwrite: true

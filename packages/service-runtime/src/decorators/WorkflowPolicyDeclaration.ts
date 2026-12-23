@@ -25,7 +25,9 @@ export function isWorkflowPolicyDeclaration(options: object): options is Workflo
 function valueAt(input: unknown, path: string): unknown {
   let value = input;
   for (const key of path.split(".")) {
-    if (!value || typeof value !== "object") return undefined;
+    if (!value || typeof value !== "object") {
+      return undefined;
+    }
     value = (value as Record<string, unknown>)[key];
   }
   return value;
@@ -33,17 +35,23 @@ function valueAt(input: unknown, path: string): unknown {
 
 function identity(input: unknown, path: string): string {
   const value = valueAt(input, path);
-  if (typeof value !== "string" || !value.trim())
+  if (typeof value !== "string" || !value.trim()) {
     throw new Error(`Missing workflow identity: ${path}`);
+  }
   return value;
 }
 
 function actionFor(policy: WorkflowPolicyDeclaration, input: unknown): string {
-  if (!policy.actionRule) return policy.action;
-  if (policy.actionRule === "installation")
+  if (!policy.actionRule) {
+    return policy.action;
+  }
+  if (policy.actionRule === "installation") {
     return valueAt(input, "operationType") === "UNINSTALL" ? "admin" : "write";
+  }
   const operations = valueAt(input, "operations");
-  if (!Array.isArray(operations)) throw new Error("Workflow operations must be an array");
+  if (!Array.isArray(operations)) {
+    throw new Error("Workflow operations must be an array");
+  }
   const admin = operations.some((operation: unknown) =>
     ["RECEIVER_TOKEN_ROTATE", "RECEIVER_TOKEN_REVOKE", "SECRET_SET"].includes(
       String(valueAt(operation, "type")),
@@ -68,13 +76,13 @@ export function authorizeOptionsFromDeclaration(
     ...(policy.subjectPath
       ? { subject: (_self: object, input: unknown) => identity(input, policy.subjectPath!) }
       : {}),
+    ...(policy.domain ? { domain: policy.domain } : {}),
+    // A project read from the input takes precedence over the fixed domain.
     ...(policy.projectPath
       ? {
           domain: (_self: object, input: unknown) =>
             `project:${identity(input, policy.projectPath!)}`,
         }
-      : policy.domain
-        ? { domain: policy.domain }
-        : {}),
+      : {}),
   } as AuthorizeOptions<unknown, object>;
 }

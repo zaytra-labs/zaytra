@@ -22,6 +22,30 @@ const config: CodegenConfig = {
   overwrite: true,
   // documents: ['src/**/*.graphql', 'src/**/*.gql'],
   generates: {
+    "src/domains/billing/graphql/generated.ts": {
+      schema: "../services/billing/src/api/graphql-admin/schema/billing.graphql",
+      documents: "src/domains/billing/graphql/*.graphql",
+      plugins: ["typescript", "typescript-operations", "typed-document-node"],
+      config: { scalars, enumsAsTypes: true },
+    },
+    // Schema types of the Ops API, which the operator console calls instead of the Admin supergraph.
+    "src/graphql/ops-types.ts": {
+      schema: [
+        "../services/iam/src/api/graphql-ops/schema/operator.graphql",
+        "../services/operations/src/api/graphql-ops/schema/limits.graphql",
+        "../services/billing/src/api/graphql-ops/schema/billing.graphql",
+      ],
+      plugins: ["typescript"],
+      config: {
+        typesPrefix: "Ops",
+        enumPrefix: false,
+        enumsAsTypes: true,
+        scalars,
+        skipTypename: false,
+        avoidOptionals: false,
+        maybeValue: "T | null",
+      },
+    },
     "src/graphql/types.ts": {
       schema: "../infra/federation/supergraph-admin.graphql",
       plugins: ["typescript"],

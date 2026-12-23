@@ -3,24 +3,6 @@
  * Provides React hooks for all IAM and Project service operations.
  */
 
-// ============================================
-// Authentication Hooks
-// @deprecated - These hooks have moved to @/domains/auth
-// Import from there instead for new code.
-// ============================================
-export { useSignIn } from "./use-sign-in";
-export { useSignUp } from "./use-sign-up";
-export { useSignOut } from "./use-sign-out";
-export { useTokenRefresh } from "./use-token-refresh";
-
-// ============================================
-// User Hooks
-// @deprecated useCurrentUser - moved to @/domains/auth
-// @deprecated Profile hooks moved to @/domains/profile
-// ============================================
-export { useCurrentUser } from "./use-current-user";
-
-// ============================================
 // Organization Hooks
 // ============================================
 export { useOrganizations } from "./use-organizations";

@@ -67,7 +67,7 @@ describe("service database ownership", () => {
             port: 5432,
             user: "local",
             password: "local",
-            database: "portal",
+            database: "postgres",
           },
         },
       }),

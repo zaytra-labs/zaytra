@@ -1,8 +1,3 @@
-CREATE DATABASE portal;
-CREATE DATABASE zaytra_dbos;
-
-\c portal
-
 CREATE SCHEMA casdoor;
 CREATE SCHEMA dbos;
 

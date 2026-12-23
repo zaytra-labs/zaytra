@@ -1,22 +1,46 @@
+import {
+  AUTHORIZATION_CONTEXT_TTL_SECONDS,
+  HEADLESS_TRANSACTION_MAX_LIFETIME_SECONDS,
+} from "../auth/applicationAuthSessionPolicy.js";
+import { sessionMode } from "./auth-session/lockSessions.js";
+import { readGrantState } from "./ApplicationTokenValidationRepository.js";
+import { liveStateReason } from "../services/ApplicationTokenValidationService.js";
+import { platformBinding } from "../auth/platformBootstrap.js";
+import { createApplicationResource } from "../auth/applicationAuthConfiguration.js";
+import { session as applicationSession } from "./models/auth.js";
 import { createHash, randomBytes } from "node:crypto";
-import type { TransactionManager } from "@zaytra/service-runtime";
-import { ReadOnly, Transactional } from "@zaytra/service-runtime";
+import { ReadOnly, Transactional, type TransactionManager } from "@zaytra/service-runtime";
 import { and, eq, gt, isNull, lt, or, sql } from "drizzle-orm";
 import { z } from "zod";
-import { assertApplicationId } from "../auth/AuthScope.js";
+import type { AuthRealm } from "../auth/AuthScope.js";
 import type { Database } from "../infrastructure/db/database.js";
 import { BaseRepository } from "./BaseRepository.js";
 import {
+  oauthGrant,
+  authRealm,
+  authUser,
+  account,
+  verification,
   applicationAuthorizationContext,
   applicationHeadlessAccountTicket,
   applicationHeadlessSocialTicket,
-  applicationSession,
   type ApplicationAuthorizationContext,
   type ApplicationHeadlessAccountTicket,
   type ApplicationHeadlessAccountTicketKind,
   type ApplicationHeadlessSocialTicket,
   type ApplicationHeadlessSocialTicketKind,
 } from "./models/index.js";
+
+// Enforce both clocks at the conditional write, including a provider callback
+// that starts before the absolute deadline and returns after it.
+function contextWindow() {
+  const context = applicationAuthorizationContext;
+  return and(
+    gt(context.expiresAt, sql`clock_timestamp()`),
+    eq(context.channel, "headless"),
+    sql`${context.startedAt} > clock_timestamp() - ${HEADLESS_TRANSACTION_MAX_LIFETIME_SECONDS} * interval '1 second'`,
+  );
+}
 
 const authorizationContextInputSchema = z
   .object({
@@ -29,9 +53,8 @@ const authorizationContextInputSchema = z
     codeChallengeMethod: z.literal("S256"),
     scopes: z.array(z.string().min(1).max(256)).min(1).max(32),
     resource: z.string().min(1).max(2048),
-    currentStep: z.enum(["login", "consent"]).default("login"),
-    channel: z.enum(["hosted", "headless"]).default("hosted"),
-    sessionId: z.string().min(1).max(512).nullable().optional(),
+    secretKeyVersion: z.number().int().positive(),
+    channel: z.literal("headless"),
   })
   .strict();
 
@@ -46,6 +69,8 @@ export interface ConsumedApplicationHeadlessSocialTicket {
 
 /** Better Auth session of an application user, as the headless account API needs it. */
 export interface ApplicationHeadlessSession {
+  realmId: string;
+  emailVerified: boolean;
   id: string;
   userId: string;
   /** Raw Better Auth session token; it never leaves IAM. */
@@ -55,7 +80,7 @@ export interface ApplicationHeadlessSession {
 }
 
 export interface CreatedApplicationAuthorizationContext {
-  /** Raw value is returned once for the signed HttpOnly browser cookie. */
+  /** The client receives the opaque transaction id once. */
   opaqueId: string;
   context: ApplicationAuthorizationContext;
 }
@@ -67,23 +92,28 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
 
   @Transactional()
   async create(
-    applicationId: string,
+    realm: AuthRealm,
     input: CreateApplicationAuthorizationContextInput,
   ): Promise<CreatedApplicationAuthorizationContext> {
-    assertApplicationId(applicationId);
     const value = authorizationContextInputSchema.parse(input);
+    if (realm.kind === "platform") {
+      const binding = platformBinding(realm);
+      if (value.clientId !== binding.clientId || value.resource !== binding.resource) {
+        throw new Error("Authorization context does not match the platform client");
+      }
+    }
     if (new Set(value.scopes).size !== value.scopes.length) {
       throw new Error("Authorization context scopes must be unique");
     }
     const opaqueId = randomBytes(32).toString("base64url");
     const id = hashValue(opaqueId);
     const createdAt = new Date();
-    const expiresAt = new Date(createdAt.getTime() + 10 * 60 * 1000);
+    const expiresAt = new Date(createdAt.getTime() + AUTHORIZATION_CONTEXT_TTL_SECONDS * 1000);
     const [context] = await this.connection
       .insert(applicationAuthorizationContext)
       .values({
         id,
-        applicationId,
+        realmId: realm.id,
         clientId: value.clientId,
         redirectUriHash: hashValue(value.redirectUri),
         postLoginReturnPathHash: hashValue(value.postLoginReturnPath),
@@ -93,9 +123,8 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
         codeChallengeMethod: value.codeChallengeMethod,
         scopes: value.scopes,
         resource: value.resource,
-        currentStep: value.currentStep,
+        secretKeyVersion: value.secretKeyVersion,
         channel: value.channel,
-        sessionId: value.sessionId ?? null,
         startedAt: createdAt,
         createdAt,
         updatedAt: createdAt,
@@ -110,19 +139,21 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
 
   @ReadOnly()
   async findActive(
-    applicationId: string,
+    realm: AuthRealm,
     opaqueId: string,
   ): Promise<ApplicationAuthorizationContext | null> {
-    assertApplicationId(applicationId);
     const [context] = await this.connection
       .select()
       .from(applicationAuthorizationContext)
       .where(
         and(
-          eq(applicationAuthorizationContext.applicationId, applicationId),
+          eq(applicationAuthorizationContext.realmId, realm.id),
+          realm.kind === "platform"
+            ? eq(applicationAuthorizationContext.clientId, platformBinding(realm).clientId)
+            : undefined,
           eq(applicationAuthorizationContext.id, hashValue(opaqueId)),
           isNull(applicationAuthorizationContext.consumedAt),
-          gt(applicationAuthorizationContext.expiresAt, new Date()),
+          contextWindow(),
         ),
       )
       .limit(1);
@@ -131,51 +162,66 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
 
   @Transactional()
   async consume(
-    applicationId: string,
+    realm: AuthRealm,
     opaqueId: string,
   ): Promise<ApplicationAuthorizationContext | null> {
-    assertApplicationId(applicationId);
     const now = new Date();
     const [context] = await this.connection
       .update(applicationAuthorizationContext)
       .set({ consumedAt: now, updatedAt: now })
       .where(
         and(
-          eq(applicationAuthorizationContext.applicationId, applicationId),
+          eq(applicationAuthorizationContext.realmId, realm.id),
+          realm.kind === "platform"
+            ? eq(applicationAuthorizationContext.clientId, platformBinding(realm).clientId)
+            : undefined,
           eq(applicationAuthorizationContext.id, hashValue(opaqueId)),
           isNull(applicationAuthorizationContext.consumedAt),
-          gt(applicationAuthorizationContext.expiresAt, now),
+          contextWindow(),
         ),
       )
       .returning();
     return context ?? null;
   }
 
-  /**
-   * Atomically consume a browser context and replace it with a fresh opaque id.
-   * This is the fixation/one-time-CSRF boundary used after login attempts and
-   * before consent. The browser never receives either database hash.
-   */
+  @Transactional()
+  async bindFactor(realm: AuthRealm, opaqueId: string, cookie: string) {
+    const table = applicationAuthorizationContext;
+    const [bound] = await this.connection
+      .update(table)
+      .set({ twoFactorCookie: cookie })
+      .where(
+        and(
+          eq(table.realmId, realm.id),
+          eq(table.id, hashValue(opaqueId)),
+          isNull(table.consumedAt),
+          contextWindow(),
+        ),
+      )
+      .returning({ id: table.id });
+    return !!bound;
+  }
+
+  /** Replace the transaction id once and preserve the original absolute deadline. */
   @Transactional()
   async rotate(
-    applicationId: string,
+    realm: AuthRealm,
     opaqueId: string,
-    input: {
-      currentStep: "login" | "consent";
-      sessionId?: string | null;
-    },
+    preserveFactor = false,
   ): Promise<CreatedApplicationAuthorizationContext | null> {
-    assertApplicationId(applicationId);
     const now = new Date();
     const [previous] = await this.connection
       .update(applicationAuthorizationContext)
       .set({ consumedAt: now, updatedAt: now })
       .where(
         and(
-          eq(applicationAuthorizationContext.applicationId, applicationId),
+          eq(applicationAuthorizationContext.realmId, realm.id),
+          realm.kind === "platform"
+            ? eq(applicationAuthorizationContext.clientId, platformBinding(realm).clientId)
+            : undefined,
           eq(applicationAuthorizationContext.id, hashValue(opaqueId)),
           isNull(applicationAuthorizationContext.consumedAt),
-          gt(applicationAuthorizationContext.expiresAt, now),
+          contextWindow(),
         ),
       )
       .returning();
@@ -184,13 +230,13 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
     }
 
     const nextOpaqueId = randomBytes(32).toString("base64url");
-    const createdAt = new Date();
-    const expiresAt = new Date(createdAt.getTime() + 10 * 60 * 1000);
+    const createdAt = now;
+    const expiresAt = new Date(createdAt.getTime() + AUTHORIZATION_CONTEXT_TTL_SECONDS * 1000);
     const [context] = await this.connection
       .insert(applicationAuthorizationContext)
       .values({
         id: hashValue(nextOpaqueId),
-        applicationId: previous.applicationId,
+        realmId: previous.realmId,
         clientId: previous.clientId,
         redirectUriHash: previous.redirectUriHash,
         postLoginReturnPathHash: previous.postLoginReturnPathHash,
@@ -200,13 +246,13 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
         codeChallengeMethod: previous.codeChallengeMethod,
         scopes: previous.scopes,
         resource: previous.resource,
-        currentStep: input.currentStep,
+        secretKeyVersion: previous.secretKeyVersion,
         channel: previous.channel,
+        twoFactorCookie: preserveFactor ? previous.twoFactorCookie : null,
         failedAttempts: previous.failedAttempts,
         startedAt: previous.startedAt,
-        sessionId: input.sessionId ?? previous.sessionId,
         createdAt,
-        updatedAt: createdAt,
+        updatedAt: now,
         expiresAt,
       })
       .returning();
@@ -223,11 +269,10 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
    */
   @Transactional()
   async recordFailure(
-    applicationId: string,
+    realm: AuthRealm,
     opaqueId: string,
     maxAttempts: number,
   ): Promise<{ failedAttempts: number; exhausted: boolean } | null> {
-    assertApplicationId(applicationId);
     const now = new Date();
     const next = sql`${applicationAuthorizationContext.failedAttempts} + 1`;
     const [context] = await this.connection
@@ -239,10 +284,13 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
       })
       .where(
         and(
-          eq(applicationAuthorizationContext.applicationId, applicationId),
+          eq(applicationAuthorizationContext.realmId, realm.id),
+          realm.kind === "platform"
+            ? eq(applicationAuthorizationContext.clientId, platformBinding(realm).clientId)
+            : undefined,
           eq(applicationAuthorizationContext.id, hashValue(opaqueId)),
           isNull(applicationAuthorizationContext.consumedAt),
-          gt(applicationAuthorizationContext.expiresAt, now),
+          contextWindow(),
         ),
       )
       .returning({ failedAttempts: applicationAuthorizationContext.failedAttempts });
@@ -258,23 +306,24 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
   /** Issue a one-time opaque social ticket bound to an existing context row. */
   @Transactional()
   async createSocialTicket(
-    applicationId: string,
+    realm: AuthRealm,
     input: {
       contextId: string;
       kind: ApplicationHeadlessSocialTicketKind;
+      verifyUri?: string;
       provider: string;
       ttlSeconds: number;
     },
   ): Promise<string> {
-    assertApplicationId(applicationId);
     const opaque = randomBytes(32).toString("base64url");
     const createdAt = new Date();
     await this.connection.insert(applicationHeadlessSocialTicket).values({
       id: hashValue(opaque),
-      applicationId,
+      realmId: realm.id,
       contextId: input.contextId,
       kind: input.kind,
       provider: input.provider,
+      verifyUri: input.verifyUri,
       createdAt,
       expiresAt: new Date(createdAt.getTime() + input.ttlSeconds * 1_000),
     });
@@ -288,18 +337,17 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
    */
   @Transactional()
   async consumeSocialTicket(
-    applicationId: string,
+    realm: AuthRealm,
     opaque: string,
     kind: ApplicationHeadlessSocialTicketKind,
   ): Promise<ConsumedApplicationHeadlessSocialTicket | null> {
-    assertApplicationId(applicationId);
     const now = new Date();
     const [ticket] = await this.connection
       .update(applicationHeadlessSocialTicket)
       .set({ consumedAt: now })
       .where(
         and(
-          eq(applicationHeadlessSocialTicket.applicationId, applicationId),
+          eq(applicationHeadlessSocialTicket.realmId, realm.id),
           eq(applicationHeadlessSocialTicket.id, hashValue(opaque)),
           eq(applicationHeadlessSocialTicket.kind, kind),
           isNull(applicationHeadlessSocialTicket.consumedAt),
@@ -311,7 +359,10 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
       return null;
     }
     const conditions = [
-      eq(applicationAuthorizationContext.applicationId, applicationId),
+      eq(applicationAuthorizationContext.realmId, realm.id),
+      realm.kind === "platform"
+        ? eq(applicationAuthorizationContext.clientId, platformBinding(realm).clientId)
+        : undefined,
       eq(applicationAuthorizationContext.id, ticket.contextId),
       eq(applicationAuthorizationContext.channel, "headless"),
     ];
@@ -320,11 +371,7 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
         .update(applicationAuthorizationContext)
         .set({ consumedAt: now, updatedAt: now })
         .where(
-          and(
-            ...conditions,
-            isNull(applicationAuthorizationContext.consumedAt),
-            gt(applicationAuthorizationContext.expiresAt, now),
-          ),
+          and(...conditions, isNull(applicationAuthorizationContext.consumedAt), contextWindow()),
         )
         .returning();
       return context ? { ticket, context } : null;
@@ -340,25 +387,28 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
   /** Issue a one-time opaque account ticket bound to a live user session. */
   @Transactional()
   async createAccountTicket(
-    applicationId: string,
+    realm: AuthRealm,
     input: {
       sessionId: string;
       userId: string;
       clientId: string;
+      grantId: string;
+      tokenExpiresAt: Date;
       kind: ApplicationHeadlessAccountTicketKind;
       provider: string;
       returnUri: string;
       ttlSeconds: number;
     },
   ): Promise<string> {
-    assertApplicationId(applicationId);
     const opaque = randomBytes(32).toString("base64url");
     const createdAt = new Date();
     await this.connection.insert(applicationHeadlessAccountTicket).values({
       id: hashValue(opaque),
-      applicationId,
+      realmId: realm.id,
       sessionId: input.sessionId,
       userId: input.userId,
+      grantId: input.grantId,
+      tokenExpiresAt: input.tokenExpiresAt,
       clientId: input.clientId,
       kind: input.kind,
       provider: input.provider,
@@ -372,18 +422,17 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
   /** Atomically consume an account ticket; an expired or used ticket gives null. */
   @Transactional()
   async consumeAccountTicket(
-    applicationId: string,
+    realm: AuthRealm,
     opaque: string,
     kind: ApplicationHeadlessAccountTicketKind,
   ): Promise<ApplicationHeadlessAccountTicket | null> {
-    assertApplicationId(applicationId);
     const now = new Date();
     const [ticket] = await this.connection
       .update(applicationHeadlessAccountTicket)
       .set({ consumedAt: now })
       .where(
         and(
-          eq(applicationHeadlessAccountTicket.applicationId, applicationId),
+          eq(applicationHeadlessAccountTicket.realmId, realm.id),
           eq(applicationHeadlessAccountTicket.id, hashValue(opaque)),
           eq(applicationHeadlessAccountTicket.kind, kind),
           isNull(applicationHeadlessAccountTicket.consumedAt),
@@ -391,34 +440,90 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
         ),
       )
       .returning();
-    return ticket ?? null;
+    if (!ticket || ticket.tokenExpiresAt <= now) {
+      return null;
+    }
+    const state = await readGrantState(this.connection, {
+      realm,
+      sessionId: ticket.sessionId,
+      userId: ticket.userId,
+      clientId: ticket.clientId,
+      tokenFamilyId: ticket.grantId,
+      audience:
+        realm.kind === "platform"
+          ? platformBinding(realm).resource
+          : createApplicationResource(realm.applicationId),
+      now,
+    });
+    return !liveStateReason(state, new Date()) && state.scopes.includes("account.connections.write")
+      ? ticket
+      : null;
   }
 
   /** A live session of an application user, or null when it ended or expired. */
   @ReadOnly()
   async findSession(
-    applicationId: string,
-    sessionId: string,
+    realm: AuthRealm,
+    sessionId: string | { setupToken: string },
   ): Promise<ApplicationHeadlessSession | null> {
-    assertApplicationId(applicationId);
     const [session] = await this.connection
       .select({
         id: applicationSession.id,
+        realmId: applicationSession.realmId,
+        emailVerified: authUser.emailVerified,
         userId: applicationSession.userId,
         token: applicationSession.token,
         createdAt: applicationSession.createdAt,
         expiresAt: applicationSession.expiresAt,
       })
       .from(applicationSession)
+      .innerJoin(
+        authUser,
+        and(
+          eq(authUser.realmId, applicationSession.realmId),
+          eq(authUser.id, applicationSession.userId),
+        ),
+      )
+      .innerJoin(authRealm, eq(authRealm.id, applicationSession.realmId))
       .where(
         and(
-          eq(applicationSession.applicationId, applicationId),
-          eq(applicationSession.id, sessionId),
-          gt(applicationSession.expiresAt, new Date()),
+          eq(applicationSession.realmId, realm.id),
+          sessionMode(realm.kind === "platform" && realm.mode === "OPERATOR"),
+          typeof sessionId === "string"
+            ? eq(applicationSession.id, sessionId)
+            : and(
+                eq(applicationSession.token, sessionId.setupToken),
+                eq(applicationSession.factorState, "setup"),
+              ),
+          gt(applicationSession.expiresAt, sql`clock_timestamp()`),
+          eq(authUser.status, "active"),
+          eq(authRealm.kind, realm.kind),
+          eq(authRealm.enabled, true),
         ),
       )
       .limit(1);
     return session ?? null;
+  }
+
+  @ReadOnly()
+  async hasConnection(realm: AuthRealm, userId: string, provider: string) {
+    const [linked] = await this.connection
+      .select({ id: account.id })
+      .from(account)
+      .innerJoin(
+        authUser,
+        and(eq(authUser.realmId, account.realmId), eq(authUser.id, account.userId)),
+      )
+      .where(
+        and(
+          eq(account.realmId, realm.id),
+          eq(account.userId, userId),
+          eq(authUser.status, "active"),
+          eq(account.providerId, provider),
+        ),
+      )
+      .limit(1);
+    return !!linked;
   }
 
   @Transactional()
@@ -442,7 +547,17 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
         ),
       )
       .returning({ id: applicationHeadlessAccountTicket.id });
-    return rows.length + tickets.length;
+    // A grant outlives every token issued under it. Retain the whole chain
+    // through the replay window and remove it together via the grant FK.
+    const expiredGrants = await this.connection
+      .delete(oauthGrant)
+      .where(lt(oauthGrant.expiresAt, cutoff))
+      .returning({ id: oauthGrant.id });
+    const expiredTickets = await this.connection
+      .delete(verification)
+      .where(lt(verification.expiresAt, cutoff))
+      .returning({ id: verification.id });
+    return rows.length + tickets.length + expiredGrants.length + expiredTickets.length;
   }
 }
 

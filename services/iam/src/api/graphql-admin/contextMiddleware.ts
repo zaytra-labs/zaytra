@@ -4,7 +4,6 @@ import {
   type AdminContextClaims,
 } from "@zaytra/request-context";
 import type { User } from "../../repositories/index.js";
-import { Kernel } from "../../kernel/Kernel.js";
 
 declare module "fastify" {
   interface FastifyRequest {
@@ -17,25 +16,7 @@ declare module "fastify" {
   }
 }
 
-/**
- * Extract bearer token from Authorization header
- */
-function extractBearerToken(authHeader: string | undefined): string | null {
-  if (!authHeader) {
-    return null;
-  }
-  const parts = authHeader.split(" ");
-  if (parts.length !== 2 || parts[0].toLowerCase() !== "bearer") {
-    return null;
-  }
-  return parts[1];
-}
-
-/**
- * Build admin context middleware.
- * Uses gateway-issued claims for authenticated admin requests while preserving
- * direct bearer handling for public sign-in, sign-up and token refresh flows.
- */
+/** Only a verified gateway signature can identify a caller. Anonymous operations stay anonymous. */
 export function buildAdminContextMiddleware() {
   const middleware = buildMiddleware(undefined, {
     serviceName: "IAM",
@@ -44,7 +25,6 @@ export function buildAdminContextMiddleware() {
   });
 
   return async function adminContextMiddleware(request: FastifyRequest, reply: FastifyReply) {
-    const kernel = Kernel.getInstance();
     request.currentUser = { id: "", data: null, sessionId: null };
 
     await middleware(request, reply);
@@ -58,25 +38,11 @@ export function buildAdminContextMiddleware() {
         data: null,
         sessionId: request.adminContext.sessionId,
       };
-      return;
+    } else if (request.headers.authorization !== undefined) {
+      return reply.code(401).send({
+        data: null,
+        errors: [{ message: "TOKEN_INVALID", extensions: { code: "TOKEN_INVALID" } }],
+      });
     }
-
-    const token = extractBearerToken(request.headers.authorization);
-    // Validate user session
-    if (!kernel.repository || !token) {
-      return;
-    }
-
-    const validated = await kernel.repository.user.validateAccessJwt(token);
-    if (!validated) {
-      // Don't fail request - just leave user as null
-      return;
-    }
-
-    request.currentUser = {
-      id: validated.user.id,
-      data: validated.user,
-      sessionId: validated.sessionId,
-    };
   };
 }

@@ -12,16 +12,14 @@ import type {
 
 export const SMTP_CONNECTION_CREATE_MUTATION = gql`
   mutation SmtpConnectionCreate($input: SmtpConfigurationCreateInput!) {
-    smtpAppMutation {
-      smtpConfigurationCreate(input: $input) {
-        smtpConfiguration {
-          ...SmtpConnectionFields
-        }
-        userErrors {
-          code
-          field
-          message
-        }
+    smtpConfigurationCreate(input: $input) {
+      smtpConfiguration {
+        ...SmtpConnectionFields
+      }
+      userErrors {
+        code
+        field
+        message
       }
     }
   }
@@ -33,16 +31,14 @@ export const SMTP_CONNECTION_UPDATE_MUTATION = gql`
     $smtpConfigurationId: ID!
     $operations: SmtpConfigurationUpdateInput!
   ) {
-    smtpAppMutation {
-      smtpConfigurationUpdate(smtpConfigurationId: $smtpConfigurationId, operations: $operations) {
-        smtpConfiguration {
-          ...SmtpConnectionFields
-        }
-        userErrors {
-          code
-          field
-          message
-        }
+    smtpConfigurationUpdate(smtpConfigurationId: $smtpConfigurationId, operations: $operations) {
+      smtpConfiguration {
+        ...SmtpConnectionFields
+      }
+      userErrors {
+        code
+        field
+        message
       }
     }
   }
@@ -54,16 +50,14 @@ export const SMTP_CONNECTION_ACTIVATE_MUTATION = gql`
     $smtpConfigurationId: ID!
     $operations: SmtpConfigurationUpdateInput!
   ) {
-    smtpAppMutation {
-      smtpConfigurationUpdate(smtpConfigurationId: $smtpConfigurationId, operations: $operations) {
-        smtpConfiguration {
-          ...SmtpConnectionFields
-        }
-        userErrors {
-          code
-          field
-          message
-        }
+    smtpConfigurationUpdate(smtpConfigurationId: $smtpConfigurationId, operations: $operations) {
+      smtpConfiguration {
+        ...SmtpConnectionFields
+      }
+      userErrors {
+        code
+        field
+        message
       }
     }
   }
@@ -72,14 +66,12 @@ export const SMTP_CONNECTION_ACTIVATE_MUTATION = gql`
 
 export const SMTP_CONNECTION_DISCONNECT_MUTATION = gql`
   mutation SmtpConnectionDisconnect($smtpConfigurationId: ID!) {
-    smtpAppMutation {
-      smtpConfigurationDelete(smtpConfigurationId: $smtpConfigurationId) {
-        deletedSmtpConfigurationId
-        userErrors {
-          code
-          field
-          message
-        }
+    smtpConfigurationDelete(smtpConfigurationId: $smtpConfigurationId) {
+      deletedSmtpConfigurationId
+      userErrors {
+        code
+        field
+        message
       }
     }
   }

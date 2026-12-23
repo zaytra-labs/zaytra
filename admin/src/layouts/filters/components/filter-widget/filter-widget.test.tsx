@@ -99,14 +99,14 @@ function press(target: Element, key: string) {
   });
 }
 
-/** Test ids of filter bar elements in order; the search field is wrapped in a field stop. */
+/** Test ids of filter bar elements in order, without the search icon. */
 const rowOrder = () =>
-  Array.from(byTestId("search-input")!.closest("div")!.children).map(
-    (node) =>
+  Array.from(byTestId("search-input")!.closest("div")!.children).flatMap((node) => {
+    const id =
       node.getAttribute("data-testid") ??
-      node.querySelector("[data-testid]")?.getAttribute("data-testid") ??
-      null,
-  );
+      node.querySelector("[data-testid]")?.getAttribute("data-testid");
+    return id ? [id] : [];
+  });
 
 function focus(element: HTMLElement) {
   act(() => element.focus());
@@ -225,10 +225,12 @@ describe("FilterWidget", () => {
 
     // Sections are not shown; leaf filters come as one list by their path label.
     const options = Array.from(document.querySelectorAll('[role="option"]'));
+    const description = (field: string) =>
+      `Shows only records whose ${field} value meets the selected condition.`;
     expect(options.map((option) => option.textContent)).toEqual([
-      "statuslist",
-      "titlestring",
-      "workspace.titlestring",
+      "statuslist" + description("status"),
+      "titlestring" + description("title"),
+      "workspace.titlestring" + description("workspace.title"),
     ]);
     expect(byTestId("filter-option-workspace")).toBeNull();
 
@@ -351,7 +353,7 @@ describe("FilterWidget", () => {
     });
   });
 
-  it("shows the full path of the active option in the description", () => {
+  it("shows the full path and the description of an option", () => {
     const nested: IFilterSchema[] = [
       {
         key: "member",
@@ -371,19 +373,18 @@ describe("FilterWidget", () => {
     ];
     render(<FilterWidget options={nested} value={[]} onChange={() => {}} />);
     focus(searchInputs()[0]);
-    const description = byTestId("filter-option-description")!;
-    expect(description.textContent).toContain("member.quota");
-    expect(description.textContent).toContain("Any member quota");
+    const option = byTestId("filter-option-members._some.quota.max")!;
+    expect(option.textContent).toContain("member.quota");
+    expect(option.textContent).toContain("Any member quota");
   });
 
   it("explains the effect when a filter has no custom description", () => {
     render(<FilterWidget options={schema} value={[]} onChange={() => {}} />);
     focus(searchInputs()[0]);
-    const description = byTestId("filter-option-description")!;
-    expect(description.textContent).toContain("Shows only records");
-    expect(description.textContent).toContain("whose status value");
-    expect(description.querySelector('[data-filter-type="Enum"]')?.textContent).toBe("list");
-    expect(description.textContent).not.toContain("Type (");
+    const option = byTestId("filter-option-status")!;
+    expect(option.textContent).toContain("Shows only records");
+    expect(option.textContent).toContain("whose status value");
+    expect(option.querySelector('[data-filter-type="Enum"]')?.textContent).toBe("list");
     expect(
       byTestId("filter-option-title")?.querySelector('[data-filter-type="String"]')?.textContent,
     ).toBe("string");
@@ -401,10 +402,6 @@ describe("FilterWidget", () => {
 
     const option = byTestId("filter-option-quantity")!;
     expect(option.querySelector('[data-filter-type="Number"]')?.textContent).toBe("number");
-    expect(
-      byTestId("filter-option-description")?.querySelector('[data-filter-type="Number"]')
-        ?.textContent,
-    ).toBe("number");
     expect(integerSchema.type).toBe(FilterType.Integer);
   });
 
@@ -513,12 +510,12 @@ describe("FilterWidget", () => {
     focus(searchInputs()[0]);
     click(byTestId("filter-option-status")!);
 
-    const item = () => document.querySelector<HTMLElement>(".ant-dropdown-menu-item")!;
-    expect(item().querySelector(".ant-checkbox")).not.toBeNull();
+    const item = () => document.querySelector<HTMLElement>('[role="menuitemcheckbox"]')!;
+    expect(item().getAttribute("aria-checked")).toBe("false");
     click(item());
     expect(state.value[0].value).toEqual(["OPEN"]);
-    expect(item().querySelector(".ant-checkbox-checked")).not.toBeNull();
-    expect(document.querySelector(".ant-dropdown-hidden")).toBeNull();
+    expect(item().getAttribute("aria-checked")).toBe("true");
+    expect(document.querySelector('[role="menu"]')).not.toBeNull();
     expect(byTestId("filter-badge-value-status")!.textContent).toContain("Open");
   });
 
@@ -805,7 +802,7 @@ describe("FilterWidget", () => {
       expect(document.activeElement).toBe(tag);
 
       press(tag, "Enter");
-      expect(document.querySelector(".ant-dropdown-menu")).not.toBeNull();
+      expect(document.querySelector('[role="menu"]')).not.toBeNull();
     });
 
     it("stops on the remove button and removes the filter with Enter", () => {
@@ -827,7 +824,7 @@ describe("FilterWidget", () => {
       expect(document.activeElement).toBe(input);
     });
 
-    it("keeps only the filter input in the Tab order", () => {
+    it("SC-slh7: keeps only the filter input in the Tab order", () => {
       render(
         <Harness logicalOperators initial={{ value: [titleFilter, titleFilter], search: "x" }} />,
       );

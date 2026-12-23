@@ -1,40 +1,27 @@
 "use client";
 
 import { Children, Fragment, cloneElement, isValidElement, useId } from "react";
-import type { ReactElement, ReactNode } from "react";
-import { Flex, Form, Space, Typography } from "antd";
+import type { CSSProperties, ReactElement, ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
-import type { FormItemProps } from "antd";
-import { createStyles, cx } from "antd-style";
-import { FieldLabelContent } from "zaytra/admin";
+import { FieldLabelContent, Label, Paragraph, Text, Title, cn } from "zaytra/admin";
 import { LocalizedMessage } from "@/localization";
 
-const useStyles = createStyles(({ token }) => ({
-  group: {
-    minWidth: 0,
-    margin: 0,
-    padding: 0,
-    border: 0,
-  },
-  groupLabel: {
-    marginBottom: token.marginXS,
-    padding: 0,
-  },
-  groupHelp: {
-    marginTop: token.marginXXS,
-    color: token.colorTextSecondary,
-    fontSize: token.fontSizeSM,
-  },
-  groupError: {
-    color: token.colorError,
-  },
-}));
+const styles = {
+  field: "flex min-w-0 flex-col",
+  label: "pb-2 text-sm leading-[1.5715]",
+  help: "mt-1.5 text-sm text-muted-foreground",
+  error: "text-destructive",
+  group: "min-w-0 m-0 p-0 border-0",
+  groupLabel: "mb-2 p-0",
+  groupHelp: "mt-1.5 text-sm text-muted-foreground",
+  groupError: "text-destructive",
+};
 
-export interface FormFieldProps extends Omit<
-  FormItemProps,
-  "children" | "help" | "htmlFor" | "label" | "required"
-> {
+export interface FormFieldProps {
   children: ReactNode;
+  className?: string;
+  style?: CSSProperties;
+  "data-testid"?: string;
   controlId?: string;
   error?: ReactNode;
   group?: boolean;
@@ -100,9 +87,6 @@ function attachControlProps(
 
     const isLayout =
       child.type === Fragment ||
-      child.type === Flex ||
-      child.type === Space ||
-      child.type === Space.Compact ||
       (typeof child.type === "string" && ["div", "section", "fieldset"].includes(child.type));
 
     if (isLayout) {
@@ -114,9 +98,10 @@ function attachControlProps(
     // The label is the control's content, not a place for its DOM attributes.
     if (
       child.type === FormattedMessage ||
-      child.type === Typography.Text ||
-      child.type === Typography.Paragraph ||
-      child.type === Typography.Title ||
+      child.type === Text ||
+      child.type === Paragraph ||
+      child.type === Title ||
+      child.type === Label ||
       (typeof child.type === "string" &&
         !["input", "textarea", "select", "button"].includes(child.type))
     ) {
@@ -174,12 +159,11 @@ export function FormField({
   help,
   label,
   labelClassName,
-  layout = "vertical",
   required = false,
-  validateStatus,
-  ...props
+  className,
+  style,
+  "data-testid": testId,
 }: FormFieldProps) {
-  const { styles } = useStyles();
   const generatedId = useId();
   const resolvedControlId = controlId ?? `form-field-${generatedId}`;
   const message = error ?? help;
@@ -195,7 +179,10 @@ export function FormField({
     : attachControlProps(children, controlProps, { current: false });
   const labelContent =
     label == null ? null : (
-      <FieldLabelContent className={labelClassName} required={required}>
+      <FieldLabelContent
+        className={cn(error ? "[&&]:text-destructive" : undefined, labelClassName)}
+        required={required}
+      >
         {label}
       </FieldLabelContent>
     );
@@ -206,14 +193,16 @@ export function FormField({
         aria-describedby={descriptionId}
         aria-invalid={error ? true : undefined}
         aria-required={required || undefined}
-        className={cx(styles.group, props.className)}
+        className={cn(styles.group, className)}
+        style={style}
+        data-testid={testId}
       >
         {labelContent ? <legend className={styles.groupLabel}>{labelContent}</legend> : null}
         {children}
         {message ? (
           <div
             id={descriptionId}
-            className={cx(styles.groupHelp, error ? styles.groupError : undefined)}
+            className={cn(styles.groupHelp, error ? styles.groupError : undefined)}
             role={error ? "alert" : undefined}
           >
             <LocalizedMessage value={message} />
@@ -224,22 +213,27 @@ export function FormField({
   }
 
   return (
-    <Form.Item
-      {...props}
-      layout={layout}
-      help={
-        message ? (
-          <span id={descriptionId} role={error ? "alert" : undefined}>
-            <LocalizedMessage value={message} />
-          </span>
-        ) : undefined
-      }
-      htmlFor={label == null ? undefined : resolvedControlId}
-      label={labelContent ?? undefined}
-      required={false}
-      validateStatus={error ? "error" : validateStatus}
+    <div
+      data-slot="form-field"
+      className={cn(styles.field, className)}
+      style={style}
+      data-testid={testId}
     >
+      {labelContent ? (
+        <label htmlFor={resolvedControlId} className={styles.label}>
+          {labelContent}
+        </label>
+      ) : null}
       {accessibleChildren}
-    </Form.Item>
+      {message ? (
+        <div
+          id={descriptionId}
+          role={error ? "alert" : undefined}
+          className={cn(styles.help, error ? styles.error : undefined)}
+        >
+          <LocalizedMessage value={message} />
+        </div>
+      ) : null}
+    </div>
   );
 }

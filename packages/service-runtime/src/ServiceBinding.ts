@@ -21,7 +21,9 @@ export function constructWithBinding<T>(binding: ServiceBinding, create: () => T
   constructing = binding;
   try {
     const instance = create();
-    if (typeof instance === "object" && instance !== null) attachServiceBinding(instance);
+    if (typeof instance === "object" && instance !== null) {
+      attachServiceBinding(instance);
+    }
     return instance;
   } finally {
     constructing = previous;

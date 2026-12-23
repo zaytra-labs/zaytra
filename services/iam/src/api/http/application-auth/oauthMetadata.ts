@@ -1,22 +1,20 @@
 import {
   APPLICATION_OAUTH_GRANT_TYPES,
   APPLICATION_OAUTH_RESPONSE_TYPES,
-  APPLICATION_OAUTH_SCOPES,
+  oauthScopes,
+  APPLICATION_OAUTH_TOKEN_ENDPOINT_AUTH_METHODS as TOKEN_ENDPOINT_AUTH_METHODS,
   hasExactStringValues,
 } from "../../../auth/applicationOAuthPolicy.js";
 
-const TOKEN_ENDPOINT_AUTH_METHODS = ["none", "client_secret_basic", "client_secret_post"] as const;
-
 /**
  * Validate plugin metadata against IAM protocol policy, then publish the
- * IAM-owned representation. The explicit `none` advertisement supports the
- * confirmed public-client contract without enabling DCR.
+ * endpoints that IAM actually exposes to clients.
  */
 export async function enforceApplicationOAuthMetadata(
   response: Response,
   input: {
-    applicationId: string;
-    publicBaseUrl: string;
+    kind: "platform" | "application";
+    issuer: string;
     oidc: boolean;
   },
 ): Promise<Response> {
@@ -35,10 +33,11 @@ export async function enforceApplicationOAuthMetadata(
     throw new Error("Application OAuth metadata response is invalid");
   }
 
-  const issuer = `${input.publicBaseUrl}/auth/applications/${input.applicationId}`;
+  const { issuer, kind } = input;
+  const scopes = oauthScopes(kind);
+  const methods = kind === "platform" ? ["client_secret_basic"] : [...TOKEN_ENDPOINT_AUTH_METHODS];
   const expectedEndpoints: Record<string, string> = {
     issuer,
-    authorization_endpoint: `${issuer}/oauth2/authorize`,
     token_endpoint: `${issuer}/oauth2/token`,
     jwks_uri: `${issuer}/jwks`,
     introspection_endpoint: `${issuer}/oauth2/introspect`,
@@ -46,7 +45,6 @@ export async function enforceApplicationOAuthMetadata(
     ...(input.oidc
       ? {
           userinfo_endpoint: `${issuer}/oauth2/userinfo`,
-          end_session_endpoint: `${issuer}/oauth2/end-session`,
         }
       : {}),
   };
@@ -59,7 +57,7 @@ export async function enforceApplicationOAuthMetadata(
     throw new Error("Application OAuth metadata unexpectedly advertises DCR");
   }
   if (
-    !hasExactStringValues(metadata.scopes_supported, APPLICATION_OAUTH_SCOPES) ||
+    !hasExactStringValues(metadata.scopes_supported, scopes) ||
     !hasExactStringValues(metadata.grant_types_supported, APPLICATION_OAUTH_GRANT_TYPES) ||
     !hasExactStringValues(metadata.response_types_supported, APPLICATION_OAUTH_RESPONSE_TYPES) ||
     !hasExactStringValues(metadata.code_challenge_methods_supported, ["S256"])
@@ -67,18 +65,7 @@ export async function enforceApplicationOAuthMetadata(
     throw new Error("Application OAuth metadata protocol policy is invalid");
   }
   const advertisedAuthMethods = metadata.token_endpoint_auth_methods_supported;
-  if (
-    !Array.isArray(advertisedAuthMethods) ||
-    !advertisedAuthMethods.includes("client_secret_basic") ||
-    !advertisedAuthMethods.includes("client_secret_post") ||
-    advertisedAuthMethods.some(
-      (method) =>
-        typeof method !== "string" ||
-        !TOKEN_ENDPOINT_AUTH_METHODS.includes(
-          method as (typeof TOKEN_ENDPOINT_AUTH_METHODS)[number],
-        ),
-    )
-  ) {
+  if (!hasExactStringValues(advertisedAuthMethods, methods)) {
     throw new Error("Application OAuth metadata client authentication policy is invalid");
   }
 
@@ -86,15 +73,30 @@ export async function enforceApplicationOAuthMetadata(
   headers.delete("content-length");
   headers.set("content-type", "application/json; charset=utf-8");
   const ownedMetadata: Record<string, unknown> = {
-    ...metadata,
     ...expectedEndpoints,
-    scopes_supported: [...APPLICATION_OAUTH_SCOPES],
+    zaytra_headless_transaction_endpoint: issuer + "/headless/v1/transactions",
+    scopes_supported: [...scopes],
     grant_types_supported: [...APPLICATION_OAUTH_GRANT_TYPES],
     response_types_supported: [...APPLICATION_OAUTH_RESPONSE_TYPES],
-    token_endpoint_auth_methods_supported: [...TOKEN_ENDPOINT_AUTH_METHODS],
+    token_endpoint_auth_methods_supported: methods,
+    introspection_endpoint_auth_methods_supported: methods.filter((method) => method !== "none"),
+    revocation_endpoint_auth_methods_supported: methods,
+    zaytra_revocation_token_types_supported: ["refresh_token"],
     code_challenge_methods_supported: ["S256"],
   };
-  delete ownedMetadata.registration_endpoint;
+  for (const name of [
+    "claims_supported",
+    "subject_types_supported",
+    "id_token_signing_alg_values_supported",
+  ]) {
+    const value = metadata[name];
+    if (Array.isArray(value) && value.every((item) => typeof item === "string")) {
+      ownedMetadata[name] = value;
+    }
+  }
+  if (metadata.authorization_response_iss_parameter_supported === true) {
+    ownedMetadata.authorization_response_iss_parameter_supported = true;
+  }
 
   return new Response(JSON.stringify(ownedMetadata), {
     status: 200,

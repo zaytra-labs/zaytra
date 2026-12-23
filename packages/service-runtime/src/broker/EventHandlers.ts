@@ -59,10 +59,14 @@ export function registerEventHandlerMethods(
     ] as const) {
       const metadata = Reflect.getMetadata(key, prototype, methodName) as
         EventHandlerMetadata | undefined;
-      if (!metadata) continue;
+      if (!metadata) {
+        continue;
+      }
       const label = `${instance.constructor.name}.${methodName}`;
       const eventTypes = resolveEventHandlerTypes(metadata);
-      if (!eventTypes) continue;
+      if (!eventTypes) {
+        continue;
+      }
       assertEventHandlerTypes(eventTypes, label);
       const method = wrap(
         ((instance as Record<string, unknown>)[methodName] as EventHandlerMethod).bind(instance),

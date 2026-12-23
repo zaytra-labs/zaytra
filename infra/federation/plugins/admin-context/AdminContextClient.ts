@@ -1,3 +1,4 @@
+import { AdminRequestError } from "./AdminRequestHeaders.js";
 import {
   parseResolvedAdminAccessContextEnvelope,
   type ResolvedAdminAccessContext,
@@ -31,94 +32,86 @@ export class AdminContextClient {
     this.endpoint = new URL("/internal/admin-context/resolve", parsedOrigin);
   }
 
+  /** Separate account path. No general admin context is minted for this operation. */
+  async ownerRecovery(accessToken: string, input: unknown) {
+    const response = await fetch(new URL("/internal/admin-context/owner-recovery", this.endpoint), {
+      method: "POST",
+      redirect: "error",
+      headers: { authorization: `Bearer ${this.serviceToken}`, "content-type": "application/json" },
+      body: JSON.stringify({ accessToken, input }),
+      signal: AbortSignal.timeout(this.timeoutMs),
+    });
+    if (!response.ok) {
+      if (response.status === 400) {
+        throw new AdminRequestError(400, "INVALID_REQUEST");
+      }
+      if (response.status === 401) {
+        const body = await response.json().catch(() => null);
+        const code = body && typeof body === "object" && "code" in body ? body.code : undefined;
+        if (code === "TOKEN_EXPIRED" || code === "TOKEN_INVALID") {
+          throw new AdminRequestError(401, code);
+        }
+        throw new AdminRequestError(
+          503,
+          "AUTH_UNAVAILABLE",
+          undefined,
+          "RECOVERY_SERVICE_AUTH_FAILED",
+        );
+      }
+      if (response.status === 403) {
+        throw new AdminRequestError(403, "FORBIDDEN");
+      }
+      throw new AdminRequestError(503, "AUTH_UNAVAILABLE");
+    }
+    return response.json();
+  }
+
   async resolve(input: {
     readonly accessToken: string;
     readonly organizationId?: string;
+    readonly projectId?: string;
     readonly projectName?: string;
     readonly requestId: string;
-  }): Promise<ResolvedAdminAccessContext | null> {
-    let response: Response;
-    try {
-      response = await fetch(this.endpoint, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${this.serviceToken}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify(input),
-        signal: AbortSignal.timeout(this.timeoutMs),
-      });
-    } catch (error) {
-      throw new AdminContextResolverError("Admin context resolver request failed", {
-        cause: error,
-      });
+  }): Promise<ResolvedAdminAccessContext> {
+    const response = await fetch(this.endpoint, {
+      method: "POST",
+      redirect: "error",
+      headers: {
+        authorization: `Bearer ${this.serviceToken}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify(input),
+      signal: AbortSignal.timeout(this.timeoutMs),
+    });
+    const body: unknown = await response.json().catch(() => null);
+    if (response.status === 200) {
+      return parseResolvedAdminAccessContextEnvelope(body);
     }
-    if (response.status === 401) {
-      const body = await readBody(response);
-      if (readErrorCode(body) === "ADMIN_CONTEXT_INVALID") {
-        return null;
-      }
-      throw new AdminContextResolverError("Admin context resolver authentication failed", {
-        statusCode: response.status,
-        responseBody: body?.slice(0, MAX_RESPONSE_BODY),
-      });
+    const code = body && typeof body === "object" && "code" in body ? body.code : undefined;
+    if (
+      response.status === 401 &&
+      (code === "TOKEN_EXPIRED" ||
+        code === "TOKEN_INVALID" ||
+        code === "SESSION_INVALID" ||
+        code === "GRANT_REVOKED")
+    ) {
+      throw new AdminRequestError(401, code);
     }
-    if (!response.ok) {
-      throw new AdminContextResolverError(`Admin context resolver returned ${response.status}`, {
-        statusCode: response.status,
-        responseBody: (await readBody(response))?.slice(0, MAX_RESPONSE_BODY),
-      });
+    if (
+      response.status === 403 &&
+      (code === "ADMIN_CONTEXT_SCOPE_INVALID" || code === "TENANT_SUSPENDED")
+    ) {
+      throw new AdminRequestError(403, code);
     }
-    return parseResolvedAdminAccessContextEnvelope(await response.json());
+    if (response.status === 401 && code === "UNAUTHORIZED") {
+      throw new AdminRequestError(503, "AUTH_UNAVAILABLE", undefined, "AUTH_CONFIGURATION_ERROR");
+    }
+    // Never forward upstream bodies or arbitrary error codes to the browser or logger.
+    const retry = response.headers.get("retry-after");
+    const seconds = retry && /^\d{1,9}$/u.test(retry) ? retry : undefined;
+    if (response.status === 429) {
+      throw new AdminRequestError(429, "RATE_LIMITED", seconds);
+    }
+    throw new AdminRequestError(503, "AUTH_UNAVAILABLE", seconds);
   }
-}
-
-/**
- * Resolver failure with the upstream status and a bounded body for diagnostics. `statusCode` is
- * deliberately not `status`: the gateway maps a `status` property onto its own HTTP response.
- */
-export class AdminContextResolverError extends Error {
-  readonly statusCode?: number;
-  readonly responseBody?: string;
-  constructor(
-    message: string,
-    options: { statusCode?: number; responseBody?: string; cause?: unknown },
-  ) {
-    super(message, options.cause === undefined ? undefined : { cause: options.cause });
-    this.name = "AdminContextResolverError";
-    this.statusCode = options.statusCode;
-    this.responseBody = options.responseBody;
-  }
-}
-
-const MAX_RESPONSE_BODY = 2_000;
-
-async function readBody(response: Response): Promise<string | undefined> {
-  try {
-    return await response.text();
-  } catch {
-    await discardResponse(response);
-    return undefined;
-  }
-}
-
-function readErrorCode(body: string | undefined): string | undefined {
-  try {
-    const value = JSON.parse(body ?? "") as unknown;
-    return isRecord(value) && typeof value.code === "string" ? value.code : undefined;
-  } catch {
-    return undefined;
-  }
-}
-
-async function discardResponse(response: Response): Promise<void> {
-  try {
-    await response.body?.cancel();
-  } catch {
-    // The body may already be consumed or locked by a failed read.
-  }
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === "object" && !Array.isArray(value);
 }

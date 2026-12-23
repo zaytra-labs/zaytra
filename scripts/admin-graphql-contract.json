@@ -1,0 +1,988 @@
+{
+  "roots": {
+    "Query.billingAccount": {
+      "owner": "billing",
+      "args": "",
+      "type": "BillingAccount",
+      "access": "Current organization owner"
+    },
+    "Query.billingPricing": {
+      "owner": "billing",
+      "args": "",
+      "type": "[BillingOffer!]!",
+      "access": "Current organization owner"
+    },
+    "Query.billingCheckoutResult": {
+      "owner": "billing",
+      "args": "checkoutId:ID!, price:String!, requestId:ID!",
+      "type": "BillingCheckoutStatus!",
+      "access": "Current organization owner"
+    },
+    "Mutation.billingCheckout": {
+      "owner": "billing",
+      "args": "price:String!, requestId:ID!, orgName:String, billingEmail:String",
+      "type": "BillingSession!",
+      "access": "Current organization owner"
+    },
+    "Mutation.billingPortal": {
+      "owner": "billing",
+      "args": "orgName:String",
+      "type": "BillingSession!",
+      "access": "Current organization owner"
+    },
+    "Mutation.billingRefresh": {
+      "owner": "billing",
+      "args": "",
+      "type": "Boolean!",
+      "access": "Current organization owner"
+    },
+    "Query.tenantInstance": {
+      "owner": "iam",
+      "args": "",
+      "type": "TenantInstance",
+      "access": "Authenticated platform account without a required tenant selection"
+    },
+    "Query.organizationAuditEntries": {
+      "owner": "audit",
+      "args": "first:Int, after:String, last:Int, before:String, where:AuditEntryWhereInput",
+      "type": "AuditEntryConnection!",
+      "access": "Authorized organization audit reader"
+    },
+    "Query.ownershipOffers": {
+      "owner": "iam",
+      "args": "",
+      "type": "[OwnershipOffer!]!",
+      "access": "Current verified recipient"
+    },
+    "Mutation.proposeOwnership": {
+      "owner": "iam",
+      "args": "organizationId:ID!, recipientId:ID!, commandKey:String!",
+      "type": "OwnershipProposalPayload!",
+      "access": "Verified organization owner"
+    },
+    "Query.organizationCapacity": {
+      "owner": "operations",
+      "args": "",
+      "type": "[Capacity!]!",
+      "access": "Selected organization member"
+    },
+    "Query.adminExtensions": {
+      "owner": "apps",
+      "args": "",
+      "type": "[AdminExtension!]!",
+      "access": "Extension grants, active installation and granted scopes"
+    },
+    "Query.apps": {
+      "owner": "apps",
+      "args": "first:Int, after:String, last:Int, before:String, where:AppWhereInput, orderBy:[AppOrderByInput!]",
+      "type": "AppConnection!",
+      "access": "project.apps:read"
+    },
+    "Query.appInstallation": {
+      "owner": "apps",
+      "args": "id:ID!",
+      "type": "AppInstallation",
+      "access": "project.apps:read"
+    },
+    "Query.smtpProviderPresets": {
+      "owner": "smtp",
+      "args": "",
+      "type": "[SmtpProviderPreset!]!",
+      "access": "active installation, matching project, project.apps:read"
+    },
+    "Query.smtpConfigurations": {
+      "owner": "smtp",
+      "args": "first:Int, after:String, last:Int, before:String",
+      "type": "SmtpConfigurationConnection!",
+      "access": "active installation, matching project, project.apps:read"
+    },
+    "Query.smtpConfiguration": {
+      "owner": "smtp",
+      "args": "id:ID!",
+      "type": "SmtpConfiguration",
+      "access": "active installation, matching project, project.apps:read"
+    },
+    "Query.auditEntries": {
+      "owner": "audit",
+      "args": "first:Int, after:String, last:Int, before:String, where:AuditEntryWhereInput",
+      "type": "AuditEntryConnection!",
+      "access": "project.audit:read"
+    },
+    "Query.auditActivityLog": {
+      "owner": "audit",
+      "args": "entityId:ID!, first:Int, after:String, last:Int, before:String",
+      "type": "AuditActivityConnection!",
+      "access": "project.audit:read"
+    },
+    "Query.currentUser": {
+      "owner": "iam",
+      "args": "",
+      "type": "User",
+      "access": "Platform subject or null"
+    },
+    "Query.authorizationCheck": {
+      "owner": "iam",
+      "args": "input:AuthorizeInput!",
+      "type": "AuthorizePayload!",
+      "access": "Live platform session, decision only"
+    },
+    "Query.organization": {
+      "owner": "iam",
+      "args": "by:OrganizationLookupInput!",
+      "type": "Organization",
+      "access": "Current member"
+    },
+    "Query.organizations": {
+      "owner": "iam",
+      "args": "first:Int, after:String, last:Int, before:String, where:OrganizationWhereInput, orderBy:[OrganizationOrderByInput!]",
+      "type": "OrganizationConnection!",
+      "access": "Active platform user with membership to ready organizations"
+    },
+    "Query.projects": {
+      "owner": "iam",
+      "args": "organizationId:ID!, first:Int, after:String, last:Int, before:String",
+      "type": "ProjectConnection!",
+      "access": "Verified admin, org.projects:read or selected project.profile:read"
+    },
+    "Query.currentProject": {
+      "owner": "iam",
+      "args": "",
+      "type": "Project",
+      "access": "Verified admin, selected project, org.projects:read or project.profile:read"
+    },
+    "Query.fileUploadFromUrlJob": {
+      "owner": "media",
+      "args": "id:ID!",
+      "type": "FileUploadFromUrlJob",
+      "access": "project.data:read"
+    },
+    "Query.file": {
+      "owner": "media",
+      "args": "id:ID!",
+      "type": "File",
+      "access": "project.data:read"
+    },
+    "Query.files": {
+      "owner": "media",
+      "args": "first:Int, after:String, last:Int, before:String, where:FileWhereInput, orderBy:[FileOrderByInput!], state:FileStateScope=ACTIVE",
+      "type": "FileConnection!",
+      "access": "project.data:read"
+    },
+    "Query.notificationDefinitions": {
+      "owner": "notifications",
+      "args": "key:String",
+      "type": "[NotificationDefinition!]!",
+      "access": "project.notifications:read"
+    },
+    "Query.notificationStaffRecipients": {
+      "owner": "notifications",
+      "args": "",
+      "type": "[StaffNotificationRecipient!]!",
+      "access": "project.notifications:read"
+    },
+    "Query.notificationPreview": {
+      "owner": "notifications",
+      "args": "input:NotificationPreviewInput!",
+      "type": "NotificationPreviewPayload!",
+      "access": "project.notifications:read"
+    },
+    "Mutation.appInstallationCheckReadiness": {
+      "owner": "apps",
+      "args": "appInstallationId:ID!, capability:String",
+      "type": "AppInstallationCheckReadinessPayload!",
+      "access": "project.apps:configure"
+    },
+    "Mutation.appInstallationCreate": {
+      "owner": "apps",
+      "args": "input:AppInstallationCreateInput!",
+      "type": "AppInstallationCreatePayload!",
+      "access": "project.apps:write"
+    },
+    "Mutation.appInstallationUpdate": {
+      "owner": "apps",
+      "args": "appInstallationId:ID!, operations:AppInstallationUpdateInput!",
+      "type": "AppInstallationUpdatePayload!",
+      "access": "project.apps:write or admin for secrets and receiver tokens"
+    },
+    "Mutation.appInstallationDelete": {
+      "owner": "apps",
+      "args": "appInstallationId:ID!",
+      "type": "AppInstallationDeletePayload!",
+      "access": "project.apps:admin"
+    },
+    "Mutation.smtpConfigurationCreate": {
+      "owner": "smtp",
+      "args": "input:SmtpConfigurationCreateInput!",
+      "type": "SmtpConfigurationCreatePayload!",
+      "access": "active installation, matching project, project.apps:write"
+    },
+    "Mutation.smtpConfigurationUpdate": {
+      "owner": "smtp",
+      "args": "smtpConfigurationId:ID!, operations:SmtpConfigurationUpdateInput!",
+      "type": "SmtpConfigurationUpdatePayload!",
+      "access": "active installation, matching project, project.apps:write"
+    },
+    "Mutation.smtpConfigurationDelete": {
+      "owner": "smtp",
+      "args": "smtpConfigurationId:ID!",
+      "type": "SmtpConfigurationDeletePayload!",
+      "access": "active installation, matching project, project.apps:write"
+    },
+    "Mutation.auditCommentCreate": {
+      "owner": "audit",
+      "args": "input:AuditCommentCreateInput!",
+      "type": "AuditCommentCreatePayload!",
+      "access": "project.audit:write"
+    },
+    "Mutation.userUpdate": {
+      "owner": "iam",
+      "args": "operations:UserUpdateInput!",
+      "type": "UserUpdatePayload!",
+      "access": "Current platform actor and per-operation verification"
+    },
+    "Mutation.applicationCreate": {
+      "owner": "iam",
+      "args": "input:ApplicationCreateInput!",
+      "type": "ApplicationCreatePayload!",
+      "access": "org.applications:write"
+    },
+    "Mutation.applicationUpdate": {
+      "owner": "iam",
+      "args": "organizationId:ID!, applicationId:ID!, operations:ApplicationUpdateInput!",
+      "type": "ApplicationUpdatePayload!",
+      "access": "Organization application resource and per-operation auth, provider, OAuth client or user permissions"
+    },
+    "Mutation.organizationCreate": {
+      "owner": "iam",
+      "args": "input:OrganizationCreateInput!",
+      "type": "OrganizationCreatePayload!",
+      "access": "Authenticated platform subject"
+    },
+    "Mutation.organizationUpdate": {
+      "owner": "iam",
+      "args": "organizationId:ID!, operations:OrganizationUpdateInput!",
+      "type": "OrganizationUpdatePayload!",
+      "access": "Actor bound to organization. Per position org.profile:write, org.members:write/admin, recipient acceptance or org.roles:write/admin"
+    },
+    "Mutation.organizationDelete": {
+      "owner": "iam",
+      "args": "organizationId:ID!, handle:String!, commandKey:String!",
+      "type": "OrganizationDeletePayload!",
+      "access": "org.profile:admin"
+    },
+    "Mutation.projectCreate": {
+      "owner": "iam",
+      "args": "input:ProjectCreateInput!",
+      "type": "ProjectCreatePayload!",
+      "access": "org.projects:write"
+    },
+    "Mutation.projectUpdate": {
+      "owner": "iam",
+      "args": "projectId:ID!, operations:ProjectUpdateInput!",
+      "type": "ProjectUpdatePayload!",
+      "access": "project.profile:write"
+    },
+    "Mutation.projectDelete": {
+      "owner": "iam",
+      "args": "projectId:ID!, commandKey:String!",
+      "type": "ProjectDeletePayload!",
+      "access": "org.projects:admin"
+    },
+    "Mutation.fileUploadFromUrl": {
+      "owner": "media",
+      "args": "input:FileUploadFromUrlInput!",
+      "type": "FileUploadFromUrlPayload!",
+      "access": "project.data:write"
+    },
+    "Mutation.fileCreate": {
+      "owner": "media",
+      "args": "input:FileCreateInput!",
+      "type": "FileCreatePayload!",
+      "access": "project.data:write"
+    },
+    "Mutation.profileAvatarUpload": {
+      "owner": "media",
+      "args": "input:FileUploadInput!",
+      "type": "FileUploadPayload!",
+      "access": "Current platform subject"
+    },
+    "Mutation.organizationLogoUpload": {
+      "owner": "media",
+      "args": "input:FileUploadInput!",
+      "type": "FileUploadPayload!",
+      "access": "org.profile:write"
+    },
+    "Mutation.fileUpdate": {
+      "owner": "media",
+      "args": "fileId:ID!, operations:FileUpdateInput!",
+      "type": "FileUpdatePayload!",
+      "access": "project.data:write"
+    },
+    "Mutation.fileDelete": {
+      "owner": "media",
+      "args": "fileId:ID!, permanent:Boolean!=false",
+      "type": "FileDeletePayload!",
+      "access": "project.data:write"
+    },
+    "Mutation.notificationConfigurationUpdate": {
+      "owner": "notifications",
+      "args": "operations:NotificationConfigurationUpdateInput!",
+      "type": "NotificationConfigurationUpdatePayload!",
+      "access": "project.notifications:write"
+    },
+    "Mutation.notificationSendTest": {
+      "owner": "notifications",
+      "args": "input:NotificationTestMessageInput!",
+      "type": "NotificationSendTestPayload!",
+      "access": "project.notifications:write"
+    }
+  },
+  "nested": {
+    "Organization.application": {
+      "args": "id:ID!",
+      "type": "Application",
+      "access": "org.applications:read in parent organization"
+    },
+    "Organization.applications": {
+      "args": "first:Int, after:String, last:Int, before:String, where:ApplicationWhereInput, orderBy:[ApplicationOrderByInput!]",
+      "type": "ApplicationConnection!",
+      "access": "org.applications:read in parent organization"
+    },
+    "NotificationDefinition.channelSettings": {
+      "args": "",
+      "type": "[NotificationChannelSetting!]!",
+      "access": "project.notifications:read in parent project"
+    },
+    "NotificationDefinition.template": {
+      "args": "channel:NotificationChannel!, locale:LocaleCode!",
+      "type": "NotificationEffectiveTemplate!",
+      "access": "project.notifications:read in parent project"
+    }
+  },
+  "connections": {
+    "AppInstallation.lifecycleOperations": {
+      "args": "first:Int, after:String, last:Int, before:String",
+      "type": "AppLifecycleOperationConnection!",
+      "defaultOrder": "createdAt desc, id desc",
+      "maximum": 100
+    },
+    "AppInstallation.manifestSnapshots": {
+      "args": "first:Int, after:String, last:Int, before:String",
+      "type": "AppManifestSnapshotConnection!",
+      "defaultOrder": "createdAt desc, id desc",
+      "maximum": 100
+    },
+    "Query.apps": {
+      "args": "first:Int, after:String, last:Int, before:String, where:AppWhereInput, orderBy:[AppOrderByInput!]",
+      "type": "AppConnection!",
+      "defaultOrder": "code asc",
+      "maximum": 100
+    },
+    "Query.smtpConfigurations": {
+      "args": "first:Int, after:String, last:Int, before:String",
+      "type": "SmtpConfigurationConnection!",
+      "defaultOrder": "createdAt asc, id asc",
+      "maximum": 100
+    },
+    "Query.organizationAuditEntries": {
+      "args": "first:Int, after:String, last:Int, before:String, where:AuditEntryWhereInput",
+      "type": "AuditEntryConnection!",
+      "defaultOrder": "occurredAt desc, eventId desc",
+      "maximum": 100
+    },
+    "Query.auditEntries": {
+      "args": "first:Int, after:String, last:Int, before:String, where:AuditEntryWhereInput",
+      "type": "AuditEntryConnection!",
+      "defaultOrder": "occurredAt desc, eventId desc",
+      "maximum": 100
+    },
+    "Query.auditActivityLog": {
+      "args": "entityId:ID!, first:Int, after:String, last:Int, before:String",
+      "type": "AuditActivityConnection!",
+      "defaultOrder": "occurredAt desc, activityId desc",
+      "maximum": 100
+    },
+    "Query.organizations": {
+      "args": "first:Int, after:String, last:Int, before:String, where:OrganizationWhereInput, orderBy:[OrganizationOrderByInput!]",
+      "type": "OrganizationConnection!",
+      "defaultOrder": "createdAt desc, id asc",
+      "maximum": 100
+    },
+    "Query.projects": {
+      "args": "organizationId:ID!, first:Int, after:String, last:Int, before:String",
+      "type": "ProjectConnection!",
+      "defaultOrder": "createdAt asc, id asc",
+      "maximum": 100
+    },
+    "Query.files": {
+      "args": "first:Int, after:String, last:Int, before:String, where:FileWhereInput, orderBy:[FileOrderByInput!], state:FileStateScope=ACTIVE",
+      "type": "FileConnection!",
+      "defaultOrder": "createdAt desc, id desc",
+      "maximum": 100
+    },
+    "Application.oauthClients": {
+      "args": "first:Int, after:String, last:Int, before:String, where:ApplicationOAuthClientWhereInput, orderBy:[ApplicationOAuthClientOrderByInput!]",
+      "type": "ApplicationOAuthClientConnection!",
+      "defaultOrder": "updatedAt desc, id asc",
+      "maximum": 100
+    },
+    "Application.users": {
+      "args": "first:Int, after:String, last:Int, before:String, where:ApplicationUserWhereInput, orderBy:[ApplicationUserOrderByInput!]",
+      "type": "ApplicationUserConnection!",
+      "defaultOrder": "createdAt desc, id asc",
+      "maximum": 100
+    },
+    "Organization.members": {
+      "args": "first:Int, after:String, last:Int, before:String",
+      "type": "OrganizationMemberConnection!",
+      "defaultOrder": "createdAt asc, id asc",
+      "maximum": 100
+    },
+    "Organization.applications": {
+      "args": "first:Int, after:String, last:Int, before:String, where:ApplicationWhereInput, orderBy:[ApplicationOrderByInput!]",
+      "type": "ApplicationConnection!",
+      "defaultOrder": "createdAt desc, id asc",
+      "maximum": 100
+    }
+  },
+  "migration": {
+    "Query.userQuery.current": {
+      "owner": "iam",
+      "args": "",
+      "type": "User",
+      "consumers": ["Admin", "E2E"],
+      "target": "Query.currentUser"
+    },
+    "Query.userQuery.authorize": {
+      "owner": "iam",
+      "args": "input:AuthorizeInput!",
+      "type": "AuthorizePayload!",
+      "consumers": ["Admin", "E2E"],
+      "target": "Query.authorizationCheck"
+    },
+    "Query.organizationQuery.organization": {
+      "owner": "iam",
+      "args": "id:ID!",
+      "type": "Organization",
+      "consumers": ["Admin", "E2E"],
+      "target": "Query.organization",
+      "via": "by.id"
+    },
+    "Query.organizationQuery.organizationByName": {
+      "owner": "iam",
+      "args": "name:String!",
+      "type": "Organization",
+      "consumers": ["Admin", "E2E"],
+      "target": "Query.organization",
+      "via": "by.name"
+    },
+    "Query.organizationQuery.organizations": {
+      "owner": "iam",
+      "args": "first:Int, after:String, last:Int, before:String, where:OrganizationWhereInput, orderBy:[OrganizationOrderByInput!]",
+      "type": "OrganizationConnection!",
+      "consumers": ["Admin", "E2E"],
+      "target": "Query.organizations"
+    },
+    "Query.applicationQuery.application": {
+      "owner": "iam",
+      "args": "organizationId:ID!, id:ID!",
+      "type": "Application",
+      "consumers": [],
+      "target": "Organization.application",
+      "via": "Query.organization"
+    },
+    "Query.applicationQuery.applications": {
+      "owner": "iam",
+      "args": "organizationId:ID!, first:Int, after:String, last:Int, before:String, where:ApplicationWhereInput, orderBy:[ApplicationOrderByInput!]",
+      "type": "ApplicationConnection!",
+      "consumers": [],
+      "target": "Organization.applications",
+      "via": "Query.organization"
+    },
+    "Query.projectQuery.projects": {
+      "owner": "iam",
+      "args": "organizationId:ID!, first:Int, after:String, last:Int, before:String",
+      "type": "ProjectConnection!",
+      "consumers": ["Admin", "E2E"],
+      "target": "Query.projects"
+    },
+    "Query.projectQuery.currentProject": {
+      "owner": "iam",
+      "args": "",
+      "type": "Project",
+      "consumers": ["Admin", "E2E"],
+      "target": "Query.currentProject"
+    },
+    "Mutation.userMutation.userUpdate": {
+      "owner": "iam",
+      "args": "operations:UserUpdateInput!",
+      "type": "UserUpdatePayload!",
+      "consumers": ["Admin"],
+      "target": "Mutation.userUpdate"
+    },
+    "Mutation.roleMutation.roleCreate": {
+      "owner": "iam",
+      "args": "input:RoleCreateInput!",
+      "type": "RoleCreatePayload!",
+      "consumers": ["Admin", "E2E"],
+      "target": "Mutation.organizationUpdate",
+      "via": "operations.roles[].create"
+    },
+    "Mutation.roleMutation.roleUpdate": {
+      "owner": "iam",
+      "args": "organizationId:ID!, roleId:ID!, operations:RoleUpdateInput!",
+      "type": "RoleUpdatePayload!",
+      "consumers": ["Admin", "E2E"],
+      "target": "Mutation.organizationUpdate",
+      "via": "operations.roles[].update"
+    },
+    "Mutation.roleMutation.roleDelete": {
+      "owner": "iam",
+      "args": "organizationId:ID!, roleId:ID!",
+      "type": "RoleDeletePayload!",
+      "consumers": ["Admin", "E2E"],
+      "target": "Mutation.organizationUpdate",
+      "via": "operations.roles[].delete"
+    },
+    "Mutation.organizationMutation.organizationCreate": {
+      "owner": "iam",
+      "args": "input:OrganizationCreateInput!",
+      "type": "OrganizationCreatePayload!",
+      "consumers": ["Admin", "E2E"],
+      "target": "Mutation.organizationCreate"
+    },
+    "Mutation.organizationMutation.organizationUpdate": {
+      "owner": "iam",
+      "args": "organizationId:ID!, operations:OrganizationUpdateInput!",
+      "type": "OrganizationUpdatePayload!",
+      "consumers": ["Admin", "E2E"],
+      "target": "Mutation.organizationUpdate"
+    },
+    "Mutation.organizationMutation.organizationDelete": {
+      "owner": "iam",
+      "args": "organizationId:ID!, handle:String!, commandKey:String!",
+      "type": "OrganizationDeletePayload!",
+      "consumers": ["Admin", "E2E"],
+      "target": "Mutation.organizationDelete"
+    },
+    "Mutation.applicationMutation.applicationCreate": {
+      "owner": "iam",
+      "args": "input:ApplicationCreateInput!",
+      "type": "ApplicationCreatePayload!",
+      "consumers": ["E2E"],
+      "target": "Mutation.applicationCreate"
+    },
+    "Mutation.applicationMutation.applicationUpdate": {
+      "owner": "iam",
+      "args": "organizationId:ID!, applicationId:ID!, operations:ApplicationUpdateInput!",
+      "type": "ApplicationUpdatePayload!",
+      "consumers": ["E2E"],
+      "target": "Mutation.applicationUpdate"
+    },
+    "Mutation.applicationMutation.applicationAuthProviderValidate": {
+      "owner": "iam",
+      "args": "organizationId:ID!, applicationId:ID!, input:ApplicationAuthProviderValidateInput!",
+      "type": "ApplicationAuthProviderValidationPayload!",
+      "consumers": [],
+      "target": null
+    },
+    "Mutation.projectMutation.projectCreate": {
+      "owner": "iam",
+      "args": "input:ProjectCreateInput!",
+      "type": "ProjectCreatePayload!",
+      "consumers": ["Admin", "E2E"],
+      "target": "Mutation.projectCreate"
+    },
+    "Mutation.projectMutation.projectUpdate": {
+      "owner": "iam",
+      "args": "projectId:ID!, operations:ProjectUpdateInput!",
+      "type": "ProjectUpdatePayload!",
+      "consumers": ["Admin", "E2E"],
+      "target": "Mutation.projectUpdate"
+    },
+    "Mutation.projectMutation.projectDelete": {
+      "owner": "iam",
+      "args": "projectId:ID!, commandKey:String!",
+      "type": "ProjectDeletePayload!",
+      "consumers": ["Admin", "E2E"],
+      "target": "Mutation.projectDelete"
+    },
+    "Query.mediaQuery.fileUploadFromUrlJob": {
+      "owner": "media",
+      "args": "id:ID!",
+      "type": "FileUploadFromUrlJob",
+      "consumers": ["Admin"],
+      "target": "Query.fileUploadFromUrlJob"
+    },
+    "Query.mediaQuery.mediaSettings": {
+      "owner": "media",
+      "args": "",
+      "type": "MediaSettings",
+      "consumers": [],
+      "target": null
+    },
+    "Query.mediaQuery.cdnDeliveryPreview": {
+      "owner": "media",
+      "args": "fileId:ID!, configurationId:ID, country:String, transform:ImageTransformInput",
+      "type": "CdnDeliveryPreview!",
+      "consumers": [],
+      "target": null
+    },
+    "Query.mediaQuery.cdnAdapterCapabilities": {
+      "owner": "media",
+      "args": "",
+      "type": "CdnAdapterCapabilities!",
+      "consumers": [],
+      "target": null
+    },
+    "Query.mediaQuery.file": {
+      "owner": "media",
+      "args": "id:ID!",
+      "type": "File",
+      "consumers": ["Admin", "E2E"],
+      "target": "Query.file"
+    },
+    "Query.mediaQuery.files": {
+      "owner": "media",
+      "args": "first:Int, after:String, last:Int, before:String, where:FileWhereInput, orderBy:[FileOrderByInput!], state:FileStateScope=ACTIVE",
+      "type": "FileConnection!",
+      "consumers": ["Admin"],
+      "target": "Query.files"
+    },
+    "Mutation.mediaMutation.fileUploadFromUrl": {
+      "owner": "media",
+      "args": "input:FileUploadFromUrlInput!",
+      "type": "FileUploadFromUrlPayload!",
+      "consumers": ["Admin"],
+      "target": "Mutation.fileUploadFromUrl"
+    },
+    "Mutation.mediaMutation.bucketCreate": {
+      "owner": "media",
+      "args": "input:BucketCreateInput!",
+      "type": "BucketCreatePayload!",
+      "consumers": [],
+      "target": null
+    },
+    "Mutation.mediaMutation.cdnConfigurationCreate": {
+      "owner": "media",
+      "args": "input:CdnConfigurationCreateInput!",
+      "type": "CdnConfigurationCreatePayload!",
+      "consumers": [],
+      "target": null
+    },
+    "Mutation.mediaMutation.cdnConfigurationUpdate": {
+      "owner": "media",
+      "args": "cdnConfigurationId:ID!, operations:CdnConfigurationUpdateInput!",
+      "type": "CdnConfigurationUpdatePayload!",
+      "consumers": [],
+      "target": null
+    },
+    "Mutation.mediaMutation.cdnConfigurationDelete": {
+      "owner": "media",
+      "args": "cdnConfigurationId:ID!",
+      "type": "CdnConfigurationDeletePayload!",
+      "consumers": [],
+      "target": null
+    },
+    "Mutation.mediaMutation.cdnConfigurationTest": {
+      "owner": "media",
+      "args": "input:CdnConfigurationTestInput!",
+      "type": "CdnConfigurationTestPayload!",
+      "consumers": [],
+      "target": null
+    },
+    "Mutation.mediaMutation.fileUpload": {
+      "owner": "media",
+      "args": "input:FileUploadInput!",
+      "type": "FileUploadPayload!",
+      "consumers": ["Admin", "E2E"],
+      "target": "Mutation.fileCreate",
+      "via": "upload"
+    },
+    "Mutation.mediaMutation.fileUploadPrivateEvidence": {
+      "owner": "media",
+      "args": "input:FileUploadInput!",
+      "type": "PrivateEvidenceUploadPayload!",
+      "consumers": [],
+      "target": null
+    },
+    "Mutation.mediaMutation.fileCreateExternal": {
+      "owner": "media",
+      "args": "input:FileCreateExternalInput!",
+      "type": "FileCreateExternalPayload!",
+      "consumers": ["Admin"],
+      "target": "Mutation.fileCreate",
+      "via": "external"
+    },
+    "Mutation.mediaMutation.fileUpdate": {
+      "owner": "media",
+      "args": "fileId:ID!, operations:FileUpdateInput!",
+      "type": "FileUpdatePayload!",
+      "consumers": ["Admin"],
+      "target": "Mutation.fileUpdate"
+    },
+    "Mutation.mediaMutation.fileDelete": {
+      "owner": "media",
+      "args": "fileId:ID!, permanent:Boolean!=false",
+      "type": "FileDeletePayload!",
+      "consumers": ["Admin"],
+      "target": "Mutation.fileDelete"
+    },
+    "Mutation.profileAvatarUpload": {
+      "owner": "media",
+      "args": "input:FileUploadInput!",
+      "type": "FileUploadPayload!",
+      "consumers": ["Admin"],
+      "target": "Mutation.profileAvatarUpload"
+    },
+    "Query.adminExtensions": {
+      "owner": "apps",
+      "args": "",
+      "type": "[AdminExtension!]!",
+      "consumers": ["Admin"],
+      "target": "Query.adminExtensions"
+    },
+    "Query.appsQuery.appDefinition": {
+      "owner": "apps",
+      "args": "code:String!",
+      "type": "AppDefinition",
+      "consumers": [],
+      "target": "Query.apps",
+      "via": "where.code"
+    },
+    "Query.appsQuery.apps": {
+      "owner": "apps",
+      "args": "first:Int, after:String, last:Int, before:String, where:AppWhereInput, orderBy:[AppOrderByInput!]",
+      "type": "AppConnection!",
+      "consumers": ["Admin"],
+      "target": "Query.apps"
+    },
+    "Query.appsQuery.appInstallation": {
+      "owner": "apps",
+      "args": "id:ID!",
+      "type": "AppInstallation",
+      "consumers": ["E2E"],
+      "target": "Query.appInstallation"
+    },
+    "Query.appsQuery.appLifecycleOperation": {
+      "owner": "apps",
+      "args": "id:ID!",
+      "type": "AppLifecycleOperation",
+      "consumers": [],
+      "target": null
+    },
+    "Mutation.appsMutation.appInstallationCheckReadiness": {
+      "owner": "apps",
+      "args": "appInstallationId:ID!, capability:String",
+      "type": "AppInstallationCheckReadinessPayload!",
+      "consumers": ["Admin"],
+      "target": "Mutation.appInstallationCheckReadiness"
+    },
+    "Mutation.appsMutation.appInstallationCreate": {
+      "owner": "apps",
+      "args": "input:AppInstallationCreateInput!",
+      "type": "AppInstallationCreatePayload!",
+      "consumers": ["Admin", "E2E"],
+      "target": "Mutation.appInstallationCreate"
+    },
+    "Mutation.appsMutation.appInstallationUpdate": {
+      "owner": "apps",
+      "args": "appInstallationId:ID!, operations:AppInstallationUpdateInput!",
+      "type": "AppInstallationUpdatePayload!",
+      "consumers": ["Admin"],
+      "target": "Mutation.appInstallationUpdate"
+    },
+    "Mutation.appsMutation.appInstallationDelete": {
+      "owner": "apps",
+      "args": "appInstallationId:ID!",
+      "type": "AppInstallationDeletePayload!",
+      "consumers": ["Admin"],
+      "target": "Mutation.appInstallationDelete"
+    },
+    "Query.smtpAppQuery.smtpProviderPresets": {
+      "owner": "smtp",
+      "args": "",
+      "type": "[SmtpProviderPreset!]!",
+      "consumers": ["Admin", "E2E"],
+      "target": "Query.smtpProviderPresets"
+    },
+    "Query.smtpAppQuery.smtpConfigurations": {
+      "owner": "smtp",
+      "args": "first:Int, after:String, last:Int, before:String",
+      "type": "SmtpConfigurationConnection!",
+      "consumers": ["Admin"],
+      "target": "Query.smtpConfigurations"
+    },
+    "Query.smtpAppQuery.smtpConfiguration": {
+      "owner": "smtp",
+      "args": "id:ID!",
+      "type": "SmtpConfiguration",
+      "consumers": ["Admin"],
+      "target": "Query.smtpConfiguration"
+    },
+    "Mutation.smtpAppMutation.smtpConfigurationCreate": {
+      "owner": "smtp",
+      "args": "input:SmtpConfigurationCreateInput!",
+      "type": "SmtpConfigurationCreatePayload!",
+      "consumers": ["Admin"],
+      "target": "Mutation.smtpConfigurationCreate"
+    },
+    "Mutation.smtpAppMutation.smtpConfigurationUpdate": {
+      "owner": "smtp",
+      "args": "smtpConfigurationId:ID!, operations:SmtpConfigurationUpdateInput!",
+      "type": "SmtpConfigurationUpdatePayload!",
+      "consumers": ["Admin"],
+      "target": "Mutation.smtpConfigurationUpdate"
+    },
+    "Mutation.smtpAppMutation.smtpConfigurationDelete": {
+      "owner": "smtp",
+      "args": "smtpConfigurationId:ID!",
+      "type": "SmtpConfigurationDeletePayload!",
+      "consumers": ["Admin"],
+      "target": "Mutation.smtpConfigurationDelete"
+    },
+    "Query.auditQuery.auditEntry": {
+      "owner": "audit",
+      "args": "id:ID!",
+      "type": "AuditEntry",
+      "consumers": [],
+      "target": null
+    },
+    "Query.auditQuery.auditEntries": {
+      "owner": "audit",
+      "args": "first:Int, after:String, last:Int, before:String, where:AuditEntryWhereInput",
+      "type": "AuditEntryConnection!",
+      "consumers": ["Admin"],
+      "target": "Query.auditEntries"
+    },
+    "Query.auditQuery.timeline": {
+      "owner": "audit",
+      "args": "targetId:ID!, first:Int, after:String, last:Int, before:String",
+      "type": "AuditEntryConnection!",
+      "consumers": ["E2E"],
+      "target": "Query.auditEntries",
+      "via": "where.targetId"
+    },
+    "Query.auditQuery.activityLog": {
+      "owner": "audit",
+      "args": "entityId:ID!, first:Int, after:String, last:Int, before:String",
+      "type": "AuditActivityConnection!",
+      "consumers": ["Admin"],
+      "target": "Query.auditActivityLog"
+    },
+    "Mutation.auditMutation.commentCreate": {
+      "owner": "audit",
+      "args": "input:AuditCommentCreateInput!",
+      "type": "AuditCommentCreatePayload!",
+      "consumers": ["Admin"],
+      "target": "Mutation.auditCommentCreate"
+    },
+    "Query.notificationsQuery.definitions": {
+      "owner": "notifications",
+      "args": "",
+      "type": "[NotificationDefinition!]!",
+      "consumers": ["Admin"],
+      "target": "Query.notificationDefinitions"
+    },
+    "Query.notificationsQuery.channelSettings": {
+      "owner": "notifications",
+      "args": "key:String!",
+      "type": "[NotificationChannelSetting!]!",
+      "consumers": [],
+      "target": "NotificationDefinition.channelSettings",
+      "via": "Query.notificationDefinitions"
+    },
+    "Query.notificationsQuery.template": {
+      "owner": "notifications",
+      "args": "key:String!, channel:NotificationChannel!, locale:LocaleCode!",
+      "type": "NotificationEffectiveTemplate!",
+      "consumers": ["Admin"],
+      "target": "NotificationDefinition.template",
+      "via": "Query.notificationDefinitions"
+    },
+    "Query.notificationsQuery.staffRecipients": {
+      "owner": "notifications",
+      "args": "",
+      "type": "[StaffNotificationRecipient!]!",
+      "consumers": ["Admin"],
+      "target": "Query.notificationStaffRecipients"
+    },
+    "Mutation.notificationsMutation.notificationConfigurationUpdate": {
+      "owner": "notifications",
+      "args": "operations:NotificationConfigurationUpdateInput!",
+      "type": "NotificationConfigurationUpdatePayload!",
+      "consumers": ["Admin"],
+      "target": "Mutation.notificationConfigurationUpdate"
+    },
+    "Mutation.notificationsMutation.notificationPreview": {
+      "owner": "notifications",
+      "args": "input:NotificationPreviewInput!",
+      "type": "NotificationPreviewPayload!",
+      "consumers": ["Admin", "E2E"],
+      "target": "Query.notificationPreview"
+    },
+    "Mutation.notificationsMutation.notificationSendTest": {
+      "owner": "notifications",
+      "args": "input:NotificationTestMessageInput!",
+      "type": "NotificationSendTestPayload!",
+      "consumers": ["E2E"],
+      "target": "Mutation.notificationSendTest"
+    },
+    "Query.workflowControlQuery.application": {
+      "owner": "workflow-control",
+      "args": "id:ID!",
+      "type": "DbosApplication",
+      "consumers": [],
+      "target": null
+    },
+    "Query.workflowControlQuery.applications": {
+      "owner": "workflow-control",
+      "args": "first:Int, after:String, last:Int, before:String, where:DbosApplicationWhereInput, orderBy:[DbosApplicationOrderByInput!]",
+      "type": "DbosApplicationConnection!",
+      "consumers": [],
+      "target": null
+    },
+    "Query.workflowControlQuery.workflow": {
+      "owner": "workflow-control",
+      "args": "id:ID!",
+      "type": "DbosWorkflow",
+      "consumers": [],
+      "target": null
+    },
+    "Query.workflowControlQuery.executor": {
+      "owner": "workflow-control",
+      "args": "id:ID!",
+      "type": "DbosExecutor",
+      "consumers": [],
+      "target": null
+    },
+    "Mutation.workflowControlMutation.workflowCancel": {
+      "owner": "workflow-control",
+      "args": "input:DbosWorkflowCancelInput!",
+      "type": "DbosCommandPayload!",
+      "consumers": [],
+      "target": null
+    },
+    "Mutation.workflowControlMutation.workflowResume": {
+      "owner": "workflow-control",
+      "args": "input:DbosWorkflowResumeInput!",
+      "type": "DbosCommandPayload!",
+      "consumers": [],
+      "target": null
+    },
+    "Mutation.workflowControlMutation.workflowFork": {
+      "owner": "workflow-control",
+      "args": "input:DbosWorkflowForkInput!",
+      "type": "DbosCommandPayload!",
+      "consumers": [],
+      "target": null
+    },
+    "Mutation.workflowControlMutation.executorRecover": {
+      "owner": "workflow-control",
+      "args": "input:DbosExecutorRecoverInput!",
+      "type": "DbosCommandPayload!",
+      "consumers": [],
+      "target": null
+    }
+  }
+}

@@ -1,7 +1,6 @@
 import { Injectable } from "@nestjs/common";
 import type {
   ApplicationUserCreatedEvent,
-  ApplicationUserDeletedEvent,
   ApplicationUserStatusChangedEvent,
   ApplicationUserUpdatedEvent,
   EventPayloadOf,
@@ -12,37 +11,32 @@ import {
   BrokerWorkflows,
   DBOS,
   InjectBroker,
+  KernelError,
   ServiceBroker,
   Workflow,
   emitEvent,
 } from "@zaytra/service-runtime";
+import { sql } from "drizzle-orm";
+import { Kernel } from "../kernel/Kernel.js";
+import { applicationRealmId } from "../repositories/models/auth.js";
+import {
+  parseApplicationUserFact,
+  type ApplicationUserFact,
+  type ApplicationUserFactName,
+  type ApplicationUserProjectionChangedInput,
+  type ApplicationUserProvisioningRequiredInput,
+  type ApplicationUserStatusChangedInput,
+} from "../services/ApplicationUserLifecyclePort.js";
+import { TransactionalStep } from "./IamTransactionalStep.js";
 
-export interface ApplicationUserCreatedEventWorkflowInput {
-  readonly applicationId: string;
-  readonly organizationId: string;
-  readonly applicationUserId: string;
-}
-
-export interface ApplicationUserUpdatedEventWorkflowInput extends ApplicationUserCreatedEventWorkflowInput {
-  readonly changedFields: ApplicationUserUpdatedEvent["payload"]["changedFields"];
-  readonly updatedAt: string;
-}
-
-export interface ApplicationUserStatusChangedEventWorkflowInput extends ApplicationUserCreatedEventWorkflowInput {
-  readonly previousStatus: "active" | "blocked";
-  readonly status: "active" | "blocked";
-  readonly changedAt: string;
-}
-
-export interface ApplicationUserDeletedEventWorkflowInput extends ApplicationUserCreatedEventWorkflowInput {
-  readonly deletedAt: string;
-}
+export type {
+  ApplicationUserProvisioningRequiredInput as ApplicationUserCreatedEventWorkflowInput,
+  ApplicationUserProjectionChangedInput as ApplicationUserUpdatedEventWorkflowInput,
+  ApplicationUserStatusChangedInput as ApplicationUserStatusChangedEventWorkflowInput,
+} from "../services/ApplicationUserLifecyclePort.js";
 
 type ApplicationUserEventType =
-  | "applicationUserCreated"
-  | "applicationUserUpdated"
-  | "applicationUserStatusChanged"
-  | "applicationUserDeleted";
+  "applicationUserCreated" | "applicationUserUpdated" | "applicationUserStatusChanged";
 
 /** One member per type, so the payload always matches the contract of its `eventType`. */
 type ApplicationUserEvent = {
@@ -54,8 +48,40 @@ abstract class ApplicationUserEventWorkflow extends BrokerWorkflows {
     super(broker);
   }
 
+  get transactionKernel(): Kernel {
+    return Kernel.getInstance();
+  }
+
+  /** Accept only a valid fact whose identifiers belong to one application realm. */
+  protected async verified<K extends ApplicationUserFactName>(
+    name: K,
+    input: unknown,
+  ): Promise<ApplicationUserFact<K>> {
+    const fact = parseApplicationUserFact(name, input);
+    if (!(await this.sharesRealm(fact))) {
+      throw new KernelError("Application user fact combines different realms", "INVALID_SCOPE");
+    }
+    return fact;
+  }
+
+  // The user or the whole application may already be deleted. Only a stored record of another
+  // organization or realm contradicts the fact.
+  @TransactionalStep()
+  private async sharesRealm(fact: ApplicationUserProvisioningRequiredInput): Promise<boolean> {
+    const { applicationId, organizationId, applicationUserId } = fact;
+    const { rows } = await this.transactionKernel.repository.txManager
+      .getConnection()
+      .execute<{ consistent: boolean }>(
+        sql`SELECT NOT EXISTS (SELECT FROM iam.application
+            WHERE id = ${applicationId} AND organization_id <> ${organizationId})
+          AND NOT EXISTS (SELECT FROM iam.auth_user WHERE id = ${applicationUserId}
+            AND realm_id IS DISTINCT FROM ${applicationRealmId(applicationId)}) AS consistent`,
+      );
+    return rows[0]?.consistent === true;
+  }
+
   protected emit(
-    input: ApplicationUserEvent & { source: ApplicationUserCreatedEventWorkflowInput },
+    input: ApplicationUserEvent & { source: ApplicationUserProvisioningRequiredInput },
     workflowContext?: WorkflowExecutionContext,
   ): Promise<unknown> {
     const { source: _source, ...event } = input;
@@ -89,9 +115,10 @@ export class ApplicationUserCreatedEventWorkflow extends ApplicationUserEventWor
 
   @Workflow("applicationUserCreatedEvent")
   async run(
-    input: ApplicationUserCreatedEventWorkflowInput,
+    params: ApplicationUserProvisioningRequiredInput,
     workflowContext?: WorkflowExecutionContext,
   ): Promise<void> {
+    const input = await this.verified("applicationUserCreatedEvent", params);
     const payload: ApplicationUserCreatedEvent["payload"] = {
       applicationId: input.applicationId,
       applicationUserId: input.applicationUserId,
@@ -112,9 +139,10 @@ export class ApplicationUserUpdatedEventWorkflow extends ApplicationUserEventWor
 
   @Workflow("applicationUserUpdatedEvent")
   async run(
-    input: ApplicationUserUpdatedEventWorkflowInput,
+    params: ApplicationUserProjectionChangedInput,
     workflowContext?: WorkflowExecutionContext,
   ): Promise<void> {
+    const input = await this.verified("applicationUserUpdatedEvent", params);
     const payload: ApplicationUserUpdatedEvent["payload"] = {
       applicationId: input.applicationId,
       applicationUserId: input.applicationUserId,
@@ -136,9 +164,10 @@ export class ApplicationUserStatusChangedEventWorkflow extends ApplicationUserEv
 
   @Workflow("applicationUserStatusChangedEvent")
   async run(
-    input: ApplicationUserStatusChangedEventWorkflowInput,
+    params: ApplicationUserStatusChangedInput,
     workflowContext?: WorkflowExecutionContext,
   ): Promise<void> {
+    const input = await this.verified("applicationUserStatusChangedEvent", params);
     const payload: ApplicationUserStatusChangedEvent["payload"] = {
       applicationId: input.applicationId,
       applicationUserId: input.applicationUserId,
@@ -152,29 +181,6 @@ export class ApplicationUserStatusChangedEventWorkflow extends ApplicationUserEv
         payload,
         source: input,
       },
-      workflowContext,
-    );
-  }
-}
-
-@Injectable()
-export class ApplicationUserDeletedEventWorkflow extends ApplicationUserEventWorkflow {
-  constructor(@InjectBroker("iam") broker: ServiceBroker) {
-    super(broker);
-  }
-
-  @Workflow("applicationUserDeletedEvent")
-  async run(
-    input: ApplicationUserDeletedEventWorkflowInput,
-    workflowContext?: WorkflowExecutionContext,
-  ): Promise<void> {
-    const payload: ApplicationUserDeletedEvent["payload"] = {
-      applicationId: input.applicationId,
-      applicationUserId: input.applicationUserId,
-      deletedAt: input.deletedAt,
-    };
-    await this.emit(
-      { eventType: "applicationUserDeleted", payload, source: input },
       workflowContext,
     );
   }

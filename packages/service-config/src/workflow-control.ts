@@ -2,19 +2,31 @@ import { createHmac } from "node:crypto";
 import type { Config } from "./schema.js";
 import { resolveServiceRuntime } from "./runtime.js";
 
+/**
+ * The secret that signs workflow admission. The loader leaves the placeholder of an unbound variable
+ * in the configuration, and a placeholder can be long enough to look like a secret.
+ */
+export function resolveWorkflowAdmissionSecret(
+  workflows: NonNullable<Config["workflows"]>,
+  environment: NodeJS.ProcessEnv = process.env,
+): string {
+  const secret = environment.ZAYTRA_WORKFLOW_ADMISSION_SECRET ?? workflows.admission_secret;
+  if (!secret || secret.length < 32 || /^\$\{[^}]+\}$/.test(secret)) {
+    throw new Error("ZAYTRA_WORKFLOW_ADMISSION_SECRET must contain at least 32 characters");
+  }
+  return secret;
+}
+
 /** Shared control plane settings for the API owner and all DBOS workers. */
 export function resolveWorkflowControlConfig(
   config: Config,
   environment: NodeJS.ProcessEnv = process.env,
-): { url: string; conductorKey: string; operatorApiKey: string } {
+): { url: string; conductorKey: string } {
   const workflows = config.workflows;
   if (!workflows) {
     throw new Error("Workflow configuration is required by control plane");
   }
-  const secret = environment.ZAYTRA_WORKFLOW_ADMISSION_SECRET ?? workflows.admission_secret;
-  if (!secret || secret.length < 32) {
-    throw new Error("Workflow admission secret must contain at least 32 characters");
-  }
+  const secret = resolveWorkflowAdmissionSecret(workflows, environment);
   const owner = resolveServiceRuntime(config, "workflow-control");
   const port = config.services[owner.configuredServiceName]?.ports?.conductor;
   if (!port || !Number.isInteger(port) || port < 1 || port > 65535) {
@@ -50,7 +62,6 @@ export function resolveWorkflowControlConfig(
   return {
     url: url.toString().replace(/\/+$/, ""),
     conductorKey: environment.DBOS_CONDUCTOR_KEY?.trim() || deriveKey("conductor"),
-    operatorApiKey: environment.WORKFLOW_CONTROL_API_KEY?.trim() || deriveKey("operator-api"),
   };
 }
 

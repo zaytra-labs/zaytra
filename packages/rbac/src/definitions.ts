@@ -93,11 +93,6 @@ export const Resources = {
       displayName: "Data",
       description: "Project data management",
     },
-    "project.audit": {
-      actions: Actions,
-      displayName: "Audit",
-      description: "Project audit trail",
-    },
     "project.apps": {
       actions: Actions,
       displayName: "Apps",
@@ -154,7 +149,6 @@ export const Roles = {
     manager: [
       { resource: "project.profile", action: "write" },
       { resource: "project.data", action: "write" },
-      { resource: "project.audit", action: "read" },
     ],
     admin: [
       { resource: "project.profile", action: "write" }, // write (not admin - delete requires org permission)
@@ -162,7 +156,6 @@ export const Roles = {
       { resource: "project.roles", action: "admin" },
       { resource: "project.access", action: "admin" },
       { resource: "project.data", action: "admin" },
-      { resource: "project.audit", action: "admin" },
       { resource: "project.apps", action: "admin" },
     ],
   },

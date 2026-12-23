@@ -3,20 +3,29 @@ import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "@jest/globals";
+import { ResolverError } from "@zaytra/graphql-resolver";
+import { ActionRegistry, AuthorizationError, ServiceBroker } from "@zaytra/service-runtime";
 import { UseCase } from "../bases.js";
 import { defineService } from "../definition.js";
 import { runtimeOfContext } from "../graphql/resolver.js";
-import { startAdminGraphqlServer } from "../graphql/server.js";
+import { formatAuthorizationError, startAdminGraphqlServer } from "../graphql/server.js";
 import { ServiceHost } from "../runtime.js";
 import { emptyDeclaration, fakeBroker, testConfig } from "./helpers.js";
 
 const schemaDirectory = mkdtempSync(join(tmpdir(), "service-framework-schema-"));
 writeFileSync(
   join(schemaDirectory, "schema.graphql"),
-  "type Query { whoami: String\n  whoamiFromContext: String }\n",
+  "type Query { whoami: String\n  whoamiFromContext: String\n  denied: String\n  failed: String\n  missingSubject: String }\n",
 );
 
 const claims = {
+  sessionId: "session-1",
+  grant: {
+    id: "018f8f6d-7980-7000-9000-000000000001",
+    scopes: ["openid"],
+    expiresAt: 4_102_444_800_000,
+    expirySource: "grant" as const,
+  },
   organizationId: "org-1",
   user: { id: "user-1" },
   project: { id: "project-1", organizationId: "org-1", name: "demo" },
@@ -54,6 +63,19 @@ async function start(options: Parameters<typeof startAdminGraphqlServer>[1]["opt
       },
     },
   });
+  const broker = new ServiceBroker(new ActionRegistry(), { serviceName: "demo" }, {
+    instanceId: "test",
+    getDescriptor: () => ({
+      declaration: {
+        policies: [
+          { resource: "org.projects", action: "write", organizationPath: "organizationId" },
+        ],
+      },
+    }),
+    start: () => {
+      throw new Error("Denied workflow must not start");
+    },
+  } as never);
   const runtime = new ServiceHost(definition, {
     broker: fakeBroker("demo"),
     config: testConfig(),
@@ -73,6 +95,29 @@ async function start(options: Parameters<typeof startAdminGraphqlServer>[1]["opt
           whoami: () => runtime.runUseCase(WhoAmI, undefined),
           whoamiFromContext: (_parent: unknown, _args: unknown, context: never) =>
             runtimeOfContext(context).runUseCase(WhoAmI, undefined),
+          missingSubject: () => {
+            throw new AuthorizationError(
+              [{ message: "Subject is missing", field: null, code: "UNAUTHENTICATED" }],
+              "project.data",
+              "write",
+            );
+          },
+          denied: () =>
+            broker.runWorkflow(
+              "demo.update",
+              { organizationId: claims.organizationId },
+              { source: "content", resourceId: "demo", operation: "update" },
+              {
+                adminContext: {
+                  ...claims,
+                  permissions: [],
+                  isOrganizationOwner: false,
+                },
+              },
+            ),
+          failed: () => {
+            throw new Error("Storage failed");
+          },
         },
       },
     },
@@ -122,6 +167,65 @@ describe("startAdminGraphqlServer", () => {
     expect(response.json()).toEqual({
       data: { whoamiFromContext: "graphql:project-1:user-1:hooked" },
     });
+  });
+
+  it("SC-f8d3 answers a policy denial with FORBIDDEN instead of an internal error", async () => {
+    const app = await start();
+    const response = await app.inject({ ...query(), payload: { query: "{ denied }" } });
+    const [error] = response.json().errors;
+    expect(error.message).toBe("Access denied: org.projects:write");
+    expect(error.extensions.code).toBe("FORBIDDEN");
+    expect(error.extensions.stacktrace).toBeUndefined();
+  });
+
+  it("SC-f8d5: preserves INTERNAL_SERVER_ERROR for ordinary execution errors", async () => {
+    const app = await start();
+    const response = await app.inject({ ...query(), payload: { query: "{ failed }" } });
+    expect(response.json().errors[0].extensions.code).toBe("INTERNAL_SERVER_ERROR");
+  });
+
+  it("SC-f8d4 preserves UNAUTHENTICATED when the subject is missing", async () => {
+    const app = await start({ requireAuth: false });
+    const response = await app.inject({ ...query({}), payload: { query: "{ missingSubject }" } });
+    const [error] = response.json().errors;
+    expect(error.extensions.code).toBe("UNAUTHENTICATED");
+    expect(error.extensions.stacktrace).toBeUndefined();
+  });
+
+  it("unwraps a nested resolver failure and formats a revived workflow denial as FORBIDDEN", () => {
+    const revived = Object.assign(new Error("Access denied: project.data:write"), {
+      name: "AuthorizationError",
+      errors: [{ message: "Access denied", field: null, code: "FORBIDDEN" }],
+      resource: "project.data",
+      action: "write",
+    });
+    const formatted = formatAuthorizationError(
+      { message: "Unexpected error", extensions: { code: "INTERNAL_SERVER_ERROR" } },
+      {
+        originalError: new ResolverError("Failed to resolve field", {
+          cause: revived,
+          field: "update",
+          type: "Mutation",
+        }),
+      },
+    );
+    expect(formatted).toEqual({
+      message: "Access denied: project.data:write",
+      extensions: { code: "FORBIDDEN" },
+    });
+  });
+
+  it("leaves an unrelated error named AuthorizationError as it is", () => {
+    const foreign = Object.assign(new Error("token rejected by provider"), {
+      name: "AuthorizationError",
+    });
+    const formattedError = {
+      message: "Unexpected error",
+      extensions: { code: "INTERNAL_SERVER_ERROR" },
+    };
+    expect(formatAuthorizationError(formattedError, { originalError: foreign })).toBe(
+      formattedError,
+    );
   });
 
   it("requires the admin context by default", async () => {

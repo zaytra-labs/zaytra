@@ -10,11 +10,14 @@ import {
   currentBrokerTransportContext,
   type BrokerCoreModuleOptions,
   configureProviderObservers,
+  configureSecuritySignals,
   createInfrastructureReader,
   type WorkflowModuleConfig,
   type ServiceDescriptor,
   type ServiceExtension,
 } from "@zaytra/service-runtime";
+
+import { createSecuritySignalAdapter } from "./securitySignals.js";
 
 type ErrorReporter = ReturnType<typeof createExecutionErrorLogger>;
 import {
@@ -165,6 +168,11 @@ export async function initializeRuntimeObservability(
     const budget = runtime.metrics
       ? new CollectorBudget(collectorConfig?.concurrency ?? 1)
       : undefined;
+    if (runtime.metrics) {
+      cleanup.push(
+        configureSecuritySignals(createSecuritySignalAdapter(runtime.metrics, assignment.services)),
+      );
+    }
     if (runtime.metrics || sentry || logging) {
       cleanup.push(
         configureProviderObservers((descriptor) => {

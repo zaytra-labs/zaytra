@@ -69,17 +69,14 @@ export class CdnConfigurationRepository {
     return rows[0] ?? null;
   }
 
-  async create(assetGroupId: string, input: CdnConfigurationInput): Promise<CdnConfiguration> {
+  /** Returns null when the asset group already has a configuration with this name. */
+  async create(
+    assetGroupId: string,
+    input: CdnConfigurationInput,
+  ): Promise<CdnConfiguration | null> {
     const id = await generateUuidV7(this.connection);
-    return this.connection.transaction(async (tx) => {
-      if (input.isDefault) {
-        await tx
-          .update(cdnConfigurations)
-          .set({ isDefault: false, updatedAt: new Date().toISOString() })
-          .where(eq(cdnConfigurations.assetGroupId, assetGroupId));
-      }
-
-      const rows = await tx
+    return this.txManager.run(async () => {
+      const rows = await this.connection
         .insert(cdnConfigurations)
         .values({
           id,
@@ -88,8 +85,8 @@ export class CdnConfigurationRepository {
           provider: input.provider,
           baseUrl: input.baseUrl,
           pathPrefix: input.pathPrefix ?? "",
-          enabled: input.isDefault ? true : (input.enabled ?? true),
-          isDefault: input.isDefault ?? false,
+          enabled: input.enabled ?? true,
+          isDefault: false,
           signingMode: input.signingMode ?? "NONE",
           secretRef: input.secretRef ?? null,
           transformStrategy: input.transformStrategy ?? "NONE",
@@ -97,8 +94,9 @@ export class CdnConfigurationRepository {
           providerConfig: input.providerConfig ?? {},
           transformConfig: input.transformConfig ?? {},
         })
+        .onConflictDoNothing({ target: [cdnConfigurations.assetGroupId, cdnConfigurations.name] })
         .returning();
-      return rows[0];
+      return rows[0] && input.isDefault ? this.setDefault(assetGroupId, id) : (rows[0] ?? null);
     });
   }
 
@@ -132,6 +130,8 @@ export class CdnConfigurationRepository {
       };
       if (input.isDefault) {
         values.enabled = true;
+      } else if (input.enabled === false) {
+        values.isDefault = false;
       }
 
       const rows = await tx

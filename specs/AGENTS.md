@@ -57,7 +57,7 @@ This file is delivered unchanged, so it links only to paths that exist in both.
 - Each normative business rule has a stable ID in the format `BR-<short-id>`, unique within its
   layer.
 - Each acceptance scenario has a stable ID in the format `SC-<short-id>`, unique within its layer.
-- Each accepted business rule is linked to at least one acceptance scenario.
+- Each business rule is linked to at least one acceptance scenario.
 - Renaming or moving a file must not change its ID.
 - After the frontmatter, a canonical specification contains only the `## Requirements` section with
   normative requirements and nested scenarios.
@@ -131,26 +131,52 @@ The `zaytra specs compose <spec-id>` command produces a flat effective view. Req
 - After any change, run `zaytra specs validate` and `zaytra specs check-changes --staged` (through
   `yarn zaytra` in the monorepo, `npx zaytra` or the package manager of a customer project) and fix
   every error before finishing the task. `check-changes` fails when a file listed in the
-  `implementation` of a spec changed without that spec. Use `--allow-unchanged` only when the change
-  does not alter observable behaviour, and say so in the pull request, which then needs the
-  `no-spec-change` label.
-- The pre-commit hook in `.githooks/pre-commit` runs both checks, and CI runs them on every pull
-  request with the base branch as `--base` (through `zaytra validate` in a customer project). Do not
-  skip the hook with `--no-verify`.
+  `implementation` of a spec changed without that spec.
+- When the observable behaviour stays the same, the commit records why, with one line per spec in
+  the last paragraph of its message: `Spec-Unchanged: <spec-id> - <reason>`. The reason covers that
+  commit and the earlier ones of the branch, never a later change. Read the spec before writing it:
+  a wrong reason hides a behaviour change. Keep these lines when a pull request is squashed.
+- To record a reason that a pushed commit misses, add a commit with it: `git commit --allow-empty`
+  with the `Spec-Unchanged` lines in the message.
+- The hook `.githooks/pre-commit` validates the specs, and `.githooks/commit-msg` checks the change
+  together with the commit message. CI runs both checks on every pull request with the base branch
+  as `--base` (through `zaytra validate` in a customer project). Do not skip the hooks with
+  `--no-verify`.
 - In a customer project, run `zaytra specs sync` after installing another `zaytra` version and
   commit the rules and schema it writes; `zaytra specs validate` fails while the managed files or
   `specs/system/` differ from it. Installing dependencies writes only `specs/system/`.
 
 ## Lifecycle
 
-Only the following canonical specification statuses are allowed:
+A canonical spec defines requirements as soon as it is written. The `status` field is optional. Omit
+it on a new spec and whenever there is no reviewed test result for its current requirements. A
+missing test, a skipped test or an incomplete run alone does not establish a failure.
 
-- `draft`: under discussion and not yet normative;
-- `accepted`: accepted and mandatory;
-- `retired`: no longer normative.
+`zaytra specs record-results <directory>` sets `verified`, `failed` and `degraded` from the JSON
+reports of a test run. Local hooks require matching results. You may remove an outdated status or
+set `retired`. CI checks structure and implementation changes without checking statuses. The public
+`Spec statuses` workflow automatically proposes status updates after CI and Specs finish for
+a push to `main`.
 
-Do not write `implemented` or `verified` by hand. Scenario verification runs separately from
-canonical specs and does not change their content.
+| Status     | When to use it                                                                          |
+| ---------- | --------------------------------------------------------------------------------------- |
+| `verified` | Tests passed for every scenario owned by this spec, including after a fix.              |
+| `failed`   | A scenario failed and the spec has never been verified. Keep the spec.                  |
+| `degraded` | A scenario failed after the spec was verified. Keep this status while failures persist. |
+| `retired`  | The requirements no longer apply.                                                       |
 
-Canonical specs do not contain links to tests. Tests may reference stable scenario IDs in their
-names or metadata on their own.
+Each spec has its own status. Includes do not inherit or require any verification status. A
+composition with no scenarios of its own stays unmarked. After a failure, only a passing run of all
+own scenarios restores `verified`. A run without a result for some scenario changes nothing, unless
+another scenario failed. When a verified spec gets a scenario without a test, remove its status.
+
+Only local validation of `verified` requires a test link for every own scenario. Put the exact
+unqualified ID (e.g. `SC-u8c4`) in a `test` or `it` title or inline metadata. Use `e2e/**/*.spec.ts`
+for Playwright and `*.spec.ts`, `*.test.ts` or their TSX equivalents under `services/`, `apps/`,
+`packages/`, `infra/` or `admin/` for other tests. Node.js tests under `scripts/` use `*.test.mjs`.
+Archives under `e2e/archive/`, build output and dependencies are excluded. Node.js subtests such as
+`t.test("SC-u8c4", ...)` can supply links. Comments and statically skipped tests or groups do not
+establish links. A direct Playwright `test.skip(true)` or `test.fixme(true)` applies throughout its
+group or file, regardless of declaration order. In a template literal, separate the ID from
+interpolations with spaces or punctuation. Keep links in tests. A successful `zaytra specs validate`
+checks references only and cannot confirm a passing run.

@@ -13,6 +13,7 @@ import { ApplicationOAuthClientManagementError } from "../../services/Applicatio
 import { IAM_SERVICE_LINKED_RESOURCE_KIND } from "../../service-linked/resources.js";
 import { IAMType } from "./IAMType.js";
 import { mapApplicationOAuthClientConnectionInput } from "./ApplicationOAuthClientConnectionResolver.js";
+import { readOAuthClients } from "./oauthClientRead.js";
 import { mapApplicationUserConnectionInput } from "./ApplicationUserConnectionResolver.js";
 
 export interface ApplicationResolverInput {
@@ -134,13 +135,15 @@ export class ApplicationResolver extends IAMType<ApplicationResolverInput, Appli
 
   async oauthClient(args: { clientId: string }) {
     try {
-      const client = await this.$ctx.kernel.applicationOAuthClientManagement.get(
-        {
-          organizationId: await this.$get("organizationId"),
-          applicationId: this.$props.id,
-          clientId: args.clientId,
-        },
-        this.adminActor(),
+      const client = await readOAuthClients(
+        this.$ctx.kernel.applicationOAuthClientManagement.get(
+          {
+            organizationId: await this.$get("organizationId"),
+            applicationId: this.$props.id,
+            clientId: args.clientId,
+          },
+          this.adminActor(),
+        ),
       );
       return this.resolvers.applicationOAuthClient(client);
     } catch (error) {

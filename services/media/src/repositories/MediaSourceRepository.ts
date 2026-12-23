@@ -1,4 +1,5 @@
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { alias } from "drizzle-orm/pg-core";
+import { and, asc, eq, isNull, inArray, or } from "drizzle-orm";
 import type { Database } from "../infrastructure/db/database.js";
 import type { TransactionManager } from "@zaytra/service-runtime";
 import { mediaSources, files, type MediaSource, type NewMediaSource } from "./models/index.js";
@@ -51,14 +52,29 @@ export class MediaSourceRepository {
     return rows[0] ?? null;
   }
 
-  async getByMediaFileId(mediaFileId: string): Promise<MediaSource[]> {
+  /**
+   * Sources of the files, in the order of the Admin API. A source outside the asset group of its
+   * parent has no `preparedFile`: the relation is corrupted, and the reader must report it. A
+   * source in the trash or a private one is left out.
+   */
+  async getByMediaFileIds(ids: readonly string[]) {
+    const parent = alias(files, "parent");
     const rows = await this.connection
-      .select({ source: mediaSources })
+      .select({ source: mediaSources, file: files })
       .from(mediaSources)
-      .innerJoin(files, eq(files.id, mediaSources.sourceFileId))
-      .where(and(eq(mediaSources.mediaFileId, mediaFileId), isNull(files.deletedAt)))
+      .innerJoin(parent, eq(parent.id, mediaSources.mediaFileId))
+      .leftJoin(
+        files,
+        and(eq(files.id, mediaSources.sourceFileId), eq(files.assetGroupId, parent.assetGroupId)),
+      )
+      .where(
+        and(
+          inArray(mediaSources.mediaFileId, [...ids]),
+          or(isNull(files.id), and(eq(files.access, "PUBLIC"), isNull(files.deletedAt))),
+        ),
+      )
       .orderBy(asc(mediaSources.kind), asc(mediaSources.sortOrder), asc(mediaSources.sourceFileId));
-    return rows.map((row) => row.source);
+    return rows.map(({ source, file }) => ({ ...source, preparedFile: file }));
   }
 
   async getReferencingMediaFileIds(sourceFileId: string): Promise<string[]> {

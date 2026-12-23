@@ -121,24 +121,28 @@ export abstract class BaseType<
   }
 
   /**
-   * Preloads entity data. Override this method to load data via loaders.
-   * Called lazily on first access to `this.$data`.
+   * Optional hook to preload entity data before field resolution.
+   * When declared on a subclass, the executor always calls it before resolving
+   * any fields and caches the result for `this.$data` and `this.$get()`.
    *
    * @returns The loaded data entity
    */
-  protected $preload(): TData | Promise<TData> {
-    throw new Error("not implemented");
-  }
+  protected $preload?(): TData | Promise<TData>;
 
   /**
-   * Gets the loaded data lazily.
-   * First access triggers $preload(), subsequent accesses return cached promise.
+   * Gets the preloaded data.
+   * Calls `$preload()` on first access if not yet started, and returns the cached promise.
    * Use with await: `const d = await this.$data;`
    */
   protected get $data(): Promise<TData> {
     if (!this._dataPromise) {
       this._dataPromise = Promise.resolve()
-        .then(() => this.$preload())
+        .then(() => {
+          if (typeof this.$preload !== "function") {
+            throw new Error("not implemented");
+          }
+          return this.$preload();
+        })
         .catch((error) => {
           throw markPreloadFailure(error);
         });
@@ -148,7 +152,7 @@ export abstract class BaseType<
 
   /**
    * Convenience accessor for loaded data properties.
-   * Uses the lazily-loaded `$data` under the hood.
+   * Uses `$data` under the hood.
    *
    * @param key - The property key to access from loaded data
    * @returns The property value from loaded data

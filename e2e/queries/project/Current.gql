@@ -1,0 +1,14 @@
+query CurrentProject {
+  currentProject {
+    id
+    name
+    displayName
+    status
+    organization {
+      id
+    }
+    membership {
+      domain
+    }
+  }
+}

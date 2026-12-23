@@ -1,5 +1,6 @@
+import { BrokerModule } from "@zaytra/service-runtime";
+import { InspectionActions } from "./api/InspectionActions.js";
 import { Logger, Module } from "@nestjs/common";
-import { BrokerModule, DATABASE_CLIENT } from "@zaytra/service-runtime";
 import { getConfig } from "@zaytra/service-config";
 import { Pool } from "pg";
 import { WorkflowControlNestService } from "./workflow-control.nest-service.js";
@@ -37,6 +38,7 @@ function createWorkflowControlPool(applicationName: string, max: number, loggerN
 @Module({
   imports: [BrokerModule.forFeature({ serviceName: "workflow-control" })],
   providers: [
+    InspectionActions,
     {
       provide: WORKFLOW_CONTROL_DATABASE,
       inject: [WORKFLOW_CONTROL_DATABASE_CLIENT],
@@ -71,18 +73,9 @@ function createWorkflowControlPool(applicationName: string, max: number, loggerN
         WORKFLOW_CONTROL_DATABASE,
         WORKFLOW_CONTROL_DATABASE_CLIENT,
         WORKFLOW_CONTROL_LISTENER_CLIENT,
-        DATABASE_CLIENT,
       ],
-      // History cleanup needs the business pool: the `transaction_completion` checkpoints live
-      // there.
-      useFactory: (db: Database, client: Pool, listenerClient: Pool, businessClient: Pool) =>
-        Repository.create(
-          db,
-          client,
-          listenerClient,
-          businessClient,
-          getConfig().workflows?.schema ?? "dbos",
-        ),
+      useFactory: (db: Database, client: Pool, listenerClient: Pool) =>
+        Repository.create(db, client, listenerClient),
     },
     WorkflowControlNestService,
   ],

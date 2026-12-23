@@ -9,108 +9,136 @@ export async function loadWorkerProviders(): Promise<Provider[]> {
       .map((w) => w.name),
   );
   const providers: Provider[] = [];
-  if (selected.has("iam.applicationUpdate"))
+  if (selected.has("iam.dispatchHoldGlobal")) {
+    providers.push(
+      (await import("./workflows/lifecycle/DispatchHoldGlobalWorkflow.js"))
+        .DispatchHoldGlobalWorkflow,
+    );
+  }
+  if (selected.has("iam.tenantLifecycle")) {
+    providers.push(
+      (await import("./workflows/lifecycle/LifecycleWorkflow.js")).TenantLifecycleWorkflow,
+    );
+  }
+  if (selected.has("iam.recoverLifecycle")) {
+    providers.push(
+      (await import("./workflows/lifecycle/LifecycleWorkflow.js")).RecoverLifecycleWorkflow,
+    );
+  }
+  if (selected.has("iam.purgeStep")) {
+    providers.push(
+      (await import("./workflows/lifecycle/PurgeTenantWorkflow.js")).PurgeStepWorkflow,
+    );
+  }
+  if (selected.has("iam.purgeTenant")) {
+    providers.push(
+      (await import("./workflows/lifecycle/PurgeTenantWorkflow.js")).PurgeTenantWorkflow,
+    );
+  }
+  if (selected.has("iam.ownershipProposal")) {
+    providers.push(
+      (await import("./workflows/ownership-proposal/OwnershipWorkflow.js")).OwnershipWorkflow,
+    );
+  }
+  if (selected.has("iam.operatorBootstrap")) {
+    providers.push(
+      (await import("./workflows/OperatorCommandWorkflow.js")).OperatorBootstrapWorkflow,
+    );
+  }
+  if (selected.has("iam.operatorInvitationAccept")) {
+    providers.push(
+      (await import("./workflows/OperatorCommandWorkflow.js")).OperatorInvitationAcceptWorkflow,
+    );
+  }
+  if (selected.has("iam.operatorCommand")) {
+    providers.push(
+      (await import("./workflows/OperatorCommandWorkflow.js")).OperatorCommandWorkflow,
+    );
+  }
+  if (selected.has("iam.authDelivery")) {
+    providers.push(
+      (await import("./workflows/auth-delivery/AuthDeliveryWorkflow.js")).AuthDeliveryWorkflow,
+    );
+  }
+  if (selected.has("iam.applicationUpdate")) {
     providers.push(
       (await import("./workflows/application-update/ApplicationUpdateWorkflow.js"))
         .ApplicationUpdateWorkflow,
     );
-  if (selected.has("iam.userUpdateProfile"))
+  }
+  if (selected.has("iam.userUpdateProfile")) {
     providers.push(
       (await import("./workflows/user-update-profile/UserUpdateProfileWorkflow.js"))
         .UserUpdateProfileWorkflow,
     );
-  if (selected.has("iam.applicationRegistrationCompleted"))
+  }
+  if (selected.has("iam.applicationRegistrationCompleted")) {
     providers.push(
       (await import("./workflows/ApplicationRegistrationCompletedWorkflow.js"))
         .ApplicationRegistrationCompletedWorkflow,
     );
-  if (selected.has("iam.organizationFieldsUpdate"))
+  }
+  if (selected.has("iam.organizationUpdate")) {
     providers.push(
       (await import("./workflows/organization-update/OrganizationUpdateWorkflow.js"))
-        .OrganizationFieldsUpdateWorkflow,
-    );
-  if (selected.has("iam.organizationUpdate"))
-    providers.push(
-      (await import("./workflows/organization-update/OrganizationAggregateUpdateWorkflow.js"))
         .OrganizationUpdateWorkflow,
     );
-  if (selected.has("iam.organizationDelete"))
+  }
+  if (selected.has("iam.organizationDelete")) {
     providers.push(
       (await import("./workflows/organization-delete/OrganizationDeleteWorkflow.js"))
         .OrganizationDeleteWorkflow,
     );
-  if (selected.has("iam.roleCreate"))
-    providers.push(
-      (await import("./workflows/role-create/RoleCreateWorkflow.js")).RoleCreateWorkflow,
-    );
-  if (selected.has("iam.createRoles"))
-    providers.push(
-      (await import("./workflows/OrganizationAccessWorkflows.js")).CreateRolesWorkflow,
-    );
-  if (selected.has("iam.assignRole"))
-    providers.push((await import("./workflows/OrganizationAccessWorkflows.js")).AssignRoleWorkflow);
-  if (selected.has("iam.memberInvite"))
-    providers.push(
-      (await import("./workflows/OrganizationAccessWorkflows.js")).MemberInviteWorkflow,
-    );
-  if (selected.has("iam.memberRemove"))
-    providers.push(
-      (await import("./workflows/OrganizationAccessWorkflows.js")).MemberRemoveWorkflow,
-    );
-  if (selected.has("iam.memberRoleChange"))
-    providers.push(
-      (await import("./workflows/OrganizationAccessWorkflows.js")).MemberRoleChangeWorkflow,
-    );
-  if (selected.has("iam.memberAccessRemove"))
-    providers.push(
-      (await import("./workflows/OrganizationAccessWorkflows.js")).MemberAccessRemoveWorkflow,
-    );
-  if (selected.has("iam.ownershipTransfer"))
-    providers.push(
-      (await import("./workflows/OrganizationAccessWorkflows.js")).OwnershipTransferWorkflow,
-    );
-  if (selected.has("iam.organizationCreate"))
+  }
+  if (selected.has("iam.organizationCreate")) {
     providers.push(
       (await import("./workflows/organization-create/OrganizationCreateWorkflow.js"))
         .OrganizationCreateWorkflow,
     );
-  if (selected.has("iam.roleDelete"))
-    providers.push(
-      (await import("./workflows/role-delete/RoleDeleteWorkflow.js")).RoleDeleteWorkflow,
-    );
-  if (selected.has("iam.roleUpdate"))
-    providers.push(
-      (await import("./workflows/role-update/RoleUpdateWorkflow.js")).RoleUpdateWorkflow,
-    );
-  if (selected.has("iam.applicationUserCreatedEvent"))
+  }
+  if (selected.has("iam.applicationUserCreatedEvent")) {
     providers.push(
       (await import("./workflows/ApplicationUserCreatedEventWorkflow.js"))
         .ApplicationUserCreatedEventWorkflow,
     );
-  if (selected.has("iam.applicationUserUpdatedEvent"))
+  }
+  if (selected.has("iam.applicationUserUpdatedEvent")) {
     providers.push(
       (await import("./workflows/ApplicationUserCreatedEventWorkflow.js"))
         .ApplicationUserUpdatedEventWorkflow,
     );
-  if (selected.has("iam.applicationUserStatusChangedEvent"))
+  }
+  if (selected.has("iam.applicationUserStatusChangedEvent")) {
     providers.push(
       (await import("./workflows/ApplicationUserCreatedEventWorkflow.js"))
         .ApplicationUserStatusChangedEventWorkflow,
     );
-  if (selected.has("iam.applicationUserDeletedEvent"))
+  }
+  if (selected.has("iam.applicationUserDelete")) {
     providers.push(
-      (await import("./workflows/ApplicationUserCreatedEventWorkflow.js"))
-        .ApplicationUserDeletedEventWorkflow,
+      (await import("./workflows/application-user-delete/ApplicationUserDeleteWorkflow.js"))
+        .ApplicationUserDeleteWorkflow,
     );
+  }
 
+  if (selected.has("iam.projectCreate")) {
+    providers.push(
+      (await import("./workflows/project-create/ProjectCreateWorkflow.js")).ProjectCreateWorkflow,
+    );
+  }
+  if (selected.has("iam.projectUpdate")) {
+    providers.push(
+      (await import("./workflows/project-update/ProjectUpdateWorkflow.js")).ProjectUpdateWorkflow,
+    );
+  }
+  if (selected.has("iam.projectDelete")) {
+    providers.push(
+      (await import("./workflows/project-delete/ProjectDeleteWorkflow.js")).ProjectDeleteWorkflow,
+    );
+  }
   const cacheMutations = await import("./workflows/CacheMutationWorkflows.js");
-  if (selected.has("iam.sessionRevoke")) providers.push(cacheMutations.SessionRevokeWorkflow);
-  if (selected.has("iam.projectAccessProvision"))
-    providers.push(cacheMutations.ProjectAccessProvisionWorkflow);
-  if (selected.has("iam.projectAccessRemove"))
-    providers.push(cacheMutations.ProjectAccessRemoveWorkflow);
-  if (selected.has("iam.fileReferencesCleanup"))
+  if (selected.has("iam.fileReferencesCleanup")) {
     providers.push(cacheMutations.IAMFileReferencesCleanupWorkflow);
-  if (selected.has("iam.userSetAdmin")) providers.push(cacheMutations.UserSetAdminWorkflow);
+  }
   return providers;
 }

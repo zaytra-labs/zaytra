@@ -13,12 +13,10 @@ import { UPDATE_GENERAL_SETTINGS_MUTATION } from "../graphql";
 export const useUpdateGeneralSettings = () => {
   const [mutate, { loading, error, reset }] = useMutation<
     {
-      projectMutation: {
-        projectUpdate: {
-          project: ApiProject | null;
-          operationResults: ApiProjectUpdateOperationResult[];
-          userErrors: ApiGenericUserError[];
-        };
+      projectUpdate: {
+        project: ApiProject | null;
+        operationResults: ApiProjectUpdateOperationResult[];
+        userErrors: ApiGenericUserError[];
       };
     },
     {
@@ -36,7 +34,7 @@ export const useUpdateGeneralSettings = () => {
       const result = await mutate({
         variables: input,
       });
-      const payload = result.data?.projectMutation.projectUpdate;
+      const payload = result.data?.projectUpdate;
 
       return {
         data: payload?.project ?? null,

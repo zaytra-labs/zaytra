@@ -35,6 +35,7 @@ const config: WorkflowModuleConfig = {
   workflowQueueApplications: {},
   apiServices: [],
   listenQueues: [],
+  instanceId: "test",
   executionVersion: "v1",
   executorId: "test",
   admissionSecret: "test-key-longer-than-thirty-two-characters",
@@ -58,7 +59,9 @@ it.each([false, true])(
   async (worker) => {
     const registry = {
       initializeQueues: async () => {
-        if (events[0] !== "schema") throw new Error("System tables do not exist");
+        if (events[0] !== "schema") {
+          throw new Error("System tables do not exist");
+        }
         events.push("queues");
       },
     } as unknown as WorkflowRegistry;
@@ -81,7 +84,7 @@ it("does not register queues or launch workers when schema preparation fails", a
   expect(launch).not.toHaveBeenCalled();
 });
 
-it("launches DBOS and registers direct definitions for an API-only runtime with no user queues", async () => {
+it("launches DBOS with Conductor for an API-only runtime with no user queues", async () => {
   const { DBOS } = await import("@dbos-inc/dbos-sdk");
   const options: WorkflowModuleConfig = {
     ...config,
@@ -117,59 +120,7 @@ it("launches DBOS and registers direct definitions for an API-only runtime with 
       systemDatabaseListenerUrl: options.dbosDatabaseUrl,
     }),
   );
-  expect(launch).toHaveBeenCalledWith(
-    expect.objectContaining({
-      conductorExecutorMetadata: expect.objectContaining({
-        workflowDefinitions: [
-          expect.objectContaining({
-            operation: "media.create",
-            execution: "direct",
-            queueName: undefined,
-          }),
-        ],
-      }),
-    }),
-  );
-});
-
-it("publishes only queued definitions routed to the current worker application", async () => {
-  const options: WorkflowModuleConfig = {
-    ...config,
-    name: "zaytra--documents-worker",
-    worker: true,
-    listenQueues: ["background_operations"],
-    conductor: { key: "key" },
-    workflowQueueApplications: {
-      "documents.process": { background_operations: "zaytra--documents-worker" },
-      "media.process": { background_operations: "zaytra--media-worker" },
-    },
-    declarations: ["documents", "media"].map((service) => ({
-      service,
-      roles: ["worker"] as const,
-      groups: ["operations"],
-      queues: [],
-      workflows: [
-        {
-          name: `${service}.process`,
-          className: `${service}ProcessWorkflow`,
-          execution: "queued" as const,
-          group: "operations",
-          queue: "background_operations",
-          partition: "project" as const,
-          policies: [],
-        },
-      ],
-    })),
-  };
-  const registry = { initializeQueues: async () => undefined } as unknown as WorkflowRegistry;
-  await new WorkflowModule(options, registry).onApplicationBootstrap();
-  expect(launch).toHaveBeenCalledWith(
-    expect.objectContaining({
-      conductorExecutorMetadata: expect.objectContaining({
-        workflowDefinitions: [expect.objectContaining({ operation: "documents.process" })],
-      }),
-    }),
-  );
+  expect(launch).toHaveBeenCalledWith({ conductorKey: "key", conductorURL: undefined });
 });
 
 it("passes batch polling settings to SDK without replacing lane or queue settings (SC-qp06)", async () => {

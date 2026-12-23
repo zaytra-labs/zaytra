@@ -1,4 +1,5 @@
 import { createHash } from "node:crypto";
+import { eventScope } from "./types.js";
 import canonicalize from "canonicalize";
 
 const sha256 = (input: string): string => createHash("sha256").update(input).digest("hex");
@@ -21,8 +22,12 @@ export function makeEmitIdentity(params: {
   return `${params.parentWorkflowId}:emit:v2:${params.eventType}:${emitKeyHash}`;
 }
 
-export function makeEventId(params: { organizationId: string; emitIdentity: string }): string {
-  return sha256(`eventId:v2:${params.organizationId}:${params.emitIdentity}`).slice(0, 32);
+export function makeEventId(params: {
+  organizationId?: string;
+  instanceId?: string;
+  emitIdentity: string;
+}): string {
+  return sha256(canonicalJson([eventScope(params), params.emitIdentity])).slice(0, 32);
 }
 
 export function makeDeterministicCorrelationId(parentWorkflowId: string): string {
@@ -34,4 +39,22 @@ export function makeDeterministicCorrelationId(parentWorkflowId: string): string
     hash.slice(16, 20),
     hash.slice(20, 32),
   ].join("-");
+}
+
+export function publicationIdentity(input: {
+  parentWorkflowId: string;
+  eventType: string;
+  emitKey: string;
+  organizationId?: string;
+  instanceId?: string;
+}) {
+  const emitIdentity = makeEmitIdentity(input);
+  return {
+    emitIdentity,
+    eventId: makeEventId({
+      organizationId: input.organizationId,
+      instanceId: input.instanceId,
+      emitIdentity,
+    }),
+  };
 }

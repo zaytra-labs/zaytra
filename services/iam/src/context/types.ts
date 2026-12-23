@@ -14,6 +14,7 @@ export interface RequestHeaders {
 }
 
 export interface DeferredApplicationAdminSideEffects {
+  appliedDiff?: import("../services/ApplicationAuthAdminAuditPort.js").ApplicationAuthAdminAuditSafeDiff;
   readonly invalidations: Array<{
     kind: "application" | "client" | "user";
     applicationId: string;
@@ -58,6 +59,7 @@ export interface ServiceContext {
   requestHeaders: RequestHeaders;
   /** Trusted context injected by ServiceBroker for broker-originated calls. */
   brokerCallContext?: BrokerCallContext;
+  workflowExecution?: WorkflowExecutionContext;
   /** Minimal verified identity restored for durable workflow authorization. */
   workflowAuthorization?: WorkflowExecutionContext["authorization"];
   /** Aggregate workflow owns checkpointing and post-commit publication of these effects. */

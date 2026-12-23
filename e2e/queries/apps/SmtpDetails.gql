@@ -1,0 +1,23 @@
+query SmtpDetails($id: ID!) {
+  smtpConfiguration(id: $id) {
+    id
+    displayName
+    status
+  }
+  smtpConfigurations(first: 10) {
+    edges {
+      node {
+        id
+        status
+      }
+      cursor
+    }
+    totalCount
+    pageInfo {
+      hasNextPage
+      hasPreviousPage
+      startCursor
+      endCursor
+    }
+  }
+}

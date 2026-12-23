@@ -8,6 +8,7 @@ import type {
   NotificationDefinitionSetEnabledParams,
   NotificationDefinitionSettingView,
 } from "./dto/index.js";
+import { RequireNotificationsAccess } from "../shared/notificationsAccess.js";
 
 export interface NotificationDefinitionSetEnabledResult {
   setting?: NotificationDefinitionSettingView;
@@ -18,6 +19,7 @@ export class NotificationDefinitionSetEnabledScript extends BaseScript<
   NotificationDefinitionSetEnabledParams,
   NotificationDefinitionSetEnabledResult
 > {
+  @RequireNotificationsAccess("write")
   @Transactional()
   protected async execute(params: NotificationDefinitionSetEnabledParams) {
     const definition = this.definitions.get(params.key);

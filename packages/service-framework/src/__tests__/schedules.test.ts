@@ -78,7 +78,7 @@ describe("service schedules", () => {
     expect(jest.getTimerCount()).toBe(0);
   });
 
-  it("allows explicit reentry and does not register schedules in an API-only runtime", async () => {
+  it("SC-s7k1 SC-y5r1: allows explicit reentry and does not register schedules in an API-only runtime", async () => {
     jest.useFakeTimers();
     let calls = 0;
     let release!: () => void;

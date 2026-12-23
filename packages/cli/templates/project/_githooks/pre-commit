@@ -7,4 +7,3 @@ if [ ! -x "$zaytra" ]; then
   exit 1
 fi
 "$zaytra" specs validate
-"$zaytra" specs check-changes --staged

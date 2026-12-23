@@ -50,50 +50,59 @@ export class CdnConfigurationCreateWorkflow extends BrokerWorkflows<
   ): Promise<CdnConfigurationCreateWorkflowResult> {
     const context: RunScriptContext = { ...input.context };
     return this.kernel.runWithWorkflowContext(context, async () => {
-      const result = await this.createConfiguration(input, context);
+      const { result, application } = await this.createConfiguration(input, context);
       if (result.configuration) {
-        await this.emitCreated(input, result.configuration.id, workflowContext);
+        await this.emitCreated(input, result.configuration.id, application!, workflowContext);
       }
       return result;
     });
   }
 
   @TransactionalStep()
-  private createConfiguration(
+  private async createConfiguration(
     input: CdnConfigurationCreateWorkflowInput,
     context: RunScriptContext,
   ) {
-    return this.kernel.runScript(CdnConfigurationCreateScript, input.params, context);
+    const result = await this.kernel.runScript(CdnConfigurationCreateScript, input.params, context);
+    const application = result.configuration
+      ? await this.kernel.repository.commandResults.application(
+          { type: GlobalIdEntity.CdnConfiguration, id: result.configuration.id },
+          [0],
+        )
+      : undefined;
+    return { result, application };
   }
 
   @ChildWorkflowStep()
   private async emitCreated(
     input: CdnConfigurationCreateWorkflowInput,
     id: string,
+    application: import("@zaytra/event-contracts").CommandApplicationFact,
     workflowContext?: WorkflowExecutionContext,
   ): Promise<void> {
     await emitPlatformEvent(
       this.broker,
       {
         eventType: "cdnConfigurationCreated",
+        audit: aggregateMutationAudit("cdnConfigurationCreated", {
+          applications: [application],
+          projectId: input.context.projectId,
+          action: "CREATE",
+          command: "cdnConfigurationCreate",
+          aggregate: { type: GlobalIdEntity.CdnConfiguration, id },
+          operations: [
+            {
+              position: 0,
+              type: "cdnConfigurationCreate",
+              action: "CREATE",
+              target: { type: GlobalIdEntity.CdnConfiguration, id },
+              changes: [],
+            },
+          ],
+        }),
         payload: {
           cdnConfigurationId: id,
           projectId: input.context.projectId,
-          audit: aggregateMutationAudit("cdnConfigurationCreated", {
-            projectId: input.context.projectId,
-            action: "CREATE",
-            command: "cdnConfigurationCreate",
-            aggregate: { type: GlobalIdEntity.CdnConfiguration, id },
-            operations: [
-              {
-                position: 0,
-                type: "cdnConfigurationCreate",
-                action: "CREATE",
-                target: { type: GlobalIdEntity.CdnConfiguration, id },
-                changes: [],
-              },
-            ],
-          }),
         },
         context: { organizationId: input.context.organizationId, userId: input.context.userId },
         subject: { type: GlobalIdEntity.CdnConfiguration, id },

@@ -49,45 +49,58 @@ export class FileCreateExternalWorkflow extends BrokerWorkflows<
   ): Promise<FileCreateExternalWorkflowResult> {
     const context: RunScriptContext = { ...input.context };
     return this.kernel.runWithWorkflowContext(context, async () => {
-      const result = await this.createFile(input, context);
-      if (result.file) {
-        await this.emitCreated(input, result.file.id, workflowContext);
+      const { result, application } = await this.createFile(input, context);
+      if (result.file && application) {
+        await this.emitCreated(input, result.file.id, application, workflowContext);
       }
       return result;
     });
   }
   @TransactionalStep()
-  private createFile(input: FileCreateExternalWorkflowInput, context: RunScriptContext) {
-    return this.kernel.runScript(FileCreateExternalScript, input.params, context);
+  private async createFile(input: FileCreateExternalWorkflowInput, context: RunScriptContext) {
+    const { created, ...result } = await this.kernel.runScript(
+      FileCreateExternalScript,
+      input.params,
+      context,
+    );
+    const application = created
+      ? await this.kernel.repository.commandResults.application(
+          { type: GlobalIdEntity.File, id: result.file!.id },
+          [0],
+        )
+      : undefined;
+    return { result, application };
   }
   @ChildWorkflowStep()
   private async emitCreated(
     input: FileCreateExternalWorkflowInput,
     fileId: string,
+    application: import("@zaytra/event-contracts").CommandApplicationFact,
     workflowContext?: WorkflowExecutionContext,
   ): Promise<void> {
     await emitEvent(
       this.broker,
       {
         eventType: "fileCreated",
+        audit: aggregateMutationAudit("fileCreated", {
+          applications: [application],
+          projectId: input.context.projectId,
+          action: "CREATE",
+          command: "fileCreateExternal",
+          aggregate: { type: GlobalIdEntity.File, id: fileId },
+          operations: [
+            {
+              position: 0,
+              type: "fileCreateExternal",
+              action: "CREATE",
+              target: { type: GlobalIdEntity.File, id: fileId },
+              changes: [],
+            },
+          ],
+        }),
         payload: {
           fileId,
           projectId: input.context.projectId,
-          audit: aggregateMutationAudit("fileCreated", {
-            projectId: input.context.projectId,
-            action: "CREATE",
-            command: "fileCreateExternal",
-            aggregate: { type: GlobalIdEntity.File, id: fileId },
-            operations: [
-              {
-                position: 0,
-                type: "fileCreateExternal",
-                action: "CREATE",
-                target: { type: GlobalIdEntity.File, id: fileId },
-                changes: [],
-              },
-            ],
-          }),
         },
         context: { organizationId: input.context.organizationId, userId: input.context.userId },
         subject: { type: GlobalIdEntity.File, id: fileId },

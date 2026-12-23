@@ -1,0 +1,33 @@
+query OrganizationsPage(
+  $first: Int
+  $after: String
+  $last: Int
+  $before: String
+  $where: OrganizationWhereInput
+  $orderBy: [OrganizationOrderByInput!]
+) {
+  organizations(
+    first: $first
+    after: $after
+    last: $last
+    before: $before
+    where: $where
+    orderBy: $orderBy
+  ) {
+    edges {
+      node {
+        id
+        name
+        displayName
+      }
+      cursor
+    }
+    pageInfo {
+      hasNextPage
+      hasPreviousPage
+      startCursor
+      endCursor
+    }
+    totalCount
+  }
+}

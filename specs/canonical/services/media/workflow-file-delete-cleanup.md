@@ -2,7 +2,6 @@
 id: "3uvn"
 type: feature
 title: "`fileDeleteCleanup` workflow"
-status: draft
 service: media
 owners:
   - media
@@ -78,20 +77,24 @@ minimal payload, a service actor, and a stable emit key.
 
 #### SC-cl3q — Publication retry
 
-Cleanup resumes after an unclear response from Events. The retry uses the same parent workflow,
-step, call, and emit key, so the log contains one event rather than a duplicate.
+Cleanup resumes after an unclear response from Events. Each retry has a distinct durable attempt
+and the same emit key. Events stores a single publication.
 
 ### BR-cl4e — Cleanup identity is deterministic per File
 
-The workflow ID must be `file:cleanup:<fileId>`. A repeated child start of the same permanent
-deletion must join the existing cleanup or get its stored result. A different owner identity for an
+Cleanup must use the durable receipt keyed by File and verified against its deletion generation.
+A new execution can resume pending publication after exhaustion of the previous child. Replaying
+an acknowledged receipt must return its stored success. A different owner identity for an
 already existing workflow ID must not change the stored tenant context or create an event for
 another organization.
 
 #### SC-cl4f — Two starts of the same cleanup
 
 The parent repeats the child call with the same File. Both calls get one durable result, and Events
-sees one publication.
+sees one public deletion event. For a project File, cleanup first publishes the private
+`projectFilePurged` fact with the original project, application time and sequence from the
+deletion receipt. A retry after either acknowledgement is lost preserves both publication
+identities. The public event still contains only the File ID in its payload.
 
 #### SC-cl4g — Conflicting retry of the owner context
 
@@ -120,3 +123,13 @@ Publication temporarily fails and is retried with the same emit key. If the retr
 exhausted, cleanup returns `success: false, needsAttention: true`, the log allows finding the File
 and the execution, the parent remains unsuccessful, and the permanently deleted File is not
 restored.
+
+### BR-de47 — Publication identity survives a lost acknowledgement
+
+Every publication attempt for one receipt must use the same event command identity, including
+attempts made by different cleanup workflows or by the collector.
+
+#### SC-de47 — Cleanup restarts after acceptance
+
+The event service accepts a deletion and the response is lost. A new cleanup workflow submits the
+same command for the same file generation. Only one event is accepted.

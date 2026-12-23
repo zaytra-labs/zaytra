@@ -13,11 +13,14 @@
  */
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { parseEnv } from "node:util";
 import { CACHE_SCHEMA_SQL } from "@zaytra/cache/schema";
 import { parseConfigYaml } from "@zaytra/service-config";
 import {
+  databaseConnectionUrl,
+  substituteEnvVars,
+  withWorkflowDatabase,
   PlatformManifestSchema,
   ProjectManifestSchema,
   resolveManifestUnits,
@@ -38,27 +41,17 @@ interface MigratableUnit {
   migrationsSchema: string;
 }
 
-interface DatabaseConfig {
-  host: string;
-  port: number;
-  user: string;
-  password: string;
-  database: string;
-  schema?: string | null;
-  sslmode?: string;
-  channel_binding?: string;
-}
-
 interface ServiceConfig {
-  db?: DatabaseConfig;
-  database?: DatabaseConfig;
+  db?: unknown;
+  database?: unknown;
   [key: string]: unknown;
 }
 
 interface ConfigStructure {
+  admin?: { auth?: { internal_url?: string } };
   shared?: {
-    db?: { default: DatabaseConfig };
-    database?: { default: DatabaseConfig };
+    db?: { default: unknown };
+    database?: { default: unknown };
   };
   services?: Record<string, ServiceConfig>;
   workflows?: {
@@ -66,80 +59,49 @@ interface ConfigStructure {
   };
 }
 
-let localEnvironment: Record<string, string | undefined> | undefined;
-
-/** `.env` at the project root; process variables take precedence. */
-function projectEnvironment(project: Project): Record<string, string | undefined> {
-  if (!localEnvironment) {
-    const envPath = join(project.root, ".env");
-    localEnvironment = existsSync(envPath) ? parseEnv(readFileSync(envPath, "utf8")) : {};
-  }
-  return localEnvironment;
-}
-
-function resolveEnvironmentVariable(project: Project, name: string): string | undefined {
-  return process.env[name] ?? projectEnvironment(project)[name];
-}
-
-function substituteEnvironmentVariables(project: Project, value: string): string {
-  return value.replace(/\$\{([A-Z][A-Z0-9_]*)\}/g, (placeholder, name: string) => {
-    return resolveEnvironmentVariable(project, name) ?? placeholder;
-  });
-}
-
-function buildDatabaseUrl(project: Project, config: DatabaseConfig): string {
-  const substitute = (value: string) => substituteEnvironmentVariables(project, value);
-  const url = new URL("postgresql://localhost");
-  url.username = substitute(config.user);
-  url.password = substitute(config.password);
-  url.hostname = substitute(config.host);
-  url.port = String(config.port);
-  url.pathname = `/${substitute(config.database)}`;
-  if (config.sslmode) {
-    url.searchParams.set("sslmode", substitute(config.sslmode));
-  }
-  if (config.channel_binding) {
-    url.searchParams.set("channel_binding", substitute(config.channel_binding));
-  }
-  return url.toString();
-}
-
 function loadConfig(project: Project): ConfigStructure {
   const configFile = process.env.CONFIG_FILE || "zaytra.yml";
-  const configPath = join(project.root, configFile);
+  const configPath = resolve(project.root, configFile);
   if (!existsSync(configPath)) {
     return {};
   }
-  return parseConfigYaml(readFileSync(configPath, "utf-8")) as ConfigStructure;
+  const envPath = join(project.root, ".env");
+  const local = existsSync(envPath) ? parseEnv(readFileSync(envPath, "utf8")) : {};
+  const raw = parseConfigYaml(readFileSync(configPath, "utf-8"));
+  const env = { ...local, ...process.env };
+  const config = substituteEnvVars(raw, env);
+  return withWorkflowDatabase(config, env) as ConfigStructure;
 }
 
 /**
  * The service DB from its configuration, the shared DB or `DATABASE_URL`; Apps migrate into the DB of the service
  * `apps`.
  */
-function serviceDatabaseUrl(project: Project, config: ConfigStructure, service: string) {
+function serviceDatabaseUrl(config: ConfigStructure, service: string) {
   const serviceConfig = config.services?.[service];
   const database =
     serviceConfig?.db ??
     serviceConfig?.database ??
     config.shared?.db?.default ??
     config.shared?.database?.default;
-  return database ? buildDatabaseUrl(project, database) : (process.env.DATABASE_URL ?? null);
+  return database ? databaseConnectionUrl(database) : (process.env.DATABASE_URL ?? null);
 }
 
-function workflowSystemDatabaseUrl(project: Project, config: ConfigStructure): string | null {
-  const configured = config.workflows?.dbos_database_url;
-  if (!configured) {
-    return process.env.DBOS_DATABASE_URL ?? null;
+export function iamInternalOrigin(project: Project) {
+  const config = loadConfig(project);
+  return config.admin?.auth?.internal_url;
+}
+
+export function iamDatabaseUrl(project: Project) {
+  return serviceDatabaseUrl(loadConfig(project), "iam");
+}
+
+function migrationDatabaseUrl(config: ConfigStructure, unit: MigratableUnit) {
+  if (unit.databaseRef === "workflows") {
+    const url = config.workflows?.dbos_database_url ?? process.env.DBOS_DATABASE_URL;
+    return url && !url.includes("${") ? url : null;
   }
-  const reference = /^\$\{([A-Z][A-Z0-9_]*)\}$/.exec(configured);
-  return reference ? (resolveEnvironmentVariable(project, reference[1]!) ?? null) : configured;
-}
-
-function migrationDatabaseUrl(project: Project, config: ConfigStructure, unit: MigratableUnit) {
-  return unit.databaseRef === "workflows"
-    ? workflowSystemDatabaseUrl(project, config)
-    : serviceDatabaseUrl(project, config, unit.kind === "app" ? "apps" : unit.name);
+  return serviceDatabaseUrl(config, unit.kind === "app" ? "apps" : unit.name);
 }
 
 function migratable(
@@ -306,13 +268,9 @@ async function runNodePgMigrateMigration(databaseUrl: string, unit: MigratableUn
   });
 }
 
-async function migrateUnit(
-  project: Project,
-  config: ConfigStructure,
-  unit: MigratableUnit,
-): Promise<boolean> {
+async function migrateUnit(config: ConfigStructure, unit: MigratableUnit): Promise<boolean> {
   console.log(`📦 Migrating ${unit.kind} ${unit.name} (${unit.origin})...`);
-  const databaseUrl = migrationDatabaseUrl(project, config, unit);
+  const databaseUrl = migrationDatabaseUrl(config, unit);
   if (!databaseUrl) {
     console.error(`   ❌ Database reference "${unit.databaseRef}" is not configured`);
     return false;
@@ -352,7 +310,7 @@ export async function runMigrations(target?: {
   const businessDatabases = new Set(
     selected
       .filter((unit) => unit.databaseRef === "service")
-      .map((unit) => migrationDatabaseUrl(project, config, unit))
+      .map((unit) => migrationDatabaseUrl(config, unit))
       .filter((url): url is string => url !== null),
   );
   let cacheFailed = 0;
@@ -366,7 +324,7 @@ export async function runMigrations(target?: {
     }
   }
   for (const unit of selected) {
-    if (!(await migrateUnit(project, config, unit))) {
+    if (!(await migrateUnit(config, unit))) {
       failed++;
     }
   }

@@ -1,3 +1,5 @@
+import { parseOAuthScope } from "../../../auth/applicationOAuthPolicy.js";
+import type { AuthRealm } from "../../../auth/AuthScope.js";
 import { Buffer } from "node:buffer";
 import type { ApplicationOAuthClientRepository } from "../../../repositories/ApplicationOAuthClientRepository.js";
 import { ApplicationAuthRequestError, parseRawSearchParams } from "./rawRequestBridge.js";
@@ -16,22 +18,24 @@ const DUPLICATE_SENSITIVE_PARAMETERS = [
 
 export class ApplicationOAuthResourcePolicyError extends Error {
   readonly statusCode = 400;
-  readonly oauthError = "invalid_target";
-
-  constructor(message = "The requested resource is invalid") {
-    super(message);
+  constructor(readonly oauthError: "invalid_target" | "invalid_scope" = "invalid_target") {
+    super(
+      oauthError === "invalid_scope"
+        ? "The requested scope is invalid"
+        : "The requested resource is invalid",
+    );
     this.name = "ApplicationOAuthResourcePolicyError";
   }
 }
 
 export interface ApplicationOAuthResourcePolicyRequest {
-  applicationId: string;
+  realm: AuthRealm;
   resource: string;
   method: string;
   normalizedPath: string;
   rawQuery: string;
   rawBody: Buffer | undefined;
-  authorizationHeader: string | undefined;
+  protocolClientId: string | undefined;
 }
 
 /**
@@ -42,13 +46,6 @@ export class ApplicationOAuthResourcePolicyGuard {
   constructor(private readonly clients: ApplicationOAuthClientRepository) {}
 
   async assertRequest(request: ApplicationOAuthResourcePolicyRequest): Promise<void> {
-    if (request.method === "GET" && request.normalizedPath === "/oauth2/authorize") {
-      const params = parseRawSearchParams(request.rawQuery);
-      assertNoDuplicateSensitiveParameters(params);
-      await this.assertResourceAndClient(request, params, undefined);
-      return;
-    }
-
     if (request.method !== "POST" || request.normalizedPath !== "/oauth2/token") {
       return;
     }
@@ -61,14 +58,13 @@ export class ApplicationOAuthResourcePolicyGuard {
     if (grantType !== "authorization_code" && grantType !== "refresh_token") {
       return;
     }
-    const basicClientId = readBasicClientId(request.authorizationHeader);
-    await this.assertResourceAndClient(request, params, basicClientId);
+    await this.assertResourceAndClient(request, params, request.protocolClientId);
   }
 
   private async assertResourceAndClient(
     request: ApplicationOAuthResourcePolicyRequest,
     params: URLSearchParams,
-    basicClientId: string | undefined,
+    protocolClientId: string | undefined,
   ): Promise<void> {
     const requestedResource = getExactlyOne(params, "resource", true);
     if (requestedResource !== request.resource) {
@@ -76,22 +72,26 @@ export class ApplicationOAuthResourcePolicyGuard {
     }
 
     const formClientId = getZeroOrOne(params, "client_id");
-    if (formClientId && basicClientId && formClientId !== basicClientId) {
+    if (formClientId && protocolClientId && formClientId !== protocolClientId) {
       throw new ApplicationOAuthResourcePolicyError();
     }
-    const clientId = formClientId ?? basicClientId;
+    const clientId = formClientId ?? protocolClientId;
     if (!clientId) {
       throw new ApplicationOAuthResourcePolicyError();
     }
 
-    const client = await this.clients.findActivePolicy(request.applicationId, clientId);
+    const client = await this.clients.findActivePolicy(request.realm, clientId);
     if (
       !client ||
-      client.applicationId !== request.applicationId ||
+      client.realmId !== request.realm.id ||
       client.clientId !== clientId ||
       client.resource !== request.resource
     ) {
       throw new ApplicationOAuthResourcePolicyError();
+    }
+    const scopes = parseOAuthScope(params.get("scope"));
+    if (scopes === null || scopes?.some((item) => !client.scopes.includes(item))) {
+      throw new ApplicationOAuthResourcePolicyError("invalid_scope");
     }
   }
 }
@@ -127,38 +127,4 @@ function getZeroOrOne(params: URLSearchParams, name: string): string | undefined
     throw new ApplicationOAuthResourcePolicyError();
   }
   return values[0];
-}
-
-function readBasicClientId(authorizationHeader: string | undefined): string | undefined {
-  if (!authorizationHeader) {
-    return undefined;
-  }
-  const match = /^Basic ([A-Za-z0-9+/]+={0,2})$/i.exec(authorizationHeader);
-  if (!match) {
-    return undefined;
-  }
-
-  let decoded: string;
-  try {
-    const bytes = Buffer.from(match[1]!, "base64");
-    if (bytes.toString("base64").replace(/=+$/u, "") !== match[1]!.replace(/=+$/u, "")) {
-      throw new Error("Non-canonical base64");
-    }
-    decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    throw new ApplicationAuthRequestError("OAuth client authentication header is malformed");
-  }
-  const separator = decoded.indexOf(":");
-  if (separator < 1) {
-    throw new ApplicationAuthRequestError("OAuth client authentication header is malformed");
-  }
-  try {
-    const clientId = decodeURIComponent(decoded.slice(0, separator));
-    if (!clientId || clientId.includes("\0")) {
-      throw new Error("Invalid client id");
-    }
-    return clientId;
-  } catch {
-    throw new ApplicationAuthRequestError("OAuth client authentication header is malformed");
-  }
 }

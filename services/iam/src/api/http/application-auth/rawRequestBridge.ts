@@ -11,15 +11,19 @@ const HOP_BY_HOP_HEADERS = new Set([
   "transfer-encoding",
   "upgrade",
 ]);
-const RESPONSE_BOUNDARY_HEADERS = new Set([
-  "access-control-allow-credentials",
-  "access-control-allow-headers",
-  "access-control-allow-methods",
-  "access-control-allow-origin",
-  "access-control-expose-headers",
-  "access-control-max-age",
-  "x-request-id",
-  "vary",
+const PUBLIC_RESPONSE_HEADERS = new Set([
+  "cache-control",
+  "content-type",
+  "content-security-policy",
+  "content-language",
+  "expires",
+  "location",
+  "pragma",
+  "referrer-policy",
+  "retry-after",
+  "x-content-type-options",
+  "x-frame-options",
+  "strict-transport-security",
 ]);
 const UTF8_DECODER = new TextDecoder("utf-8", { fatal: true });
 
@@ -148,6 +152,8 @@ export function parseJsonBody(body: Buffer): Record<string, unknown> {
 export function createApplicationAuthFetchRequest(input: {
   request: FastifyRequest;
   raw: RawApplicationAuthRequest;
+  canonicalPath: string;
+  omitCookies: boolean;
   publicBaseUrl: string;
 }): Request {
   const headers = new Headers();
@@ -160,6 +166,7 @@ export function createApplicationAuthFetchRequest(input: {
     const name = rawName.toLowerCase();
     if (
       name === "host" ||
+      (input.omitCookies && name === "cookie") ||
       name === "content-length" ||
       name.startsWith("x-forwarded-") ||
       HOP_BY_HOP_HEADERS.has(name)
@@ -170,7 +177,7 @@ export function createApplicationAuthFetchRequest(input: {
   }
   headers.set("host", new URL(input.publicBaseUrl).host);
   // Better Auth parses a declared JSON content type even when a no-body
-  // endpoint has no payload. An empty POST is valid for /sign-out.
+  // endpoint has no payload.
   if (input.raw.body === undefined || input.raw.body.length === 0) {
     headers.delete("content-type");
   }
@@ -190,7 +197,8 @@ export function createApplicationAuthFetchRequest(input: {
   ) {
     init.body = new Uint8Array(input.raw.body);
   }
-  return new Request(`${input.publicBaseUrl}${input.raw.rawUrl}`, init);
+  const query = input.raw.rawQuery ? "?" + input.raw.rawQuery : "";
+  return new Request(input.publicBaseUrl + input.canonicalPath + query, init);
 }
 
 export async function sendApplicationAuthFetchResponse(
@@ -204,7 +212,7 @@ export async function sendApplicationAuthFetchResponse(
       lowerName === "set-cookie" ||
       lowerName === "content-length" ||
       HOP_BY_HOP_HEADERS.has(lowerName) ||
-      RESPONSE_BOUNDARY_HEADERS.has(lowerName)
+      !PUBLIC_RESPONSE_HEADERS.has(lowerName)
     ) {
       continue;
     }
@@ -235,27 +243,11 @@ function contentPolicyFor(
   ) {
     return "form";
   }
-  if (normalizedPath === "/oauth2/userinfo" || normalizedPath === "/sign-out") {
+  if (normalizedPath === "/oauth2/userinfo") {
     return "none";
   }
   if (socialCallback) {
     return "form-or-json";
-  }
-  if (
-    normalizedPath === "/login/password" ||
-    normalizedPath === "/signup/password" ||
-    normalizedPath === "/password/forgot" ||
-    normalizedPath === "/password/reset" ||
-    normalizedPath === "/verification/resend" ||
-    normalizedPath === "/email-otp/request" ||
-    normalizedPath === "/email-otp/verify" ||
-    normalizedPath === "/consent" ||
-    normalizedPath === "/logout" ||
-    normalizedPath === "/login/social" ||
-    normalizedPath === "/account/connections/link" ||
-    normalizedPath === "/account/connections/unlink"
-  ) {
-    return "form";
   }
   return "json";
 }

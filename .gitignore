@@ -40,6 +40,7 @@ ci/dev/repo/
 .data
 
 test-results/
+!/scripts/test-results/
 .external/
 .tmp/
 
@@ -62,3 +63,6 @@ packages/dbos/**/.dbos/
 
 # Platform specs synced by zaytra specs sync (empty in the monorepo)
 specs/system/
+
+.env.admin
+.env.ops

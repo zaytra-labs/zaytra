@@ -39,6 +39,49 @@ Please include:
 Please give us reasonable time to release a fix before you disclose the issue publicly, and do not
 access, modify or delete data that does not belong to you while you investigate.
 
+## Fix deadlines
+
+The deadline starts when the issue is confirmed: when we reproduce a report, or when a scan finds an
+advisory for a production dependency or for the runtime image that has a fix.
+
+| Severity | Deadline   | Longest exception |
+| -------- | ---------- | ----------------- |
+| Critical | 7 days     | 14 days           |
+| High     | 30 days    | 30 days           |
+| Medium   | 90 days    | Not needed        |
+| Low      | Next minor | Not needed        |
+
+The `Security` workflow scans both lockfiles and the runtime image every day and on every change to
+them. A high or critical finding fails it.
+
+An exception is an entry in `scripts/security/exceptions.json` that is approved in a pull request by
+a code owner who did not write it. It has these fields.
+
+| Field        | Meaning                                                      |
+| ------------ | ------------------------------------------------------------ |
+| `id`         | GitHub advisory ID, or the ID from the report without one    |
+| `package`    | Affected package                                             |
+| `severity`   | `high` or `critical`                                         |
+| `owner`      | Team that fixes the issue                                    |
+| `reason`     | Why the issue cannot be used in Zaytra, or what mitigates it |
+| `approvedOn` | Approval date, `YYYY-MM-DD`                                  |
+| `expiresOn`  | Last valid day, `YYYY-MM-DD`                                 |
+
+An expired exception fails the workflow again. A new exception for the same advisory needs a new
+review with the current state of the fix.
+
+## Verifying a release
+
+Packages are published only by the release workflow of `zaytra-labs/zaytra` through npm trusted
+publishing. No npm token exists. Check the origin of installed packages with
+`npm audit signatures`.
+
+Every GitHub release has two files for its package.
+
+- `*.release-evidence.json` lists the source commit, the previous release, the check results,
+  the package integrity and the link to its npm provenance.
+- `*.cdx.json` is the CycloneDX SBOM of what npm installs for this version.
+
 ## Scope
 
 The policy covers the code in this repository, including the `zaytra` and `@zaytra/cli` packages and

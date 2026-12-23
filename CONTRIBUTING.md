@@ -51,24 +51,27 @@ the contract change has been checked. Mention every snapshot change in the pull 
 
 ## Changesets
 
-A change to the published packages `zaytra` or `@zaytra/cli` comes with a changeset: run
-`yarn changeset`, pick the package and a `patch` or `minor` bump, and describe the change for the
-users of the package. A change needs a changeset when it changes a file whose content ends up in the
-package tarball, directly or through the build: the services, Apps, packages, admin shell and
-federation config bundled into `zaytra`, everything in `packages/cli` and `deploy/framework`, the
-internal packages the CLI bundles (they need a changeset for both packages, since the two are
-versioned independently), the root `LICENSE`, and the public API reports in `packages/zaytra/api/`.
-Tests, fixtures, documentation and lint, format and test configuration do not. CI rejects a pull
-request that changes these sources without a changeset and a pull request that adds only a
-changeset. The texts end up in `packages/zaytra/CHANGELOG.md` and `packages/cli/CHANGELOG.md` when
-the "Version packages" pull request is merged.
+Run `yarn changeset` for changes to published content. Select a `patch` or `minor` bump and describe
+the change for each affected package.
+
+- `zaytra` includes the platform, Admin, gateway, API reports, agent skills, canonical
+  specifications and public documents under `specs/docs/`.
+- `@zaytra/cli` includes the CLI, project templates and deployment framework. Changes to shared
+  libraries bundled in both packages need both names.
+- `@zaytra/auth` ships independently. Include `zaytra` in the same changeset because Admin embeds
+  it.
+
+Include package READMEs. Tests, fixtures and documentation outside the distribution normally need no
+changeset. CI checks the changed paths and rejects changeset-only pull requests. During beta,
+released changesets stay in the repository. Write a new entry for new work.
 
 ### Writing release notes
 
 Describe the observable effect and the action a user should take. A shared change belongs in one
-file naming both packages. Use any of `### Added`, `### Improved`, `### Changed`, `### Fixed`,
-`### Deprecated`, `### Removed`, `### Security`, `### Breaking changes` and `### Upgrade notes`.
-Plain paragraphs default to Changed. Include upgrade steps even for a patch when users must act.
+file naming all affected packages. Use any of `### Added`, `### Improved`, `### Changed`,
+`### Fixed`, `### Deprecated`, `### Removed`, `### Security`, `### Breaking changes` and
+`### Upgrade notes`. Plain paragraphs default to Changed. Include upgrade steps even for a patch
+when users must act.
 
 ```markdown
 ---

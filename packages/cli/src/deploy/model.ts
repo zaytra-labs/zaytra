@@ -3,7 +3,9 @@ import { z } from "zod";
 export type Json = Record<string, any>;
 
 export function assert(condition: unknown, message: string): asserts condition {
-  if (!condition) throw new Error(message);
+  if (!condition) {
+    throw new Error(message);
+  }
 }
 export const namePattern = /^[a-z][a-z0-9-]{0,35}$/;
 const envKeyPattern = /^[A-Z][A-Z0-9_]*$/;
@@ -42,12 +44,20 @@ export const observabilityManagedKeys = [
 ] as const;
 
 function isVersionedImageReference(value: string): boolean {
-  if (/\s/.test(value) || value.includes("://")) return false;
-  if (/^\S+@sha256:[a-f0-9]{64}$/.test(value)) return true;
-  if (value.includes("@")) return false;
+  if (/\s/.test(value) || value.includes("://")) {
+    return false;
+  }
+  if (/^\S+@sha256:[a-f0-9]{64}$/.test(value)) {
+    return true;
+  }
+  if (value.includes("@")) {
+    return false;
+  }
   const slash = value.lastIndexOf("/");
   const colon = value.lastIndexOf(":");
-  if (colon <= slash) return false;
+  if (colon <= slash) {
+    return false;
+  }
   const name = value.slice(0, colon);
   const tag = value.slice(colon + 1);
   return (
@@ -186,10 +196,6 @@ const EnvironmentObject = z
      * by releasing a bundle with a new version, not by overwriting an existing secret.
      */
     secretsVersion: secretVersion,
-    iamPlatformProviderReady: z.literal(true, {
-      error:
-        "an image with the production ApplicationAuthRootKeyProvider is required: iamPlatformProviderReady=true",
-    }),
     timeoutSeconds: z.number().int().positive().default(900),
     images: z.object({ runtime: image, traefik: image, cloudflared: image }).strict(),
     cluster: ClusterSchema.prefault({}),
@@ -233,31 +239,48 @@ function validateEnvironmentInvariants(env: Environment, ctx: z.RefinementCtx): 
     runtimeNodes &&
     (runtimeNodes.length !== Object.keys(env.runtimeRequirements).length ||
       !runtimeNodes.every((name) => env.runtimeRequirements[name]?.replicas === 1))
-  )
+  ) {
     issue("runtimeNodes must list all runtimeRequirements, each with replicas: 1", [
       "cluster",
       "runtimeNodes",
     ]);
+  }
 
+  // Key material is never part of a Docker service specification.
+  if ("IAM_APPLICATION_AUTH_ROOT_KEYS" in env.env) {
+    issue("IAM_APPLICATION_AUTH_ROOT_KEYS must be bound in secrets", [
+      "env",
+      "IAM_APPLICATION_AUTH_ROOT_KEYS",
+    ]);
+  }
   for (const key of Object.keys(env.env)) {
-    if (!envKeyPattern.test(key)) issue(`invalid env name ${key}`, ["env", key]);
-    if ((reservedEnvironmentKeys as readonly string[]).includes(key))
+    if (!envKeyPattern.test(key)) {
+      issue(`invalid env name ${key}`, ["env", key]);
+    }
+    if ((reservedEnvironmentKeys as readonly string[]).includes(key)) {
       issue(`${key} is set by the deployment stack`, ["env", key]);
+    }
   }
   for (const [key, binding] of Object.entries(env.secrets)) {
-    if (!envKeyPattern.test(key)) issue(`invalid secret name ${key}`, ["secrets", key]);
+    if (!envKeyPattern.test(key)) {
+      issue(`invalid secret name ${key}`, ["secrets", key]);
+    }
     if (
       (reservedEnvironmentKeys as readonly string[]).includes(key) ||
       key === "ZAYTRA_ENVIRONMENT"
-    )
+    ) {
       issue(`reserved secret name ${key}`, ["secrets", key]);
-    if (Object.hasOwn(env.env, key))
+    }
+    if (Object.hasOwn(env.env, key)) {
       issue(`${key} is set both in env and in secrets`, ["secrets", key]);
-    if (binding.source === "infisical" && !env.infisical)
+    }
+    if (binding.source === "infisical" && !env.infisical) {
       issue("infisical url/projectId/environment/path are required", ["infisical"]);
+    }
   }
-  if (new Set(env.routes.map((route) => route.name)).size !== env.routes.length)
+  if (new Set(env.routes.map((route) => route.name)).size !== env.routes.length) {
     issue("routes names must be unique", ["routes"]);
+  }
   // A deployed environment is always live; sandbox exists only locally and in e2e.
   if (!["staging", "production"].includes(env.env.ZAYTRA_ENVIRONMENT ?? "")) {
     issue("ZAYTRA_ENVIRONMENT must be staging or production", ["env", "ZAYTRA_ENVIRONMENT"]);
@@ -270,19 +293,26 @@ function validateObservability(
   issue: (message: string, path?: (string | number)[]) => void,
 ): void {
   const o = env.observability;
-  if (!o || o.mode === "disabled") return;
-  for (const key of observabilityManagedKeys)
-    if (key in env.env || key in env.secrets)
+  if (!o || o.mode === "disabled") {
+    return;
+  }
+  for (const key of observabilityManagedKeys) {
+    if (key in env.env || key in env.secrets) {
       issue(`${key} is managed by the observability profile`, ["env", key]);
-  if (!/^[A-Za-z0-9_.@+-]{1,128}$/.test(env.env.ZAYTRA_VERSION ?? ""))
+    }
+  }
+  if (!/^[A-Za-z0-9_.@+-]{1,128}$/.test(env.env.ZAYTRA_VERSION ?? "")) {
     issue("observability requires ZAYTRA_VERSION", ["env", "ZAYTRA_VERSION"]);
-  if (!/^[a-f0-9]{7,64}$/.test(env.env.ZAYTRA_COMMIT ?? ""))
+  }
+  if (!/^[a-f0-9]{7,64}$/.test(env.env.ZAYTRA_COMMIT ?? "")) {
     issue("observability requires ZAYTRA_COMMIT", ["env", "ZAYTRA_COMMIT"]);
-  if (o.detail === "diagnostic" && env.env.ZAYTRA_ENVIRONMENT === "production")
+  }
+  if (o.detail === "diagnostic" && env.env.ZAYTRA_ENVIRONMENT === "production") {
     issue("observability.detail: diagnostic is not allowed for production", [
       "observability",
       "detail",
     ]);
+  }
 
   const app = [
     ...Object.keys(env.runtimeRequirements).map((name) => `runtime-${name}`),
@@ -295,8 +325,9 @@ function validateObservability(
     [o.logs.tokenSecret, ["alloy-logs"]],
     [o.sentry.dsnSecret, app],
   ] as const;
-  if (new Set(bindings.map(([key]) => key)).size !== 3)
+  if (new Set(bindings.map(([key]) => key)).size !== 3) {
     issue("use separate secrets for metrics, logs and Sentry", ["observability"]);
+  }
   for (const [key, consumers] of bindings) {
     const binding = env.secrets[key];
     if (!binding) {
@@ -306,18 +337,21 @@ function validateObservability(
     if (
       binding.consumers.length !== consumers.length ||
       !consumers.every((consumer) => binding.consumers.includes(consumer))
-    )
+    ) {
       issue(`secret ${key}: consumers must be ${consumers.join(", ")}`, [
         "secrets",
         key,
         "consumers",
       ]);
+    }
   }
 }
 
 export function readEnvironment(value: unknown): Environment {
   const result = EnvironmentSchema.safeParse(value);
-  if (result.success) return result.data;
+  if (result.success) {
+    return result.data;
+  }
   const issues = result.error.issues
     .map((issue) => `  - ${issue.path.join(".") || "<root>"}: ${issue.message}`)
     .join("\n");

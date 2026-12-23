@@ -128,7 +128,7 @@ export async function garbageCollect(
   // the control plane can reach those (retainWorkflowHistory with a transaction pool).
   const { rows: dialect } = await sysdb.pool.query<{ version: string }>('SELECT version() AS version');
   if (!/cockroachdb/i.test(dialect[0]?.version ?? '')) {
-    throw new DBOSError('PostgreSQL workflow history retention is run by the workflow control plane');
+    throw new DBOSError('PostgreSQL workflow history retention is run by the workflow scheduler');
   }
   const cutoff = await sysdb.garbageCollect(cutoffEpochTimestampMs, rowsThreshold, options);
   if (cutoff !== undefined) await sysdb.garbageCollectPayloads(cutoff, options.batchSize ?? undefined);

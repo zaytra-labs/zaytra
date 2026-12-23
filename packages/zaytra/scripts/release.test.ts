@@ -36,8 +36,10 @@ beforeEach(() => {
   rootDir = mkdtempSync(join(tmpdir(), "zaytra-release-"));
   writePackage("packages/zaytra", "zaytra", "0.1.0", { "@zaytra/cli": "0.1.0", pg: "8.22.0" });
   writePackage("packages/cli", "@zaytra/cli", "0.1.0");
+  writePackage("packages/auth", "@zaytra/auth", "0.1.0");
   writeChangelog("packages/zaytra", "# zaytra\n\n## 0.1.0\n\n### Patch Changes\n\n- First\n");
   writeChangelog("packages/cli", "# @zaytra/cli\n\n## 0.1.0\n\n### Patch Changes\n\n- First\n");
+  writeChangelog("packages/auth", "# @zaytra/auth\n\n## 0.1.0\n\n### Minor Changes\n\n- First\n");
 });
 
 afterEach(() => rmSync(rootDir, { recursive: true, force: true }));
@@ -70,14 +72,18 @@ describe("release", () => {
       checkRelease(rootDir).map(({ name, version, tag }) => [name, version, tag]),
       [
         ["@zaytra/cli", "0.1.0", "latest"],
+        ["@zaytra/auth", "0.1.0", "latest"],
         ["zaytra", "0.2.0-beta.0", "beta"],
       ],
     );
   });
 
-  it("rejects a zaytra package that depends on another @zaytra/cli version", () => {
+  it("SC-pj8h: rejects a zaytra package that depends on another @zaytra/cli version", () => {
     writePackage("packages/zaytra", "zaytra", "0.1.0", { "@zaytra/cli": "^0.1.0" });
     assert.throws(() => checkRelease(rootDir), /depend on @zaytra\/cli@0.1.0, found \^0.1.0/);
+    writePackage("packages/zaytra", "zaytra", "0.1.0", { "@zaytra/cli": "0.1.0" });
+    writePackage("packages/cli", "@zaytra/cli", "0.1.1");
+    assert.throws(() => checkRelease(rootDir), /depend on @zaytra\/cli@0.1.1, found 0.1.0/);
   });
 
   it("rejects a version without entries in the changelog of its package", () => {
@@ -106,12 +112,13 @@ describe("release", () => {
     const none = () => false;
     assert.deepEqual(unfinishedReleases(rootDir, { tag: none, release: none }), [
       { tag: "@zaytra/cli@0.2.0", create: true },
+      { tag: "@zaytra/auth@0.1.0", create: true },
       { tag: "zaytra@0.1.0", create: true },
     ]);
     assert.deepEqual(
       unfinishedReleases(rootDir, {
         tag: () => true,
-        release: (tag) => tag === "zaytra@0.1.0",
+        release: (tag) => tag !== "@zaytra/cli@0.2.0",
       }),
       [{ tag: "@zaytra/cli@0.2.0", create: false }],
     );
@@ -123,7 +130,7 @@ describe("release", () => {
     const none = () => false;
     assert.deepEqual(
       unfinishedReleases(rootDir, { tag: none, release: none }).map(({ tag }) => tag),
-      ["@zaytra/cli@0.1.0"],
+      ["@zaytra/cli@0.1.0", "@zaytra/auth@0.1.0"],
     );
   });
   it("rechecks visibility without repeating publication", async () => {

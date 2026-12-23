@@ -25,7 +25,24 @@ describe("createConnectionLoader", () => {
     expect(batch).toHaveBeenCalledTimes(2);
   });
 
-  it("isolates per-key errors and bounds dispatch size", async () => {
+  it("SC-e5a3: keeps the key order, answers a missing entity with null and forgets the request", async () => {
+    const batch = vi.fn(async (keys: readonly string[]) =>
+      keys.map((key) => (key === "missing" ? null : key.toUpperCase())),
+    );
+    const request = () => createConnectionLoader({ batch, cacheKey: (key: string) => key });
+    const loader = request();
+    expect(await Promise.all(["b", "missing", "a", "b"].map((key) => loader.load(key)))).toEqual([
+      "B",
+      null,
+      "A",
+      "B",
+    ]);
+    expect(batch.mock.calls).toEqual([[["b", "missing", "a"]]]);
+    await request().load("a");
+    expect(batch).toHaveBeenCalledTimes(2);
+  });
+
+  it("SC-e5a3: isolates per-key errors and bounds dispatch size", async () => {
     const bad = new Error("invalid cursor");
     const batch = vi.fn(async (keys: readonly string[]) =>
       keys.map((key) => (key === "bad" ? bad : key)),

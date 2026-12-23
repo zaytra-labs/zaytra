@@ -36,11 +36,13 @@ The normative specifications of products and services live in `specs/canonical/`
 source contract. Specifications describe observable behaviour, business rules, invariants and
 acceptance scenarios.
 
-Every accepted business rule must be linked to at least one scenario. Short IDs use the format
+Every business rule must be linked to at least one scenario. Short IDs use the format
 `BR-<short-id>` for business rules and `SC-<short-id>` for scenarios. Follow `specs/AGENTS.md` when
-creating or changing specifications. After any change, run `yarn zaytra specs validate` and
-`yarn zaytra specs check-changes --staged`; the pre-commit hook in `.githooks/` and CI run the same
-checks. `CLAUDE.md` imports this file.
+creating or changing specifications. Status is optional. Only `verified` requires test links after a
+reviewed passing run. After any change, run `yarn zaytra specs validate` and
+`yarn zaytra specs check-changes --staged`. Local hooks run both checks. CI runs them with
+`--structure-only` and leaves status updates to the separate workflow after successful tests.
+`CLAUDE.md` imports this file.
 
 Customer projects work with specs exactly as this repository does: the same `specs/` layout, rules,
 schema, commands and checks. The specs of this repository are delivered in the `zaytra` package and
@@ -54,7 +56,7 @@ English. Scenarios are plain English prose without Gherkin steps.
 
 - **Framework:** NestJS + Fastify
 - **API:** GraphQL Federation (Apollo Server + Hive Gateway + Mesh Compose)
-- **Database:** PostgreSQL + Drizzle ORM + Knex (apps)
+- **Database:** PostgreSQL + Drizzle ORM
 - **Workflows:** DBOS SDK
 - **Storage:** S3-compatible (RustFS locally)
 - **Cache:** Upstash Redis, cache-manager + Keyv
@@ -70,12 +72,13 @@ English. Scenarios are plain English prose without Gherkin steps.
 | ---------------- | ------------------------------------------------ |
 | apps             | Application management and configuration         |
 | audit            | Change history and audit log                     |
+| billing          | Organization payments, subscriptions and credits |
 | bootstrap        | Service orchestrator and entrypoint              |
 | events           | Event persistence and dispatch                   |
-| iam              | Identity and access management                   |
+| iam              | Identity, projects and access management         |
 | media            | File storage and media assets                    |
 | notifications    | Notification definitions, templates and delivery |
-| project          | Project settings and locales                     |
+| operations       | Technical profiles, limits and policy delivery   |
 | workflow-control | DBOS workflow control plane                      |
 
 ## Development
@@ -89,16 +92,20 @@ The Admin frontend lives in `admin/`.
 
 ## Extension registries
 
-Built-in services extend the platform through `contributions` in `runtime-declaration.ts`, and new
-`defineService` services through `src/service.ts`, not by editing closed lists: `auditedEvents`,
-`globalIdTypes`, `rbac` (resources and role grants), `notificationDefinitions` and
-`appCapabilities`. Services and Apps are discovered by structure (`services/<name>/src/runtime.ts`
-for Nest, `services/<name>/src/service.ts` for defineService, `apps/<code>/app.manifest.ts`) and are
-loaded from the platform manifest `platform.json` written by the build
-(`.zaytra/build/platform.json` in the monorepo, `dist/platform.json` in the `zaytra` package) and
-from the client project manifest `.zaytra/build/project.json`; an App's code is the name of its
-directory. Global ID types are registered through `contributions.globalIdTypes` (or
-`registerGlobalIdTypes` for one runtime) with codes from 1000.
+Use declarations for extensions. Do not add service names to closed lists in shared packages.
+Built-in services extend the platform through `contributions` in `runtime-declaration.ts`. New
+`defineService` services use `src/service.ts`. Registries include `limits`, `instanceEvents`,
+`auditContracts`, `auditedEvents`, `globalIdTypes`, `rbac` (resources and role grants),
+`notificationDefinitions`, `adminUi` and `appCapabilities`. A recoverable workflow describes its
+admission window, resource and optional client key namespace in `commandAdmission`.
+
+Services and Apps are discovered by structure (`services/<name>/src/runtime.ts` for Nest,
+`services/<name>/src/service.ts` for defineService, `apps/<code>/app.manifest.ts`) and are loaded
+from the platform manifest `platform.json` written by the build (`.zaytra/build/platform.json` in
+the monorepo, `dist/platform.json` in the `zaytra` package) and from the client project manifest
+`.zaytra/build/project.json`; an App's code is the name of its directory. Global ID types are
+registered through `contributions.globalIdTypes` (or `registerGlobalIdTypes` for one runtime) with
+codes from 1000.
 
 New `defineService` services are discovered by `services/<name>/src/`; the CLI generates the entry,
 the declaration and `#service`. Built-in services keep their Nest entry; both bootstrap formats are

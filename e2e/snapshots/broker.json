@@ -1,10 +1,16 @@
 {
   "actions": {
     "apps.assignCapability": {},
+    "apps.auditCommentTarget": {
+      "readOnly": true
+    },
     "apps.checkCapabilityReadiness": {},
     "apps.executeCapability": {},
     "apps.getCapabilityReadiness": {},
     "apps.listCapabilityRoutes": {},
+    "apps.operatorExtensions": {
+      "readOnly": true
+    },
     "apps.test-twilio.checkReadiness": {},
     "apps.test-twilio.deliver": {},
     "apps.test-twilio.getCapabilities": {},
@@ -24,125 +30,72 @@
     },
     "apps.zaytra-smtp.resume": {},
     "apps.zaytra-smtp.suspend": {},
-    "audit.appInstallationCreated:batch": {
+    "audit.auditFactRecorded:batch": {
       "retryPolicy": {
         "backoffRate": 2,
         "intervalSeconds": 1,
         "maxAttempts": 10
       }
     },
-    "audit.appInstallationDeleted:batch": {
+    "audit.iamSecurityReady": {},
+    "audit.recordIamSecurity": {},
+    "audit.recordPlatformAction": {},
+    "billing.intakeReady": {
+      "readOnly": true
+    },
+    "billing.operations.entitlementsApplied": {
       "retryPolicy": {
         "backoffRate": 2,
         "intervalSeconds": 1,
         "maxAttempts": 10
       }
     },
-    "audit.appInstallationUpdated:batch": {
+    "billing.organization.activated": {
       "retryPolicy": {
         "backoffRate": 2,
         "intervalSeconds": 1,
         "maxAttempts": 10
       }
     },
-    "audit.bucketCreated:batch": {
+    "billing.organization.deletionRequested": {
       "retryPolicy": {
         "backoffRate": 2,
         "intervalSeconds": 1,
         "maxAttempts": 10
       }
     },
-    "audit.cdnConfigurationCreated:batch": {
+    "billing.organization.holdChanged": {
       "retryPolicy": {
         "backoffRate": 2,
         "intervalSeconds": 1,
         "maxAttempts": 10
       }
     },
-    "audit.cdnConfigurationDeleted:batch": {
+    "billing.organization.ownerChanged": {
       "retryPolicy": {
         "backoffRate": 2,
         "intervalSeconds": 1,
         "maxAttempts": 10
       }
     },
-    "audit.cdnConfigurationUpdated:batch": {
+    "billing.organization.purged": {
       "retryPolicy": {
         "backoffRate": 2,
         "intervalSeconds": 1,
         "maxAttempts": 10
       }
     },
-    "audit.fileCreated:batch": {
+    "billing.organization.restored": {
       "retryPolicy": {
         "backoffRate": 2,
         "intervalSeconds": 1,
         "maxAttempts": 10
       }
     },
-    "audit.fileDeleted:batch": {
-      "retryPolicy": {
-        "backoffRate": 2,
-        "intervalSeconds": 1,
-        "maxAttempts": 10
-      }
+    "billing.recoveryBalance": {
+      "readOnly": true
     },
-    "audit.fileUpdated:batch": {
-      "retryPolicy": {
-        "backoffRate": 2,
-        "intervalSeconds": 1,
-        "maxAttempts": 10
-      }
-    },
-    "audit.organizationUpdated:batch": {
-      "retryPolicy": {
-        "backoffRate": 2,
-        "intervalSeconds": 1,
-        "maxAttempts": 10
-      }
-    },
-    "audit.projectCreated:batch": {
-      "retryPolicy": {
-        "backoffRate": 2,
-        "intervalSeconds": 1,
-        "maxAttempts": 10
-      }
-    },
-    "audit.projectDeleted:batch": {
-      "retryPolicy": {
-        "backoffRate": 2,
-        "intervalSeconds": 1,
-        "maxAttempts": 10
-      }
-    },
-    "audit.projectUpdated:batch": {
-      "retryPolicy": {
-        "backoffRate": 2,
-        "intervalSeconds": 1,
-        "maxAttempts": 10
-      }
-    },
-    "audit.roleCreated:batch": {
-      "retryPolicy": {
-        "backoffRate": 2,
-        "intervalSeconds": 1,
-        "maxAttempts": 10
-      }
-    },
-    "audit.roleDeleted:batch": {
-      "retryPolicy": {
-        "backoffRate": 2,
-        "intervalSeconds": 1,
-        "maxAttempts": 10
-      }
-    },
-    "audit.roleUpdated:batch": {
-      "retryPolicy": {
-        "backoffRate": 2,
-        "intervalSeconds": 1,
-        "maxAttempts": 10
-      }
-    },
+    "billing.recoveryPayment": {},
     "events.awaitDelivery": {
       "readOnly": true
     },
@@ -153,12 +106,27 @@
       "readOnly": true
     },
     "iam.allocateApplicationId": {},
+    "iam.auditProjectIds": {
+      "readOnly": true
+    },
     "iam.authorize": {},
+    "iam.authorizeBillingRecovery": {
+      "readOnly": true
+    },
     "iam.authorizeProtectedResource": {},
     "iam.batchAuthorize": {},
+    "iam.bindAuthDelivery": {},
+    "iam.checkOperationsOperator": {
+      "readOnly": true
+    },
+    "iam.clearHold": {},
     "iam.createApplication": {},
     "iam.deleteServiceLinkedApplication": {},
     "iam.deleteServiceLinkedApplicationUser": {},
+    "iam.deliverInstanceNotice": {},
+    "iam.entitlementTarget": {
+      "readOnly": true
+    },
     "iam.fileDeleted": {
       "retryPolicy": {
         "backoffRate": 2,
@@ -173,15 +141,50 @@
         "maxAttempts": 10
       }
     },
+    "iam.finishAuthDelivery": {},
     "iam.getCurrentUser": {},
+    "iam.getOrganizationOwnerContact": {
+      "readOnly": true
+    },
+    "iam.getProjectById": {
+      "readOnly": true
+    },
+    "iam.getProjectByName": {
+      "readOnly": true
+    },
     "iam.getServiceLinkedApplicationAuthSettings": {},
     "iam.getServiceLinkedApplicationUser": {},
     "iam.getServiceLinkedApplicationWebClient": {},
+    "iam.installInstanceSettings": {},
+    "iam.installPolicy": {},
+    "iam.isProjectPurged": {
+      "readOnly": true
+    },
+    "iam.listOrganizationStates": {
+      "readOnly": true
+    },
+    "iam.mediaProjectOrganization": {
+      "readOnly": true
+    },
+    "iam.recoverOrganizationUpdate": {},
+    "iam.resolveOperatorContext": {},
     "iam.rotateServiceLinkedApplicationClientSecret": {},
+    "iam.sealAuthDelivery": {},
+    "iam.securityTransactionStatus": {
+      "readOnly": true
+    },
+    "iam.setHold": {},
     "iam.updateServiceLinkedApplicationAuthProvider": {},
     "iam.updateServiceLinkedApplicationAuthSettings": {},
     "iam.validateServiceLinkedApplicationToken": {},
+    "iam.verifyWorkflowAuthorization": {
+      "readOnly": true
+    },
+    "iam.verifyWorkflowScope": {
+      "readOnly": true
+    },
     "media.claimPrivateEvidence": {},
+    "media.closeLogoOwner": {},
     "media.createAssetGroup": {},
     "media.deleteAssetGroup": {},
     "media.deleteOwnedFiles": {},
@@ -192,9 +195,14 @@
     "media.fileUnlinkMany": {},
     "media.getAssetGroup": {},
     "media.getPrivateOwnedFileUrl": {},
+    "media.installPolicy": {},
+    "media.logoAttachment": {},
     "media.provisionProjectAssetGroup": {},
     "media.readPrivateOwnedFile": {},
     "media.removeProjectAssetGroup": {},
+    "media.storageHealth": {
+      "readOnly": true
+    },
     "media.syncEntityFiles": {},
     "media.uploadGeneratedFile": {},
     "media.validateOwnedFile": {},
@@ -205,23 +213,24 @@
     "notifications.listDeliveryAttempts": {},
     "notifications.preview": {},
     "notifications.sendTest": {},
-    "project.fileDeleted": {
-      "retryPolicy": {
-        "backoffRate": 2,
-        "intervalSeconds": 1,
-        "maxAttempts": 10
-      }
+    "operations.applyEntitlements": {},
+    "operations.getEntitlementState": {
+      "readOnly": true
     },
-    "project.fileHardDeleted": {
-      "retryPolicy": {
-        "backoffRate": 2,
-        "intervalSeconds": 1,
-        "maxAttempts": 10
-      }
+    "operations.instancePolicy": {
+      "readOnly": true
     },
-    "project.getCurrentProject": {},
-    "project.getProjectById": {},
-    "project.getProjectProfile": {
+    "workflow-control.auditedPayload": {},
+    "workflow-control.dependencyHealth": {
+      "readOnly": true
+    },
+    "workflow-control.executors": {
+      "readOnly": true
+    },
+    "workflow-control.runs": {
+      "readOnly": true
+    },
+    "workflow-control.topology": {
       "readOnly": true
     }
   },
@@ -240,38 +249,42 @@
     "apps.zaytra-smtp.install",
     "apps.zaytra-smtp.uninstall",
     "apps.zaytra-smtp.update",
+    "billing.customer",
+    "billing.embeddedCheckout",
+    "billing.receive",
+    "billing.reconcileGlobal",
+    "billing.refreshGlobal",
     "events.cleanupGlobal",
     "events.deliver",
     "events.deliverAttempt",
     "events.dispatch",
+    "events.dispatchFollowUp",
     "events.dispatchPage",
     "events.emit",
     "events.settlePage",
     "iam.applicationRegistrationCompleted",
     "iam.applicationUpdate",
     "iam.applicationUserCreatedEvent",
-    "iam.applicationUserDeletedEvent",
+    "iam.applicationUserDelete",
     "iam.applicationUserStatusChangedEvent",
     "iam.applicationUserUpdatedEvent",
-    "iam.assignRole",
-    "iam.createRoles",
+    "iam.authDelivery",
+    "iam.dispatchHoldGlobal",
     "iam.fileReferencesCleanup",
-    "iam.memberAccessRemove",
-    "iam.memberInvite",
-    "iam.memberRemove",
-    "iam.memberRoleChange",
+    "iam.operatorBootstrap",
+    "iam.operatorCommand",
+    "iam.operatorInvitationAccept",
     "iam.organizationCreate",
     "iam.organizationDelete",
-    "iam.organizationFieldsUpdate",
     "iam.organizationUpdate",
-    "iam.ownershipTransfer",
-    "iam.projectAccessProvision",
-    "iam.projectAccessRemove",
-    "iam.roleCreate",
-    "iam.roleDelete",
-    "iam.roleUpdate",
-    "iam.sessionRevoke",
-    "iam.userSetAdmin",
+    "iam.ownershipProposal",
+    "iam.projectCreate",
+    "iam.projectDelete",
+    "iam.projectUpdate",
+    "iam.purgeStep",
+    "iam.purgeTenant",
+    "iam.recoverLifecycle",
+    "iam.tenantLifecycle",
     "iam.userUpdateProfile",
     "media.bucketCreate",
     "media.cdnConfigurationCreate",
@@ -288,11 +301,12 @@
     "notifications.deliver",
     "notifications.deliverProvider",
     "notifications.enqueue",
+    "notifications.enqueueAuth",
     "notifications.ingestEvent",
     "notifications.retentionGlobal",
-    "project.fileReferencesCleanup",
-    "project.projectCreate",
-    "project.projectDelete",
-    "project.projectUpdate"
+    "operations.applyEntitlements",
+    "operations.dispatchAssignmentGlobal",
+    "operations.instanceCommand",
+    "operations.reconcileGlobal"
   ]
 }

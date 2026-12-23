@@ -1,77 +1,77 @@
 "use client";
 
-import { Tag } from "antd";
 import { useIntl } from "react-intl";
 import { AppInstallationStatus, AppRuntimeStatus } from "@/graphql/types";
 import type { ManagementAppListItem } from "../graphql/operation-types";
+import { Badge, type BadgeVariant } from "zaytra/admin";
 
-type AppStatus = { color: string; messageId: string };
+type AppStatus = { variant: BadgeVariant; messageId: string };
 
 const INSTALLATION_STATUSES: Record<
   Exclude<AppInstallationStatus, AppInstallationStatus.Active | AppInstallationStatus.Uninstalled>,
   AppStatus
 > = {
   [AppInstallationStatus.Installing]: {
-    color: "processing",
+    variant: "info",
     messageId: "admin.apps.management.appRow.installing",
   },
   [AppInstallationStatus.InstallFailed]: {
-    color: "error",
+    variant: "error",
     messageId: "admin.apps.management.appRow.installFailed",
   },
   [AppInstallationStatus.PendingConsent]: {
-    color: "warning",
+    variant: "warning",
     messageId: "admin.apps.management.appRow.pendingConsent",
   },
   [AppInstallationStatus.Resuming]: {
-    color: "processing",
+    variant: "info",
     messageId: "admin.apps.management.appRow.resuming",
   },
   [AppInstallationStatus.Suspended]: {
-    color: "default",
+    variant: "muted",
     messageId: "admin.apps.management.appRow.suspended",
   },
   [AppInstallationStatus.Suspending]: {
-    color: "processing",
+    variant: "info",
     messageId: "admin.apps.management.appRow.suspending",
   },
   [AppInstallationStatus.Uninstalling]: {
-    color: "processing",
+    variant: "info",
     messageId: "admin.apps.management.appRow.uninstalling",
   },
   [AppInstallationStatus.UninstallFailed]: {
-    color: "error",
+    variant: "error",
     messageId: "admin.apps.management.appRow.uninstallFailed",
   },
   [AppInstallationStatus.Updating]: {
-    color: "processing",
+    variant: "info",
     messageId: "admin.apps.management.appRow.updating",
   },
   [AppInstallationStatus.UpdateFailed]: {
-    color: "error",
+    variant: "error",
     messageId: "admin.apps.management.appRow.updateFailed",
   },
 };
 
 const READINESS_STATUSES: Record<string, AppStatus> = {
   READY: {
-    color: "success",
+    variant: "success",
     messageId: "admin.apps.management.appRow.ready",
   },
   NOT_CONFIGURED: {
-    color: "warning",
+    variant: "warning",
     messageId: "admin.apps.management.appRow.notConfigured",
   },
   CHECKING: {
-    color: "processing",
+    variant: "info",
     messageId: "admin.apps.management.appRow.checking",
   },
   INVALID: {
-    color: "error",
+    variant: "error",
     messageId: "admin.apps.management.appRow.invalid",
   },
   UNAVAILABLE: {
-    color: "warning",
+    variant: "warning",
     messageId: "admin.apps.management.appRow.checkUnavailable",
   },
 };
@@ -86,10 +86,10 @@ const getAppStatus = (app: ManagementAppListItem): AppStatus => {
     return INSTALLATION_STATUSES[installationStatus];
   }
   if (app.installed && installationStatus !== AppInstallationStatus.Uninstalled) {
-    return { color: "default", messageId: "admin.apps.management.appRow.installed" };
+    return { variant: "secondary", messageId: "admin.apps.management.appRow.installed" };
   }
   return {
-    color: "default",
+    variant: "muted",
     messageId:
       app.runtimeStatus === AppRuntimeStatus.Ready
         ? "admin.apps.management.appRow.available"
@@ -107,8 +107,8 @@ export function AppStatusTag({
   const intl = useIntl();
   const status = getAppStatus(app);
   return (
-    <Tag variant="outlined" className={className} color={status.color}>
+    <Badge variant={status.variant} className={className}>
       {intl.formatMessage({ id: status.messageId })}
-    </Tag>
+    </Badge>
   );
 }

@@ -1,30 +1,39 @@
 "use client";
 
-import { useQuery } from "@apollo/client/react";
-import { MY_SESSIONS_QUERY } from "../graphql";
-import type { ApiSession } from "@/graphql/types";
+import { useState, useCallback, useEffect, useRef } from "react";
+import { asAuthError, pageSession } from "@/domains/auth/client";
+import type { AccountSessions, AuthError } from "@/domains/auth/protocol";
 
-interface UseSessionsReturn {
-  sessions: ApiSession[];
-  loading: boolean;
-  error: Error | null;
-  refetch: () => void;
-}
+export function useSessions() {
+  const [account, setAccount] = useState<AccountSessions>();
+  const [error, setError] = useState<AuthError>();
+  const [loading, setLoading] = useState(true);
+  const latest = useRef(0);
 
-/**
- * Hook for fetching the current user's active sessions.
- */
-export function useSessions(): UseSessionsReturn {
-  const { data, loading, error, refetch } = useQuery<{
-    userQuery: { mySessions: ApiSession[] };
-  }>(MY_SESSIONS_QUERY, {
-    fetchPolicy: "no-cache",
-  });
-
-  return {
-    sessions: data?.userQuery.mySessions ?? [],
-    loading,
-    error: error ?? null,
-    refetch,
-  };
+  const refetch = useCallback(async () => {
+    const id = ++latest.current;
+    setLoading(true);
+    setError(undefined);
+    try {
+      const current = await pageSession.account("sessions", {});
+      if (latest.current === id) {
+        setAccount(current);
+      }
+    } catch (issue) {
+      if (latest.current === id) {
+        setError(asAuthError(issue));
+      }
+    } finally {
+      if (latest.current === id) {
+        setLoading(false);
+      }
+    }
+  }, []);
+  useEffect(() => {
+    void refetch();
+    return () => {
+      latest.current++;
+    };
+  }, [refetch]);
+  return { account, sessions: account?.sessions ?? [], loading, error, refetch };
 }

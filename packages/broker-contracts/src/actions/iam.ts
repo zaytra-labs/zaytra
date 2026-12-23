@@ -11,59 +11,24 @@ export interface Permission {
   action: "read" | "write" | "admin";
 }
 
-export interface RoleConfig {
+/** Project identity for internal lookups. */
+export interface ProjectIdentity {
+  id: string;
+  organizationId: string;
   name: string;
   displayName: string;
-  description: string;
-  permissions: Permission[];
 }
-
-export interface CreateRolesParams {
-  userId: string;
+export interface GetProjectByNameParams {
+  name: string;
+}
+export interface GetProjectByIdParams {
+  id: string;
   organizationId: string;
-  domain: string;
-  roles: RoleConfig[];
+  /** Notification templates require an active project. */
+  activeOnly?: boolean;
 }
-
-export interface CreateRolesResult {
-  success: boolean;
-  error?: string;
-}
-
-export interface AssignRoleParams {
-  userId: string;
-  organizationId: string;
-  domain: string;
-  roleName: string;
-}
-
-export interface AssignRoleResult {
-  success: boolean;
-  error?: string;
-}
-
-/** Internal project bootstrap command used by the Project provisioning workflow. */
-export interface ProvisionProjectAccessParams {
-  userId: string;
-  organizationId: string;
-  projectId: string;
-  roles: RoleConfig[];
-}
-
-export interface ProvisionProjectAccessResult {
-  success: boolean;
-  error?: string;
-}
-
-/** Idempotent compensation for ProvisionProjectAccessParams. */
-export interface RemoveProjectAccessParams {
-  organizationId: string;
-  projectId: string;
-}
-
-export interface RemoveProjectAccessResult {
-  success: boolean;
-  error?: string;
+export interface ProjectLookupResult {
+  project: ProjectIdentity | null;
 }
 
 // ============================================================================
@@ -105,7 +70,15 @@ export type CreateApplicationParams = {
   applicationAuth?: {
     origin: string;
     redirectUri: string;
-    postLogoutRedirectUri: string;
+    /** Explicit grants for the service-managed confidential client. Omission grants none. */
+    accountScopes?: readonly (
+      | "account.sessions.read"
+      | "account.sessions.revoke"
+      | "account.credentials.write"
+      | "account.connections.read"
+      | "account.connections.write"
+      | "account.profile.write"
+    )[];
     defaultLocale: "en";
     emailVerificationRequired: boolean;
   };
@@ -198,10 +171,7 @@ export interface GetServiceLinkedApplicationWebClientParams {
 export interface ServiceLinkedApplicationWebClient {
   clientId: string;
   redirectUris: string[];
-  postLogoutRedirectUris: string[];
-  tokenEndpointAuthMethod: "none" | "client_secret_basic";
-  /** Whether the client may call the IAM headless sign-in API. */
-  headlessEnabled: boolean;
+  tokenEndpointAuthMethod: "client_secret_basic";
 }
 
 export interface GetServiceLinkedApplicationWebClientResult {
@@ -237,14 +207,9 @@ export interface ValidateServiceLinkedApplicationTokenParams {
 }
 
 export type ValidateServiceLinkedApplicationTokenResult =
-  | {
-      active: true;
-      userId: string;
-      cacheUntil: string;
-    }
-  | {
-      active: false;
-    };
+  | { status: "active"; userId: string; sessionId: string }
+  | { status: "invalid"; reasonCategory: string }
+  | { status: "unavailable" };
 
 export interface GetServiceLinkedApplicationUserParams {
   applicationId: string;
@@ -362,4 +327,92 @@ export interface GetCurrentUserResult {
     email?: string;
   } | null;
   userErrors: Array<{ code: string; message: string }>;
+}
+
+/** The verified integration binding selects the layer. The request cannot name one. */
+export interface ClearHoldParams {
+  commandKey: string;
+  organizationId: string;
+  reason: string;
+}
+export interface SetHoldParams extends ClearHoldParams {
+  externalRef?: string;
+}
+export type HoldResult =
+  | {
+      source: "BILLING" | "OPERATOR";
+      active: boolean;
+      generation: number;
+      effectiveSuspended: boolean;
+      changed: boolean;
+    }
+  | { state: "PURGED" }
+  | { error: string };
+export interface ListOrganizationStatesParams {
+  organizationId?: string;
+  cursor?: string;
+  limit?: number;
+}
+export interface OrganizationState {
+  organizationId: string;
+  handle: string;
+  ownerUserId: string | null;
+  lifecycle:
+    | "PROVISIONING"
+    | "CANCELLING"
+    | "CANCELLED"
+    | "ACTIVE"
+    | "PENDING_DELETION"
+    | "PURGING"
+    | "PURGED";
+  lifecycleGeneration: number;
+  effectiveState: string;
+  effectiveSuspended: boolean;
+  holds: Array<{
+    source: "BILLING" | "OPERATOR";
+    active: boolean;
+    generation: number;
+    changedAt: string;
+    reason: string;
+  }>;
+  deletionRequest: {
+    requestId: string;
+    cutoffAt: string;
+    purgeDeadlineAt: string;
+    withinRecovery: boolean;
+  } | null;
+}
+export interface ListOrganizationStatesResult {
+  items: OrganizationState[];
+  nextCursor: string | null;
+}
+
+export interface GetOrganizationOwnerContactParams {
+  organizationId: string;
+  ownerUserId: string;
+}
+export interface GetOrganizationOwnerContactResult {
+  email: string;
+}
+
+/** Short-lived IAM proof for a single payment operation. Never a tenant grant. */
+export interface RecoveryRequest {
+  operation: "balance" | "payment";
+  proof: string;
+}
+
+export interface RecoveryAuthorization {
+  organizationId: string;
+  ownerUserId: string;
+  commandKey?: string;
+}
+
+export interface OutstandingBalance {
+  amountMinor: number;
+  currency: string;
+}
+
+export interface PaymentSession {
+  purpose: "payment";
+  url: string;
 }

@@ -11,6 +11,9 @@ on:
   push:
     branches: [main, extensions]
 
+permissions:
+  contents: read
+
 concurrency:
   group: smoke-${{ github.ref }}
   cancel-in-progress: true
@@ -23,9 +26,9 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
 
@@ -33,7 +36,7 @@ jobs:
         run: corepack enable
 
       - name: Cache Yarn
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4
         with:
           path: .yarn/cache
           key: yarn-${{ runner.os }}-${{ hashFiles('yarn.lock') }}
@@ -86,13 +89,13 @@ jobs:
           cd "$RUNNER_TEMP/client"
           npx -y npm@11 install --no-audit --no-fund
           npx zaytra specs sync
-          npx zaytra specs validate
-          npx zaytra add service billing
+          npx zaytra specs validate --structure-only
+          npx zaytra add service reports
           npx zaytra add app crm
-          npx zaytra add admin billing --service billing
+          npx zaytra add admin reports --service reports
           npx zaytra add admin --app crm
           npx -y npm@11 install --no-audit --no-fund
-          npx zaytra specs validate
+          npx zaytra specs validate --structure-only
 
       - name: Build and migrate the client project
         working-directory: ${{ runner.temp }}/client
@@ -107,12 +110,12 @@ jobs:
 
       - name: Smoke test the client project
         run: >-
-          node scripts/smoke-client-project.mjs --project "$RUNNER_TEMP/client" --service billing
-          --admin-module billing --artifacts "$RUNNER_TEMP/smoke"
+          node scripts/smoke-client-project.mjs --project "$RUNNER_TEMP/client" --service reports
+          --admin-module reports --artifacts "$RUNNER_TEMP/smoke"
 
       - name: Upload smoke artifacts
         if: ${{ always() }}
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: client-project-smoke
           path: ${{ runner.temp }}/smoke

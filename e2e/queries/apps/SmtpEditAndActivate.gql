@@ -1,0 +1,24 @@
+mutation SmtpEditAndActivate($id: ID!) {
+  smtpConfigurationUpdate(
+    smtpConfigurationId: $id
+    operations: { fields: { displayName: "Primary" }, lifecycle: { action: ACTIVATE } }
+  ) {
+    smtpConfiguration {
+      id
+      displayName
+      status
+    }
+    operationResults {
+      type
+      applied
+      errors {
+        code
+        field
+      }
+    }
+    userErrors {
+      code
+      field
+    }
+  }
+}

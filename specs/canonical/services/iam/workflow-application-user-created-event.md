@@ -2,13 +2,13 @@
 id: "5ahz"
 type: feature
 title: "`applicationUserCreatedEvent` workflow"
-status: draft
 service: iam
 owners:
   - iam
 parent: "[[specs/canonical/services/iam/index]]"
 implementation:
   - services/iam/src/workflows/ApplicationUserCreatedEventWorkflow.ts
+  - services/iam/src/services/ApplicationUserLifecyclePort.ts
 includes:
   - spec: "5085"
     ref: "[[specs/canonical/shared/durable-workflow]]"
@@ -43,6 +43,10 @@ The input combines the `applicationUserId` of one application with the `applicat
 `organizationId` of another realm. The workflow ends with an explicit domain error before
 `events.emit`, does not try to fix the tenant based on one of the identities, and does not publish
 the event in any organization.
+
+#### SC-i4ae — No creation event at capacity
+
+The application user limit prevents the identity commit. No creation event or session exists.
 
 ### BR-ac02 — The creation event contains only a reference identity
 

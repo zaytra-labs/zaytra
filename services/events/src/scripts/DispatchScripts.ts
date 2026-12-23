@@ -1,3 +1,4 @@
+import { type EventScope } from "@zaytra/event-contracts";
 import type { TransactionScript } from "../kernel/types.js";
 import type { SettlePageParams } from "../repositories/Repository.js";
 import { toEventReference, type SelectedEventReference } from "../workflows/EventSnapshot.js";
@@ -11,21 +12,25 @@ export type DispatchPageAcceptanceResult =
   | { kind: "claimed"; records: SelectedEventReference[] };
 
 export const AcceptDispatchPageScript: TransactionScript<
-  { organizationId: string; pageId: string },
+  { scope: EventScope; pageId: string },
   DispatchPageAcceptanceResult
-> = async ({ organizationId, pageId }, { repository }) => {
-  const acceptance = await repository.acceptDispatchPage(organizationId, pageId);
+> = async ({ scope, pageId }, { repository }) => {
+  const acceptance = await repository.acceptDispatchPage(scope, pageId);
   if (acceptance.kind !== "claimed") {
     return acceptance;
   }
-  if (acceptance.records.some((record) => record.organizationId !== organizationId)) {
-    throw new Error("Accepted events do not belong to the dispatched organization");
+  if (
+    acceptance.records.some(
+      (record) => record.scopeType !== scope.scopeType || record.scopeId !== scope.scopeId,
+    )
+  ) {
+    throw new Error("Accepted events do not belong to the dispatched scope");
   }
   return { kind: "claimed", records: acceptance.records.map(toEventReference) };
 };
 
 export const MarkPageDispatchingScript: TransactionScript<
-  { pageId: string; delivered: string[]; unsubscribed: string[] },
+  { scope: EventScope; pageId: string; delivered: string[]; unsubscribed: string[] },
   void
 > = (input, { repository }) => repository.markPageDispatching(input);
 
@@ -35,19 +40,23 @@ export const SettlePageScript: TransactionScript<SettlePageParams, void> = (
 ) => repository.settlePage(input);
 
 export const PageHoldsClaimedEventsScript: TransactionScript<
-  { organizationId: string; pageId: string },
+  { scope: EventScope; pageId: string },
   boolean
-> = ({ organizationId, pageId }, { repository }) =>
-  repository.pageHoldsClaimedEvents(organizationId, pageId);
+> = ({ scope, pageId }, { repository }) => repository.pageHoldsClaimedEvents(scope, pageId);
+
+export const HasClaimableEventsScript: TransactionScript<{ scope: EventScope }, boolean> = (
+  { scope },
+  { repository },
+) => repository.hasClaimableEvents(scope);
 
 export const RecordDeliveryOutcomeScript: TransactionScript<
-  { workflowId: string; organizationId: string; result: EventDeliveryResult },
+  { workflowId: string; scope: EventScope; result: EventDeliveryResult },
   void
 > = (input, { repository }) => repository.recordDeliveryOutcome(input);
 
 /** Recorded outcomes by delivery workflow ID; a delivery without an entry has not recorded one. */
 export const ReadDeliveryOutcomesScript: TransactionScript<
-  readonly string[],
+  { scope: EventScope; workflowIds: readonly string[] },
   Record<string, EventDeliveryResult>
-> = async (workflowIds, { repository }) =>
-  Object.fromEntries(await repository.readDeliveryOutcomes(workflowIds));
+> = async ({ scope, workflowIds }, { repository }) =>
+  Object.fromEntries(await repository.readDeliveryOutcomes(scope, workflowIds));

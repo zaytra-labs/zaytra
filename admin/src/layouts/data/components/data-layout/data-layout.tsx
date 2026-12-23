@@ -1,9 +1,6 @@
 "use client";
 
 import { createContext, useContext, ReactNode, Children, isValidElement, useMemo } from "react";
-import { createStyles } from "antd-style";
-import { Badge, Button, Dropdown, Typography, Flex, Spin } from "antd";
-import type { MenuProps } from "antd";
 import {
   LuArrowLeft as ArrowLeftOutlined,
   LuEllipsis as EllipsisOutlined,
@@ -11,114 +8,44 @@ import {
 } from "react-icons/lu";
 import { useIntl, FormattedMessage } from "react-intl";
 
+import {
+  ActionMenu,
+  Badge,
+  cn,
+  Title as Heading,
+  Spinner,
+  Button,
+  type ActionMenuItem,
+} from "zaytra/admin";
+
 // ============================================================================
 // Styles
 // ============================================================================
 
-const useStyles = createStyles(({ token }) => ({
-  layout: {
-    backgroundColor: token.colorBgLayout,
-    boxSizing: "border-box",
-    display: "flex",
-    flexDirection: "column",
-    height: "100%",
-    maxWidth: "100%",
-    minWidth: 0,
-    overflowX: "clip",
-    paddingTop: token.padding,
-    paddingLeft: token.padding,
-    paddingRight: token.padding,
-    width: "100%",
-  },
-  frame: {
-    width: "100%",
-    maxWidth: 800,
-    minWidth: 0,
-    marginInline: "auto",
-    display: "flex",
-    flexDirection: "column",
-    flex: 1,
-    minHeight: 0,
-  },
-  frameFullWidth: {
-    maxWidth: "none",
-  },
-  header: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    minHeight: 32,
-    marginBottom: token.padding,
-  },
-  toolbar: {
-    marginBottom: token.padding,
-  },
-  toolbarSticky: {
-    position: "sticky",
-    top: -4,
-    zIndex: 100,
-    margin: `0 -${token.padding}px`,
-    padding: `0 ${token.padding}px ${token.paddingSM}px`,
-  },
-  toolbarInner: {
-    display: "flex",
-    alignItems: "center",
-    gap: token.paddingXS,
-  },
-  toolbarLeft: {
-    display: "flex",
-    alignItems: "center",
-    gap: token.paddingXS,
-    flex: 1,
-  },
-  toolbarCenter: {
-    display: "flex",
-    alignItems: "center",
-    gap: token.paddingXS,
-  },
-  toolbarRight: {
-    display: "flex",
-    alignItems: "center",
-    gap: token.paddingXS,
-  },
-  content: {
-    boxSizing: "border-box",
-    flex: 1,
-    minHeight: 0,
-    minWidth: 0,
-    "& > *": {
-      boxSizing: "border-box",
-    },
-  },
-  footer: {
-    marginTop: token.padding,
-    paddingBottom: token.padding,
-  },
-  footerSticky: {
-    position: "sticky",
-    bottom: 0,
-    zIndex: 100,
-    background: token.colorBgContainer,
-    margin: `0 -${token.padding}px`,
-    padding: `${token.paddingSM}px ${token.padding}px ${token.padding}px`,
-  },
-  footerInner: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-  },
-  title: {
-    paddingRight: token.paddingSM,
-  },
-  backButton: {
-    color: token.colorTextSecondary,
-    flex: "none",
-    "&:hover": {
-      color: token.colorText,
-      background: token.colorBgTextHover,
-    },
-  },
-}));
+const styles = {
+  layout:
+    "box-border flex w-full max-w-full min-w-0 flex-1 flex-col overflow-x-clip bg-background px-4 pt-2 pb-6",
+  // One width for every record and settings page; lists and grids use the whole screen.
+  frame: "flex min-h-0 w-full max-w-250 min-w-0 flex-1 flex-col",
+  frameFullWidth: "max-w-none",
+  header: "mb-4 flex min-h-9 flex-wrap items-start justify-between gap-x-4 gap-y-2",
+  heading: "flex min-w-0 flex-1 basis-60 items-start gap-2",
+  headingText: "flex min-w-0 flex-col gap-1",
+  titleRow: "flex min-h-9 min-w-0 flex-wrap items-center gap-2",
+  title: "m-0 text-2xl leading-8 tracking-tight",
+  description: "m-0 text-sm text-muted-foreground",
+  toolbar: "mb-4",
+  toolbarSticky: "sticky top-0 z-[100] -mx-4 bg-background px-4 pt-1 pb-3",
+  toolbarInner: "flex flex-wrap items-center gap-2",
+  toolbarLeft: "flex flex-1 items-center gap-2",
+  toolbarCenter: "flex items-center gap-2",
+  toolbarRight: "flex items-center gap-2",
+  content: "box-border min-h-0 min-w-0 flex-1 [&_>_*]:box-border",
+  footer: "mt-4",
+  footerSticky: "sticky bottom-0 z-[100] -mx-4 mt-4 -mb-6 border-t bg-background px-4 py-3",
+  footerInner: "flex items-center justify-between",
+  backButton: "flex-none text-muted-foreground hover:bg-accent hover:text-foreground",
+};
 
 // ============================================================================
 // Context
@@ -144,8 +71,7 @@ interface IHeaderProps {
 }
 
 const Header = ({ children, className }: IHeaderProps) => {
-  const { styles, cx } = useStyles();
-  return <div className={cx(styles.header, className)}>{children}</div>;
+  return <div className={cn(styles.header, className)}>{children}</div>;
 };
 
 Header.displayName = "DataLayout.Header";
@@ -158,21 +84,17 @@ interface ITitleProps {
 }
 
 const Title = ({ children, count }: ITitleProps) => {
-  const { styles } = useStyles();
-
   return (
-    <Badge
-      data-testid="page-title-wrapper"
-      data-count={count}
-      color="var(--ant-color-text)"
-      count={count}
-      overflowCount={9999}
-      offset={[count && count > 9 ? 6 : 0, 5]}
-    >
-      <Typography.Title level={4} className={styles.title} data-testid="page-title">
+    <div className={styles.titleRow} data-testid="page-title-wrapper" data-count={count}>
+      <Heading level={1} className={styles.title} data-testid="page-title">
         {children}
-      </Typography.Title>
-    </Badge>
+      </Heading>
+      {count !== undefined && count > 0 ? (
+        <Badge variant="secondary" className="tabular-nums">
+          {count > 9999 ? "9999+" : count}
+        </Badge>
+      ) : null}
+    </div>
   );
 };
 
@@ -185,11 +107,7 @@ interface IHeaderActionsProps {
 }
 
 const HeaderActions = ({ children }: IHeaderActionsProps) => {
-  return (
-    <Flex gap="middle" align="center">
-      {children}
-    </Flex>
-  );
+  return <div className="flex min-h-9 flex-none flex-wrap items-center gap-2">{children}</div>;
 };
 
 HeaderActions.displayName = "DataLayout.HeaderActions";
@@ -206,12 +124,10 @@ interface IToolbarProps {
 }
 
 const Toolbar = ({ children, left, center, right, sticky = true, className }: IToolbarProps) => {
-  const { styles, cx } = useStyles();
-
   // If children provided, render as-is
   if (children) {
     return (
-      <div className={cx(sticky ? styles.toolbarSticky : styles.toolbar, className)}>
+      <div className={cn(sticky ? styles.toolbarSticky : styles.toolbar, className)}>
         {children}
       </div>
     );
@@ -219,7 +135,7 @@ const Toolbar = ({ children, left, center, right, sticky = true, className }: IT
 
   // Otherwise use slots
   return (
-    <div className={cx(sticky ? styles.toolbarSticky : styles.toolbar, className)}>
+    <div className={cn(sticky ? styles.toolbarSticky : styles.toolbar, className)}>
       <div className={styles.toolbarInner}>
         {left && <div className={styles.toolbarLeft}>{left}</div>}
         {center && <div className={styles.toolbarCenter}>{center}</div>}
@@ -234,19 +150,16 @@ Toolbar.displayName = "DataLayout.Toolbar";
 // --- Toolbar slots (for composition) ---
 
 const ToolbarLeft = ({ children }: { children: ReactNode }) => {
-  const { styles } = useStyles();
   return <div className={styles.toolbarLeft}>{children}</div>;
 };
 ToolbarLeft.displayName = "DataLayout.Toolbar.Left";
 
 const ToolbarCenter = ({ children }: { children: ReactNode }) => {
-  const { styles } = useStyles();
   return <div className={styles.toolbarCenter}>{children}</div>;
 };
 ToolbarCenter.displayName = "DataLayout.Toolbar.Center";
 
 const ToolbarRight = ({ children }: { children: ReactNode }) => {
-  const { styles } = useStyles();
   return <div className={styles.toolbarRight}>{children}</div>;
 };
 ToolbarRight.displayName = "DataLayout.Toolbar.Right";
@@ -259,20 +172,19 @@ interface IContentProps {
 }
 
 const Content = ({ children, className }: IContentProps) => {
-  const { styles, cx } = useStyles();
   const { loading } = useDataLayoutContext();
 
   if (loading) {
     return (
-      <div className={cx(styles.content, className)}>
-        <Flex justify="center" align="center" style={{ height: "100%", minHeight: 200 }}>
-          <Spin size="large" />
-        </Flex>
+      <div className={cn(styles.content, className)}>
+        <div className="flex items-center justify-center" style={{ minHeight: 200 }}>
+          <Spinner className="size-8 text-muted-foreground" />
+        </div>
       </div>
     );
   }
 
-  return <div className={cx(styles.content, className)}>{children}</div>;
+  return <div className={cn(styles.content, className)}>{children}</div>;
 };
 
 Content.displayName = "DataLayout.Content";
@@ -288,18 +200,16 @@ interface IFooterProps {
 }
 
 const Footer = ({ children, left, right, sticky = true, className }: IFooterProps) => {
-  const { styles, cx } = useStyles();
-
   // If children provided, render as-is
   if (children) {
     return (
-      <div className={cx(sticky ? styles.footerSticky : styles.footer, className)}>{children}</div>
+      <div className={cn(sticky ? styles.footerSticky : styles.footer, className)}>{children}</div>
     );
   }
 
   // Otherwise use slots
   return (
-    <div className={cx(sticky ? styles.footerSticky : styles.footer, className)}>
+    <div className={cn(sticky ? styles.footerSticky : styles.footer, className)}>
       <div className={styles.footerInner}>
         <div>{left}</div>
         <div>{right}</div>
@@ -319,6 +229,10 @@ export interface IDataLayoutProps {
 
   // Quick props (shortcuts for simple cases)
   title?: ReactNode;
+  /** Muted line over the title, for example the name of the installation */
+  overline?: ReactNode;
+  /** Explanation of the page under the title */
+  description?: ReactNode;
   count?: number;
   actions?: DataLayoutAction[];
   extra?: ReactNode;
@@ -331,6 +245,7 @@ export interface IDataLayoutProps {
   loading?: boolean;
   stickyToolbar?: boolean;
   stickyFooter?: boolean;
+  /** Lists and grids: the content takes the whole width of the screen */
   fullWidth?: boolean;
 
   // Testing
@@ -351,6 +266,8 @@ export interface DataLayoutAction {
 export const DataLayout = ({
   children,
   title,
+  overline,
+  description,
   count,
   actions,
   extra,
@@ -366,11 +283,11 @@ export const DataLayout = ({
   className,
 }: IDataLayoutProps) => {
   const adminIntl = useIntl();
-  const { styles, cx } = useStyles();
 
-  const actionItems: MenuProps["items"] = actions?.map((action) => ({
+  const actionItems: ActionMenuItem[] = (actions ?? []).map((action) => ({
     key: action.key,
-    label: action.testId ? <span data-testid={action.testId}>{action.label}</span> : action.label,
+    label: action.label,
+    "data-testid": action.testId,
     icon: action.icon,
     danger: action.danger,
     disabled: action.disabled,
@@ -423,43 +340,56 @@ export const DataLayout = ({
   // Determine what to render for each section
   const headerNode =
     slots.header ??
-    ((title || extra || actions?.length || onBack || onCreate) && (
+    ((title || description || extra || actions?.length || onBack || onCreate) && (
       <Header>
-        <Flex align="center" gap="small">
+        <div className={styles.heading}>
           {onBack ? (
             <Button
-              type="text"
-              icon={<ArrowLeftOutlined />}
+              variant="ghost"
+              size="icon"
+              type="button"
+              className={styles.backButton}
               aria-label={adminIntl.formatMessage({
                 id: "admin.core.data.dataLayout.back",
               })}
-              className={styles.backButton}
               onClick={onBack}
-            />
+            >
+              <ArrowLeftOutlined />
+            </Button>
           ) : null}
-          {title && <Title count={count}>{title}</Title>}
-        </Flex>
+          <div className={styles.headingText}>
+            {overline ? <p className={styles.description}>{overline}</p> : null}
+            {title ? <Title count={count}>{title}</Title> : null}
+            {description ? <div className={styles.description}>{description}</div> : null}
+          </div>
+        </div>
         {(extra || actions?.length || onCreate) && (
           <HeaderActions>
             {extra}
             {actions?.length ? (
-              <Dropdown menu={{ items: actionItems }} trigger={["click"]} placement="bottomRight">
+              <ActionMenu items={actionItems} align="end">
                 <Button
-                  icon={<EllipsisOutlined />}
+                  variant="outline"
+                  size="icon"
+                  type="button"
                   aria-label={adminIntl.formatMessage({
                     id: "admin.core.data.dataLayout.actions",
                     defaultMessage: "Actions",
                   })}
                   data-testid="data-layout-actions-button"
-                />
-              </Dropdown>
+                >
+                  <EllipsisOutlined />
+                </Button>
+              </ActionMenu>
             ) : null}
             {onCreate ? (
               <Button
-                icon={<PlusOutlined />}
+                variant="outline"
+                type="button"
                 onClick={onCreate}
                 data-testid="data-layout-create-button"
               >
+                <PlusOutlined />
                 <FormattedMessage id="admin.core.data.dataLayout.new" />
               </Button>
             ) : null}
@@ -478,11 +408,11 @@ export const DataLayout = ({
   return (
     <DataLayoutContext.Provider value={contextValue}>
       <div
-        className={cx(styles.layout, className)}
+        className={cn(styles.layout, className)}
         data-testid={name ? `${name}-layout` : "data-layout"}
       >
-        {headerNode}
-        <div className={cx(styles.frame, fullWidth && styles.frameFullWidth)}>
+        <div className={cn(styles.frame, fullWidth && styles.frameFullWidth)}>
+          {headerNode}
           {toolbarNode}
           <Content>{slots.content}</Content>
           {footerNode}

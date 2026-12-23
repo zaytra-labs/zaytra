@@ -6,7 +6,7 @@ export const buckets = mediaSchema.table(
   "buckets",
   {
     id: uuid("id").primaryKey(),
-    projectId: uuid("project_id").notNull(),
+    projectId: uuid("project_id"),
     bucketName: varchar("bucket_name", { length: 63 }).notNull().unique(),
     region: varchar("region", { length: 32 }).notNull().default("us-east-1"),
     status: varchar("status", { length: 16 }).notNull().default("active"),

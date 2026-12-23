@@ -1,19 +1,12 @@
 // Base type
 export { IAMType } from "./admin/IAMType.js";
 
-// Root resolvers
-export { QueryResolver } from "./admin/QueryResolver.js";
-export { MutationResolver } from "./admin/MutationResolver.js";
-
-// Query namespace resolvers
+// Query fields
 export { UserQueryResolver } from "./admin/UserQueryResolver.js";
 export { OrganizationQueryResolver } from "./admin/OrganizationQueryResolver.js";
-export { ApplicationQueryResolver } from "./admin/ApplicationQueryResolver.js";
 
-// Mutation namespace resolvers
-export { AuthMutationResolver } from "./admin/AuthMutationResolver.js";
+// Mutation fields
 export { UserMutationResolver } from "./admin/UserMutationResolver.js";
-export { RoleMutationResolver } from "./admin/RoleMutationResolver.js";
 export { OrganizationMutationResolver } from "./admin/OrganizationMutationResolver.js";
 export { ApplicationMutationResolver } from "./admin/ApplicationMutationResolver.js";
 

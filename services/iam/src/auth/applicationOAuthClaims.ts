@@ -1,60 +1,79 @@
+import { OAuthInvariantError } from "./OAuthInvariantError.js";
+import type { AuthRealm } from "./AuthScope.js";
+import { platformBinding } from "./platformBootstrap.js";
+import { confirmAccessGrant } from "./exchangeContext.js";
 import type { OAuthOptions, Scope } from "@better-auth/oauth-provider";
 import { readApplicationOAuthClientPolicyMetadata } from "./applicationOAuthPolicy.js";
 
 type OAuthClaimsOptions = Pick<
   OAuthOptions<Scope[]>,
-  "customAccessTokenClaims" | "customIdTokenClaims" | "customUserInfoClaims"
+  "extensions" | "customIdTokenClaims" | "customUserInfoClaims"
 >;
 
-export function createApplicationOAuthClaimsPolicy(input: {
-  applicationId: string;
-  resource: string;
-}): OAuthClaimsOptions {
-  const assertUserScope = (user: Record<string, unknown> | null | undefined) => {
-    if (!user || typeof user.id !== "string" || user.applicationId !== input.applicationId) {
-      throw new Error("OAuth token user is outside the application realm");
+export function createRealmOAuthClaimsPolicy(
+  realm: AuthRealm,
+  resource: string,
+): OAuthClaimsOptions {
+  function assertUserScope(user: Record<string, unknown> | null | undefined) {
+    if (
+      !user ||
+      typeof user.id !== "string" ||
+      user.realmId !== realm.id ||
+      (realm.kind === "application" && user.applicationId !== realm.applicationId)
+    ) {
+      throw new OAuthInvariantError("OAuth user is outside the current realm");
     }
-  };
-
+  }
+  function clientId(metadata: Record<string, unknown> | undefined) {
+    return realm.kind === "platform"
+      ? platformBinding(realm).clientId
+      : readApplicationOAuthClientPolicyMetadata(metadata, {
+          applicationId: realm.applicationId,
+          resource,
+        }).clientId;
+  }
+  const actor =
+    realm.kind === "platform"
+      ? { actor_type: "platform_user" }
+      : { actor_type: "application_user", application_id: realm.applicationId };
+  function profile(user: Record<string, unknown>, scopes: readonly string[]) {
+    return {
+      ...(user.syntheticEmail === true ? { email: undefined, email_verified: undefined } : {}),
+      ...phoneClaims(user, scopes),
+    };
+  }
   return {
-    customAccessTokenClaims: ({ user, resources, metadata, referenceId }) => {
-      assertUserScope(user);
-      if (resources?.some((resource) => resource !== input.resource)) {
-        throw new Error("OAuth token resource is outside the application realm");
-      }
-      const clientPolicy = readApplicationOAuthClientPolicyMetadata(metadata, {
-        applicationId: input.applicationId,
-        resource: input.resource,
-      });
-      if (typeof referenceId !== "string" || !referenceId) {
-        throw new Error("OAuth token family reference is missing");
-      }
-      return {
-        application_id: input.applicationId,
-        actor_type: "application_user",
-        client_id: clientPolicy.clientId,
-        token_family_id: referenceId,
-      };
-    },
+    extensions: [
+      {
+        claims: {
+          async accessToken(input) {
+            if (input.grantType === undefined && input.ctx.path === "/oauth2/introspect") {
+              // IAM owns introspection. An opaque provider read never proves issuance.
+              return {};
+            }
+            assertUserScope(input.user);
+            if (input.client.clientId !== clientId(input.metadata)) {
+              throw new OAuthInvariantError("Invalid OAuth client");
+            }
+            const grantId = confirmAccessGrant(realm.id, input);
+            return { ...actor, token_family_id: grantId };
+          },
+        },
+      },
+    ],
     customIdTokenClaims: ({ user, scopes, metadata }) => {
       assertUserScope(user);
-      readApplicationOAuthClientPolicyMetadata(metadata, {
-        applicationId: input.applicationId,
-        resource: input.resource,
-      });
-      return {
-        application_id: input.applicationId,
-        actor_type: "application_user",
-        ...(user.syntheticEmail === true ? { email: undefined, email_verified: undefined } : {}),
-        ...phoneClaims(user, scopes),
-      };
+      clientId(metadata);
+      return { ...actor, ...profile(user, scopes) };
     },
     customUserInfoClaims: ({ user, scopes }) => {
       assertUserScope(user);
-      return {
-        ...(user.syntheticEmail === true ? { email: undefined, email_verified: undefined } : {}),
-        ...phoneClaims(user, scopes),
-      };
+      // Better Auth drops undefined overrides before merging with the standard userinfo
+      // claims. Replace both values, then omit the null fields in the provider's after hook.
+      const claims = { ...phoneClaims(user, scopes), ...nameClaims(user, scopes) };
+      return user.syntheticEmail === true
+        ? { ...claims, email: null, email_verified: null }
+        : claims;
     },
   };
 }
@@ -76,4 +95,21 @@ function phoneClaims(
     return {};
   }
   return { phone_number: user.phoneNumber, phone_number_verified: true };
+}
+
+/**
+ * The stored first and last name with the `profile` scope. The provider would split the display
+ * name at its last space instead, which drops a single first name and breaks multi-word names.
+ * A missing part is null, and the userinfo after hook omits it.
+ */
+function nameClaims(
+  user: Record<string, unknown>,
+  scopes: readonly string[],
+): { given_name?: string | null; family_name?: string | null } {
+  if (!scopes.includes("profile")) {
+    return {};
+  }
+  const part = (value: unknown) =>
+    typeof value === "string" && value.trim() ? value.trim() : null;
+  return { given_name: part(user.firstName), family_name: part(user.lastName) };
 }

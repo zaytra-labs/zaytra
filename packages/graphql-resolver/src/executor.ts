@@ -10,7 +10,16 @@ import type {
 import { BaseType } from "./baseType.js";
 import { isRawResolverMethod } from "./decorators/Raw.js";
 import { getPreloadFailureKind, getResolverFactoryFailureKind } from "./preloadFailure.js";
+import { isGraphqlQueryArgs } from "./graphqlResult.js";
 import { GraphQLError } from "graphql";
+
+function fieldError(error: unknown) {
+  return error instanceof GraphQLError
+    ? error
+    : new GraphQLError("Unable to resolve field", {
+        extensions: { code: "INTERNAL_SERVER_ERROR" },
+      });
+}
 
 /**
  * Infers the result type from a BaseType instance.
@@ -91,6 +100,37 @@ export class Executor<TContext = unknown> {
     }
   }
 
+  /** A root owns one field at a time. Never preload the owner or execute sibling mutation fields. */
+  async resolveRoot(
+    owner: object,
+    field: string,
+    args: unknown,
+    ctx: TContext,
+    selection?: QueryArgs,
+  ): Promise<unknown> {
+    const query = { populate: { [field]: { ...selection, args, fieldName: field } } };
+    const context: AfterCreateContext<TContext> = {
+      Type: owner.constructor as TypeClass,
+      instance: owner,
+      value: (owner as { $props?: unknown }).$props,
+      ctx,
+      query,
+    };
+    if ((await this.runAfterCreate(context)) === null) {
+      return null;
+    }
+    const method = (owner as Record<string, (args: unknown) => unknown>)[field];
+    const value = method.call(owner, args);
+    const result = isRawResolverMethod(owner, field)
+      ? await value
+      : await this.resolve(value, selection);
+    const loaded = { ...context, result: { [field]: result } };
+    if ((await this.runAfterLoad(loaded)) === null) {
+      return null;
+    }
+    return loaded.result[field];
+  }
+
   /**
    * Resolves an instance through its resolver methods
    * and recursively resolving nested types.
@@ -137,6 +177,18 @@ export class Executor<TContext = unknown> {
       return null as unknown as InstanceResult<T>;
     }
 
+    // Require QueryArgs to be provided
+    if (!query) {
+      throw new Error(
+        `[graphql-resolver] QueryArgs must be provided to resolve all fields on ${Type.name}.`,
+      );
+    }
+
+    // Use the shared promise so field access reuses the same preload.
+    if (typeof instance["$preload"] === "function") {
+      await instance["$data"];
+    }
+
     const instanceTypeName = (instance as { __typename?: unknown }).__typename;
     const result: Record<string, unknown> =
       typeof instanceTypeName === "string" ? { __typename: instanceTypeName } : {};
@@ -145,28 +197,21 @@ export class Executor<TContext = unknown> {
     const fieldsToResolve = new Set<string>();
 
     // 1. Add scalar fields from fields array
-    if (query?.fields) {
+    if (query.fields) {
       for (const field of query.fields) {
         fieldsToResolve.add(field);
       }
     }
 
     // 2. Add relation fields from populate
-    if (query?.populate) {
+    if (query.populate) {
       for (const field of Object.keys(query.populate)) {
         fieldsToResolve.add(field);
       }
     }
 
-    // 3. If query is not specified - resolve ALL methods (backwards compat)
-    if (!query) {
-      throw new Error(
-        `[graphql-resolver] QueryArgs must be provided to resolve all fields on ${Type.name}.`,
-      );
-    }
-
     // Warn if query was provided but no fields to resolve (likely parseGraphqlInfo path mismatch)
-    if (query && fieldsToResolve.size === 0) {
+    if (fieldsToResolve.size === 0) {
       console.warn(
         `[graphql-resolver] No fields to resolve for ${Type.name}. ` +
           `Query was provided but fields/populate are empty. ` +
@@ -204,8 +249,14 @@ export class Executor<TContext = unknown> {
             result[key] = await resolved;
           }
         } catch (error) {
-          // A lazy preload failure belongs to the root object, not to the
-          // field that happened to access $data first.
+          // A GraphQL result can carry an Error until GraphQL.js completes that field. The object
+          // itself is loaded before its fields, so a preload failure here belongs to a nested one.
+          if (this.options.graphqlFieldErrors && isGraphqlQueryArgs(query)) {
+            result[key] = fieldError(error);
+            return;
+          }
+          // A preload failure belongs to the object, not to the field that
+          // surfaced it.
           if (
             error instanceof GraphQLError ||
             getPreloadFailureKind(error) ||
@@ -371,7 +422,14 @@ export class Executor<TContext = unknown> {
         const fieldQuery = query?.populate?.[key];
         const sourceKey = fieldQuery?.fieldName ?? key;
         const value = obj[sourceKey];
-        result[key] = await this.resolve(value, fieldQuery);
+        try {
+          result[key] = await this.resolve(value, fieldQuery);
+        } catch (error) {
+          if (!this.options.graphqlFieldErrors || !isGraphqlQueryArgs(query)) {
+            throw error;
+          }
+          result[key] = fieldError(error);
+        }
       }),
     );
 

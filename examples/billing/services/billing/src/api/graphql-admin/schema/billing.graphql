@@ -1,0 +1,35 @@
+extend schema @link(url: "https://specs.apollo.dev/federation/v2.7", import: ["@shareable"])
+
+type Query {
+  myBilling: MyBilling
+}
+
+type Mutation {
+  billingCheckout(commandKey: String!): String!
+  billingPortal(commandKey: String!): String!
+}
+
+type MyBilling {
+  profile: String
+  paidThrough: String
+  balanceMinor: String!
+  plans: [BillingPlan!]!
+  invoices: [BillingInvoice!]!
+  canManage: Boolean!
+}
+
+type BillingPlan {
+  id: ID!
+  price: String!
+  monthlyMinor: Int!
+  active: Boolean!
+}
+
+type BillingInvoice {
+  id: ID!
+  subscriptionId: ID!
+  chargedAt: String!
+  through: String!
+  amountMinor: Int!
+  status: String!
+}

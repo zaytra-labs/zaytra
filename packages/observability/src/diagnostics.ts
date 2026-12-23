@@ -1,3 +1,5 @@
+import { maskCredentialText } from "./sentry-policy.js";
+
 /**
  * Diagnostic detail for non-production environments.
  *
@@ -9,7 +11,7 @@
 export type ObservabilityDetail = "redacted" | "diagnostic";
 
 const secretKey =
-  /pass(word|wd|phrase)?$|secret|token|authori[sz]ation|cookie|api[-_]?key|private[-_]?key|credential|signature|^dsn$|^cvv|^cvc|card[-_]?number|^pan$|^iban$/i;
+  /pass(word|wd|phrase)?$|secret|token|authori[sz]ation|cookie|api[-_]?key|private[-_]?key|credential|signature|ticket|otp|csrf|code[-_]?verifier|^dsn$|^cvv|^cvc|card[-_]?number|^pan$|^iban$/i;
 const maxDepth = 6;
 const maxString = 4096;
 const maxMessage = 2048;
@@ -18,29 +20,28 @@ const maxKeys = 100;
 const maxFrames = 50;
 const maxCauses = 5;
 
-/** Masks credentials that commonly appear inside free text: bearer tokens and URL userinfo. */
+/** Mask credentials before truncating a message or unwinding a diagnostic exception. */
 export function maskSecrets(text: string): string {
-  return text
-    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]{8,}/gi, "$1 [REDACTED]")
-    .replace(/([a-z][a-z0-9+.-]*:\/\/)[^\s:/@]+:[^\s/@]+@/gi, "$1[REDACTED]@")
-    .replace(
-      /\b(password|passwd|secret|token|api[-_]?key|access[-_]?key)=([^\s&"',;]+)/gi,
-      "$1=[REDACTED]",
-    );
+  return maskCredentialText(text);
 }
 const truncate = (text: string, limit: number) =>
   text.length > limit ? `${text.slice(0, limit)}…[${text.length - limit} more]` : text;
 
 export function diagnosticMessage(value: unknown): string | undefined {
-  if (typeof value === "string") return truncate(maskSecrets(value), maxMessage);
-  if (value instanceof Error) return truncate(maskSecrets(value.message), maxMessage);
+  if (typeof value === "string") {
+    return truncate(maskSecrets(value), maxMessage);
+  }
+  if (value instanceof Error) {
+    return truncate(maskSecrets(value.message), maxMessage);
+  }
   return undefined;
 }
 
 export function diagnosticError(value: unknown, depth = 0): Record<string, unknown> {
   if (!(value instanceof Error)) {
-    if (value && typeof value === "object")
+    if (value && typeof value === "object") {
       return { type: "NonError", value: diagnosticValue(value, depth + 1) };
+    }
     return { type: "NonError", message: truncate(maskSecrets(String(value)), maxMessage) };
   }
   const error = value as Error & {
@@ -56,18 +57,24 @@ export function diagnosticError(value: unknown, depth = 0): Record<string, unkno
     type: error.name || error.constructor?.name || "Error",
     message: truncate(maskSecrets(error.message ?? ""), maxMessage),
   };
-  if (error.code !== undefined) result.code = diagnosticValue(error.code, depth + 1);
+  if (error.code !== undefined) {
+    result.code = redactEntry("code", error.code, depth + 1);
+  }
   const status = error.statusCode ?? error.status;
-  if (typeof status === "number") result.status_code = status;
-  if (error.extensions && typeof error.extensions === "object")
+  if (typeof status === "number") {
+    result.status_code = status;
+  }
+  if (error.extensions && typeof error.extensions === "object") {
     result.extensions = diagnosticValue(error.extensions, depth + 1);
-  if (error.stack)
+  }
+  if (error.stack) {
     result.stack = maskSecrets(
       error.stack
         .split("\n")
         .slice(0, maxFrames + 1)
         .join("\n"),
     );
+  }
   // Remaining own properties often carry provider status, SQL state or response details.
   const skip = new Set([
     "name",
@@ -82,20 +89,35 @@ export function diagnosticError(value: unknown, depth = 0): Record<string, unkno
     "originalError",
   ]);
   const details: Record<string, unknown> = {};
-  for (const key of Object.keys(error).slice(0, maxKeys))
-    if (!skip.has(key)) details[key] = redactEntry(key, (error as any)[key], depth + 1);
-  if (Object.keys(details).length) result.details = details;
+  for (const key of Object.keys(error).slice(0, maxKeys)) {
+    if (!skip.has(key)) {
+      details[key] = redactEntry(key, (error as any)[key], depth + 1);
+    }
+  }
+  if (Object.keys(details).length) {
+    result.details = details;
+  }
   if (depth < maxCauses) {
     const nested = error.originalError ?? error.cause;
-    if (nested !== undefined && nested !== error) result.cause = diagnosticError(nested, depth + 1);
-    if (Array.isArray(error.errors))
+    if (nested !== undefined && nested !== error) {
+      result.cause = diagnosticError(nested, depth + 1);
+    }
+    if (Array.isArray(error.errors)) {
       result.errors = error.errors.slice(0, 10).map((item) => diagnosticError(item, depth + 1));
+    }
   }
   return result;
 }
 
 function redactEntry(key: string, value: unknown, depth: number, seen?: WeakSet<object>) {
-  return secretKey.test(key) && value !== undefined && value !== null
+  // Keep symbolic error codes but omit OTPs and opaque authorization codes.
+  const loginCode =
+    key.toLowerCase() === "code" &&
+    ((typeof value === "number" && Number.isInteger(value) && value >= 100000 && value <= 999999) ||
+      (typeof value === "string" &&
+        (/^\d{6}$/.test(value) ||
+          (/^[\w.~-]{16,}$/.test(value) && !/^[A-Z][A-Z_0-9]*$/.test(value)))));
+  return (secretKey.test(key) || loginCode) && value !== undefined && value !== null
     ? "[REDACTED]"
     : diagnosticValue(value, depth, seen);
 }
@@ -105,7 +127,9 @@ export function diagnosticValue(
   depth = 0,
   seen: WeakSet<object> = new WeakSet(),
 ): unknown {
-  if (value === null || value === undefined) return value;
+  if (value === null || value === undefined) {
+    return value;
+  }
   switch (typeof value) {
     case "string":
       return truncate(maskSecrets(value), maxString);
@@ -118,29 +142,48 @@ export function diagnosticValue(
     case "symbol":
       return undefined;
   }
-  if (value instanceof Error) return diagnosticError(value, depth);
-  if (value instanceof Date) return Number.isNaN(value.getTime()) ? null : value.toISOString();
-  if (value instanceof URL) return maskSecrets(value.toString());
-  if (Buffer.isBuffer(value) || ArrayBuffer.isView(value))
+  if (value instanceof Error) {
+    return diagnosticError(value, depth);
+  }
+  if (value instanceof Date) {
+    return Number.isNaN(value.getTime()) ? null : value.toISOString();
+  }
+  if (value instanceof URL) {
+    return maskSecrets(value.toString());
+  }
+  if (Buffer.isBuffer(value) || ArrayBuffer.isView(value)) {
     return `[Binary ${(value as ArrayBufferView).byteLength} bytes]`;
+  }
   const object = value as object;
-  if (seen.has(object)) return "[Circular]";
+  if (seen.has(object)) {
+    return "[Circular]";
+  }
   const summary = summarizeRuntimeObject(object);
-  if (summary !== undefined) return summary;
-  if (depth >= maxDepth) return "[Truncated]";
+  if (summary !== undefined) {
+    return summary;
+  }
+  if (depth >= maxDepth) {
+    return "[Truncated]";
+  }
   seen.add(object);
   try {
     if (Array.isArray(object)) {
       const items = object.slice(0, maxArray).map((item) => diagnosticValue(item, depth + 1, seen));
-      if (object.length > maxArray) items.push(`[${object.length - maxArray} more]`);
+      if (object.length > maxArray) {
+        items.push(`[${object.length - maxArray} more]`);
+      }
       return items;
     }
-    if (object instanceof Map)
+    if (object instanceof Map) {
       return diagnosticValue(Object.fromEntries([...object].slice(0, maxKeys)), depth, seen);
-    if (object instanceof Set) return diagnosticValue([...object], depth, seen);
+    }
+    if (object instanceof Set) {
+      return diagnosticValue([...object], depth, seen);
+    }
     const result: Record<string, unknown> = {};
-    for (const key of Object.keys(object).slice(0, maxKeys))
+    for (const key of Object.keys(object).slice(0, maxKeys)) {
       result[key] = redactEntry(key, (object as any)[key], depth + 1, seen);
+    }
     return result;
   } finally {
     seen.delete(object);
@@ -158,30 +201,40 @@ function summarizeRuntimeObject(value: object): unknown {
     emit?: unknown;
     raw?: unknown;
   };
-  if (typeof candidate.method === "string" && typeof candidate.url === "string")
+  if (typeof candidate.method === "string" && typeof candidate.url === "string") {
     return {
       method: candidate.method,
-      url: maskSecrets(candidate.url.split("?")[0]!),
+      url: maskSecrets(candidate.url.split(/[?#]/u, 1)[0]!),
       ...(typeof candidate.routeOptions?.url === "string"
-        ? { route: candidate.routeOptions.url }
+        ? { route: maskSecrets(candidate.routeOptions.url.split(/[?#]/u, 1)[0]!) }
         : {}),
     };
-  if (typeof candidate.statusCode === "number" && (candidate.raw || candidate.on))
+  }
+  if (typeof candidate.statusCode === "number" && (candidate.raw || candidate.on)) {
     return { status_code: candidate.statusCode };
-  if (typeof candidate.on === "function" && typeof candidate.emit === "function")
+  }
+  if (typeof candidate.on === "function" && typeof candidate.emit === "function") {
     return `[${value.constructor?.name ?? "EventEmitter"}]`;
+  }
   return undefined;
 }
 
 /** Structured log fields in diagnostic mode: every field survives except credentials. */
 export function diagnosticLogFields(value: unknown): Record<string, unknown> {
   try {
-    if (!value || typeof value !== "object") return {};
+    if (!value || typeof value !== "object") {
+      return {};
+    }
     const fields: Record<string, unknown> = {};
     for (const [key, entry] of Object.entries(value)) {
-      if (entry === undefined) continue;
-      if (key === "error" || key === "err") fields.error = diagnosticError(entry);
-      else fields[key] = redactEntry(key, entry, 1);
+      if (entry === undefined) {
+        continue;
+      }
+      if (key === "error" || key === "err") {
+        fields.error = diagnosticError(entry);
+      } else {
+        fields[key] = redactEntry(key, entry, 1);
+      }
     }
     return fields;
   } catch {

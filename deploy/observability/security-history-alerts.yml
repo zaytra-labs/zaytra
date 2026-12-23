@@ -1,0 +1,33 @@
+groups:
+  - name: zaytra-security-history
+    rules:
+      - alert: ZaytraHistoryFailed
+        expr: zaytra_history_failed == 1
+        labels:
+          severity: critical
+        annotations:
+          summary: Security history delivery or reconciliation failed
+          description: Inspect the protected report and the last affected UTC day before repeating delivery.
+      - alert: ZaytraHistoryMissing
+        expr: |
+          absent(zaytra_history_last_run_seconds)
+          or time() - zaytra_history_last_run_seconds > 28 * 3600
+          or (up{job="zaytra-history"} unless on(instance) zaytra_history_last_run_seconds)
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: Missing security history heartbeat
+          description: Identify unobserved days since the last complete report and reconcile each one.
+      - alert: ZaytraHistoryRetentionRisk
+        expr: zaytra_history_headroom_seconds < 7 * 86400
+        labels:
+          severity: critical
+        annotations:
+          summary: Unconfirmed evidence approaches the local retention deadline
+      - alert: ZaytraHistoryLate
+        expr: zaytra_history_late > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: A closed interval received late evidence

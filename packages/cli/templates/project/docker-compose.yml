@@ -36,13 +36,11 @@ services:
     environment:
       POSTGRES_USER: postgres
       POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ${PGDATABASE:-}
     ports:
       - "5432:5432"
-    volumes:
-      # - ./.data/postgres:/var/lib/postgresql/data
-      - ./docker/postgres/init.sql:/docker-entrypoint-initdb.d/init.sql:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U postgres"]
       interval: 10s
       timeout: 5s
       retries: 5
@@ -66,7 +64,7 @@ services:
     restart: unless-stopped
     ports:
       - "9000:9000" # S3 API
-      - "9001:9001" # Console
+      # - "127.0.0.1:9001:9001" # Uncomment to open the optional console.
     environment:
       RUSTFS_ACCESS_KEY: minioadmin
       RUSTFS_SECRET_KEY: minioadmin
@@ -74,7 +72,7 @@ services:
     volumes:
       - s3-data:/data
     healthcheck:
-      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/health"]
+      test: ["CMD", "wget", "-Y", "off", "-q", "-O", "/dev/null", "http://127.0.0.1:9000/health"]
       interval: 5s
       timeout: 3s
       retries: 10
@@ -89,6 +87,8 @@ services:
       AWS_ACCESS_KEY_ID: minioadmin
       AWS_SECRET_ACCESS_KEY: minioadmin
       AWS_DEFAULT_REGION: us-east-1
+      NO_PROXY: s3
+      no_proxy: s3
     entrypoint: ["/bin/sh", "-c"]
     command:
       - >

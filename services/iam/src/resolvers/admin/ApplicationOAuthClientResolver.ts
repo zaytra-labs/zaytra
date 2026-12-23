@@ -36,10 +36,6 @@ export class ApplicationOAuthClientResolver extends IAMType<ApplicationOAuthClie
     return this.$props.redirectUris;
   }
 
-  postLogoutRedirectUris() {
-    return this.$props.postLogoutRedirectUris;
-  }
-
   resources() {
     return this.$props.resources;
   }
@@ -62,18 +58,6 @@ export class ApplicationOAuthClientResolver extends IAMType<ApplicationOAuthClie
 
   protocolPolicyVersion() {
     return this.$props.protocolPolicyVersion;
-  }
-
-  skipConsent() {
-    return this.$props.skipConsent;
-  }
-
-  headlessEnabled() {
-    return this.$props.headlessEnabled;
-  }
-
-  enableEndSession() {
-    return this.$props.enableEndSession;
   }
 
   disabled() {
@@ -122,21 +106,6 @@ interface ApplicationOAuthClientSecretPayloadValue extends ApplicationOAuthClien
 export class ApplicationOAuthClientPayloadResolver extends IAMType<ApplicationOAuthClientPayloadValue> {
   client() {
     return this.$props.client;
-  }
-
-  userErrors() {
-    return this.$props.userErrors;
-  }
-}
-
-/** Application OAuth client create payload resolver. */
-export class ApplicationOAuthClientCreatePayloadResolver extends IAMType<ApplicationOAuthClientSecretPayloadValue> {
-  client() {
-    return this.$props.client;
-  }
-
-  clientSecret() {
-    return this.$props.clientSecret;
   }
 
   userErrors() {

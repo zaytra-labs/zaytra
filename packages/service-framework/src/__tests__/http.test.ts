@@ -121,7 +121,7 @@ describe("HTTP listeners", () => {
     expect(app.server.listening).toBe(false);
   });
 
-  it("starts metrics in a worker role, but skips API-only and unconfigured optional listeners", async () => {
+  it("SC-y5r1: starts metrics in a worker role, but skips API-only and unconfigured optional listeners", async () => {
     let app!: FastifyInstance;
     let failed = false;
     let apiStarted = false;
@@ -214,5 +214,35 @@ describe("HTTP listeners", () => {
     );
     await host.close();
     expect(events).toEqual(["server", "service"]);
+  });
+
+  it("SC-v8n3: shutdown closes the listener and the resources of every service", async () => {
+    const apps: FastifyInstance[] = [];
+    const released: string[] = [];
+    const runtime = await Promise.all(
+      ["iam", "media", "notifications"].map((name) =>
+        start(
+          defineService({
+            name,
+            options: {
+              services: { pool: { create: () => ({}), close: () => void released.push(name) } },
+              http: {
+                public: {
+                  port: "public",
+                  roles: ["api"],
+                  host: "127.0.0.1",
+                  logger: false,
+                  plugins: [async (instance) => void apps.push(instance)],
+                },
+              },
+            },
+          }),
+        ),
+      ),
+    );
+    expect(apps.map(({ server }) => server.listening)).toEqual([true, true, true]);
+    await Promise.all(runtime.map((host) => host.close()));
+    expect(apps.map(({ server }) => server.listening)).toEqual([false, false, false]);
+    expect(released.sort()).toEqual(["iam", "media", "notifications"]);
   });
 });

@@ -70,7 +70,7 @@ export const useAppLifecycleActions = () => {
           awaitRefetchQueries: true,
         });
         if (action === "uninstall") {
-          const payload = result.data?.appsMutation.appInstallationDelete;
+          const payload = result.data?.appInstallationDelete;
           return payload
             ? {
                 appInstallation: null,
@@ -80,7 +80,7 @@ export const useAppLifecycleActions = () => {
             : unexpectedPayload(null);
         }
 
-        return result.data?.appsMutation.appInstallationUpdate ?? unexpectedPayload(null);
+        return result.data?.appInstallationUpdate ?? unexpectedPayload(null);
       } catch (cause) {
         return unexpectedPayload(cause);
       }

@@ -1,12 +1,15 @@
+import { GraphQLError } from "graphql";
+
 /**
- * Error thrown when authorization fails and onDeny is 'throw'.
+ * Error thrown when authorization fails and onDeny is 'throw'. It reaches the client as
+ * `FORBIDDEN`: a denied policy is an expected answer, not a server failure.
  */
-export class TypeAuthorizationError extends Error {
+export class TypeAuthorizationError extends GraphQLError {
   constructor(
     public readonly resource: string,
     public readonly action: string,
   ) {
-    super(`Access denied: ${resource}:${action}`);
+    super(`Access denied: ${resource}:${action}`, { extensions: { code: "FORBIDDEN" } });
     this.name = "TypeAuthorizationError";
   }
 }

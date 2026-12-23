@@ -1,14 +1,19 @@
 ---
 id: "2ub3"
 type: feature
-title: "`cdnConfigurationCreate` workflow"
-status: draft
+title: "Internal `cdnConfigurationCreate` workflow"
 service: media
 owners:
   - media
 parent: "[[specs/canonical/services/media/index]]"
 implementation:
   - services/media/src/workflows/cdn-configuration-create/CdnConfigurationCreateWorkflow.ts
+  - services/media/src/workflows/cdn-configuration-create/scripts/CdnConfigurationCreateScript.ts
+  - services/media/src/infrastructure/cdn/CdnDeliveryService.ts
+  - services/media/src/infrastructure/media/urlFetchPolicy.ts
+  - services/media/src/infrastructure/cdn/normalizeSettings.ts
+  - services/media/src/infrastructure/cdn/transformSchema.ts
+  - services/media/src/repositories/CdnConfigurationRepository.ts
 includes:
   - spec: "5085"
     ref: "[[specs/canonical/shared/durable-workflow]]"
@@ -30,8 +35,8 @@ created.
 
 #### SC-cc1b — Creating a setting of the current project
 
-An allowed user creates a configuration in the selected project domain. It appears only in
-`MediaQuery.mediaSettings` of this project and is not accessible to another tenant.
+An allowed user creates a configuration in the selected project domain. It appears only in the
+internal configuration for this project and is not accessible to another tenant.
 
 #### SC-cc1c — Attempt to write without permission
 
@@ -43,11 +48,11 @@ created, and `cdnConfigurationCreated` is not published.
 `name`, `provider`, and `baseUrl` must be non-empty after trimming; their maximum lengths must be
 128, 64, and 2048 characters respectively. `baseUrl` must be an absolute HTTP(S) URL without
 userinfo, query, and fragment, and be stored with a canonical lower-case/IDNA host, the default port
-removed, and no trailing `/`. Loopback, link-local, and private hosts must not be accepted from a
-public command unless they are in an explicit development allowlist. `pathPrefix` must be stored
-after trimming without leading and trailing `/`; segments `.` and `..`, backslash, control
-characters, and pre-encoded path/query delimiters are not allowed. `signingMode` and
-`transformStrategy` must be stored after trimming, and empty `secretRef` and `urlTemplate` as
+removed, and no trailing `/`. Loopback, link-local, and private hosts must not be accepted unless
+they are in an explicit development allowlist. A violation must return `INVALID_BASE_URL`.
+`pathPrefix` must be stored after trimming without leading and trailing `/`; segments `.` and `..`,
+backslash, control characters, and pre-encoded path/query delimiters are not allowed. `signingMode`
+and `transformStrategy` must be stored after trimming, and empty `secretRef` and `urlTemplate` as
 `null`. An invalid value must return a user error for the field and `configuration: null`, and must
 not create a record.
 
@@ -59,8 +64,9 @@ and prefix.
 
 #### SC-cc2x — Invalid base URL
 
-`baseUrl` is a relative URL, uses a protocol other than HTTP(S), or cannot be parsed as a URL. The
-result contains `INVALID_BASE_URL` for `baseUrl`; there is no record and no event.
+`baseUrl` is a relative URL, uses a protocol other than HTTP(S), has a private host, userinfo, or a
+query, or cannot be parsed as a URL. The result contains `INVALID_BASE_URL` for `baseUrl`; there is
+no record and no event.
 
 ### BR-cc3n — Signing and the URL template must not create an unsafe configuration
 
@@ -84,27 +90,28 @@ gets `INVALID_URL_TEMPLATE`, and the unsafe template is not stored.
 #### SC-cc3r — The adapter will be connected later
 
 The configuration contains a non-empty key of a transform adapter not yet registered in the runtime
-and passes the other checks. It is stored, but the capabilities do not include the key, and delivery
-before registration uses the documented fallback with an unavailable adapter error.
+and passes the other checks. It is stored, and delivery before registration uses the documented
+fallback with an unavailable adapter error.
 
 ### BR-cc7h — The URL template uses a closed set of safe placeholders
 
-`urlTemplate` may contain only `{path}`, `{width}`, `{height}`, `{format}`, `{scale}`, `{quality}`,
-`{fit}`, and `{gravity}`. `{path}` must be present exactly once and be encoded by segments; the
-other values must be encoded as separate query/path components. An unknown, nested, or unclosed
-placeholder, a literal userinfo/query fragment, a change of scheme/host/port, or a result outside
-the `baseUrl` origin must return `INVALID_URL_TEMPLATE`. The check must be performed on path and
-transform values with reserved characters, not only on a simple test word.
+`urlTemplate` may contain only `{baseUrl}`, `{pathPrefix}`, `{objectPath}`, `{width}`, `{height}`,
+`{format}`, `{scale}`, `{quality}`, `{fit}`, `{gravity}`, and `{query}`. `{objectPath}` must be
+present exactly once and be encoded by segments; `{query}` is the encoded query string of the
+transform; the other transform values must be encoded as separate query/path components. An unknown,
+nested, or unclosed placeholder, literal userinfo or a fragment, a change of scheme/host/port, or a
+result outside the `baseUrl` origin must return `INVALID_URL_TEMPLATE`. The check must be performed
+on path and transform values with reserved characters, not only on a simple test word.
 
 #### SC-cc7j — Safe template with a transform
 
-The template contains `{path}` and supported transform placeholders. The check with reserved
+The template contains `{objectPath}` and supported transform placeholders. The check with reserved
 characters keeps the origin and encodes the values once, and the configuration is created.
 
 #### SC-cc7k — Unknown placeholder
 
-The template contains `{token}` or two `{path}`. The command gets `INVALID_URL_TEMPLATE`; there is
-no record and no event.
+The template contains `{token}` or two `{objectPath}`. The command gets `INVALID_URL_TEMPLATE`;
+there is no record and no event.
 
 ### BR-cc8m — JSON configurations have a closed shape and limited size
 
@@ -113,14 +120,15 @@ no record and no event.
 non-finite number, prototype-pollution keys, and credentials are not allowed. `transformConfig` may
 contain only the defaults, ranges, allowlists, and `parameterMap` listed by the CDN delivery
 contract; min must not exceed max, quality must be within 1..100, scale a positive integer,
-dimensions positive integers, and allowlists unique non-empty values. `providerConfig` may contain
-only keys allowed by the selected provider adapter contract and must not contain a secret, token,
-password, private key, or access key; such values must be stored only via `secretRef`.
+dimensions positive integers, and allowlists unique non-empty values. An invalid `transformConfig`
+must return `INVALID_TRANSFORM_CONFIGURATION`. `providerConfig` holds public options of the provider
+and must not contain a secret, token, password, private key, or access key; such values must be
+stored only via `secretRef`. An invalid `providerConfig` must return `INVALID_PROVIDER_CONFIG`.
 
 #### SC-cc8n — Valid transform config
 
 The configuration sets consistent ranges, defaults, allowlists, and a parameter map. The JSON is
-stored in canonical form and used by the preview without undescribed keys.
+stored in canonical form and used by the delivery service without undescribed keys.
 
 #### SC-cc8p — A credential is placed in providerConfig
 
@@ -146,12 +154,12 @@ An active configuration must be unique by the combination of asset group and nor
 most one enabled default configuration may exist in an asset group at a time. When creating a new
 default, the workflow must, in one transaction, clear `isDefault` on all other configurations of the
 group and write the new one as `enabled: true`. Repeated or concurrent creation of a taken name must
-return a safe duplicate error without changing existing settings.
+return `ALREADY_EXISTS` for `name` without changing existing settings.
 
 #### SC-cc5u — The name is taken in the same project
 
-The asset group already has a configuration with this normalized name. The new command returns a
-duplicate error, `configuration` is `null`, and the existing record does not change.
+The asset group already has a configuration with this normalized name. The new command returns
+`ALREADY_EXISTS`, `configuration` is `null`, and the existing record does not change.
 
 #### SC-cc5w — Same name in different projects
 
@@ -176,8 +184,8 @@ retry must not create a second record or event.
 
 #### SC-cc6s — Successful creation
 
-The configuration is atomically committed. The payload contains its global ID via the Admin API and
-empty errors, and Events receives one event with the correct tenant, actor, and audit.
+The configuration is atomically committed. The result contains its ID and empty errors, and Events
+receives one event with the correct tenant, actor, and audit.
 
 #### SC-cc6t — Events failure after creation
 
@@ -186,7 +194,7 @@ configuration and repeats only the durable publication with the same identity.
 
 ### BR-cc9r — Create retries use normalized content within the window
 
-A public start must use `time-window` idempotency of 5000 milliseconds with the tenant, the
+A start must use `time-window` idempotency of 5000 milliseconds with the tenant, the
 `cdnConfigurationCreate` operation, and all normalized configuration fields. Actor, request ID, and
 timestamp are not part of the content hash. An equivalent retry within the window must return the
 original result; after the window, the name is checked by the regular unique constraint. Creations

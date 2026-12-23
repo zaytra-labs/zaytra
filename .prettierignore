@@ -21,6 +21,9 @@ packages/zaytra/.build/**
 # api-extractor reports are compared byte for byte in CI.
 packages/zaytra/api/**
 
+# The OpenAPI generator owns the formatting of this document.
+services/iam/docs/application-auth.openapi.yaml
+
 # Contract snapshots are compared byte for byte; the format is defined by the collectors.
 e2e/snapshots/**
 

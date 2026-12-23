@@ -1,3 +1,5 @@
+import { InvalidCursorError, QueryBuilderError } from "@zaytra/drizzle-query";
+import { GraphQLError } from "graphql";
 import { TypePolicy } from "@zaytra/graphql-resolver";
 import type {
   ApplicationConnectionInput,
@@ -35,7 +37,14 @@ interface ApplicationConnectionGraphqlArgs {
 })
 export class ApplicationConnectionResolver extends BaseConnectionResolver<ApplicationConnectionResolverInput> {
   async $preload(): Promise<ConnectionData> {
-    return this.$ctx.kernel.repository.application.getConnection(this.$props);
+    try {
+      return await this.$ctx.loaders.applications.load(this.$props);
+    } catch (error) {
+      if (error instanceof InvalidCursorError || error instanceof QueryBuilderError) {
+        throw new GraphQLError(error.message, { extensions: { code: "BAD_USER_INPUT" } });
+      }
+      throw error;
+    }
   }
 
   protected createNodeResolver(nodeId: string) {
@@ -53,6 +62,11 @@ export function mapApplicationConnectionInput(
 ): ApplicationConnectionResolverInput {
   const filters: NonNullable<ApplicationRelayInput["where"]>[] = [];
   const search = args.where?.search?.trim();
+  if (search && Array.from(search).length > 256) {
+    throw new GraphQLError("Application search is too long", {
+      extensions: { code: "BAD_USER_INPUT" },
+    });
+  }
   if (search) {
     filters.push({
       _or: [{ name: { _containsi: search } }, { displayName: { _containsi: search } }],

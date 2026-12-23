@@ -14,7 +14,7 @@ const INLINE_HELPERS = new Set([
   "lowercase",
 ]);
 const BLOCK_HELPERS = new Set(["if", "each"]);
-/** Styles of the `date` helper; the locale and the time zone come from the template and project. */
+/** Styles of the `date` helper; the template locale is applied in UTC. */
 const DATE_STYLES = new Set(["datetime", "date", "time"]);
 const MAX_TEMPLATE_SIZE = 128 * 1024;
 const MAX_TEMPLATE_NESTING = 20;
@@ -315,9 +315,12 @@ export class TemplateVariableValidator {
         issueAt(
           node,
           "INVALID_HELPER_ARGUMENTS",
-          name === "date"
+          (name === "date"
             ? 'The date helper takes a value and an optional style "datetime", "date" or "time"'
-            : "The number helper takes a single value",
+            : "The number helper takes a single value") +
+            ((node.params ?? []).length === 0
+              ? `; "{{${name}}}" without a value calls the helper, so a variable named "${name}" must be renamed`
+              : ""),
         ),
       );
     }

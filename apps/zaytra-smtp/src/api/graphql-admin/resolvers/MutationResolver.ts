@@ -45,12 +45,6 @@ type UpdateOperations = {
 };
 
 export class MutationResolver extends SmtpType<Record<string, never>> {
-  smtpAppMutation() {
-    return this.resolvers.smtpAppMutation({});
-  }
-}
-
-export class SmtpAppMutationResolver extends SmtpType<Record<string, never>> {
   smtpConfigurationCreate(args: { input: GraphqlConnectionInput }) {
     return this.connectionPayload(() =>
       this.$ctx.connections.create(this.scope, mapInput(args.input), this.$ctx.app.actor?.id),
@@ -237,11 +231,10 @@ function toUserError(error: unknown, field: readonly string[] | null): UserError
 }
 
 function errorCode(error: unknown): string {
-  return error && typeof error === "object" && "code" in error && typeof error.code === "string"
-    ? error.code
-    : error instanceof Error
-      ? error.message
-      : "SMTP_CONNECTION_OPERATION_FAILED";
+  if (error && typeof error === "object" && "code" in error && typeof error.code === "string") {
+    return error.code;
+  }
+  return error instanceof Error ? error.message : "SMTP_CONNECTION_OPERATION_FAILED";
 }
 
 function userMessage(code: string): string {

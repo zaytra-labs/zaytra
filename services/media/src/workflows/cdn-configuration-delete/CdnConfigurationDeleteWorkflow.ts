@@ -51,53 +51,62 @@ export class CdnConfigurationDeleteWorkflow extends BrokerWorkflows<
   ): Promise<CdnConfigurationDeleteWorkflowResult> {
     const context: RunScriptContext = { ...input.context };
     return this.kernel.runWithWorkflowContext(context, async () => {
-      const result = await this.deleteConfiguration(input, context);
+      const { result, application } = await this.deleteConfiguration(input, context);
       if (result.deletedConfigurationId) {
-        await this.emitDeleted(input, workflowContext);
+        await this.emitDeleted(input, application!, workflowContext);
       }
       return result;
     });
   }
 
   @TransactionalStep()
-  private deleteConfiguration(
+  private async deleteConfiguration(
     input: CdnConfigurationDeleteWorkflowInput,
     context: RunScriptContext,
   ) {
-    return this.kernel.runScript(
+    const result = await this.kernel.runScript(
       CdnConfigurationDeleteScript,
       { id: input.cdnConfigurationId },
       context,
     );
+    const application = result.deletedConfigurationId
+      ? await this.kernel.repository.commandResults.application(
+          { type: GlobalIdEntity.CdnConfiguration, id: input.cdnConfigurationId },
+          [0],
+        )
+      : undefined;
+    return { result, application };
   }
 
   @ChildWorkflowStep()
   private async emitDeleted(
     input: CdnConfigurationDeleteWorkflowInput,
+    application: import("@zaytra/event-contracts").CommandApplicationFact,
     workflowContext?: WorkflowExecutionContext,
   ): Promise<void> {
     await emitPlatformEvent(
       this.broker,
       {
         eventType: "cdnConfigurationDeleted",
+        audit: aggregateMutationAudit("cdnConfigurationDeleted", {
+          applications: [application],
+          projectId: input.context.projectId,
+          action: "DELETE",
+          command: "cdnConfigurationDelete",
+          aggregate: { type: GlobalIdEntity.CdnConfiguration, id: input.cdnConfigurationId },
+          operations: [
+            {
+              position: 0,
+              type: "cdnConfigurationDelete",
+              action: "DELETE",
+              target: { type: GlobalIdEntity.CdnConfiguration, id: input.cdnConfigurationId },
+              changes: [],
+            },
+          ],
+        }),
         payload: {
           cdnConfigurationId: input.cdnConfigurationId,
           projectId: input.context.projectId,
-          audit: aggregateMutationAudit("cdnConfigurationDeleted", {
-            projectId: input.context.projectId,
-            action: "DELETE",
-            command: "cdnConfigurationDelete",
-            aggregate: { type: GlobalIdEntity.CdnConfiguration, id: input.cdnConfigurationId },
-            operations: [
-              {
-                position: 0,
-                type: "cdnConfigurationDelete",
-                action: "DELETE",
-                target: { type: GlobalIdEntity.CdnConfiguration, id: input.cdnConfigurationId },
-                changes: [],
-              },
-            ],
-          }),
         },
         context: { organizationId: input.context.organizationId, userId: input.context.userId },
         subject: { type: GlobalIdEntity.CdnConfiguration, id: input.cdnConfigurationId },

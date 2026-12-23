@@ -6,6 +6,7 @@ import { stringify } from "yaml";
 import { collectPlaceholders, parseConfigYaml, stringifyConfigYaml } from "@zaytra/service-config";
 import { assert, readEnvironment, type Json } from "./model.js";
 import { frameworkImageLayout, projectImageLayout, swarm } from "./swarm.js";
+import { validateSecretConsumers } from "./consumers.js";
 import { alloyFiles, isCloud } from "./observability.js";
 import { escapeStackInterpolation, materializeStackAssets } from "./assets.js";
 import {
@@ -22,7 +23,7 @@ import { subgraphName, subgraphSurfaces } from "../federation-names.js";
 import { hasAdminSubgraph } from "../unit-conventions.js";
 import { getProject } from "../project.js";
 
-export const generatorVersion = "zaytra-deploy/3";
+export const generatorVersion = "zaytra-deploy/4";
 
 const json = (v: unknown) => JSON.stringify(v, null, 2) + "\n";
 const sha256 = (content: string) => createHash("sha256").update(content).digest("hex");
@@ -30,22 +31,26 @@ const sha256 = (content: string) => createHash("sha256").update(content).digest(
 /** Subgraph endpoints for the gateway: names must match the names in the supergraph. */
 function subgraphEndpoints(config: Json, apps: string[]) {
   const endpoints: Record<string, string> = {};
-  for (const [name, svc] of Object.entries(config.services ?? {}) as Array<[string, Json]>)
+  for (const [name, svc] of Object.entries(config.services ?? {}) as Array<[string, Json]>) {
     for (const surface of subgraphSurfaces) {
       const port =
         svc.ports?.[`${surface}_graphql`] ??
         (surface === "admin" ? svc.ports?.iam_http : undefined);
-      if (port)
+      if (port) {
         endpoints[subgraphName({ kind: "service", name }, surface)] =
           `http://zaytra-${name}:${port}/graphql`;
+      }
     }
-  for (const app of apps)
+  }
+  for (const app of apps) {
     for (const surface of subgraphSurfaces) {
       const port = config.services?.apps?.ports?.[`app_${surface}_graphql`];
-      if (port)
+      if (port) {
         endpoints[subgraphName({ kind: "app", name: app }, surface)] =
           `http://zaytra-apps:${port}/subgraphs/${app}/graphql`;
+      }
     }
+  }
   return endpoints;
 }
 
@@ -64,15 +69,20 @@ async function verifySupergraphs(
   configPath: string,
   endpoints: Record<string, string>,
 ): Promise<boolean> {
-  if (resolve(configPath) !== join(root, canonicalConfigPath)) return false;
+  if (resolve(configPath) !== join(root, canonicalConfigPath)) {
+    return false;
+  }
   let verified = false;
   for (const surface of subgraphSurfaces) {
     const path = join(root, `infra/federation/supergraph-${surface}.graphql`);
-    if (!existsSync(path)) continue;
+    if (!existsSync(path)) {
+      continue;
+    }
     verified = true;
     const schema = await readFile(path, "utf8");
-    for (const match of schema.matchAll(/join__graph\(name:\s*"([^"]+)"/g))
+    for (const match of schema.matchAll(/join__graph\(name:\s*"([^"]+)"/g)) {
       assert(endpoints[match[1]], `supergraph-${surface}: no endpoint for subgraph ${match[1]}`);
+    }
   }
   return verified;
 }
@@ -80,10 +90,15 @@ async function verifySupergraphs(
 /** Apps with an Admin subgraph; the App code is the name of its directory. */
 async function readSourceApps(root: string) {
   const appsRoot = join(root, "apps");
-  if (!existsSync(appsRoot)) return [];
+  if (!existsSync(appsRoot)) {
+    return [];
+  }
   const apps: string[] = [];
-  for (const entry of await readdir(appsRoot, { withFileTypes: true }))
-    if (entry.isDirectory() && hasAdminSubgraph(join(appsRoot, entry.name))) apps.push(entry.name);
+  for (const entry of await readdir(appsRoot, { withFileTypes: true })) {
+    if (entry.isDirectory() && hasAdminSubgraph(join(appsRoot, entry.name))) {
+      apps.push(entry.name);
+    }
+  }
   return apps;
 }
 
@@ -155,22 +170,12 @@ export async function generateDeployment(options: {
     "TUNNEL_POD_CIDR",
   ]);
   const requiredVariables = collectPlaceholders(stacks.config).sort();
-  for (const key of requiredVariables)
-    assert(available.has(key), `zaytra.yml: no env or secret binding for ${key}`);
-  // Config is shared by every Node process; each receives the bindings needed to parse it.
-  // Standalone Admin serves a prebuilt artifact and does not parse the shared backend config.
-  const allConsumers = [
-    ...Object.keys(stacks.app.services).filter((service) => service !== "admin"),
-    "migration",
-  ];
   for (const key of requiredVariables) {
-    if (env.secrets[key])
-      for (const consumer of allConsumers)
-        assert(
-          env.secrets[key].consumers.includes(consumer),
-          `Shared zaytra.yml uses ${key}: add consumer ${consumer}`,
-        );
+    assert(available.has(key), `zaytra.yml: no env or secret binding for ${key}`);
   }
+  // The mounted config names every variable. The loader leaves the placeholder of an unbound secret
+  // as it is, so a process parses the whole file and never receives a value that it does not use.
+  validateSecretConsumers(env, stacks.config, stacks.app);
 
   // Stack files are completed with configs/secrets declarations and only then serialized.
   const assets = materializeStackAssets(env, stacks, files);
@@ -211,10 +216,14 @@ export async function generateDeployment(options: {
   }
 
   const requiredEnvironment: string[] = [tunnelTokenVariable];
-  for (const binding of Object.values(env.secrets))
-    if (binding.source === "env") requiredEnvironment.push(binding.key);
-  if (Object.values(env.secrets).some((s) => s.source === "infisical"))
+  for (const binding of Object.values(env.secrets)) {
+    if (binding.source === "env") {
+      requiredEnvironment.push(binding.key);
+    }
+  }
+  if (Object.values(env.secrets).some((s) => s.source === "infisical")) {
     requiredEnvironment.push("INFISICAL_TOKEN");
+  }
   files["requirements.json"] = json({
     tools: ["docker CLI"],
     environment: [...new Set(requiredEnvironment)],
@@ -264,7 +273,7 @@ export async function generateDeployment(options: {
     secrets: { mountDirectory: secretMountDirectory, contract: "bindings/secrets.required.json" },
     configs: { contract: "bindings/configs.required.json" },
     prerequisites: [
-      "Images are already published and contain the production IAM provider and the built federation schema",
+      "Images are already published and contain the built federation schema",
       "Servers with Docker are prepared, Docker Swarm is initialized, nodes are connected by a private network",
       "The executor's Docker CLI is connected to a manager node; registry credentials are available",
       "PostgreSQL (business and DBOS), S3 and other external dependencies are configured",

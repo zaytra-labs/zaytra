@@ -27,7 +27,18 @@ describe("Apps Admin runtime schema", () => {
       const schema = buildSubgraphSchema(
         loadSubgraphTypeDefs(target).map((typeDefs) => ({ typeDefs })),
       );
-      expect(schema.getType("AppsQuery")?.toString()).toBe("AppsQuery");
+      expect(schema.getType("AppsQuery")).toBeUndefined();
+      expect(
+        Object.keys(schema.getQueryType()!.getFields())
+          .filter((key) => !key.startsWith("_"))
+          .sort(),
+      ).toEqual(["adminExtensions", "appInstallation", "apps"]);
+      expect(Object.keys(schema.getMutationType()!.getFields()).sort()).toEqual([
+        "appInstallationCheckReadiness",
+        "appInstallationCreate",
+        "appInstallationDelete",
+        "appInstallationUpdate",
+      ]);
       expect(schema.getType("DateTime")?.toString()).toBe("DateTime");
       expect(schema.getQueryType()?.getFields().adminExtensions?.type.toString()).toBe(
         "[AdminExtension!]!",

@@ -10,19 +10,11 @@ export const definedNonNullAnySchema = z.any().refine((v) => isDefinedNonNullAny
 
 export const ActionSchema: z.ZodType<types.Action, types.Action> = z.enum(types.Action);
 
-export const ApplicationAuthBackgroundColorSchema: z.ZodType<types.ApplicationAuthBackgroundColor, types.ApplicationAuthBackgroundColor> = z.enum(types.ApplicationAuthBackgroundColor);
-
 export const ApplicationAuthMethodCapabilitySchema: z.ZodType<types.ApplicationAuthMethodCapability, types.ApplicationAuthMethodCapability> = z.enum(types.ApplicationAuthMethodCapability);
-
-export const ApplicationAuthPrimaryColorSchema: z.ZodType<types.ApplicationAuthPrimaryColor, types.ApplicationAuthPrimaryColor> = z.enum(types.ApplicationAuthPrimaryColor);
 
 export const ApplicationAuthProviderNameSchema: z.ZodType<types.ApplicationAuthProviderName, types.ApplicationAuthProviderName> = z.enum(types.ApplicationAuthProviderName);
 
 export const ApplicationAuthProviderOperationActionSchema: z.ZodType<types.ApplicationAuthProviderOperationAction, types.ApplicationAuthProviderOperationAction> = z.enum(types.ApplicationAuthProviderOperationAction);
-
-export const ApplicationAuthProviderValidationStatusSchema: z.ZodType<types.ApplicationAuthProviderValidationStatus, types.ApplicationAuthProviderValidationStatus> = z.enum(types.ApplicationAuthProviderValidationStatus);
-
-export const ApplicationConsentModeSchema: z.ZodType<types.ApplicationConsentMode, types.ApplicationConsentMode> = z.enum(types.ApplicationConsentMode);
 
 export const ApplicationLifecycleActionSchema: z.ZodType<types.ApplicationLifecycleAction, types.ApplicationLifecycleAction> = z.enum(types.ApplicationLifecycleAction);
 
@@ -58,30 +50,22 @@ export const OrganizationOperationTypeSchema: z.ZodType<types.OrganizationOperat
 
 export const OrganizationOrderFieldSchema: z.ZodType<types.OrganizationOrderField, types.OrganizationOrderField> = z.enum(types.OrganizationOrderField);
 
-export const ResourceManagementModeSchema: z.ZodType<types.ResourceManagementMode, types.ResourceManagementMode> = z.enum(types.ResourceManagementMode);
+export const OrganizationRoleOperationActionSchema: z.ZodType<types.OrganizationRoleOperationAction, types.OrganizationRoleOperationAction> = z.enum(types.OrganizationRoleOperationAction);
 
-export const RoleOperationTypeSchema: z.ZodType<types.RoleOperationType, types.RoleOperationType> = z.enum(types.RoleOperationType);
+export const ProjectStatusSchema: z.ZodType<types.ProjectStatus, types.ProjectStatus> = z.enum(types.ProjectStatus);
+
+export const ProjectUpdateOperationTypeSchema: z.ZodType<types.ProjectUpdateOperationType, types.ProjectUpdateOperationType> = z.enum(types.ProjectUpdateOperationType);
+
+export const ResourceManagementModeSchema: z.ZodType<types.ResourceManagementMode, types.ResourceManagementMode> = z.enum(types.ResourceManagementMode);
 
 export const SortDirectionSchema: z.ZodType<types.SortDirection, types.SortDirection> = z.enum(types.SortDirection);
 
 export const UserOperationTypeSchema: z.ZodType<types.UserOperationType, types.UserOperationType> = z.enum(types.UserOperationType);
 
-export const UserSessionOperationActionSchema: z.ZodType<types.UserSessionOperationAction, types.UserSessionOperationAction> = z.enum(types.UserSessionOperationAction);
-
 export function ApplicationArchiveInputSchema(): z.ZodType<types.ApplicationArchiveInput> {
   return z.object({
     applicationId: z.string(),
     organizationId: z.string()
-  })
-}
-
-export function ApplicationAuthBrandingInputSchema(): z.ZodType<types.ApplicationAuthBrandingInput> {
-  return z.object({
-    backgroundColor: ApplicationAuthBackgroundColorSchema.nullish(),
-    displayName: z.string().nullish(),
-    headline: z.string().nullish(),
-    logoUrl: z.string().nullish(),
-    primaryColor: ApplicationAuthPrimaryColorSchema.nullish()
   })
 }
 
@@ -143,12 +127,6 @@ export function ApplicationAuthProviderUpdateInputSchema(): z.ZodType<types.Appl
   })
 }
 
-export function ApplicationAuthProviderValidateInputSchema(): z.ZodType<types.ApplicationAuthProviderValidateInput> {
-  return z.object({
-    provider: ApplicationAuthProviderNameSchema
-  })
-}
-
 export function ApplicationAuthRealmEnabledSetInputSchema(): z.ZodType<types.ApplicationAuthRealmEnabledSetInput> {
   return z.object({
     enabled: z.boolean()
@@ -158,11 +136,11 @@ export function ApplicationAuthRealmEnabledSetInputSchema(): z.ZodType<types.App
 export function ApplicationAuthUpdateInputSchema(): z.ZodType<types.ApplicationAuthUpdateInput> {
   return z.object({
     accessTokenTtlSeconds: z.number().nullish(),
-    branding: z.lazy(() => ApplicationAuthBrandingInputSchema().nullish()),
     defaultLocale: LocaleCodeSchema.nullish(),
     emailDelivery: z.lazy(() => ApplicationAuthEmailDeliveryInputSchema().nullish()),
     emailVerificationRequired: z.boolean().nullish(),
     idTokenTtlSeconds: z.number().nullish(),
+    redirectUris: z.array(z.string()).nullish(),
     refreshTokenTtlSeconds: z.number().nullish(),
     registrationMode: ApplicationRegistrationModeSchema.nullish(),
     sessionTtlSeconds: z.number().nullish(),
@@ -193,18 +171,6 @@ export function ApplicationLifecycleOperationInputSchema(): z.ZodType<types.Appl
   })
 }
 
-export function ApplicationOAuthClientCreateInputSchema(): z.ZodType<types.ApplicationOAuthClientCreateInput> {
-  return z.object({
-    clientType: ApplicationOAuthClientTypeSchema,
-    enableEndSession: z.boolean().nullish(),
-    environment: ApplicationOAuthClientEnvironmentSchema,
-    name: z.string(),
-    postLogoutRedirectUris: z.array(z.string()).nullish(),
-    redirectUris: z.array(z.string()),
-    skipConsent: z.boolean().nullish()
-  })
-}
-
 export function ApplicationOAuthClientEnabledSetInputSchema(): z.ZodType<types.ApplicationOAuthClientEnabledSetInput> {
   return z.object({
     enabled: z.boolean()
@@ -215,9 +181,7 @@ export function ApplicationOAuthClientOperationInputSchema(): z.ZodType<types.Ap
   return z.object({
     action: ApplicationOAuthClientOperationActionSchema,
     clientId: z.string().nullish(),
-    create: z.lazy(() => ApplicationOAuthClientCreateInputSchema().nullish()),
     enabled: z.boolean().nullish(),
-    skipConsent: z.boolean().nullish(),
     update: z.lazy(() => ApplicationOAuthClientUpdateInputSchema().nullish())
   })
 }
@@ -229,18 +193,10 @@ export function ApplicationOAuthClientOrderByInputSchema(): z.ZodType<types.Appl
   })
 }
 
-export function ApplicationOAuthClientSkipConsentSetInputSchema(): z.ZodType<types.ApplicationOAuthClientSkipConsentSetInput> {
-  return z.object({
-    skipConsent: z.boolean()
-  })
-}
-
 export function ApplicationOAuthClientUpdateInputSchema(): z.ZodType<types.ApplicationOAuthClientUpdateInput> {
   return z.object({
-    enableEndSession: z.boolean().nullish(),
     environment: ApplicationOAuthClientEnvironmentSchema.nullish(),
     name: z.string().nullish(),
-    postLogoutRedirectUris: z.array(z.string()).nullish(),
     redirectUris: z.array(z.string()).nullish()
   })
 }
@@ -357,6 +313,14 @@ export function IdFilterSchema(): z.ZodType<types.IdFilter> {
   })
 }
 
+export function MemberAccessGrantInputSchema(): z.ZodType<types.MemberAccessGrantInput> {
+  return z.object({
+    domain: z.string(),
+    role: z.string(),
+    userId: z.string()
+  })
+}
+
 export function MemberAccessRemoveInputSchema(): z.ZodType<types.MemberAccessRemoveInput> {
   return z.object({
     domain: z.string(),
@@ -387,7 +351,9 @@ export function MemberRoleChangeInputSchema(): z.ZodType<types.MemberRoleChangeI
 
 export function OrganizationCreateInputSchema(): z.ZodType<types.OrganizationCreateInput> {
   return z.object({
+    commandKey: z.string().nullish(),
     displayName: z.string(),
+    invitationId: z.string().nullish(),
     name: z.string()
   })
 }
@@ -400,10 +366,18 @@ export function OrganizationFieldsInputSchema(): z.ZodType<types.OrganizationFie
   })
 }
 
+export function OrganizationLookupInputSchema(): z.ZodType<types.OrganizationLookupInput> {
+  return z.object({
+    id: z.string().nullish(),
+    name: z.string().nullish()
+  })
+}
+
 export function OrganizationMemberOperationInputSchema(): z.ZodType<types.OrganizationMemberOperationInput> {
   return z.object({
     action: OrganizationMemberOperationActionSchema,
     changeRole: z.lazy(() => MemberRoleChangeInputSchema().nullish()),
+    grantAccess: z.lazy(() => MemberAccessGrantInputSchema().nullish()),
     invite: z.lazy(() => MemberInviteInputSchema().nullish()),
     remove: z.lazy(() => MemberRemoveInputSchema().nullish()),
     removeAccess: z.lazy(() => MemberAccessRemoveInputSchema().nullish())
@@ -419,7 +393,30 @@ export function OrganizationOrderByInputSchema(): z.ZodType<types.OrganizationOr
 
 export function OrganizationOwnershipOperationInputSchema(): z.ZodType<types.OrganizationOwnershipOperationInput> {
   return z.object({
-    newOwnerId: z.string()
+    commandKey: z.string(),
+    proposalId: z.string()
+  })
+}
+
+export function OrganizationRoleDeleteInputSchema(): z.ZodType<types.OrganizationRoleDeleteInput> {
+  return z.object({
+    roleId: z.string()
+  })
+}
+
+export function OrganizationRoleOperationInputSchema(): z.ZodType<types.OrganizationRoleOperationInput> {
+  return z.object({
+    action: OrganizationRoleOperationActionSchema,
+    create: z.lazy(() => RoleCreateInputSchema().nullish()),
+    delete: z.lazy(() => OrganizationRoleDeleteInputSchema().nullish()),
+    update: z.lazy(() => OrganizationRoleUpdateInputSchema().nullish())
+  })
+}
+
+export function OrganizationRoleUpdateInputSchema(): z.ZodType<types.OrganizationRoleUpdateInput> {
+  return z.object({
+    operations: z.lazy(() => RoleUpdateInputSchema()),
+    roleId: z.string()
   })
 }
 
@@ -427,7 +424,8 @@ export function OrganizationUpdateInputSchema(): z.ZodType<types.OrganizationUpd
   return z.object({
     fields: z.lazy(() => OrganizationFieldsInputSchema().nullish()),
     members: z.array(z.lazy(() => OrganizationMemberOperationInputSchema())).nullish(),
-    ownership: z.lazy(() => OrganizationOwnershipOperationInputSchema().nullish())
+    ownership: z.lazy(() => OrganizationOwnershipOperationInputSchema().nullish()),
+    roles: z.array(z.lazy(() => OrganizationRoleOperationInputSchema())).nullish()
   })
 }
 
@@ -444,9 +442,25 @@ export function OrganizationWhereInputSchema(): z.ZodType<types.OrganizationWher
   })
 }
 
-export function OwnershipTransferInputSchema(): z.ZodType<types.OwnershipTransferInput> {
+export function ProjectCreateInputSchema(): z.ZodType<types.ProjectCreateInput> {
   return z.object({
-    newOwnerId: z.string()
+    displayName: z.string(),
+    name: z.string(),
+    organizationId: z.string(),
+    status: ProjectStatusSchema.nullish()
+  })
+}
+
+export function ProjectIdentityInputSchema(): z.ZodType<types.ProjectIdentityInput> {
+  return z.object({
+    displayName: z.string(),
+    name: z.string()
+  })
+}
+
+export function ProjectUpdateInputSchema(): z.ZodType<types.ProjectUpdateInput> {
+  return z.object({
+    identity: z.lazy(() => ProjectIdentityInputSchema())
   })
 }
 
@@ -463,7 +477,6 @@ export function RoleCreateInputSchema(): z.ZodType<types.RoleCreateInput> {
     displayName: z.string(),
     domain: z.string(),
     name: z.string(),
-    organizationId: z.string(),
     permissions: z.array(z.lazy(() => RolePermissionInputSchema()))
   })
 }
@@ -483,80 +496,28 @@ export function RoleUpdateInputSchema(): z.ZodType<types.RoleUpdateInput> {
   })
 }
 
-export function SessionRevokeInputSchema(): z.ZodType<types.SessionRevokeInput> {
-  return z.object({
-    sessionId: z.string()
-  })
-}
-
 export function StringFilterSchema(): z.ZodType<types.StringFilter> {
   return z.object({
     _contains: z.string().nullish(),
     _containsi: z.string().nullish(),
+    _endsWith: z.string().nullish(),
+    _endsWithi: z.string().nullish(),
     _eq: z.string().nullish(),
     _in: z.array(z.string()).nullish(),
     _is: z.boolean().nullish(),
     _isNot: z.boolean().nullish(),
     _neq: z.string().nullish(),
+    _notContains: z.string().nullish(),
+    _notContainsi: z.string().nullish(),
     _notIn: z.array(z.string()).nullish(),
     _startsWith: z.string().nullish(),
     _startsWithi: z.string().nullish()
   })
 }
 
-export function UserSessionOperationInputSchema(): z.ZodType<types.UserSessionOperationInput> {
-  return z.object({
-    action: UserSessionOperationActionSchema,
-    sessionId: z.string().nullish()
-  })
-}
-
-export function UserSignInInputSchema(): z.ZodType<types.UserSignInInput> {
-  return z.object({
-    email: z.string().email(),
-    password: z.string()
-  })
-}
-
-export function UserSignOutInputSchema(): z.ZodType<types.UserSignOutInput> {
-  return z.object({
-    allSessions: z.boolean().nullish()
-  })
-}
-
-export function UserSignUpInputSchema(): z.ZodType<types.UserSignUpInput> {
-  return z.object({
-    email: z.string().email(),
-    password: z.string()
-  })
-}
-
-export function UserTokenRefreshInputSchema(): z.ZodType<types.UserTokenRefreshInput> {
-  return z.object({
-    refreshToken: z.string()
-  })
-}
-
-export function UserUpdateEmailInputSchema(): z.ZodType<types.UserUpdateEmailInput> {
-  return z.object({
-    currentPassword: z.string(),
-    newEmail: z.string().email()
-  })
-}
-
 export function UserUpdateInputSchema(): z.ZodType<types.UserUpdateInput> {
   return z.object({
-    email: z.lazy(() => UserUpdateEmailInputSchema().nullish()),
-    password: z.lazy(() => UserUpdatePasswordInputSchema().nullish()),
-    profile: z.lazy(() => UserUpdateProfileInputSchema().nullish()),
-    sessions: z.array(z.lazy(() => UserSessionOperationInputSchema())).nullish()
-  })
-}
-
-export function UserUpdatePasswordInputSchema(): z.ZodType<types.UserUpdatePasswordInput> {
-  return z.object({
-    currentPassword: z.string(),
-    newPassword: z.string()
+    profile: z.lazy(() => UserUpdateProfileInputSchema())
   })
 }
 

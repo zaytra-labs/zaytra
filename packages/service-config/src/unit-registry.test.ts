@@ -149,7 +149,7 @@ describe("loadAdminExtensions", () => {
       extension: {
         displayName: "Billing",
         description: "",
-        sdkVersionRange: "^3.0.0",
+        sdkVersionRange: "^4.0.0",
         page: { module: "./page" },
         navigation: [
           { id: "invoices", label: "Invoices", path: "invoices", order: 100, domain: "system" },
@@ -244,7 +244,7 @@ describe("loadAdminExtensions", () => {
     assert.throws(() => loadAdminExtensions(), /"service:billing" is listed more than once/);
   });
 
-  it("a service module cannot require installation scopes", () => {
+  it("SC-aexa: a service module cannot require installation scopes", () => {
     writeJson(manifestFile(), {
       version: 1,
       extensions: [
@@ -254,14 +254,22 @@ describe("loadAdminExtensions", () => {
           remote: remote("billing"),
           extension: {
             displayName: "Billing",
-            modals: [{ id: "edit", module: "./edit", requiredScopes: ["billing.write"] }],
+            slots: [
+              {
+                id: "tab",
+                slot: "project.settings.tabs",
+                module: "./settings-tab",
+                label: "Billing",
+                requiredScopes: ["billing.read"],
+              },
+            ],
           },
         },
       ],
     });
     assert.throws(
       () => loadAdminExtensions(),
-      /requiredScopes.*only Apps have installation scopes/,
+      /requiredScopes.*only Apps have installation scopes.*requiredPermissions/,
     );
   });
 

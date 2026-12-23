@@ -1,18 +1,6 @@
 import type { ApiUser, ApiRole } from "@/graphql/types";
 
 /**
- * Get initials from a name string.
- */
-export function getInitials(name: string): string {
-  return name
-    .split(" ")
-    .map((word) => word[0])
-    .join("")
-    .toUpperCase()
-    .slice(0, 2);
-}
-
-/**
  * Get display name for a user (firstName lastName or email).
  */
 export function getUserDisplayName(user: ApiUser): string {

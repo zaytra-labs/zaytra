@@ -1,33 +1,26 @@
+/**
+ * @e2eScope Profile
+ * @e2e UI-pfav — Crop, save and remove the photo
+ * @e2e UI-pflc — Choose the interface language in the window
+ * @e2e UI-pfer — Keep the text of a profile that could not be saved
+ */
 "use client";
 
 import { FormStack } from "@/ui-kit/form-stack";
 import { useState } from "react";
-import { Input, Select } from "antd";
 import { LuUser as UserOutlined } from "react-icons/lu";
-import { createStyles } from "antd-style";
 import { useModalStackContext, ModalFrame, useModalForm } from "@/layouts/modals";
 import { FormErrorBanner } from "@/ui-kit/form-error-banner";
-import { FormRow } from "zaytra/admin";
+import { FormRow, Section, Input, SelectField } from "zaytra/admin";
 import { RhfField } from "@/ui-kit/rhf-field";
-import { Section } from "zaytra/admin";
 import { MediaField } from "@/shared/components/media-field";
 import { localeOptions } from "./constants";
-import { useAvatarUpload } from "@/domains/media/hooks/use-avatar-upload";
+import { useAvatarUpload } from "@/domains/media/hooks/use-image-upload";
 import { CURRENT_USER_QUERY } from "@/domains/auth/graphql";
 import { useApolloClient } from "@apollo/client/react";
 import type { IEditProfileModalPayload } from "../../modals";
 import { useIntl } from "react-intl";
-import { editProfileSchema, type EditProfileFormValues } from "./schema";
-
-// ============================================================================
-// Styles
-// ============================================================================
-
-const useStyles = createStyles({
-  selectFullWidth: {
-    width: "100%",
-  },
-});
+import { createEditProfileSchema, type EditProfileFormValues } from "./schema";
 
 // ============================================================================
 // Component
@@ -35,7 +28,6 @@ const useStyles = createStyles({
 
 export const EditProfileModal = () => {
   const intl = useIntl();
-  const { styles } = useStyles();
   const { payload } = useModalStackContext();
   const typedPayload = payload as IEditProfileModalPayload;
   const apolloClient = useApolloClient();
@@ -45,7 +37,7 @@ export const EditProfileModal = () => {
   const initialAvatarId = typedPayload.currentAvatarId || null;
 
   const { form, errors, frameProps } = useModalForm<EditProfileFormValues>({
-    schema: editProfileSchema,
+    schema: createEditProfileSchema(typedPayload),
     defaultValues: {
       firstName: typedPayload.firstName,
       lastName: typedPayload.lastName,
@@ -76,35 +68,36 @@ export const EditProfileModal = () => {
       submit={{ ...frameProps.submit, disabled: !form.formState.isDirty || avatarUploading }}
     >
       <FormErrorBanner transport={errors.transport} global={errors.global} />
-      <Section title={intl.formatMessage({ id: "admin.profile.editProfileModal.profilePhoto" })}>
-        <FormStack>
-          <RhfField control={form.control} name="avatar">
-            {({ field }) => (
-              <MediaField
-                value={field.value}
-                onChange={(next) => field.onChange(next)}
-                upload={upload}
-                onUploadingChange={setAvatarUploading}
-                shape="circle"
-                fileName="avatar"
-                placeholderIcon={<UserOutlined />}
-                uploadLabel={intl.formatMessage({
-                  id: "admin.profile.editProfileModal.uploadPhoto",
-                })}
-                changeLabel={intl.formatMessage({
-                  id: "admin.profile.editProfileModal.changePhoto",
-                })}
-                cropTitle={intl.formatMessage({ id: "admin.profile.editProfileModal.cropPhoto" })}
-                alt={intl.formatMessage({ id: "admin.profile.editProfileModal.profile" })}
-                hint={intl.formatMessage({
-                  id: "admin.profile.editProfileModal.pngJpgOrWebp256256pxRecommended",
-                })}
-                testId="edit-profile-avatar"
-              />
-            )}
-          </RhfField>
-        </FormStack>
-      </Section>
+      <RhfField
+        control={form.control}
+        name="avatar"
+        group
+        label={intl.formatMessage({ id: "admin.profile.editProfileModal.profilePhoto" })}
+      >
+        {({ field }) => (
+          <MediaField
+            value={field.value}
+            onChange={(next) => field.onChange(next)}
+            upload={upload}
+            onUploadingChange={setAvatarUploading}
+            shape="circle"
+            fileName="avatar"
+            placeholderIcon={<UserOutlined />}
+            uploadLabel={intl.formatMessage({
+              id: "admin.profile.editProfileModal.uploadPhoto",
+            })}
+            changeLabel={intl.formatMessage({
+              id: "admin.profile.editProfileModal.changePhoto",
+            })}
+            cropTitle={intl.formatMessage({ id: "admin.profile.editProfileModal.cropPhoto" })}
+            alt={intl.formatMessage({ id: "admin.profile.editProfileModal.profile" })}
+            hint={intl.formatMessage({
+              id: "admin.profile.editProfileModal.pngJpgOrWebp256256pxRecommended",
+            })}
+            testId="edit-profile-avatar"
+          />
+        )}
+      </RhfField>
 
       <Section
         title={intl.formatMessage({ id: "admin.profile.editProfileModal.personalInformation" })}
@@ -118,8 +111,8 @@ export const EditProfileModal = () => {
             >
               {({ field, status }) => (
                 <Input
+                  aria-invalid={status === "error" || undefined}
                   {...field}
-                  status={status}
                   data-testid="edit-profile-first-name-input"
                   placeholder={intl.formatMessage({
                     id: "admin.profile.editProfileModal.firstName.placeholder",
@@ -134,8 +127,8 @@ export const EditProfileModal = () => {
             >
               {({ field, status }) => (
                 <Input
+                  aria-invalid={status === "error" || undefined}
                   {...field}
-                  status={status}
                   data-testid="edit-profile-last-name-input"
                   placeholder={intl.formatMessage({
                     id: "admin.profile.editProfileModal.lastName.placeholder",
@@ -150,15 +143,14 @@ export const EditProfileModal = () => {
             label={intl.formatMessage({ id: "admin.profile.editProfileModal.language" })}
           >
             {({ field, status }) => (
-              <Select
+              <SelectField
+                invalid={status === "error"}
                 {...field}
-                status={status}
                 data-testid="edit-profile-locale-select"
                 options={localeOptions.map(({ value, labelId }) => ({
                   value,
                   label: intl.formatMessage({ id: labelId }),
                 }))}
-                className={styles.selectFullWidth}
               />
             )}
           </RhfField>

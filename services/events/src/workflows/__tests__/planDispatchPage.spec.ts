@@ -1,3 +1,4 @@
+import { runDeliveryAttempts } from "../EventDeliveryWorkflow.js";
 import type { HandlerInfo } from "@zaytra/event-contracts";
 import {
   MAX_BATCH_SNAPSHOT_BYTES,
@@ -32,7 +33,7 @@ function event(
 }
 
 describe("planDispatchPage", () => {
-  it("uses only the batch handler of a service that declares single and batch", () => {
+  it("SC-e4v7: uses only the batch handler of a service that declares single and batch", () => {
     const subscriptions: EventSubscriptions[] = [
       {
         eventType: "documentUpdated",
@@ -182,4 +183,34 @@ describe("planDispatchPage", () => {
       ["e"],
     ]);
   });
+});
+
+it("SC-s9q2 equal scope IDs cannot share a delivery, partition or batch", async () => {
+  const tenant = event("same", "updated");
+  const instance = { ...tenant, context: { instanceId: "org", correlationId: "corr" } };
+  const calls = [
+    { eventType: "updated", singles: [], batches: [handler("sink", "updated:batch")] },
+  ];
+  const [left] = planDispatchPage([tenant], calls);
+  const [right] = planDispatchPage([instance], calls);
+  expect(left!.orderingKey).not.toBe(right!.orderingKey);
+  expect(left!.workflowId).not.toBe(right!.workflowId);
+  expect(() => planDispatchPage([tenant, instance], calls)).toThrow("Mixed scope");
+  await Promise.all(
+    [left!, right!].map(async (plan) => {
+      const result = await runDeliveryAttempts(plan, {
+        first: async () => ({ success: false, error: { message: "offline", retryable: true } }),
+        sleep: async () => {},
+        retry: async (refs, attempt) => {
+          expect(attempt).toBe(2);
+          expect(refs).toEqual(plan.eventRefs);
+          const [recovered] = planDispatchPage([...refs], calls);
+          expect(recovered!.workflowId).toBe(plan.workflowId);
+          expect(recovered!.orderingKey).toBe(plan.orderingKey);
+          return { success: true };
+        },
+      });
+      expect(result).toEqual({ attempts: 2, succeededEventIds: ["same"], failedEventIds: [] });
+    }),
+  );
 });

@@ -2,21 +2,20 @@
 
 import { useEffect, useRef } from "react";
 import { usePathname, useSearchParams } from "next/navigation";
-import { App } from "antd";
+import { useConfirm } from "zaytra/admin";
 import { useIntl } from "react-intl";
 import { connectModalStackUrl } from "../url/controller";
 
 export function ModalStackUrlController() {
   const pathname = usePathname();
   const searchParams = useSearchParams();
-  const { modal } = App.useApp();
+  const confirm = useConfirm();
   const intl = useIntl();
   const confirmRef = useRef<() => Promise<boolean>>(async () => false);
   const connection = useRef<ReturnType<typeof connectModalStackUrl> | null>(null);
   confirmRef.current = async () =>
     Boolean(
-      await modal.confirm({
-        icon: null,
+      await confirm({
         title: intl.formatMessage({ id: "admin.core.modal.unsavedChanges" }),
         content: intl.formatMessage({ id: "admin.core.modal.unsavedChangesMessage" }),
         okText: intl.formatMessage({ id: "admin.core.modal.leave" }),

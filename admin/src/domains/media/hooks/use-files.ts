@@ -73,15 +73,13 @@ interface UseFilesReturn {
 export { SortDirection, FileOrderField };
 
 interface FilesQueryResponse {
-  mediaQuery: {
-    files: {
-      edges: Array<{
-        cursor: string;
-        node: ApiFile;
-      }>;
-      pageInfo: ApiPageInfo;
-      totalCount: number;
-    };
+  files: {
+    edges: Array<{
+      cursor: string;
+      node: ApiFile;
+    }>;
+    pageInfo: ApiPageInfo;
+    totalCount: number;
   };
 }
 
@@ -148,9 +146,9 @@ export function useFiles(options: UseFilesOptions = {}): UseFilesReturn {
     fetchPolicy: "cache-and-network",
   });
 
-  const files = data?.mediaQuery.files.edges.map((edge) => edge.node) ?? [];
-  const pageInfo = data?.mediaQuery.files.pageInfo ?? null;
-  const totalCount = data?.mediaQuery.files.totalCount ?? 0;
+  const files = data?.files.edges.map((edge) => edge.node) ?? [];
+  const pageInfo = data?.files.pageInfo ?? null;
+  const totalCount = data?.files.totalCount ?? 0;
 
   return {
     files,

@@ -72,20 +72,27 @@ export function createGatewayObservability(options: { surface: "admin" }) {
   };
   const finish = (request: Request, status: number, cancelled = false) => {
     const state = requests.get(request);
-    if (!state) return;
+    if (!state) {
+      return;
+    }
     requests.delete(request);
     requestSpans.get(request)?.();
     requestSpans.delete(request);
     request.signal.removeEventListener("abort", state.abort);
-    const outcome = cancelled
-      ? "cancelled"
-      : status >= 500
-        ? "system_error"
-        : (state.outcome ?? (status >= 400 ? "business_error" : "success"));
+    let outcome: Outcome | "cancelled" =
+      state.outcome ?? (status >= 400 ? "business_error" : "success");
+    let level: "info" | "warn" | "error" = outcome === "business_error" ? "warn" : "info";
+    if (cancelled) {
+      outcome = "cancelled";
+      level = "info";
+    } else if (status >= 500 || outcome === "system_error") {
+      outcome = "system_error";
+      level = "error";
+    }
     const labels = {
       ...base,
       operation: new URL(request.url).pathname === "/graphql" ? "graphql" : "unknown",
-      method: request.method === "GET" ? "GET" : request.method === "POST" ? "POST" : "OTHER",
+      method: ["GET", "POST"].includes(request.method) ? request.method : "OTHER",
       outcome,
     };
     runtime.metrics?.httpRequests.inc({
@@ -94,7 +101,7 @@ export function createGatewayObservability(options: { surface: "admin" }) {
     });
     runtime.metrics?.httpRequestDuration.observe(labels, (performance.now() - state.start) / 1000);
     runtime.metrics?.httpActiveRequests.dec(base);
-    logger?.[outcome === "system_error" ? "error" : outcome === "business_error" ? "warn" : "info"](
+    logger?.[level](
       {
         ...state.context,
         operation: labels.operation,
@@ -154,8 +161,12 @@ export function createGatewayObservability(options: { surface: "admin" }) {
       runtime.setReady(false);
       try {
         await starting;
-        for (const request of requests.keys()) finish(request, 503, true);
-        if (server) await closeObservabilityServer(server);
+        for (const request of requests.keys()) {
+          finish(request, 503, true);
+        }
+        if (server) {
+          await closeObservabilityServer(server);
+        }
       } finally {
         stopProcessLogging?.();
         await sentry?.dispose();
@@ -183,7 +194,9 @@ export function createGatewayObservability(options: { surface: "admin" }) {
             });
             runtime.metrics?.httpActiveRequests.inc(base);
             request.signal.addEventListener("abort", abort, { once: true });
-            if (request.signal.aborted) abort();
+            if (request.signal.aborted) {
+              abort();
+            }
           },
           instrumentation: {
             request({ request }, wrapped) {
@@ -192,7 +205,9 @@ export function createGatewayObservability(options: { surface: "admin" }) {
           },
           onSubgraphExecute() {
             return ({ result }) => {
-              if ("errors" in result) markSubgraphErrors(result);
+              if ("errors" in result) {
+                markSubgraphErrors(result);
+              }
               return {
                 onNext({ result }) {
                   markSubgraphErrors(result);
@@ -202,11 +217,13 @@ export function createGatewayObservability(options: { surface: "admin" }) {
           },
           onResultProcess({ request, result }) {
             const results = Array.isArray(result) ? result : [result];
-            for (const entry of results)
-              if (entry && "errors" in entry)
+            for (const entry of results) {
+              if (entry && "errors" in entry) {
                 for (const error of entry.errors ?? []) {
                   // Subgraph-owned errors are logged by the subgraph with the same request_id.
-                  if (isSubgraphOwnedError(error)) continue;
+                  if (isSubgraphOwnedError(error)) {
+                    continue;
+                  }
                   const failure = classifyExecutionError(error);
                   runWithObservabilityContext(contextFor(request), () =>
                     logger?.[failure.kind === "system" ? "error" : "warn"](
@@ -221,28 +238,39 @@ export function createGatewayObservability(options: { surface: "admin" }) {
                   );
                   sentry?.capture(error, "gateway", "graphql");
                 }
+              }
+            }
             const state = requests.get(request);
-            if (state) state.outcome = graphqlOutcome(result);
+            if (state) {
+              state.outcome = graphqlOutcome(result);
+            }
           },
           onResponse({ request, response }) {
             response.headers.set("x-request-id", contextFor(request).request_id!);
             finish(request, response.status);
           },
           onExecute({ args }) {
-            if (!tracksOperations) return;
+            if (!tracksOperations) {
+              return;
+            }
             const started = performance.now();
             const descriptor = resolveOperation(args.operationName, args.document);
             const endSpan = sentry?.span(descriptor.operation);
             let completed = false;
             return {
               onExecuteDone({ result }) {
-                if (completed) return;
+                if (completed) {
+                  return;
+                }
                 completed = true;
                 endSpan?.();
                 const metrics = runtime.metrics;
-                if (!metrics) return;
-                if (descriptor.operation === "unknown")
+                if (!metrics) {
+                  return;
+                }
+                if (descriptor.operation === "unknown") {
                   metrics.graphqlUnknownOperations.inc({ surface: options.surface });
+                }
                 const labels = {
                   surface: options.surface,
                   ...descriptor,
@@ -253,12 +281,14 @@ export function createGatewayObservability(options: { surface: "admin" }) {
                   labels,
                   (performance.now() - started) / 1000,
                 );
-                if ("errors" in result)
-                  for (const error of result.errors ?? [])
+                if ("errors" in result) {
+                  for (const error of result.errors ?? []) {
                     metrics.graphqlResolverErrors.inc({
                       ...base,
                       error_code: graphqlErrorCode(error),
                     });
+                  }
+                }
               },
             };
           },

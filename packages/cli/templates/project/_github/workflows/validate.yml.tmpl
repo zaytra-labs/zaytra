@@ -2,7 +2,6 @@ name: Validate
 
 on:
   pull_request:
-    types: [opened, synchronize, reopened, labeled, unlabeled]
 
 jobs:
   validate:
@@ -29,8 +28,7 @@ jobs:
       - name: zaytra codegen
         run: ./node_modules/.bin/zaytra codegen
 
-      # The no-spec-change label accepts a change that does not alter observable behaviour.
+      # A commit that changes an implementation file without its spec records the reason in a
+      # Spec-Unchanged trailer.
       - name: zaytra validate
-        run: >-
-          ./node_modules/.bin/zaytra validate --base "origin/${{ github.base_ref }}"
-          ${{ contains(github.event.pull_request.labels.*.name, 'no-spec-change') && '--allow-unchanged' || '' }}
+        run: ./node_modules/.bin/zaytra validate --base "origin/${{ github.base_ref }}"

@@ -4,6 +4,9 @@ export function bunnyTransformAdapter(context: CdnAdapterContext): string {
   const { transform } = context;
   const url = new URL(context.url);
 
+  for (const key of ["width", "height", "quality", "crop", "crop_gravity"]) {
+    url.searchParams.delete(key);
+  }
   if (transform.width) {
     url.searchParams.set("width", String(transform.width));
   }

@@ -5,13 +5,15 @@ import { ADMIN_LOCALES_MODULE } from "@zaytra/admin-contract/descriptor";
 import type { AdminExtensionDescriptor } from "zaytra/admin";
 import { hasScope, registerExtensionCatalog } from "@/localization/catalog-cache";
 import { IntlScopeBoundary } from "@/localization/scope-boundary";
+import { isLocalRemote } from "./descriptors";
 import { getFederationRuntime } from "./federation/runtime";
 
 type LocalesModule = { default: (locale: string) => Promise<Record<string, string>> };
 
 /** Catalog scope of a module from its remote. */
 function extensionCatalogScope(descriptor: AdminExtensionDescriptor): string | undefined {
-  if (descriptor.locales.length === 0) {
+  // A module built into the shell has no remote to load catalogs from; its catalogs ship with it.
+  if (descriptor.locales.length === 0 || isLocalRemote(descriptor.remote)) {
     return undefined;
   }
   const scope = `extension:${descriptor.key}@${descriptor.remote.contentHash}`;

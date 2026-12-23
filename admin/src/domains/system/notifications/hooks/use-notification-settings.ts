@@ -48,24 +48,22 @@ export function useNotificationSettings() {
             },
           },
           optimisticResponse: {
-            notificationsMutation: {
-              notificationConfigurationUpdate: {
-                operationResults: [
-                  {
-                    definitionSetting: {
-                      definitionKey: definition.key,
-                      enabled,
-                      updatedAt: new Date().toISOString(),
-                    },
-                    errors: [],
+            notificationConfigurationUpdate: {
+              operationResults: [
+                {
+                  definitionSetting: {
+                    definitionKey: definition.key,
+                    enabled,
+                    updatedAt: new Date().toISOString(),
                   },
-                ],
-                userErrors: [],
-              },
+                  errors: [],
+                },
+              ],
+              userErrors: [],
             },
           },
           update: (cache, { data }) => {
-            const payload = data?.notificationsMutation.notificationConfigurationUpdate;
+            const payload = data?.notificationConfigurationUpdate;
             const setting = payload?.operationResults[0]?.definitionSetting;
             if (!setting || payload.userErrors.length > 0) {
               return;
@@ -81,22 +79,20 @@ export function useNotificationSettings() {
             cache.writeQuery<NotificationSettingsQueryData>({
               query: NOTIFICATION_SETTINGS_QUERY,
               data: {
-                notificationsQuery: {
-                  ...current.notificationsQuery,
-                  definitions: current.notificationsQuery.definitions.map((item) =>
-                    item.key === setting.definitionKey
-                      ? {
-                          ...item,
-                          enabled: setting.enabled,
-                        }
-                      : item,
-                  ),
-                },
+                ...current,
+                notificationDefinitions: current.notificationDefinitions.map((item) =>
+                  item.key === setting.definitionKey
+                    ? {
+                        ...item,
+                        enabled: setting.enabled,
+                      }
+                    : item,
+                ),
               },
             });
           },
         });
-        const payload = result.data?.notificationsMutation.notificationConfigurationUpdate;
+        const payload = result.data?.notificationConfigurationUpdate;
         const operation = payload?.operationResults[0];
         const setting = operation?.definitionSetting;
 
@@ -143,11 +139,11 @@ export function useNotificationSettings() {
   );
 
   return {
-    definitions: (query.data?.notificationsQuery.definitions ?? []).map((definition) => {
+    definitions: (query.data?.notificationDefinitions ?? []).map((definition) => {
       const override = definitionOverrides.get(definition.key);
       return override ? { ...definition, ...override } : definition;
     }),
-    staffRecipients: query.data?.notificationsQuery.staffRecipients ?? [],
+    staffRecipients: query.data?.notificationStaffRecipients ?? [],
     loading: query.loading,
     error: query.error ?? mutation.error ?? null,
     updatingKeys,

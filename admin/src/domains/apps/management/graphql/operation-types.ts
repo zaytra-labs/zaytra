@@ -58,12 +58,10 @@ export type ManagementAppListItem = Pick<
 };
 
 export interface AppsManagementQueryData {
-  appsQuery: {
-    apps: {
-      edges: Array<{
-        node: ManagementAppListItem;
-      }>;
-    };
+  apps: {
+    edges: Array<{
+      node: ManagementAppListItem;
+    }>;
   };
 }
 
@@ -72,15 +70,13 @@ export interface AppsManagementQueryVariables {
 }
 
 export interface AppInstallMutationData {
-  appsMutation: {
-    appInstallationCreate: {
-      appInstallation: Pick<
-        ApiAppInstallation,
-        "id" | "appCode" | "status" | "installedVersion" | "healthStatus"
-      > | null;
-      operation: Pick<ApiAppLifecycleOperation, "id" | "type" | "status"> | null;
-      userErrors: ApiGenericUserError[];
-    };
+  appInstallationCreate: {
+    appInstallation: Pick<
+      ApiAppInstallation,
+      "id" | "appCode" | "status" | "installedVersion" | "healthStatus"
+    > | null;
+    operation: Pick<ApiAppLifecycleOperation, "id" | "type" | "status"> | null;
+    userErrors: ApiGenericUserError[];
   };
 }
 
@@ -89,10 +85,8 @@ export interface AppInstallMutationVariables {
 }
 
 export interface AppLifecycleActionMutationData {
-  appsMutation: {
-    appInstallationUpdate?: AppLifecycleMutationPayload;
-    appInstallationDelete?: AppInstallationDeleteMutationPayload;
-  };
+  appInstallationUpdate?: AppLifecycleMutationPayload;
+  appInstallationDelete?: AppInstallationDeleteMutationPayload;
 }
 
 export interface AppLifecycleActionMutationVariables {

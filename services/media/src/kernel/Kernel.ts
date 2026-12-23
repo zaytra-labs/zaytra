@@ -1,4 +1,4 @@
-import { Kernel as BaseKernel, consoleLogger } from "@zaytra/service-runtime";
+import { BrokerWorkflows, Kernel as BaseKernel, consoleLogger } from "@zaytra/service-runtime";
 import type {
   ServiceBroker,
   Logger,
@@ -12,13 +12,11 @@ import { BaseScript } from "./BaseScript.js";
 import { createDatabase, type Database } from "../infrastructure/db/database.js";
 import { getContextSafe, runWithContext, ServiceContext } from "../context/index.js";
 import { Loader } from "../loaders/Loader.js";
-import { UrlUploadActivity } from "../infrastructure/url-upload/UrlUploadActivity.js";
 
 /**
  * Extended kernel for media microservice (singleton)
  */
 export class Kernel extends BaseKernel<MediaKernelServices> {
-  public readonly urlUploadActivity: UrlUploadActivity;
   private static instance: Kernel | null = null;
 
   public repository!: Repository;
@@ -31,12 +29,12 @@ export class Kernel extends BaseKernel<MediaKernelServices> {
     repository: Repository,
     workflow: WorkflowRegistry,
     db: Database,
+    readonly storage: import("../infrastructure/S3Client.js").S3Client,
   ) {
-    super(broker, logger, { repository, workflow });
+    super(broker, logger, { repository, workflow, storage });
     this.repository = repository;
     this.workflow = workflow;
     this.db = db;
-    this.urlUploadActivity = new UrlUploadActivity(db);
   }
 
   static async create(
@@ -44,6 +42,7 @@ export class Kernel extends BaseKernel<MediaKernelServices> {
     workflow: WorkflowRegistry,
     dbClient: DatabaseClient,
     dataSource: DrizzleDataSource,
+    storage: import("../infrastructure/S3Client.js").S3Client,
   ): Promise<Kernel> {
     if (this.instance) {
       return this.instance;
@@ -53,7 +52,7 @@ export class Kernel extends BaseKernel<MediaKernelServices> {
     const dbosDataSource = dataSource;
     const repository = await Repository.create({ db, dbosDataSource });
 
-    this.instance = new Kernel(broker, consoleLogger, repository, workflow, db);
+    this.instance = new Kernel(broker, consoleLogger, repository, workflow, db, storage);
     return this.instance;
   }
 
@@ -71,7 +70,6 @@ export class Kernel extends BaseKernel<MediaKernelServices> {
   }
 
   async close(): Promise<void> {
-    await this.urlUploadActivity.close();
     Kernel.instance = null;
   }
 
@@ -94,12 +92,38 @@ export class Kernel extends BaseKernel<MediaKernelServices> {
   }
 
   runWithWorkflowContext<T>(context: RunScriptContext, work: () => Promise<T>): Promise<T> {
-    return runWithContext(this.buildServiceContext(context), work);
+    const execution = BrokerWorkflows.executionFor(this.services.broker);
+    const scope = execution?.scope;
+    if (
+      !execution ||
+      scope?.kind !== "organization" ||
+      !scope.projectId ||
+      scope.organizationId !== context.organizationId ||
+      scope.projectId !== context.projectId ||
+      (context.userId !== undefined && context.userId !== execution.authorization?.subject)
+    ) {
+      throw new Error("Media script context does not match workflow execution");
+    }
+    const admitted = this.buildServiceContext(
+      {
+        ...context,
+        projectId: scope.projectId,
+        organizationId: scope.organizationId,
+        userId: execution.authorization?.subject,
+      },
+      execution,
+    );
+    return runWithContext(admitted, work);
   }
 
-  private buildServiceContext(context: RunScriptContext): ServiceContext {
+  private buildServiceContext(
+    context: RunScriptContext,
+    workflowExecution?: import("@zaytra/service-runtime").WorkflowExecutionContext,
+  ): ServiceContext {
     return new ServiceContext({
       requestId: context.requestId ?? "media-workflow",
+      requestTimestamp: workflowExecution?.authorization?.admittedAt,
+      workflowExecution,
       kernel: this,
       loaders: new Loader(this.repository, {
         projectId: context.projectId,
@@ -112,10 +136,6 @@ export class Kernel extends BaseKernel<MediaKernelServices> {
         name: context.projectId,
         displayName: context.projectId,
         organizationId: context.organizationId,
-        timezone: "UTC",
-        email: null,
-        defaultLocale: context.locale ?? "en",
-        locales: [context.locale ?? "en"],
       },
       user: context.userId ? { id: context.userId, name: "workflow-user" } : undefined,
     });

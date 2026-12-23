@@ -22,6 +22,8 @@ export interface BrokerAppContext {
 }
 
 export interface BrokerCallContext {
+  /** Absolute Unix time in milliseconds. Handlers should stop before starting expired work. */
+  readonly deadline?: number;
   readonly transportContext?: BrokerTransportContext;
   readonly caller: BrokerCaller;
   /** Restricts nested actions while an event delivery is waiting for this invocation. */
@@ -38,6 +40,8 @@ export interface BrokerCallContext {
 }
 
 export interface BrokerCallOptions {
+  /** Absolute Unix time in milliseconds. Can shorten the transport timeout. */
+  readonly deadline?: number;
   readonly transportContext?: BrokerTransportContext;
   readonly meta?: Record<string, unknown>;
   readonly adminContext?: BrokerAdminContext;

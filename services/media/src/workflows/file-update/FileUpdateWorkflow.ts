@@ -1,3 +1,4 @@
+import { CommandEffects } from "../CommandEffects.js";
 import { GlobalIdEntity } from "@zaytra/graphql-global-id";
 import { aggregateMutationAudit } from "@zaytra/event-contracts";
 import { Inject, Injectable } from "@nestjs/common";
@@ -6,12 +7,10 @@ import {
   type WorkflowExecutionContext,
   AggregateUpdateWorkflow,
   ChildWorkflowStep,
-  DBOS,
   InjectBroker,
   Policy,
   ServiceBroker,
   Workflow,
-  WorkflowStep,
   type AggregateOperationPlanItem,
   type AggregateOperationRef,
   type AggregatePrevalidation,
@@ -79,11 +78,16 @@ export class FileUpdateWorkflow extends AggregateUpdateWorkflow<
     return input.operations;
   }
 
-  protected prevalidateAggregate(input: FileUpdateWorkflowInput): Promise<AggregatePrevalidation> {
-    return this.prevalidate(input, this.scriptContext(input));
+  @TransactionalStep()
+  protected prevalidateAggregate(
+    input: FileUpdateWorkflowInput,
+    registry?: WorkflowExecutionContext,
+  ): Promise<AggregatePrevalidation> {
+    return this.kernel.repository.commandResults.once(registry, "fileUpdate:validation", () =>
+      this.prevalidate(input, this.scriptContext(input)),
+    );
   }
 
-  @WorkflowStep()
   private async prevalidate(
     input: FileUpdateWorkflowInput,
     context: RunScriptContext,
@@ -111,19 +115,44 @@ export class FileUpdateWorkflow extends AggregateUpdateWorkflow<
   protected async applyPlanItem(
     input: FileUpdateWorkflowInput,
     item: AggregateOperationPlanItem,
+    registry?: WorkflowExecutionContext,
   ): Promise<ReadonlyMap<number, FileOperationStepResult>> {
     if (item.positions.length !== 1) {
       throw new Error("File operations are applied independently");
     }
     const position = item.positions[0]!;
-    const operation = input.operations[position]!;
-    const result = await this.applyOperation(
-      input.fileId,
-      operation,
-      position,
-      this.scriptContext(input),
-    );
+    const result = await this.applyPosition(input, position, registry);
     return new Map([[position, result]]);
+  }
+
+  @TransactionalStep()
+  private applyPosition(
+    input: FileUpdateWorkflowInput,
+    position: number,
+    registry?: WorkflowExecutionContext,
+  ): Promise<FileOperationStepResult> {
+    return this.kernel.repository.commandResults.once(
+      registry,
+      "fileUpdate:" + position,
+      async () => {
+        const step = await this.applyOperation(
+          input.fileId,
+          input.operations[position]!,
+          position,
+          this.scriptContext(input),
+        );
+        if (step.changes?.auditOperations.length) {
+          step.changes.applications = [
+            await this.kernel.repository.commandResults.application(
+              { type: GlobalIdEntity.File, id: input.fileId },
+              [position],
+              "position:" + position,
+            ),
+          ];
+        }
+        return step;
+      },
+    );
   }
 
   private applyOperation(
@@ -146,7 +175,6 @@ export class FileUpdateWorkflow extends AggregateUpdateWorkflow<
     }
   }
 
-  @TransactionalStep()
   private async updateFields(
     fileId: string,
     operation: Extract<FileUpdateOperation, { type: "fields" }>,
@@ -170,7 +198,6 @@ export class FileUpdateWorkflow extends AggregateUpdateWorkflow<
     });
   }
 
-  @TransactionalStep()
   private async updateLifecycle(
     fileId: string,
     operation: Extract<FileUpdateOperation, { type: "lifecycle" }>,
@@ -203,7 +230,6 @@ export class FileUpdateWorkflow extends AggregateUpdateWorkflow<
     });
   }
 
-  @TransactionalStep()
   private async updateSource(
     fileId: string,
     operation: Extract<
@@ -276,6 +302,7 @@ export class FileUpdateWorkflow extends AggregateUpdateWorkflow<
       ...target.changedOperationTypes,
       ...source.changedOperationTypes,
     ];
+    (target.applications ??= []).push(...(source.applications ?? []));
     target.auditOperations = [...target.auditOperations, ...source.auditOperations];
   }
 
@@ -309,7 +336,9 @@ export class FileUpdateWorkflow extends AggregateUpdateWorkflow<
     workflowContext?: WorkflowExecutionContext,
   ): Promise<FileUpdateWorkflowResult> {
     if (this.hasActualChanges(changes)) {
-      await this.emitUpdated(input, changes, workflowContext);
+      await new CommandEffects(this.transactionKernel, workflowContext).run("emitUpdated", () =>
+        this.emitUpdated(input, changes, workflowContext),
+      );
     }
     return {
       file: { id: input.fileId },
@@ -328,17 +357,18 @@ export class FileUpdateWorkflow extends AggregateUpdateWorkflow<
       this.broker,
       {
         eventType: "fileUpdated",
+        audit: aggregateMutationAudit("fileUpdated", {
+          projectId: input.context.projectId,
+          action: "UPDATE",
+          command: "fileUpdate",
+          aggregate: { type: GlobalIdEntity.File, id: input.fileId },
+          operations: changes.auditOperations,
+          applications: changes.applications,
+        }),
         payload: {
           fileId: input.fileId,
           projectId: input.context.projectId,
           changedOperationTypes: changes.changedOperationTypes,
-          audit: aggregateMutationAudit("fileUpdated", {
-            projectId: input.context.projectId,
-            action: "UPDATE",
-            command: "fileUpdate",
-            aggregate: { type: GlobalIdEntity.File, id: input.fileId },
-            operations: changes.auditOperations,
-          }),
         },
         context: { organizationId: input.context.organizationId, userId: input.context.userId },
         subject: { type: GlobalIdEntity.File, id: input.fileId },
@@ -347,7 +377,7 @@ export class FileUpdateWorkflow extends AggregateUpdateWorkflow<
       },
       {
         source: "workflow",
-        workflowId: DBOS.workflowID!,
+        workflowId: workflowContext!.commandId!,
         stepId: "emitFileUpdated",
         callId: input.fileId,
         organizationId: input.context.organizationId,
@@ -405,6 +435,8 @@ function lifecycleErrorMessage(code: string): string {
       return "File not found";
     case "FILE_BEING_DELETED":
       return "File is currently being deleted";
+    case "RESTORE_CONFLICT":
+      return "An active file already owns this identity";
     case "INVALID_STATE":
       return "File lifecycle operation is not valid in its current state";
     default:

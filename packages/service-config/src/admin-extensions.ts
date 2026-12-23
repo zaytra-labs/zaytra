@@ -54,6 +54,15 @@ export const BuiltAdminExtensionSchema = z
     }
     if (entry.owner.kind === "service") {
       addServiceScopeIssues(entry.extension, context, ["extension"]);
+    } else if (
+      entry.extension.billingRecovery ||
+      entry.extension.slots.some(({ slot }) => !slot.startsWith("project."))
+    ) {
+      context.addIssue({
+        code: "custom",
+        path: ["extension", "slots"],
+        message: "Apps require a project installation",
+      });
     }
   });
 

@@ -1,5 +1,6 @@
 import { Module, type DynamicModule, type Provider, type InjectionToken } from "@nestjs/common";
 export * from "./execution.js";
+export * from "./security-signals.js";
 import { runtimeLogger } from "./execution.js";
 import {
   createSqlCounterServerExtension,
@@ -48,7 +49,9 @@ export class ServiceExtensionLifecycle {
     this.extensions = [...new Set(extensions)];
   }
   onModuleInit(): Promise<void> {
-    if (this.started || this.stopped) return this.starting ?? Promise.resolve();
+    if (this.started || this.stopped) {
+      return this.starting ?? Promise.resolve();
+    }
     this.started = true;
     this.starting = Promise.all(
       this.extensions.map(async (extension) => {
@@ -59,11 +62,15 @@ export class ServiceExtensionLifecycle {
     return this.starting;
   }
   onApplicationShutdown(): Promise<void> {
-    if (this.stopping) return this.stopping;
+    if (this.stopping) {
+      return this.stopping;
+    }
     this.stopped = true;
     this.stopping = (async () => {
       await this.starting;
-      if (!this.started) return;
+      if (!this.started) {
+        return;
+      }
       await Promise.all(
         [...this.extensions].reverse().map(async (extension) => {
           await settleObserver(() => extension.stop?.());
@@ -147,18 +154,24 @@ export function providerFactory<T>(options: {
         ...(options.extensions ?? []),
         ...(registered ?? []),
       ]);
-      if (!options.operations?.length || !providerObservers) return client;
+      if (!options.operations?.length || !providerObservers) {
+        return client;
+      }
       const extensions = providerObservers({
         ...options.descriptor,
         operations: options.operations,
       });
-      if (!extensions) return client;
+      if (!extensions) {
+        return client;
+      }
       const observers = new ExecutionObservers(extensions);
       // Explicit interface facade; original client and its internal calls are untouched.
       const facade = {} as T;
       for (const operation of options.operations) {
         const method = client[operation];
-        if (typeof method !== "function") throw new Error("Invalid provider operation descriptor");
+        if (typeof method !== "function") {
+          throw new Error("Invalid provider operation descriptor");
+        }
         Object.defineProperty(facade, operation, {
           value: (...args: unknown[]) =>
             observers.run(
@@ -189,7 +202,9 @@ export async function installServerExtensions<TServer extends object>(
   server: TServer,
   plugins: readonly ((server: TServer) => void | Promise<unknown>)[] = [],
 ): Promise<void> {
-  if (!plugins.length) return;
+  if (!plugins.length) {
+    return;
+  }
   let installed = installedServerExtensions.get(server);
   if (!installed) {
     installed = new Map();
@@ -220,17 +235,24 @@ export function configureRuntimeServerExtensions(
   service?: string,
 ): () => void {
   if (service) {
-    if (serviceServerFactories.has(service))
+    if (serviceServerFactories.has(service)) {
       throw new Error("Service server extensions already configured");
+    }
     serviceServerFactories.set(service, factory);
     return () => {
-      if (serviceServerFactories.get(service) === factory) serviceServerFactories.delete(service);
+      if (serviceServerFactories.get(service) === factory) {
+        serviceServerFactories.delete(service);
+      }
     };
   }
-  if (runtimeServerFactory) throw new Error("Runtime server extensions already configured");
+  if (runtimeServerFactory) {
+    throw new Error("Runtime server extensions already configured");
+  }
   runtimeServerFactory = factory;
   return () => {
-    if (runtimeServerFactory === factory) runtimeServerFactory = undefined;
+    if (runtimeServerFactory === factory) {
+      runtimeServerFactory = undefined;
+    }
   };
 }
 export function runtimeServerExtensions<TServer, TPlugin>(
@@ -279,10 +301,14 @@ let providerObservers:
 export function configureProviderObservers(
   factory: NonNullable<typeof providerObservers>,
 ): () => void {
-  if (providerObservers) throw new Error("Provider observers already configured");
+  if (providerObservers) {
+    throw new Error("Provider observers already configured");
+  }
   providerObservers = factory;
   return () => {
-    if (providerObservers === factory) providerObservers = undefined;
+    if (providerObservers === factory) {
+      providerObservers = undefined;
+    }
   };
 }
 
@@ -306,12 +332,16 @@ export function observeAsyncClient<T extends object>(
   },
 ): T {
   const extensions = providerExecutionExtensions(descriptor);
-  if (!extensions) return client;
+  if (!extensions) {
+    return client;
+  }
   const observers = new ExecutionObservers(extensions);
   const facade = { ...client };
   for (const operation of descriptor.operations) {
     const method = client[operation];
-    if (typeof method !== "function") throw new Error("Invalid async client operation descriptor");
+    if (typeof method !== "function") {
+      throw new Error("Invalid async client operation descriptor");
+    }
     Object.defineProperty(facade, operation, {
       enumerable: true,
       value: (...args: unknown[]) =>

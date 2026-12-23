@@ -39,7 +39,12 @@ export const categories = [
 
 export const platform = "zaytra";
 export const cli = "@zaytra/cli";
-export const dirs = { [platform]: "packages/zaytra", [cli]: "packages/cli" };
+export const auth = "@zaytra/auth";
+export const dirs = {
+  [platform]: "packages/zaytra",
+  [cli]: "packages/cli",
+  [auth]: "packages/auth",
+};
 export const repository = "https://github.com/zaytra-labs/zaytra";
 
 // The body is Markdown. Keep paragraphs, lists and fenced examples together.
@@ -94,6 +99,11 @@ export function parseNote(id, contents) {
     new Set(names).size !== names.length
   ) {
     throw new Error(`Invalid changeset: ${id}`);
+  }
+  // The admin shell of `zaytra` bundles `@zaytra/auth`, and a release is named by the `zaytra`
+  // version: every change to `@zaytra/auth` is a change to `zaytra` too.
+  if (names.includes(auth) && !names.includes(platform)) {
+    throw new Error(`Invalid changeset: ${id} names ${auth} without ${platform}`);
   }
   return { id, packages: names, sections: sections(parsed.body) };
 }

@@ -2,19 +2,14 @@ import { z } from "zod";
 import type { UserError } from "@zaytra/service-runtime";
 import type { Organization } from "../../../repositories/models/authorization.js";
 
-const organizationNameSchema = z
-  .string()
-  .min(1, "Organization name is required")
-  .max(256, "Organization name must be at most 256 characters")
-  .transform((name) => name.trim())
-  .refine((name) => name.length > 0, "Organization name is required");
+import { slugSchema, organizationNameSchema } from "../../../authorization/organizationInput.js";
 
 /**
  * Organization update input schema
  */
 export const organizationUpdateInputSchema = z.object({
   organizationId: z.string().uuid("Invalid organization ID"),
-  name: organizationNameSchema.optional(),
+  name: slugSchema.optional(),
   displayName: organizationNameSchema.optional(),
   logoId: z.string().uuid("Invalid logo ID").nullable().optional(),
 });

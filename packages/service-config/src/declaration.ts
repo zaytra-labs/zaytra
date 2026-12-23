@@ -1,4 +1,5 @@
 import type { AdminUiContributionInput } from "@zaytra/admin-contract";
+import { limitSchema } from "./limits.js";
 import type { EventType } from "@zaytra/event-contracts";
 import { platformEventOwner } from "@zaytra/event-contracts/platform";
 import type { Config, RuntimeRole } from "./schema.js";
@@ -19,10 +20,28 @@ interface WorkflowDeclarationBase {
   className: string;
   configName?: string;
   waitsFor?: readonly string[];
+  /** Bind a signed command identity. Window admission can reuse an existing receipt. */
+  commandRecovery?: "identity" | "window";
+  /** Admission constraints for commands that can recover their original verified context. */
+  commandAdmission?: {
+    readonly windowMs: number;
+    readonly resource: "actor" | "organization" | { readonly field: string };
+    readonly actorPartition?: string;
+    readonly clientKeyNamespace?: string;
+  };
   idempotencyStrategy?: "client" | "workflow" | "content" | "time-window";
+  /** With no explicit service grant a workflow requires tenant authorization by default. */
+  authorization?: "account" | "tenant" | "operator";
+  /** A service-only start requires a matching caller and an explicit resource scope. */
+  serviceAccess?: {
+    readonly callers: readonly string[] | "registered";
+    readonly scope: "instance" | "organization" | "project" | "event";
+    /** Internal completion or cleanup of work already admitted by the same service. */
+    readonly effect?: true;
+  };
   policies: readonly WorkflowPolicyDeclaration[];
 }
-export type WorkflowPartitionScope = "global" | "organization" | "project";
+export type WorkflowPartitionScope = "event" | "global" | "organization" | "project";
 export type WorkflowDeclaration = WorkflowDeclarationBase &
   (
     | { execution: "direct"; group: "api"; queue?: never; partition?: never }
@@ -83,15 +102,28 @@ export interface ServiceDeclaration<TEvent extends string = EventType> {
  */
 export interface ServiceContributions<TEvent extends string = EventType> {
   /**
-   * Event types the service publishes with an audit envelope; Audit subscribes to them. An
+   * Project publications requiring a separate audit fact. An
    * internal event type is accepted only from the service that publishes it.
    */
   readonly auditedEvents?: readonly TEvent[];
+  /** Platform publications owned by this service that use instance scope. */
+  readonly instanceEvents?: readonly TEvent[];
+  /** A service declares scope and projection rules for its own audited publications. */
+  readonly auditContracts?: readonly {
+    eventType: TEvent;
+    privateOnly?: boolean;
+    scope: "PROJECT" | "ORGANIZATION" | "INSTANCE";
+    commands?: readonly string[];
+    targets?: readonly string[];
+    visiblePaths?: readonly string[];
+  }[];
   /**
    * Global ID types the service owns, by permanent wire code from 1000. Every runtime registers
    * them before modules load, so a service in another runtime, such as Audit, encodes their IDs.
    */
   readonly globalIdTypes?: Readonly<Record<string, number>>;
+  /** Limits owned and enforced by this service. */
+  readonly limits?: readonly import("./limits.js").LimitDeclaration[];
   /** RBAC resources the service owns and the grants they add to built-in roles. */
   readonly rbac?: RbacContribution;
   /** Notification definitions the service triggers; Notifications owns their delivery. */
@@ -131,6 +163,10 @@ export interface RbacResourceDeclaration {
 }
 
 export interface RbacContribution {
+  readonly operator?: {
+    readonly capabilities: readonly string[];
+    readonly roleGrants: Readonly<Record<string, readonly string[]>>;
+  };
   /** Resource keys are prefixed by their domain, `org.` or `project.`. */
   readonly resources?: Readonly<Record<string, RbacResourceDeclaration>>;
   /** Grants added to built-in roles, keyed by domain and role name. */
@@ -174,7 +210,7 @@ export interface NotificationTemplateVariableDeclaration {
 
 /**
  * A notification the declaring service triggers. Notifications validates the data against
- * `variables`, attaches the `project` envelope from the project profile, renders project templates
+ * `variables`, attaches the `project` envelope from the project identity, renders project templates
  * or the declared defaults and owns delivery.
  */
 export interface NotificationDefinitionDeclaration<TEvent extends string = EventType> {
@@ -242,8 +278,16 @@ export function validateServiceDeclarations(
   config: Config,
   declarations: readonly ServiceDeclaration<string>[],
 ): void {
+  if (
+    declarations.some(
+      (d) => d.contributions?.auditContracts?.length || d.contributions?.auditedEvents?.length,
+    ) &&
+    !declarations.some((d) => d.service === "audit" && d.roles.includes("worker"))
+  ) {
+    throw new Error("Declared audit contracts require the Audit worker");
+  }
   const services = new Map<string, ServiceDeclaration<string>>();
-  const queues = new Set<string>();
+  const queueOwners = new Map<string, string>();
   const operations = new Set<string>();
   for (const declaration of declarations) {
     if (services.has(declaration.service)) {
@@ -255,8 +299,11 @@ export function validateServiceDeclarations(
       if (sharedWorkflowQueues.some((sharedQueue) => sharedQueue.name === queue.name)) {
         throw new Error(`Shared queue is owned by bootstrap, not a service: ${queue.name}`);
       }
-      if (queues.has(queue.name)) {
-        throw new Error(`Duplicate queue ownership: ${queue.name}`);
+      const owner = queueOwners.get(queue.name);
+      if (owner !== undefined) {
+        throw new Error(
+          `Duplicate queue ownership: ${queue.name} (${owner}, ${declaration.service})`,
+        );
       }
       if (!declaration.groups.includes(queue.group)) {
         throw new Error(`Undeclared group: ${declaration.service}/${queue.group}`);
@@ -309,13 +356,63 @@ export function validateServiceDeclarations(
       ) {
         throw new Error(`Partition worker concurrency exceeds worker concurrency: ${queue.name}`);
       }
-      queues.add(queue.name);
+      queueOwners.set(queue.name, declaration.service);
     }
     for (const workflow of declaration.workflows) {
       if (operations.has(workflow.name)) {
         throw new Error(`Duplicate workflow: ${workflow.name}`);
       }
       operations.add(workflow.name);
+      const admission = workflow.commandAdmission;
+      if (
+        admission &&
+        (workflow.commandRecovery !== "window" ||
+          !Number.isSafeInteger(admission.windowMs) ||
+          admission.windowMs < 1 ||
+          (admission.resource !== "actor" &&
+            admission.resource !== "organization" &&
+            (typeof admission.resource !== "object" ||
+              !admission.resource ||
+              !admission.resource.field?.trim())) ||
+          (admission.actorPartition !== undefined &&
+            (!admission.actorPartition.trim() ||
+              admission.resource !== "actor" ||
+              workflow.execution !== "queued")) ||
+          (admission.clientKeyNamespace !== undefined && !admission.clientKeyNamespace.trim()))
+      ) {
+        throw Error("Invalid command admission: " + workflow.name);
+      }
+      const access = workflow.serviceAccess;
+      if (
+        (workflow.authorization !== undefined &&
+          workflow.authorization !== "account" &&
+          workflow.authorization !== "tenant" &&
+          workflow.authorization !== "operator") ||
+        (workflow.authorization === "operator" &&
+          (declaration.service !== "iam" ||
+            workflow.name !== "iam.operatorCommand" ||
+            access !== undefined ||
+            workflow.policies.length > 0)) ||
+        (workflow.authorization === "account" && workflow.policies.length > 0) ||
+        (access &&
+          ((access.effect !== undefined &&
+            (access.effect !== true ||
+              access.callers === "registered" ||
+              access.callers.length !== 1 ||
+              access.callers[0] !== declaration.service ||
+              (access.scope !== "organization" && access.scope !== "project"))) ||
+            (workflow.authorization === "account" && access.scope !== "instance") ||
+            (workflow.authorization === "tenant" && access.scope === "instance") ||
+            (!(declaration.service === "events" && access.scope === "event") &&
+              !["instance", "organization", "project"].includes(access.scope)) ||
+            (access.callers !== "registered" &&
+              (!Array.isArray(access.callers) ||
+                !access.callers.length ||
+                access.callers.some((name) => typeof name !== "string" || !name.trim()))) ||
+            workflow.policies.length > 0))
+      ) {
+        throw new Error("Invalid workflow access declaration: " + workflow.name);
+      }
       if (workflow.execution === "direct") {
         if (
           workflow.queue !== undefined ||
@@ -344,13 +441,33 @@ export function validateServiceDeclarations(
           throw new Error(`Workflow ${workflow.name} has an empty partition discriminator path`);
         }
         if (
+          workflow.partition === "event" &&
+          (access?.scope !== "event" ||
+            declaration.service !== "events" ||
+            workflow.partitionDiscriminatorPath !== "orderingKey")
+        ) {
+          throw new Error("Missing scope-bound event ordering key");
+        }
+        if (
           workflow.partition === "global" &&
           (!workflow.name.endsWith("Global") || !workflow.className.endsWith("GlobalWorkflow"))
         ) {
           throw new Error(`Global workflow must have the Global suffix: ${workflow.name}`);
         }
       } else if (workflow.partition !== undefined) {
-        throw new Error(`Workflow partition scope is unsupported by queue ${workflow.queue}`);
+        const problem =
+          `Workflow partition scope is unsupported by queue ${workflow.queue}: ` +
+          `${workflow.name} declares partition "${workflow.partition}".`;
+        if (queue.partitionKeyStrategy === "explicit") {
+          throw new Error(
+            `${problem} Remove \`partition\` and pass \`enqueueOptions.queuePartitionKey\` when starting the workflow.`,
+          );
+        }
+        const reason =
+          queue.partitionKeyStrategy === "command"
+            ? "The queue uses the qualified workflow name as its key."
+            : "The queue has no partitions.";
+        throw new Error(`${problem} ${reason} Remove \`partition\` and do not pass a queue key.`);
       } else if (workflow.partitionDiscriminatorPath !== undefined) {
         throw new Error(
           `Workflow partition discriminator is unsupported by queue ${workflow.queue}`,
@@ -399,13 +516,15 @@ export function validateServiceDeclarations(
         throw new Error(`Service ${service} has no declaration`);
       }
       for (const role of runtime.roles) {
-        if (!declaration.roles.includes(role))
+        if (!declaration.roles.includes(role)) {
           throw new Error(`Unsupported role ${service}/${role}`);
+        }
       }
     }
     for (const group of runtime.worker_groups ?? []) {
-      if (!runtime.services.some((service) => services.get(service)?.groups.includes(group)))
+      if (!runtime.services.some((service) => services.get(service)?.groups.includes(group))) {
         throw new Error(`Unknown worker group ${group} in ${runtimeName}`);
+      }
     }
   }
   for (const declaration of declarations) {
@@ -455,8 +574,40 @@ export function validateServiceDeclarations(
 /** Internal platform events may appear only in the contributions of the service publishing them. */
 function assertInternalEventContributions(declaration: ServiceDeclaration<string>): void {
   const contributions = declaration.contributions;
+  const keys = new Set<string>();
+  for (const entry of contributions?.limits ?? []) {
+    const d = limitSchema.parse(entry);
+    if (!d.key.startsWith(declaration.service + ".") || keys.has(d.key)) {
+      throw Error("Invalid limit declaration " + d.key);
+    }
+    keys.add(d.key);
+  }
+  const instances = new Set(contributions?.instanceEvents ?? []);
+  for (const name of instances) {
+    if (
+      name === "auditFactRecorded" ||
+      platformEventOwner(name)?.service !== declaration.service ||
+      contributions?.auditedEvents?.includes(name)
+    ) {
+      throw Error("Invalid instance event owner or scope");
+    }
+  }
+  for (const item of contributions?.auditContracts ?? []) {
+    const owner = platformEventOwner(item.eventType);
+    if (
+      item.eventType === "auditFactRecorded" ||
+      (owner &&
+        (owner.service !== declaration.service ||
+          instances.has(item.eventType) !== (item.scope === "INSTANCE"))) ||
+      (item.scope === "INSTANCE" &&
+        (!item.targets?.length || !item.commands?.length || !item.visiblePaths))
+    ) {
+      throw new Error("Invalid audit ownership or instance contract");
+    }
+  }
   const eventTypes: string[] = [
     ...(contributions?.auditedEvents ?? []),
+    ...(contributions?.auditContracts ?? []).map((item) => item.eventType),
     ...(contributions?.notificationDefinitions ?? []).flatMap((definition) =>
       definition.triggerEventType ? [definition.triggerEventType] : [],
     ),

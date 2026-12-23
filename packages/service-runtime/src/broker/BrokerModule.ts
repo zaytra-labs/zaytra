@@ -1,3 +1,4 @@
+import { LimitsService } from "@zaytra/service-config";
 import { BROKER_RUNTIME_OPTIONS } from "./tokens.js";
 import type { BrokerRuntimeOptions } from "./BrokerRuntimeTypes.js";
 import { DynamicModule, Module } from "@nestjs/common";
@@ -28,6 +29,7 @@ export class BrokerModule {
     return {
       module: BrokerFeatureModule,
       providers: [
+        { provide: LimitsService, useFactory: () => new LimitsService(serviceName) },
         {
           provide: SERVICE_NAME,
           useValue: serviceName,
@@ -78,7 +80,7 @@ export class BrokerModule {
           useExisting: brokerToken,
         },
       ],
-      exports: [brokerToken, SERVICE_BROKER, SERVICE_NAME],
+      exports: [brokerToken, SERVICE_BROKER, SERVICE_NAME, LimitsService],
     };
   }
 }

@@ -1,8 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useState, type ReactNode } from "react";
-import { Alert, App, Input, Typography, type ButtonProps } from "antd";
+import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
 import { useIntl } from "react-intl";
+import { LuCircleAlert, LuCircleCheck, LuX } from "react-icons/lu";
+
+import { Alert, AlertTitle } from "../shadcn/alert";
+import {
+  AlertDialog,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from "../shadcn/alert-dialog";
+import { Button } from "../shadcn/button";
+import { Input } from "../shadcn/input";
+import { Text } from "../shadcn/typography";
 
 export type ConfirmKind = "default" | "destructive" | "typeToConfirm";
 
@@ -53,164 +66,213 @@ export class ConfirmError extends Error {
   }
 }
 
-/** Links the dialog body to the hook: the error and the match flag live outside the recreated content. */
-interface ConfirmController {
-  setError?: (message: string | undefined) => void;
+interface ConfirmRequest {
+  id: number;
+  options: ConfirmOptions;
+  resolve: (confirmed: boolean) => void;
 }
 
-type ConfirmButtonProps = ButtonProps & { "data-testid"?: string };
+const ConfirmContext = createContext<ConfirmFn | null>(null);
 
-function ConfirmBody({
-  content,
-  expected,
-  controller,
-  onMatchChange,
-  testId,
-}: {
-  content?: ReactNode;
-  expected?: string;
-  controller: ConfirmController;
-  onMatchChange: (matches: boolean) => void;
-  testId?: string;
-}) {
+/** Unmount delay after closing: the exit animation of the dialog. */
+const CLOSE_ANIMATION_MS = 300;
+
+function ConfirmDialog({ request, onDone }: { request: ConfirmRequest; onDone: () => void }) {
   const intl = useIntl();
+  const { options, resolve } = request;
+  const { kind = "default", title, content, okText, cancelText, onConfirm, testId } = options;
+  const expected = kind === "typeToConfirm" ? options.confirmText : undefined;
+  const danger = kind !== "default";
+  const [open, setOpen] = useState(true);
   const [value, setValue] = useState("");
   const [touched, setTouched] = useState(false);
+  const [pending, setPending] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string>();
-  const mismatch =
-    expected !== undefined && touched && value !== "" && normalize(value) !== normalize(expected);
+  const settled = useRef(false);
 
-  useEffect(() => {
-    controller.setError = setErrorMessage;
-    return () => {
-      controller.setError = undefined;
-    };
-  }, [controller]);
+  const matches = expected === undefined || normalize(value) === normalize(expected);
+  const mismatch = expected !== undefined && touched && value !== "" && !matches;
+
+  const settle = (confirmed: boolean) => {
+    if (settled.current) {
+      return;
+    }
+    settled.current = true;
+    resolve(confirmed);
+    setOpen(false);
+    window.setTimeout(onDone, CLOSE_ANIMATION_MS);
+  };
+
+  const handleConfirm = async () => {
+    setErrorMessage(undefined);
+    setPending(true);
+    try {
+      await onConfirm?.();
+    } catch (error) {
+      // The dialog stays open: the user can retry or cancel.
+      console.error("[useConfirm] onConfirm failed", error);
+      setErrorMessage(
+        error instanceof ConfirmError
+          ? error.message
+          : intl.formatMessage({ id: "admin.core.confirm.failed" }),
+      );
+      setPending(false);
+      return;
+    }
+    setPending(false);
+    settle(true);
+  };
 
   return (
-    <div>
-      {content ? <Typography.Paragraph>{content}</Typography.Paragraph> : null}
-      {expected !== undefined ? (
-        <>
-          <Typography.Paragraph type="secondary">
-            {intl.formatMessage(
-              { id: "admin.core.confirm.typeToConfirm.prompt" },
-              { value: expected },
-            )}
-          </Typography.Paragraph>
-          <Input
-            autoFocus
-            autoComplete="off"
-            aria-label={intl.formatMessage({ id: "admin.core.confirm.typeToConfirm.label" })}
-            value={value}
-            status={mismatch ? "error" : undefined}
-            data-testid={testId ? `${testId}-input` : undefined}
-            onBlur={() => setTouched(true)}
-            onChange={(event) => {
-              setValue(event.target.value);
-              setErrorMessage(undefined);
-              onMatchChange(normalize(event.target.value) === normalize(expected));
-            }}
-          />
-        </>
-      ) : null}
-      {errorMessage ? (
-        <Alert
-          showIcon
-          type="error"
-          title={errorMessage}
-          style={{ marginTop: 12 }}
-          data-testid={testId ? `${testId}-error` : undefined}
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next && !pending) {
+          settle(false);
+        }
+      }}
+    >
+      <AlertDialogContent
+        className="rounded-xl sm:max-w-md"
+        data-testid={testId}
+        onEscapeKeyDown={(event) => {
+          if (pending) {
+            event.preventDefault();
+          }
+        }}
+      >
+        <AlertDialogHeader>
+          <AlertDialogTitle className="pr-8 text-base font-medium">{title}</AlertDialogTitle>
+          {content ? (
+            <AlertDialogDescription asChild>
+              <div>{content}</div>
+            </AlertDialogDescription>
+          ) : null}
+        </AlertDialogHeader>
+        {expected !== undefined ? (
+          <div className="flex flex-col gap-2">
+            <p className="text-sm font-medium">
+              {intl.formatMessage(
+                { id: "admin.core.confirm.typeToConfirm.prompt" },
+                { value: <Text code>{expected}</Text> },
+              )}
+            </p>
+            <Input
+              autoFocus
+              autoComplete="off"
+              aria-label={intl.formatMessage({ id: "admin.core.confirm.typeToConfirm.label" })}
+              value={value}
+              aria-invalid={mismatch || undefined}
+              data-testid={testId ? `${testId}-input` : undefined}
+              onBlur={() => setTouched(true)}
+              onChange={(event) => {
+                setValue(event.target.value);
+                setErrorMessage(undefined);
+              }}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && matches && !pending) {
+                  event.preventDefault();
+                  void handleConfirm();
+                }
+              }}
+            />
+          </div>
+        ) : null}
+        {errorMessage ? (
+          <Alert variant="destructive" data-testid={testId ? `${testId}-error` : undefined}>
+            <LuCircleAlert />
+            <AlertTitle>{errorMessage}</AlertTitle>
+          </Alert>
+        ) : null}
+        <AlertDialogFooter>
+          <Button
+            variant="ghost"
+            disabled={pending}
+            data-testid={testId ? `${testId}-cancel` : undefined}
+            onClick={() => settle(false)}
+          >
+            <LuCircleAlert aria-hidden />
+            {cancelText ?? intl.formatMessage({ id: "admin.core.confirm.cancel" })}
+          </Button>
+          <Button
+            variant={danger ? "destructive" : "default"}
+            autoFocus={expected === undefined}
+            disabled={!matches}
+            loading={pending}
+            data-testid={testId ? `${testId}-ok` : undefined}
+            onClick={() => void handleConfirm()}
+          >
+            {pending ? null : <LuCircleCheck aria-hidden />}
+            {okText ??
+              intl.formatMessage({
+                id: danger ? "admin.core.confirm.delete" : "admin.core.confirm.ok",
+              })}
+          </Button>
+        </AlertDialogFooter>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          className="absolute top-3 right-3"
+          disabled={pending}
+          aria-label={intl.formatMessage({ id: "admin.core.confirm.close" })}
+          onClick={() => settle(false)}
+        >
+          <LuX aria-hidden />
+        </Button>
+      </AlertDialogContent>
+    </AlertDialog>
+  );
+}
+
+/** Mounts the confirmation dialogs opened by `useConfirm`. The shell renders it once at the root. */
+export function ConfirmProvider({ children }: { children: ReactNode }) {
+  const [requests, setRequests] = useState<ConfirmRequest[]>([]);
+  const nextId = useRef(0);
+
+  const confirm = useCallback<ConfirmFn>(
+    (options) =>
+      new Promise<boolean>((resolve, reject) => {
+        if (options.kind === "typeToConfirm" && !normalize(options.confirmText ?? "")) {
+          reject(new Error('useConfirm: kind "typeToConfirm" requires non-empty confirmText'));
+          return;
+        }
+        nextId.current += 1;
+        setRequests((current) => [...current, { id: nextId.current, options, resolve }]);
+      }),
+    [],
+  );
+
+  return (
+    <ConfirmContext.Provider value={confirm}>
+      {children}
+      {requests.map((request) => (
+        <ConfirmDialog
+          key={request.id}
+          request={request}
+          onDone={() => setRequests((current) => current.filter((item) => item !== request))}
         />
-      ) : null}
-    </div>
+      ))}
+    </ConfirmContext.Provider>
   );
 }
 
 /**
- * The single confirmation dialog. Instead of `modal.confirm` and `Popconfirm`:
+ * The single confirmation dialog:
  *
  * ```ts
  * const confirm = useConfirm();
  * if (!(await confirm({ kind: "destructive", title, content }))) return;
  * ```
  *
- * `confirm` returns `false` on cancel, close via the cross / Escape, and forced close
- * (route navigation). The `onConfirm` error text is shown in the dialog only for `ConfirmError`; other
- * exceptions are replaced with a generic message. For `typeToConfirm` without `confirmText` the dialog does not open and the promise
- * is rejected: the safeguard must not be disabled silently.
+ * `confirm` returns `false` on cancel and on close via Escape or the overlay. The `onConfirm` error text is
+ * shown in the dialog only for `ConfirmError`; other exceptions are replaced with a generic message. For
+ * `typeToConfirm` without `confirmText` the dialog does not open and the promise is rejected: the safeguard
+ * must not be disabled silently.
  */
 export function useConfirm(): ConfirmFn {
-  const { modal } = App.useApp();
-  const intl = useIntl();
-
-  return useCallback(
-    (options) =>
-      new Promise<boolean>((resolve, reject) => {
-        const { kind = "default", title, content, okText, cancelText, onConfirm, testId } = options;
-        const confirmText = options.confirmText;
-        if (kind === "typeToConfirm" && !normalize(confirmText ?? "")) {
-          reject(new Error('useConfirm: kind "typeToConfirm" requires non-empty confirmText'));
-          return;
-        }
-        const danger = kind !== "default";
-        const needsText = kind === "typeToConfirm";
-        const controller: ConfirmController = {};
-        const okButtonProps: ConfirmButtonProps = {
-          danger,
-          disabled: needsText,
-          ...(testId ? { "data-testid": `${testId}-ok` } : {}),
-        };
-        const cancelButtonProps: ConfirmButtonProps | undefined = testId
-          ? { "data-testid": `${testId}-cancel` }
-          : undefined;
-        // `instance` is read in callbacks that are called only after the dialog is opened.
-        const instance = modal.confirm({
-          icon: null,
-          centered: true,
-          title,
-          content: (
-            <ConfirmBody
-              content={content}
-              expected={needsText ? confirmText : undefined}
-              controller={controller}
-              testId={testId}
-              onMatchChange={(matches) =>
-                instance.update((prev) => ({
-                  ...prev,
-                  okButtonProps: { ...prev.okButtonProps, disabled: !matches },
-                }))
-              }
-            />
-          ),
-          okText:
-            okText ??
-            intl.formatMessage({
-              id: danger ? "admin.core.confirm.delete" : "admin.core.confirm.ok",
-            }),
-          cancelText: cancelText ?? intl.formatMessage({ id: "admin.core.confirm.cancel" }),
-          okButtonProps,
-          cancelButtonProps,
-          onOk: async () => {
-            controller.setError?.(undefined);
-            try {
-              await onConfirm?.();
-            } catch (error) {
-              // The dialog stays open: antd does not close the window on a rejected promise.
-              console.error("[useConfirm] onConfirm failed", error);
-              controller.setError?.(
-                error instanceof ConfirmError
-                  ? error.message
-                  : intl.formatMessage({ id: "admin.core.confirm.failed" }),
-              );
-              throw error;
-            }
-            resolve(true);
-          },
-          onCancel: () => resolve(false),
-          afterClose: () => resolve(false),
-        });
-      }),
-    [modal, intl],
-  );
+  const confirm = useContext(ConfirmContext);
+  if (!confirm) {
+    throw new Error("useConfirm() must be used within ConfirmProvider");
+  }
+  return confirm;
 }

@@ -1,8 +1,6 @@
 "use client";
 
 import { useId, useMemo, type ReactNode } from "react";
-import { Button, Flex, Segmented, Select, Tag, Typography } from "antd";
-import { createStyles } from "antd-style";
 import { LuFolder, LuPlus, LuTrash2 } from "react-icons/lu";
 import { useIntl, type IntlShape } from "react-intl";
 import { RuleValueEditor } from "./rule-value-editor";
@@ -25,6 +23,7 @@ import type {
   TRuleNode,
   TStandardRuleOperator,
 } from "./types";
+import { Text, Badge, Button, cn, SelectField, SegmentedControl } from "zaytra/admin";
 
 /** Literal keys: `extract-messages` does not find dynamic ids */
 const ISSUE_MESSAGE_IDS = {
@@ -36,30 +35,13 @@ const ISSUE_MESSAGE_IDS = {
   tooManyConditions: "admin.core.ruleBuilder.issue.tooManyConditions",
 } satisfies Record<TRuleIssueCode, string>;
 
-const useStyles = createStyles(({ token }) => ({
-  group: {
-    paddingInline: token.padding,
-    borderLeft: `2px solid ${token.colorBorder}`,
-    minWidth: 0,
-  },
-  rootHeader: {
-    "&[data-nested='true']": { paddingInlineStart: 18 },
-  },
-  addButton: { paddingInline: 0 },
-  row: {
-    display: "grid",
-    gridTemplateColumns: "minmax(140px, .9fr) minmax(110px, .55fr) minmax(0, 1.6fr) auto",
-    gap: token.paddingSM,
-    alignItems: "start",
-    "& > *": { minWidth: 0 },
-    "& .ant-select, & .ant-input-number": { width: "100%" },
-    [`@media (max-width: ${token.screenSMMax}px)`]: {
-      gridTemplateColumns: "minmax(0, 1fr) auto",
-      "& > :nth-child(3)": { gridColumn: "1 / -1", gridRow: 2 },
-    },
-  },
-  actions: { display: "flex", alignItems: "center", justifyContent: "flex-end", gap: 4 },
-}));
+const styles = {
+  group: "px-4 border-l-2 border-l-input min-w-0",
+  rootHeader: "data-[nested=true]:ps-4.5",
+  addButton: "px-0",
+  row: "grid grid-cols-[minmax(140px,_.9fr)_minmax(110px,_.55fr)_minmax(0,_1.6fr)_auto] gap-3 items-start [&_>_*]:min-w-0 max-md:grid-cols-[minmax(0,_1fr)_auto] max-md:[&_>_:nth-child(3)]:col-span-full max-md:[&_>_:nth-child(3)]:row-[2]",
+  actions: "flex items-center justify-end gap-1",
+};
 
 interface IBuilderContext {
   intl: IntlShape;
@@ -157,7 +139,7 @@ export function RuleBuilder({
   ]);
 
   return (
-    <Flex vertical gap={12} data-testid={testId}>
+    <div className="flex flex-col gap-3" data-testid={testId}>
       <RuleGroupView
         node={value}
         level={0}
@@ -166,14 +148,14 @@ export function RuleBuilder({
         onChange={(next) => onChange?.(next as IRuleGroup)}
       />
       {maxConditions !== undefined && ctx.total >= maxConditions && !readOnly ? (
-        <Typography.Text type="secondary">
+        <Text tone="secondary">
           {intl.formatMessage(
             { id: "admin.core.ruleBuilder.conditionsLimit" },
             { count: maxConditions },
           )}
-        </Typography.Text>
+        </Text>
       ) : null}
-    </Flex>
+    </div>
   );
 }
 
@@ -190,7 +172,6 @@ function NodeActions({
   ctx: IBuilderContext;
   onRemove?: () => void;
 }) {
-  const { styles } = useStyles();
   const showRemove = onRemove !== undefined && !ctx.readOnly;
   if (!negated && !showRemove) {
     return null;
@@ -198,16 +179,18 @@ function NodeActions({
   return (
     <div className={styles.actions}>
       {negated ? (
-        <Tag aria-label={ctx.intl.formatMessage({ id: "admin.core.ruleBuilder.negated" })}>
+        <Badge
+          variant="muted"
+          aria-label={ctx.intl.formatMessage({ id: "admin.core.ruleBuilder.negated" })}
+        >
           {ctx.intl.formatMessage({ id: "admin.core.ruleBuilder.not" })}
-        </Tag>
+        </Badge>
       ) : null}
       {showRemove ? (
         <Button
-          type="text"
-          danger
-          size="small"
-          icon={<LuTrash2 />}
+          variant="ghost-destructive"
+          size="icon-sm"
+          type="button"
           disabled={ctx.disabled}
           aria-label={ctx.intl.formatMessage({
             id: group
@@ -216,7 +199,9 @@ function NodeActions({
           })}
           onClick={onRemove}
           data-testid={ctx.testId ? `${ctx.testId}-remove-${pathKey(path)}` : undefined}
-        />
+        >
+          <LuTrash2 />
+        </Button>
       ) : null}
     </div>
   );
@@ -240,7 +225,6 @@ function RuleNodeView(props: INodeViewProps<TRuleNode>) {
 }
 
 function RuleGroupView({ node, level, path, ctx, onChange, onRemove }: INodeViewProps<IRuleGroup>) {
-  const { styles } = useStyles();
   const matchId = useId();
   const { intl } = ctx;
   const root = level === 0;
@@ -252,8 +236,8 @@ function RuleGroupView({ node, level, path, ctx, onChange, onRemove }: INodeView
   // A group deeper than the allowed level is not editable: a summary is shown with the option to remove it.
   if (level >= ctx.maxGroupLevels) {
     return (
-      <Flex align="center" justify="space-between" gap={8}>
-        <Typography.Text type="secondary">
+      <div className="flex gap-2 items-center justify-between">
+        <Text tone="secondary">
           {intl.formatMessage({
             id: negated ? "admin.core.ruleBuilder.excludedGroup" : "admin.core.ruleBuilder.group",
           })}
@@ -264,9 +248,9 @@ function RuleGroupView({ node, level, path, ctx, onChange, onRemove }: INodeView
                 ? "admin.core.ruleBuilder.allConditions"
                 : "admin.core.ruleBuilder.atLeastOneCondition",
           })}
-        </Typography.Text>
+        </Text>
         {actions}
-      </Flex>
+      </div>
     );
   }
 
@@ -293,9 +277,9 @@ function RuleGroupView({ node, level, path, ctx, onChange, onRemove }: INodeView
   };
 
   const matchControl = ctx.allowMatchChange ? (
-    <Segmented
+    <SegmentedControl
+      size="sm"
       name={matchId}
-      size="small"
       disabled={locked}
       aria-label={intl.formatMessage({
         id: root
@@ -319,14 +303,14 @@ function RuleGroupView({ node, level, path, ctx, onChange, onRemove }: INodeView
       data-testid={testKey ? `${testKey}-match` : undefined}
     />
   ) : (
-    <Tag color="blue" variant="outlined">
+    <Badge variant="info">
       {intl.formatMessage({
         id:
           node.match === "all"
             ? "admin.core.ruleBuilder.matchAllFixed"
             : "admin.core.ruleBuilder.matchAnyFixed",
       })}
-    </Tag>
+    </Badge>
   );
 
   const emptyMessageId =
@@ -335,36 +319,37 @@ function RuleGroupView({ node, level, path, ctx, onChange, onRemove }: INodeView
       : "admin.core.ruleBuilder.emptyAny";
 
   return (
-    <Flex vertical gap={12} className={root ? undefined : styles.group} data-testid={testKey}>
-      <Flex
-        className={root ? styles.rootHeader : undefined}
+    <div
+      className={cn("flex flex-col gap-3", root ? undefined : styles.group)}
+      data-testid={testKey}
+    >
+      <div
+        className={cn(
+          "flex gap-3 items-center justify-between flex-wrap",
+          root ? styles.rootHeader : undefined,
+        )}
         data-nested={root && nested ? "true" : undefined}
-        gap={12}
-        align="center"
-        justify="space-between"
-        wrap
       >
         {matchControl}
-        <Flex gap={8} align="center" wrap>
+        <div className="flex gap-2 items-center flex-wrap">
           {!ctx.readOnly && canNest ? (
             <Button
-              className={styles.addButton}
-              color="default"
               variant="link"
-              icon={<LuFolder />}
+              type="button"
+              className={cn("h-auto px-0", styles.addButton)}
               disabled={!canAdd}
               onClick={addGroup}
               data-testid={ctx.testId ? `${ctx.testId}-add-group` : undefined}
             >
+              <LuFolder />
               {intl.formatMessage({ id: "admin.core.ruleBuilder.addGroup" })}
             </Button>
           ) : null}
           {!ctx.readOnly ? (
             <Button
-              className={styles.addButton}
-              color="default"
               variant="link"
-              icon={<LuPlus />}
+              type="button"
+              className={cn("h-auto px-0", styles.addButton)}
               disabled={!canAdd}
               onClick={addCondition}
               data-testid={
@@ -373,12 +358,13 @@ function RuleGroupView({ node, level, path, ctx, onChange, onRemove }: INodeView
                   : undefined
               }
             >
+              <LuPlus />
               {intl.formatMessage({ id: "admin.core.ruleBuilder.addCondition" })}
             </Button>
           ) : null}
           {actions}
-        </Flex>
-      </Flex>
+        </div>
+      </div>
       {node.children.map((child, index) => (
         <RuleNodeView
           key={child.id ?? `index-${index}`}
@@ -402,16 +388,14 @@ function RuleGroupView({ node, level, path, ctx, onChange, onRemove }: INodeView
       ))}
       {node.children.length === 0 ? (
         groupIssues.includes("emptyGroup") ? (
-          <Typography.Text type="danger" role="alert">
+          <Text tone="danger" role="alert">
             {intl.formatMessage({ id: "admin.core.ruleBuilder.issue.emptyGroup" })}
-          </Typography.Text>
+          </Text>
         ) : (
-          <Typography.Text type="secondary">
-            {intl.formatMessage({ id: emptyMessageId })}
-          </Typography.Text>
+          <Text tone="secondary">{intl.formatMessage({ id: emptyMessageId })}</Text>
         )
       ) : null}
-    </Flex>
+    </div>
   );
 }
 
@@ -423,7 +407,6 @@ function RuleConditionView({
   onChange,
   onRemove,
 }: INodeViewProps<IRuleCondition>) {
-  const { styles } = useStyles();
   const { intl } = ctx;
   const locked = ctx.disabled || ctx.readOnly;
   const field = ctx.fieldsByKey.get(node.field);
@@ -466,31 +449,31 @@ function RuleConditionView({
   }
 
   return (
-    <Flex vertical gap={4} className={inset ? styles.group : undefined}>
+    <div className={cn("flex flex-col gap-1", inset ? styles.group : undefined)}>
       <div className={styles.row} data-testid={testKey}>
-        <Select
+        <SelectField
+          invalid={!field}
           value={node.field}
           options={fieldOptions}
           disabled={locked}
-          status={!field ? "error" : undefined}
           aria-label={intl.formatMessage({ id: "admin.core.ruleBuilder.field" })}
           onChange={(key) => {
-            const next = ctx.fieldsByKey.get(key);
+            const next = key === undefined ? undefined : ctx.fieldsByKey.get(key);
             if (next) {
               onChange(createRuleCondition(next, resolveOperators(next, ctx), node));
             }
           }}
           data-testid={testKey ? `${testKey}-field` : undefined}
         />
-        <Select
+        <SelectField
+          invalid={Boolean(field && !operatorDefinition)}
           value={operatorDefinition ? node.operator : undefined}
           options={operators.map((operator) => ({ value: operator.value, label: operator.label }))}
           disabled={locked || !field || operators.length <= 1}
-          status={field && !operatorDefinition ? "error" : undefined}
           placeholder={intl.formatMessage({ id: "admin.core.ruleBuilder.operatorPlaceholder" })}
           aria-label={intl.formatMessage({ id: "admin.core.ruleBuilder.operatorLabel" })}
           onChange={(next) => {
-            if (!field) {
+            if (!field || next === undefined) {
               return;
             }
             const definition = operators.find((operator) => operator.value === next);
@@ -512,10 +495,10 @@ function RuleConditionView({
         />
       </div>
       {invalid ? (
-        <Typography.Text type="danger" role="alert">
+        <Text tone="danger" role="alert">
           {intl.formatMessage({ id: ISSUE_MESSAGE_IDS[issues[0]] })}
-        </Typography.Text>
+        </Text>
       ) : null}
-    </Flex>
+    </div>
   );
 }

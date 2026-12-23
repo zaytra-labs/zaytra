@@ -182,7 +182,7 @@ export function pruneRemoteOutput(outputDir: string): void {
     return;
   }
   const keep = manifestFiles(JSON.parse(readFileSync(manifestFile, "utf8")));
-  for (const file of [...keep]) {
+  for (const file of Array.from(keep)) {
     const path = join(outputDir, file);
     if (!existsSync(path)) {
       continue;

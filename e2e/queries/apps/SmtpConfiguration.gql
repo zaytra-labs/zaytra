@@ -1,0 +1,11 @@
+mutation MigrationSmtpConfiguration($input: SmtpConfigurationCreateInput!) {
+  smtpConfigurationCreate(input: $input) {
+    smtpConfiguration {
+      status
+    }
+    userErrors {
+      code
+      field
+    }
+  }
+}

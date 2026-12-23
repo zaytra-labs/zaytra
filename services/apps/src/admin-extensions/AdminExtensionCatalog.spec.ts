@@ -343,3 +343,105 @@ describe("resolveAdminExtensions", () => {
     });
   });
 });
+
+describe("organization and operator surfaces", () => {
+  const slots: AdminExtensionDefinitionInput["slots"] = [
+    {
+      id: "plan",
+      slot: "workspace.organization.tabs",
+      module: "./plan",
+      label: "Plan",
+      requiredPermissions: [{ resource: "org.billing", action: "read" }],
+    },
+    { id: "owner", slot: "workspace.organization.sections", module: "./owner", ownerOnly: true },
+    {
+      id: "overview",
+      slot: "platform.overview.widgets",
+      module: "./overview",
+      requiredCapabilities: ["billing.accounts:read"],
+    },
+    {
+      id: "sync",
+      slot: "platform.organization.tabs",
+      module: "./sync",
+      label: "Sync",
+      requiredCapabilities: ["billing.accounts:read", "billing.accounts:sync"],
+    },
+  ];
+  const module = built({ kind: "service", code: "billing" }, "billing", { slots });
+  const options = sources({
+    built: [module],
+    isKnownPermission: (p) => p.resource === "org.billing" && p.action === "read",
+    ownsCapability: (service, key) => service === "billing" && key.startsWith("billing.accounts:"),
+  });
+  const catalog = buildAdminExtensionCatalog(options);
+  const none: AdminExtensionAccess = {
+    authorize: async () => false,
+    installation: async () => {
+      throw Error("Non-project discovery must not read installations");
+    },
+  };
+  it("SC-x4ws exposes only authorized slots without a project and hides an absent module", async () => {
+    expect(await resolveAdminExtensions(catalog, none)).toEqual([]);
+    expect(await resolveAdminExtensions(catalog, { ...none, scope: "organization" })).toEqual([]);
+    expect(
+      await resolveAdminExtensions(catalog, { ...none, scope: "organization", isOwner: true }),
+    ).toMatchObject([
+      {
+        scope: "organization",
+        slots: [{ id: "owner" }],
+        page: null,
+        installationId: null,
+        grantedScopes: [],
+      },
+    ]);
+    const visible = await resolveAdminExtensions(catalog, {
+      ...none,
+      scope: "organization",
+      authorize: async () => true,
+    });
+    expect(visible).toMatchObject([{ scope: "organization", slots: [{ id: "plan" }] }]);
+    expect(visible[0]!.slots[0]).not.toHaveProperty("requiredPermissions");
+    const empty = buildAdminExtensionCatalog({ ...options, configuredServices: new Set() });
+    expect(
+      await resolveAdminExtensions(empty, { ...none, scope: "organization", isOwner: true }),
+    ).toEqual([]);
+    expect(
+      await resolveAdminExtensions(empty, {
+        ...none,
+        scope: "operator",
+        capabilities: ["billing.accounts:read"],
+      }),
+    ).toEqual([]);
+  });
+  it("SC-x4op independently filters operator slots by all declared capabilities", async () => {
+    const operator = {
+      ...none,
+      scope: "operator" as const,
+      authorize: async () => {
+        throw Error("Unexpected tenant lookup");
+      },
+    };
+    expect(await resolveAdminExtensions(catalog, operator)).toEqual([]);
+    const read = await resolveAdminExtensions(catalog, {
+      ...operator,
+      capabilities: ["billing.accounts:read"],
+    });
+    expect(read).toMatchObject([
+      { scope: "operator", slots: [{ id: "overview" }], page: null, navigation: [], modals: [] },
+    ]);
+    expect(read[0]!.slots[0]).not.toHaveProperty("requiredCapabilities");
+    expect(
+      await resolveAdminExtensions(catalog, {
+        ...operator,
+        capabilities: ["billing.accounts:read", "billing.accounts:sync"],
+      }),
+    ).toMatchObject([{ scope: "operator", slots: [{ id: "overview" }, { id: "sync" }] }]);
+    expect(() => buildAdminExtensionCatalog({ ...options, ownsCapability: () => false })).toThrow(
+      /Unknown operator capability/,
+    );
+    expect(() =>
+      buildAdminExtensionCatalog({ ...options, isKnownPermission: () => false }),
+    ).toThrow(/unknown RBAC permission/);
+  });
+});

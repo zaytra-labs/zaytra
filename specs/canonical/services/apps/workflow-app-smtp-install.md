@@ -2,7 +2,6 @@
 id: "486j"
 type: feature
 title: "App `smtp` workflow: `install`"
-status: draft
 service: apps
 owners:
   - apps

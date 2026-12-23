@@ -1,7 +1,11 @@
+/**
+ * @e2eScope Notifications
+ * @e2e UI-ntpl — Edit a template with validation, preview and variables
+ * @e2e UI-ntsm — Edit the SMS text and another language on their own
+ * @e2e UI-nter — Keep an invalid template open and ask before unsaved text is lost
+ */
 "use client";
 
-import { Segmented, Skeleton, Tag, Typography } from "antd";
-import { createStyles } from "antd-style";
 import { useEffect, useMemo, useState } from "react";
 import {
   type ApiNotificationPreview,
@@ -9,14 +13,22 @@ import {
   LocaleCode,
   NotificationChannel,
 } from "@/graphql/types";
-import { useProject } from "@/domains/workspace";
 import { CodeEditor } from "@/domains/system/email-templates/components";
 import { ModalFrame, useModalStackContext } from "@/layouts/modals";
 import { FormErrorBanner } from "@/ui-kit/form-error-banner";
 import { FormField } from "@/ui-kit/form-field";
-import { InfoNote } from "zaytra/admin";
-import { Section } from "zaytra/admin";
-import { useToast } from "zaytra/admin";
+import { FormStack } from "@/ui-kit/form-stack";
+import {
+  InfoNote,
+  Badge,
+  Title,
+  Text,
+  useToast,
+  EmptyState,
+  SelectField,
+  SkeletonParagraph,
+  SegmentedControl,
+} from "zaytra/admin";
 import {
   useNotificationTemplate,
   useNotificationTemplatePreview,
@@ -24,119 +36,34 @@ import {
 } from "../hooks";
 import type { NotificationTemplateModalPayload } from "../modals";
 import { useIntl, FormattedMessage } from "react-intl";
-import { EmptyState } from "zaytra/admin";
+import { toDraft, type TemplateDraft } from "./template-draft";
+import { templateLocaleOptions } from "./template-locale-options";
 
 type EditorMode = "Edit" | "Preview" | "Variables";
 
-interface TemplateDraft {
-  subject: string;
-  body: string;
-  plainText: string;
-}
+const EDITOR_MODES = [
+  ["Edit", "admin.system.notifications.notificationTemplateModal.edit"],
+  ["Preview", "admin.system.notifications.notificationTemplateModal.preview"],
+  ["Variables", "admin.system.notifications.notificationTemplateModal.variables"],
+] as const satisfies readonly (readonly [EditorMode, string])[];
 
 const TEMPLATE_CHANNELS = [NotificationChannel.Email, NotificationChannel.Sms] as const;
 
-const useStyles = createStyles(({ token }) => ({
-  form: {
-    display: "flex",
-    flex: 1,
-    flexDirection: "column",
-    gap: token.margin,
-    minHeight: 0,
-  },
-  editorSection: {
-    display: "flex",
-    flex: 1,
-    flexDirection: "column",
-    minHeight: 420,
-  },
-  editorSectionBody: {
-    display: "flex",
-    flex: 1,
-    flexDirection: "column",
-    minHeight: 0,
-    padding: 0,
-  },
-  languageBadge: {
-    margin: 0,
-    paddingInline: 13,
-    color: token.colorPrimaryText,
-    fontSize: 10,
-    fontWeight: token.fontWeightStrong,
-    lineHeight: "22px",
-    background: token.colorPrimaryBg,
-    border: 0,
-    borderRadius: 12,
-  },
-  editorBody: {
-    flex: 1,
-    minHeight: 0,
-    background: token.colorBgContainer,
-  },
-  preview: {
-    boxSizing: "border-box",
-    display: "flex",
-    height: "100%",
-    flexDirection: "column",
-    gap: 12,
-    padding: 16,
-  },
-  previewFrame: {
-    width: "100%",
-    flex: 1,
-    minHeight: 320,
-    background: token.colorBgContainer,
-    border: `1px solid ${token.colorBorderSecondary}`,
-    borderRadius: token.borderRadius,
-  },
-  previewText: {
-    flex: 1,
-    margin: 0,
-    padding: 16,
-    whiteSpace: "pre-wrap",
-    background: token.colorFillQuaternary,
-    border: `1px solid ${token.colorBorderSecondary}`,
-    borderRadius: token.borderRadius,
-  },
-  variables: {
-    height: "100%",
-    overflowY: "auto",
-    padding: 16,
-  },
-  variableRow: {
-    display: "grid",
-    gridTemplateColumns: "minmax(180px, 0.8fr) 90px minmax(240px, 1.5fr)",
-    gap: 12,
-    alignItems: "start",
-    paddingBlock: 10,
-    borderBottom: `1px solid ${token.colorBorderSecondary}`,
-  },
-  variablePath: {
-    fontFamily: token.fontFamilyCode,
-    fontSize: 12,
-  },
-  channelUnavailable: {
-    margin: "auto",
-  },
-}));
+const styles = {
+  settings: "grid grid-cols-2 items-end gap-4 max-[577px]:grid-cols-1",
+  bodyHeader: "flex flex-wrap items-center justify-between gap-2",
+  editor: "overflow-hidden rounded-md border border-border",
+  preview: "flex flex-col gap-3 rounded-lg border border-border p-4",
+  previewFrame: "min-h-80 w-full rounded-md border border-border bg-white",
+  previewText: "m-0 whitespace-pre-wrap rounded-md border border-border p-4",
+  variables: "m-0 flex list-none flex-col gap-2 p-0",
+  variable: "flex flex-wrap items-center gap-2",
+};
 
 function flattenVariables(
   variables: ApiNotificationTemplateVariable[],
 ): ApiNotificationTemplateVariable[] {
   return variables.flatMap((variable) => [variable, ...flattenVariables(variable.children ?? [])]);
-}
-
-function toDraft(
-  template: ReturnType<typeof useNotificationTemplate>["template"],
-): TemplateDraft | null {
-  if (!template) {
-    return null;
-  }
-  return {
-    subject: template.subjectTemplate ?? "",
-    body: template.bodyTemplate,
-    plainText: template.plainTextTemplate ?? "",
-  };
 }
 
 function isSameDraft(left?: TemplateDraft, right?: TemplateDraft) {
@@ -149,9 +76,8 @@ function isSameDraft(left?: TemplateDraft, right?: TemplateDraft) {
 
 export function NotificationTemplateModal() {
   const adminIntl = useIntl();
-  const { styles } = useStyles();
+  const localeOptions = useMemo(() => templateLocaleOptions(adminIntl.locale), [adminIntl.locale]);
   const toast = useToast();
-  const project = useProject();
   const { payload, forcePop } = useModalStackContext();
   const { allowedChannels, definitionKey, onSaved, title, variables } =
     payload as NotificationTemplateModalPayload;
@@ -169,23 +95,26 @@ export function NotificationTemplateModal() {
   );
   const [validationError, setValidationError] = useState<string | null>(null);
   const [preview, setPreview] = useState<ApiNotificationPreview | null>(null);
-  const locale = project?.defaultLocale ?? LocaleCode.En;
+  const [locale, setLocale] = useState(LocaleCode.En);
   const query = useNotificationTemplate(definitionKey, channel, locale, channels.length === 0);
-  const previewMutation = useNotificationTemplatePreview();
+  const previewQuery = useNotificationTemplatePreview();
   const mutation = useUpdateNotificationTemplate();
 
   useEffect(() => {
-    if (!query.template || query.template.channel !== channel || query.template.locale !== locale) {
+    // An English fallback seeds a new translation. The selected locale is still the save target.
+    if (
+      query.loading ||
+      !query.template ||
+      query.template.channel !== channel ||
+      (query.template.locale !== locale && query.template.locale !== LocaleCode.En)
+    ) {
       return;
     }
-    const next = toDraft(query.template);
-    if (!next) {
-      return;
-    }
+    const next = toDraft(query.template, locale);
 
     setDrafts((current) => (current[channel] ? current : { ...current, [channel]: next }));
     setBaselines((current) => (current[channel] ? current : { ...current, [channel]: next }));
-  }, [channel, locale, query.template]);
+  }, [channel, locale, query.loading, query.template]);
 
   const dirtyChannels = channels.filter(
     (candidate) => !isSameDraft(drafts[candidate], baselines[candidate]),
@@ -194,6 +123,7 @@ export function NotificationTemplateModal() {
   const draft = drafts[channel];
 
   const updateDraft = (patch: Partial<TemplateDraft>) => {
+    previewQuery.reset();
     setDrafts((current) => {
       const currentDraft = current[channel];
       if (!currentDraft) {
@@ -211,12 +141,13 @@ export function NotificationTemplateModal() {
   const changeMode = async (nextMode: EditorMode) => {
     setMode(nextMode);
     setValidationError(null);
-    previewMutation.reset();
+    previewQuery.reset();
+    setPreview(null);
     if (nextMode !== "Preview" || !draft) {
       return;
     }
 
-    const result = await previewMutation.previewTemplate({
+    const result = await previewQuery.previewTemplate({
       key: definitionKey,
       channel: NotificationChannel.Email,
       locale,
@@ -224,6 +155,9 @@ export function NotificationTemplateModal() {
       bodyTemplate: draft.body,
       plainTextTemplate: draft.plainText || null,
     });
+    if (!result) {
+      return;
+    }
     if (result.userErrors.length > 0) {
       setPreview(null);
       setValidationError(result.userErrors.map((error) => error.message).join(" "));
@@ -285,11 +219,9 @@ export function NotificationTemplateModal() {
         return;
       }
 
-      const saved = toDraft(result.data);
-      if (saved) {
-        setDrafts((current) => ({ ...current, [dirtyChannel]: saved }));
-        setBaselines((current) => ({ ...current, [dirtyChannel]: saved }));
-      }
+      const saved = toDraft(result.data, locale);
+      setDrafts((current) => ({ ...current, [dirtyChannel]: saved }));
+      setBaselines((current) => ({ ...current, [dirtyChannel]: saved }));
     }
 
     await onSaved?.();
@@ -313,7 +245,7 @@ export function NotificationTemplateModal() {
     validationError ??
     query.error?.message ??
     mutation.error?.message ??
-    previewMutation.error?.message;
+    previewQuery.error?.message;
 
   return (
     <ModalFrame
@@ -326,232 +258,204 @@ export function NotificationTemplateModal() {
         onClick: () => void save().catch(() => undefined),
       }}
     >
-      <div className={styles.form}>
-        <FormErrorBanner global={errorMessage ? [errorMessage] : []} />
-        {channels.length === 0 ? (
-          <EmptyState
-            className={styles.channelUnavailable}
-            title={
-              <FormattedMessage id="admin.system.notifications.notificationTemplateModal.thisNotificationDoesNotHaveAnEditableEmai" />
-            }
-          />
-        ) : (
-          <>
-            <Section
-              extra={
-                channels.length > 1 ? (
-                  <Segmented<NotificationChannel>
-                    aria-label={adminIntl.formatMessage({
-                      id: "admin.system.notifications.notificationTemplateModal.channel",
-                    })}
-                    onChange={(nextChannel) => {
-                      setChannel(nextChannel);
-                      setMode("Edit");
-                      setPreview(null);
-                      setValidationError(null);
-                    }}
-                    options={channelItems}
-                    size="small"
-                    value={channel}
-                  />
-                ) : undefined
+      <FormErrorBanner global={errorMessage ? [errorMessage] : []} />
+      {channels.length === 0 ? (
+        <EmptyState
+          title={
+            <FormattedMessage id="admin.system.notifications.notificationTemplateModal.thisNotificationDoesNotHaveAnEditableEmai" />
+          }
+        />
+      ) : (
+        <FormStack>
+          <div className={styles.settings}>
+            <FormField
+              label={
+                <FormattedMessage id="admin.system.notifications.notificationTemplateModal.language" />
               }
-              title={adminIntl.formatMessage({
-                id: "admin.system.notifications.notificationTemplateModal.channel",
-              })}
             >
-              <div>
-                {query.loading && !draft ? (
-                  <Skeleton.Input active block />
-                ) : channel === NotificationChannel.Email ? (
-                  <FormField
-                    label={
-                      <FormattedMessage id="admin.system.notifications.notificationTemplateModal.subject" />
-                    }
-                    required
-                  >
+              <SelectField
+                aria-label={adminIntl.formatMessage({
+                  id: "admin.system.notifications.notificationTemplateModal.language",
+                })}
+                value={locale}
+                showSearch
+                options={localeOptions}
+                disabled={isDirty || mutation.loading || previewQuery.loading}
+                onChange={(value) => {
+                  setLocale(value);
+                  setMode("Edit");
+                  setDrafts({});
+                  setBaselines({});
+                  setPreview(null);
+                  setValidationError(null);
+                }}
+              />
+            </FormField>
+            {channels.length > 1 ? (
+              <FormField
+                group
+                label={
+                  <FormattedMessage id="admin.system.notifications.notificationTemplateModal.channel" />
+                }
+              >
+                <SegmentedControl
+                  aria-label={adminIntl.formatMessage({
+                    id: "admin.system.notifications.notificationTemplateModal.channel",
+                  })}
+                  onChange={(nextChannel) => {
+                    setChannel(nextChannel);
+                    setMode("Edit");
+                    setPreview(null);
+                    setValidationError(null);
+                  }}
+                  options={channelItems}
+                  value={channel}
+                />
+              </FormField>
+            ) : null}
+          </div>
+
+          {query.loading && !draft ? (
+            <SkeletonParagraph rows={12} />
+          ) : channel === NotificationChannel.Sms ? (
+            <FormField
+              help={
+                <FormattedMessage id="admin.system.notifications.notificationTemplateModal.messagesLongerThan160Gsm7CharactersAreSe" />
+              }
+              label={
+                <FormattedMessage id="admin.system.notifications.notificationTemplateModal.message" />
+              }
+              required
+            >
+              <CodeEditor
+                ariaLabel={adminIntl.formatMessage({
+                  id: "admin.system.notifications.notificationTemplateModal.smsMessage",
+                })}
+                fontSize={13}
+                height="120px"
+                language="handlebars-inline"
+                lineNumbers={false}
+                minHeight="120px"
+                onChange={(body) => updateDraft({ body })}
+                value={draft?.body ?? ""}
+              />
+            </FormField>
+          ) : (
+            <>
+              <FormField
+                label={
+                  <FormattedMessage id="admin.system.notifications.notificationTemplateModal.subject" />
+                }
+                required
+              >
+                <CodeEditor
+                  ariaLabel={adminIntl.formatMessage({
+                    id: "admin.system.notifications.notificationTemplateModal.emailSubject",
+                  })}
+                  fontSize={13}
+                  height="34px"
+                  language="handlebars-inline"
+                  lineNumbers={false}
+                  minHeight="34px"
+                  onChange={(subject) => updateDraft({ subject })}
+                  singleLine
+                  value={draft?.subject ?? ""}
+                  wordWrap={false}
+                />
+              </FormField>
+              <div className={styles.bodyHeader}>
+                <div className="flex items-center gap-2">
+                  <Text strong>
+                    <FormattedMessage id="admin.system.notifications.notificationTemplateModal.templateBody" />
+                  </Text>
+                  <Badge variant="secondary">
+                    <FormattedMessage id="admin.system.notifications.notificationTemplateModal.htmlHandlebars" />
+                  </Badge>
+                </div>
+                <SegmentedControl
+                  aria-label={adminIntl.formatMessage({
+                    id: "admin.system.notifications.notificationTemplateModal.templateBody",
+                  })}
+                  onChange={(nextMode) => void changeMode(nextMode).catch(() => undefined)}
+                  options={EDITOR_MODES.map(([value, id]) => ({
+                    value,
+                    label: adminIntl.formatMessage({ id }),
+                  }))}
+                  value={mode}
+                />
+              </div>
+              <div data-testid="notification-template-body-editor">
+                {mode === "Edit" ? (
+                  <div className={styles.editor}>
                     <CodeEditor
                       ariaLabel={adminIntl.formatMessage({
-                        id: "admin.system.notifications.notificationTemplateModal.emailSubject",
+                        id: "admin.system.notifications.notificationTemplateModal.emailTemplateBody",
                       })}
-                      fontSize={13}
-                      height="34px"
-                      language="handlebars-inline"
-                      lineNumbers={false}
-                      minHeight="34px"
-                      onChange={(subject) => updateDraft({ subject })}
-                      singleLine
-                      value={draft?.subject ?? ""}
-                      wordWrap={false}
-                    />
-                  </FormField>
-                ) : (
-                  <FormField
-                    help={
-                      <FormattedMessage id="admin.system.notifications.notificationTemplateModal.messagesLongerThan160Gsm7CharactersAreSe" />
-                    }
-                    label={
-                      <FormattedMessage id="admin.system.notifications.notificationTemplateModal.message" />
-                    }
-                    required
-                  >
-                    <CodeEditor
-                      ariaLabel={adminIntl.formatMessage({
-                        id: "admin.system.notifications.notificationTemplateModal.smsMessage",
-                      })}
-                      fontSize={13}
-                      height="80px"
-                      language="handlebars-inline"
-                      lineNumbers={false}
-                      minHeight="80px"
+                      bordered={false}
+                      dataTestId="notification-template-body-code-editor"
+                      height="320px"
+                      language="handlebars"
                       onChange={(body) => updateDraft({ body })}
                       value={draft?.body ?? ""}
                     />
-                  </FormField>
-                )}
-              </div>
-            </Section>
-
-            {channel === NotificationChannel.Email ? (
-              <Section
-                flush
-                className={styles.editorSection}
-                bodyClassName={styles.editorSectionBody}
-                actions={
-                  <Tag variant="outlined" className={styles.languageBadge}>
-                    <FormattedMessage id="admin.system.notifications.notificationTemplateModal.htmlHandlebars" />
-                  </Tag>
-                }
-                title={adminIntl.formatMessage({
-                  id: "admin.system.notifications.notificationTemplateModal.templateBody",
-                })}
-                extra={
-                  <Segmented<EditorMode>
-                    onChange={(nextMode) => void changeMode(nextMode).catch(() => undefined)}
-                    options={[
-                      {
-                        label: adminIntl.formatMessage({
-                          id: "admin.system.notifications.notificationTemplateModal.edit",
-                        }),
-                        value: "Edit",
-                      },
-                      {
-                        label: adminIntl.formatMessage({
-                          id: "admin.system.notifications.notificationTemplateModal.preview",
-                        }),
-                        value: "Preview",
-                      },
-                      {
-                        label: adminIntl.formatMessage({
-                          id: "admin.system.notifications.notificationTemplateModal.variables",
-                        }),
-                        value: "Variables",
-                      },
-                    ]}
-                    size="small"
-                    value={mode}
-                  />
-                }
-              >
-                <div className={styles.editorBody} data-testid="notification-template-body-editor">
-                  {query.loading && !draft ? (
-                    <Skeleton active paragraph={{ rows: 12 }} />
-                  ) : mode === "Edit" ? (
-                    <FormField required>
-                      <CodeEditor
-                        ariaLabel={adminIntl.formatMessage({
-                          id: "admin.system.notifications.notificationTemplateModal.emailTemplateBody",
-                        })}
-                        bordered={false}
-                        dataTestId="notification-template-body-code-editor"
-                        language="handlebars"
-                        onChange={(body) => updateDraft({ body })}
-                        theme="light"
-                        value={draft?.body ?? ""}
-                      />
-                    </FormField>
-                  ) : mode === "Preview" ? (
+                  </div>
+                ) : mode === "Preview" ? (
+                  previewQuery.loading ? (
+                    <SkeletonParagraph rows={12} />
+                  ) : preview ? (
                     <div className={styles.preview}>
-                      {previewMutation.loading ? (
-                        <Skeleton active paragraph={{ rows: 12 }} />
-                      ) : preview ? (
-                        <>
-                          <Typography.Title level={5}>{preview.subject}</Typography.Title>
-                          {preview.warnings.length > 0 ? (
-                            <InfoNote>{preview.warnings.join(" ")}</InfoNote>
-                          ) : null}
-                          {preview.html ? (
-                            <iframe
-                              className={styles.previewFrame}
-                              sandbox=""
-                              srcDoc={preview.html}
-                              title={adminIntl.formatMessage({
-                                id: "admin.system.notifications.notificationTemplateModal.notificationTemplatePreview",
-                              })}
-                            />
-                          ) : (
-                            <pre className={styles.previewText}>{preview.text}</pre>
-                          )}
-                        </>
-                      ) : (
-                        <EmptyState
-                          title={
-                            <FormattedMessage id="admin.system.notifications.notificationTemplateModal.previewIsUnavailable" />
-                          }
+                      <Title level={5}>{preview.subject}</Title>
+                      {preview.warnings.length > 0 ? (
+                        <InfoNote>{preview.warnings.join(" ")}</InfoNote>
+                      ) : null}
+                      {preview.html ? (
+                        <iframe
+                          className={styles.previewFrame}
+                          sandbox=""
+                          srcDoc={preview.html}
+                          title={adminIntl.formatMessage({
+                            id: "admin.system.notifications.notificationTemplateModal.notificationTemplatePreview",
+                          })}
                         />
+                      ) : (
+                        <pre className={styles.previewText}>{preview.text}</pre>
                       )}
                     </div>
                   ) : (
-                    <div className={styles.variables}>
-                      {flatVariables.length === 0 ? (
-                        <EmptyState
-                          title={
-                            <FormattedMessage id="admin.system.notifications.notificationTemplateModal.noTemplateVariables" />
-                          }
-                        />
-                      ) : (
-                        flatVariables.map((variable) => (
-                          <div className={styles.variableRow} key={variable.path}>
-                            <Typography.Text
-                              className={styles.variablePath}
-                              copyable={{
-                                text: adminIntl.formatMessage(
-                                  {
-                                    id: "admin.system.notifications.notificationTemplateModal.value0",
-                                  },
-                                  { value0: variable.path },
-                                ),
-                              }}
-                            >
-                              {
-                                <FormattedMessage
-                                  id="admin.system.notifications.notificationTemplateModal.value0"
-                                  values={{ value0: variable.path }}
-                                />
-                              }
-                            </Typography.Text>
-                            <Tag variant="outlined">
-                              {variable.type}
-                              {variable.required ? (
-                                <FormattedMessage id="admin.system.notifications.notificationTemplateModal.required" />
-                              ) : (
-                                ""
-                              )}
-                            </Tag>
-                            <Typography.Text type="secondary">
-                              {variable.description}
-                            </Typography.Text>
-                          </div>
-                        ))
-                      )}
-                    </div>
-                  )}
-                </div>
-              </Section>
-            ) : null}
-          </>
-        )}
-      </div>
+                    <EmptyState
+                      title={
+                        <FormattedMessage id="admin.system.notifications.notificationTemplateModal.previewIsUnavailable" />
+                      }
+                    />
+                  )
+                ) : flatVariables.length === 0 ? (
+                  <EmptyState
+                    title={
+                      <FormattedMessage id="admin.system.notifications.notificationTemplateModal.noTemplateVariables" />
+                    }
+                  />
+                ) : (
+                  <ul className={styles.variables}>
+                    {flatVariables.map((variable) => (
+                      <li className={styles.variable} key={variable.path}>
+                        <code className="font-mono text-xs">{`{{ ${variable.path} }}`}</code>
+                        {variable.required ? (
+                          <Badge variant="secondary">
+                            <FormattedMessage id="admin.system.notifications.notificationTemplateModal.required" />
+                          </Badge>
+                        ) : null}
+                        <Text tone="secondary">
+                          {[variable.type, variable.description].filter(Boolean).join(" · ")}
+                        </Text>
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </>
+          )}
+        </FormStack>
+      )}
     </ModalFrame>
   );
 }

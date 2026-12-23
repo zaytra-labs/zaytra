@@ -8,8 +8,7 @@ export class UserUpdateProfileReadScript extends BaseScript<
   protected async execute(input: {
     readonly userId: string;
   }): Promise<UserUpdateProfileReadResult> {
-    const user = await this.repository.user.findById(input.userId);
-    return { found: user !== null, avatarId: user?.image ?? null };
+    return this.repository.user.findProfileAvatar(input.userId);
   }
 
   protected handleError(error: unknown): never {

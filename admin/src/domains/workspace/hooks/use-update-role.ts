@@ -1,11 +1,12 @@
 "use client";
 
 import { useMutation } from "@apollo/client/react";
+import { organizationOutcome, refreshRoleViews } from "./organization-outcome";
 import { useCallback } from "react";
 import { UPDATE_ROLE_MUTATION } from "../graphql";
 import type {
   ApiRoleUpdateInput,
-  ApiRoleUpdatePayload,
+  ApiOrganizationUpdatePayload,
   ApiRole,
   ApiRolePermissionInput,
   ApiGenericUserError,
@@ -37,13 +38,14 @@ interface UseUpdateRoleReturn {
  */
 export function useUpdateRole(): UseUpdateRoleReturn {
   const [mutate, { loading, error }] = useMutation<
-    { roleMutation: { roleUpdate: ApiRoleUpdatePayload } },
+    { organizationUpdate: ApiOrganizationUpdatePayload },
     { organizationId: string; roleId: string; operations: ApiRoleUpdateInput }
   >(UPDATE_ROLE_MUTATION);
 
   const updateRole = useCallback(
     async (input: UpdateRoleInput): Promise<UpdateRoleResult> => {
       const result = await mutate({
+        ...refreshRoleViews,
         variables: {
           organizationId: input.organizationId,
           roleId: input.id,
@@ -54,11 +56,12 @@ export function useUpdateRole(): UseUpdateRoleReturn {
           },
         },
       });
-      const payload = result.data?.roleMutation.roleUpdate;
-
+      const payload = result.data?.organizationUpdate;
+      const { success, userErrors } = organizationOutcome(payload);
+      const position = payload?.operationResults.find((op) => op.position === 0);
       return {
-        role: payload?.role ?? null,
-        userErrors: payload?.userErrors ?? [],
+        role: success ? (position?.role ?? null) : null,
+        userErrors,
       };
     },
     [mutate],

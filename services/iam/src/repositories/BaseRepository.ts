@@ -20,6 +20,12 @@ export abstract class BaseRepository {
     return this.txManager.getConnection() as Database;
   }
 
+  protected requireTransaction(): void {
+    if (!this.txManager.isInTransaction()) {
+      throw new Error("IAM transaction required");
+    }
+  }
+
   /** Generate persisted identifiers with the service-owned PostgreSQL UUIDv7 function. */
   protected async generateUuidV7(): Promise<string> {
     const rows = (await this.connection.execute<{ id: string }>(sql`SELECT uuidv7() AS id`)).rows;

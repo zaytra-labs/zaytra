@@ -2,14 +2,44 @@
 id: "pj7s"
 type: shared
 title: Structure of the client project and its units
-status: draft
 owners:
   - cli
 related:
+  - "[[specs/canonical/shared/resource-limits]]"
+  - "[[specs/canonical/services/iam/contract-admin-oauth]]"
   - "[[specs/canonical/shared/runtime-service-composition]]"
   - "[[specs/canonical/services/apps/app-discovery]]"
   - "[[specs/docs/adrs/framework-distribution]]"
 implementation:
+  - packages/cli/src/platform-manifest.ts
+  - packages/service-config/src/platform-manifest.ts
+  - packages/service-framework/src/graphql/server.ts
+  - packages/service-framework/src/context.ts
+  - packages/service-framework/src/definition.ts
+  - packages/service-framework/src/http.ts
+  - packages/cli/src/service-generation/analyze.ts
+  - packages/cli/src/service-generation/generate.ts
+  - packages/service-config/src/admin-shell.ts
+  - packages/service-config/src/schema.ts
+  - packages/cli/templates/project/zaytra.yml
+  - packages/cli/templates/project/docker-compose.yml
+  - packages/cli/templates/project/_env.example
+  - packages/cli/src/scaffold/env.ts
+  - packages/cli/src/scaffold/create.ts
+  - packages/zaytra/src/bin/project-env.ts
+  - packages/zaytra/src/bin/runtime.ts
+  - packages/cli/templates/units/service/src/api/graphql-admin/resolvers/QueryResolver.ts.tmpl
+  - packages/cli/src/commands/create.ts
+  - packages/cli/src/commands/build.ts
+  - packages/cli/src/e2e-conventions.ts
+  - packages/cli/src/scripts/e2e.ts
+  - packages/cli/src/scripts/schema.ts
+  - packages/cli/src/scripts/codegen.ts
+  - packages/cli/src/unit-conventions.ts
+  - packages/cli/src/scripts/build-services.ts
+  - packages/graphql-admin-foundation/src/index.ts
+  - packages/service-config/src/generated-service.ts
+  - packages/service-config/src/project-config.ts
   - packages/cli/src/skills/distribution.ts
   - packages/cli/src/commands/skills.ts
 tags:
@@ -31,8 +61,8 @@ the current directory.
 
 #### SC-pj7a — A new service without build configuration
 
-A developer of a client project creates `services/billing/src/runtime.ts` and runs `zaytra build`
-from a nested project directory. The CLI builds `billing` into `.zaytra/build/services/billing/` and
+A developer of a client project creates `services/reports/src/runtime.ts` and runs `zaytra build`
+from a nested project directory. The CLI builds `reports` into `.zaytra/build/services/reports/` and
 records it in `.zaytra/build/project.json` without requiring build configuration files.
 
 #### SC-pj7b — A directory without a unit marker
@@ -48,8 +78,8 @@ renamed.
 
 #### SC-pj7c — A project service repeats the name of a platform service
 
-The client project contains `services/iam/src/runtime.ts`, and the platform ships the `iam` service.
-`zaytra build` fails with an error that names `services/iam` and builds nothing.
+The client project contains `services/billing/src/runtime.ts`, and the platform ships the `billing`
+service. `zaytra build` fails with an error that names `services/billing` and builds nothing.
 
 ### BR-pj7d — The App code equals the directory name
 
@@ -89,7 +119,13 @@ A project service declares an `@Injectable()` class whose constructor accepts a 
 A built project unit must not bundle or import internal platform packages (`@zaytra/*`), and a
 third-party package imported by the unit code must be declared in the project's `dependencies` or be
 a peer dependency of the `zaytra` package installed in the project. Libraries that need a single
-instance per process must not be bundled into the unit bundle.
+instance per process must not be bundled into the unit bundle. Project-local imports must resolve to
+the same sources when the project root is reached through a symbolic link.
+
+#### SC-pj7m — A generated service under a symbolic link
+
+A developer builds a project under a symbolic link such as `/tmp` on macOS. The service imports
+`#service` and builds without declaring that local alias as a package dependency.
 
 #### SC-pj7g — Importing an undeclared package
 
@@ -111,8 +147,8 @@ reference a missing build.
 
 #### SC-pj7h — Building one service before the first full build
 
-A new project has a `billing` service and a `crm` App, and the developer runs
-`zaytra build -s billing`. The build succeeds, the project manifest contains `billing`, and a
+A new project has a `reports` service and a `crm` App, and the developer runs
+`zaytra build -s reports`. The build succeeds, the project manifest contains `reports`, and a
 warning names the unbuilt `crm`.
 
 ### BR-pj7i — Project migrations are applied from an up-to-date build
@@ -123,19 +159,21 @@ than the unit's migration files, the command must first rebuild the project unit
 
 #### SC-pj7i — A service added after the first build
 
-After `zaytra build`, the developer adds a `billing` service with migrations and immediately runs
-`zaytra db migrate`. The command rebuilds the units, and the `billing` migrations are applied.
+After `zaytra build`, the developer adds a `reports` service with migrations and immediately runs
+`zaytra db migrate`. The command rebuilds the units, and the `reports` migrations are applied.
 
 ### BR-pj7j — Project E2E scenarios are found by convention
 
-`zaytra e2e test` must run the project's Playwright scenarios `e2e/**/*.e2e.ts` without its own
-configuration file, targeting the admin gateway from the project configuration. `zaytra e2e codegen`
-must generate operation types for `e2e/**/*.graphql` from the project supergraph.
+`zaytra e2e test` must run the project's Playwright scenarios `e2e/**/*.spec.ts` without its own
+configuration file, targeting the admin gateway from the project configuration. Archived tests in
+`e2e/archive/` and build output in `dist/` must be ignored. `zaytra e2e codegen` must generate
+operation types for `e2e/**/*.graphql` from the project supergraph.
 
 #### SC-pj7j — A scenario without Playwright configuration
 
-The project has `e2e/billing.e2e.ts` and `@playwright/test` in devDependencies, but no Playwright
-configuration. `zaytra e2e test` runs the scenario with the admin gateway address from `zaytra.yml`.
+The project has `e2e/.hidden/reports.spec.ts` and `@playwright/test` in devDependencies, but no
+Playwright configuration. `zaytra e2e test` runs the scenario with the admin gateway address from
+`zaytra.yml`. The scenario ID in the test title also satisfies the link check for its verified spec.
 
 ### BR-pj8a — A new project is created with a single command
 
@@ -147,14 +185,43 @@ version it depends on and the required peer dependencies of `zaytra`, `zaytra.ym
 `.env`, local development infrastructure, an image `Dockerfile`, and a deployment profile. `.env`
 must contain keys generated for this project without which the platform does not start, and the
 values from `.env.example` must be preserved. After dependencies are installed, the project must
-pass `zaytra codegen`, `zaytra db migrate`, and `zaytra dev` without manual preparation.
+pass `zaytra codegen`, `zaytra db migrate`, and `zaytra dev` without manual preparation. The
+generated runtime must assign the project lifecycle to IAM and must not require a separate project
+service, database or subgraph. The generated project must share a stable confidential client secret
+between Admin and IAM. Only the Admin server receives the independent versioned cookie encryption
+key. Only development may load the Admin secrets from `.env.admin`. Staging and production must
+obtain them through the deployment environment. The local template must work with a direct Next.js
+server and the integrated launcher without requiring a reverse proxy. Both local environment files
+must be private and excluded from Git and image builds. CLI logs must never contain either secret.
+The generated environment example must document the local Mailpit settings and the explicit local
+transport exception. The default installation must allow local signup without SMTP. Generated
+ingress and runtime configuration must expose platform and application authentication prefixes and
+the platform OAuth metadata path without publishing internal IAM routes.
+
+The generated configuration must contain an approval of the included SMTP App with an owner, the
+supplier, the version and the data it receives. Staging and production start only an approved App.
+
+#### SC-pjzz — Generated authentication routes
+
+A new project publishes the platform and application authentication prefixes and platform OAuth
+metadata. Neither its public IAM listener nor its deployment routes expose an application OAuth
+discovery path.
+
+#### SC-7zrh — A repeat creation preserves the local credentials
+
+The first invocation creates `.env` and `.env.admin` with owner-only permissions. An attempt to
+create the project again in the same directory fails without replacing either file. Starting Admin
+with inconsistent client settings fails without printing the supplied values.
 
 #### SC-pj8a — Creating a project in a new directory
 
 On a machine without Zaytra packages, the developer runs `npx zaytra create demo`. The `demo/`
 directory gets `package.json` with identical versions of `zaytra` and `@zaytra/cli`, `zaytra.yml`,
 `docker-compose.yml`, `Dockerfile`, `deploy/stage.yml`, and `.env` with the admin context signing
-key, the application auth root key, and the SMTP credentials encryption key.
+key, the application auth root key, and the SMTP credentials encryption key. The generated
+configuration lists IAM once and contains no separate Project runtime assignment. The developer can
+enable local verification using the commented Mailpit settings. Until then, SMTP is unset and email
+verification is optional.
 
 #### SC-pj8b — The directory already contains files
 
@@ -180,15 +247,22 @@ must be in kebab-case.
 
 #### SC-pj8c — Two services in a row
 
-In a new project, the developer runs `zaytra add service billing`, then
-`zaytra add service crm-sync`. In `zaytra.yml`, `billing` gets port `10100` and `crm-sync` gets
+In a new project, the developer runs `zaytra add service reports`, then
+`zaytra add service crm-sync`. In `zaytra.yml`, `reports` gets port `10100` and `crm-sync` gets
 `10101`, both inherit the database parameters from the shared anchor and are listed in the runtime
 from `global.runtime`; the file comments are preserved, and the database schema of `crm-sync` is
 named `crm_sync`.
 
+#### SC-pj8t — A new service exposes its status through the shared resolver registry
+
+After adding `reports` and running code generation, `Query.reportsStatus` returns `ok` through the
+registered status use case. Adding `crm-sync` exposes `Query.crmSyncStatus` independently. A second
+owner of either field or a domain wrapper prevents composition. The generated service follows the
+class and registry requirements of the Admin query contract.
+
 #### SC-pj8d — A name not in kebab-case
 
-The developer runs `zaytra add service Billing`. The command fails with a name format error and
+The developer runs `zaytra add service Reports`. The command fails with a name format error and
 creates no files.
 
 ### BR-pj8c — The generator does not create a unit with a taken name
@@ -230,6 +304,9 @@ a column callback of `DataGrid<Monitor>` gets the `Monitor` row type.
 
 ### BR-pj8e — Framework packages are released with their CLI dependency and a changelog entry
 
+A change to the public API report must be covered by the package changeset even when the change
+removes an obsolete type or extends an existing method.
+
 `zaytra` and `@zaytra/cli` are versioned independently, and only a package with a new version is
 published. Publishing must be rejected if `zaytra` does not depend on the current `@zaytra/cli`
 version or the `CHANGELOG.md` of a package being published has no entries for its version. A
@@ -251,19 +328,19 @@ changeset that names `zaytra`. The PR check fails with an error that a changeset
 
 `zaytra create` must write the specs layout of every Zaytra project: `specs/index.md`,
 `specs/canonical/` and `specs/docs/`, a root `AGENTS.md` that links `specs/AGENTS.md` and
-`specs/docs/AGENTS.md`, a `CLAUDE.md` that imports `AGENTS.md`, a pre-commit hook in
-`.githooks/pre-commit` that runs `zaytra specs validate` and `zaytra specs check-changes --staged`,
-and a CI workflow that runs `zaytra validate` on every pull request with the base branch as
-`--base`. `specs/system/` must be ignored by git. Outside a git repository, the project must become
-one with `core.hooksPath` set to `.githooks`; inside another repository, neither a nested repository
-nor a change to that repository's configuration is allowed. After dependencies are installed,
-`zaytra create` must run `zaytra specs sync`, so the project passes `zaytra specs validate` without
-manual preparation.
+`specs/docs/AGENTS.md`, a `CLAUDE.md` that imports `AGENTS.md`, a hook `.githooks/pre-commit` that
+runs `zaytra specs validate`, a hook `.githooks/commit-msg` that runs
+`zaytra specs check-changes --staged` with the commit message, and a CI workflow that runs
+`zaytra validate` on every pull request with the base branch as `--base`. `specs/system/` must be
+ignored by git. Outside a git repository, the project must become one with `core.hooksPath` set to
+`.githooks`; inside another repository, neither a nested repository nor a change to that
+repository's configuration is allowed. After dependencies are installed, `zaytra create` must run
+`zaytra specs sync`, so the project passes `zaytra specs validate` without manual preparation.
 
 #### SC-pj9a — Specs of a new project
 
 The developer runs `npx zaytra create demo`. `demo/` gets `specs/index.md`, `AGENTS.md`, `CLAUDE.md`
-with the single line `@AGENTS.md`, an executable `.githooks/pre-commit` and
+with the single line `@AGENTS.md`, executable `.githooks/pre-commit` and `.githooks/commit-msg`, and
 `.github/workflows/validate.yml`; `git config core.hooksPath` in `demo/` prints `.githooks`. After
 the installation, `specs/AGENTS.md` and `specs/system/canonical/` hold the rules and specs of the
 installed `zaytra`, and `npx zaytra specs validate` passes.
@@ -301,24 +378,31 @@ Before upgrading to a `zaytra` version with skills, a team keeps its own
 installation both files are unchanged, the installation reports
 `.claude/skills/zaytra-service/SKILL.md` as a conflict, and the other delivered skills are written.
 
+#### SC-pj9j — A developer follows the service skill
+
+A developer puts the service skill's named TypeScript and GraphQL examples in a generated `monitors`
+service and adds its DataLoader dependency. The service builds against the public package. Code
+generation registers its class resolvers, request loader and create workflow. The workflow calls its
+own use case for the transaction and emits the event as a child workflow.
+
 #### SC-pj9g — A skill without the customer-project scope
 
-A framework developer adds `packages/zaytra/skills/zaytra-reports/SKILL.md` whose description does
+A framework developer adds `packages/zaytra/skills/zaytra-billing/SKILL.md` whose description does
 not say that it applies only to customer projects. The `zaytra` package build fails and names the
 file and the missing statement.
 
-### BR-pj9b — The unit generator adds a draft composition spec
+### BR-pj9b — The unit generator adds a composition spec without a status
 
-`zaytra add service <name>` and `zaytra add app <code>` must write a draft composition spec to
-`specs/canonical/services/<name>/index.md` or `specs/canonical/apps/<code>/index.md` with an ID that
-is free in the project layer and the entry file of the unit in `implementation`, unless the spec
-already exists.
+`zaytra add service <name>` and `zaytra add app <code>` must write a composition spec without a
+status to `specs/canonical/services/<name>/index.md` or `specs/canonical/apps/<code>/index.md` with
+an ID that is free in the project layer and the entry file of the unit in `implementation`, unless
+the spec already exists.
 
 #### SC-pj9b — A new service has its spec
 
-In a new project the developer runs `zaytra add service billing`.
-`specs/canonical/services/billing/index.md` appears with the status `draft` and
-`services/billing/src/service.ts` in `implementation`, and `zaytra specs validate` passes.
+In a new project the developer runs `zaytra add service reports`.
+`specs/canonical/services/reports/index.md` appears without a status and with
+`services/reports/src/service.ts` in `implementation`, and `zaytra specs validate` passes.
 
 ### BR-pj9c — Development mode does not outlive the CLI
 
@@ -343,3 +427,104 @@ string.
 A project resolver of a field of type `DateTime!` returns the `createdAt` column that Drizzle reads
 as a `Date`. The project type check passes without a conversion, and the API returns an ISO 8601
 string.
+
+### BR-pj8m — The local project starts with one database
+
+The project config must default `shared.db.default.database` to `postgres` when `PGDATABASE` is
+unset or empty. Compose must pass any override to the PostgreSQL image. The application, DBOS and
+Workflow Control must use the same database by default. A developer must be able to select a
+separately provisioned system database through `DBOS_DATABASE_URL`. The RustFS console port must be
+optional. The generated configuration must expose the Conductor port for worker orchestration and
+configure history retention under workflows. It must include a stable local workflow deployment ID
+so a developer can start every role with the same configuration. Storage health checks and bucket
+creation must reach their local targets directly even when HTTP proxies are configured.
+
+#### SC-pj8m — First startup on a host with a proxy and an occupied console port
+
+A developer creates a project and starts Compose with port 9001 in use. PostgreSQL uses `postgres`
+without an initialization script. RustFS becomes healthy and the media bucket is created. Migrations
+for both application and workflow data succeed in `postgres` with both unset and empty `PGDATABASE`.
+
+#### SC-pj8r — The project chooses its own database name
+
+A developer sets only `PGDATABASE=myapp` before the first Compose startup. PostgreSQL creates
+`myapp`. Application migrations, Workflow Control migrations and DBOS at runtime use `myapp` without
+a separate connection URL.
+
+#### SC-pj8s — A developer selects a separate system database
+
+The developer provisions a second database and sets `DBOS_DATABASE_URL` to its direct URL. Workflow
+Control migrations, DBOS, runtime command windows and scheduled task buckets use that database.
+Application data stays in the database selected by `PGDATABASE`. The environment override also
+applies when the workflow URL field is absent, an empty string or a YAML key with no value. An
+explicit nonempty URL in the configuration takes precedence.
+
+### BR-pj8n — Shared SDL dependencies are available to each admin subgraph
+
+Schema composition and service startup must supply the Federation import needed by the shared
+`PageInfo` type and preserve the service's other imports without duplicating `@shareable`. Code
+generation, subgraph export and the runtime must include each SDL file declared in
+`graphql.admin.externalSdl` once, even when the file is also part of the shared or local schema.
+
+#### SC-pj8n — A service uses only the shared shareable type
+
+A service imports only `@key`. Both `zaytra schema build` and runtime schema loading succeed. When
+the service also imports `@shareable`, both paths use its existing import. Without a Federation
+link, a service using `@key` alongside the shared `PageInfo` gets both directives imported once.
+
+#### SC-pj8u — A service references a type from an external SDL file
+
+A service declares a scalar outside its schema directory and lists the file twice in
+`graphql.admin.externalSdl`. A query field uses the scalar. Code generation, `zaytra schema build`
+and the runtime all resolve the scalar and include its definition once.
+
+### BR-pj8p — Build and startup errors identify the required correction
+
+A failed type check must stop the build with a nonzero exit code and print the full compiler
+diagnostics including file, position and error code. First-run instructions must build the project
+before starting edge. A missing or stale generated service declaration must report the command to
+rebuild it.
+
+#### SC-pj8p — A service has a type error
+
+A developer runs `zaytra build` with output redirected to a pipe. The build fails and the last type
+mismatch is visible with its source location and TS2322 code.
+
+#### SC-pj8q — Edge starts with a stale service declaration
+
+A developer edits service sources after building. Edge refuses the stale declaration, reports
+`npx zaytra build`, and starts after the developer rebuilds and restarts it.
+
+### BR-a5px — The Admin server runs with isolated OAuth configuration
+
+The project must declare the public Admin origin, platform issuer, internal IAM origin, resource and
+client ID. Only the Admin server may receive the cookie keys, and only IAM and the server may
+receive the client secret. The launcher must keep database credentials and unrelated service secrets
+out of the Admin child. When the project declares an Ops origin, the Admin server also serves the
+Ops console: only it may receive the Ops cookie keys, and only IAM and the Admin server may receive
+the Ops client secret and the Ops gateway token. The Admin child also receives the variable that
+names the Ops origin, because it rereads `zaytra.yml`, and the launcher must refuse to start when an
+Ops secret or cookie key repeats Admin material. Without an Ops origin the Admin child receives no
+Ops credential, and no child but the backend receives the Ops callback URLs.
+
+#### SC-a5px — A project starts the Admin shell
+
+The gateway receives business requests and the Admin server receives its own sign-in requests on the
+same origin. The public configuration contains no OAuth secrets. A missing active key or one shared
+with the client secret prevents startup. With `admin.ops`, the ingress sends a request for the Ops
+host, in any spelling of that host, to the Admin server, which also resolves it as the Ops host.
+
+### BR-op69 — Ops has an independent GraphQL surface
+
+Discovery and composition must isolate Ops from Admin. A service can supply
+`src/api/graphql-ops/schema`, a default resolver map and `graphql.ops.capabilities`. The CLI must
+generate resolver types, the runtime binding, a distinct manifest entry, a supergraph and the
+trusted service routes. Missing handlers or capabilities must prevent startup. Each Ops root must
+have an owner, an access requirement and a signature in the Ops inventory. The IAM directory must
+work without an organization or project selection.
+
+#### SC-op69 — Compose IAM for Ops
+
+A deployment with IAM and no Operations service exposes operator queries and mutations only on the
+Ops API. Admin roots are absent from the Ops schema. The inventory matches every built-in root.
+Rebuilding without any Ops subgraph removes the previous Ops schema and routes.

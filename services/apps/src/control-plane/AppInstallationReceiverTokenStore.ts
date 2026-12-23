@@ -63,13 +63,16 @@ export function receiverEndpointDescriptor(
   rows: readonly ReceiverTokenFacts[],
 ): ReceiverEndpointDescriptor | null {
   const active = rows.find((row) => row.status === "ACTIVE");
-  if (!active) return null;
+  if (!active) {
+    return null;
+  }
   const retiring = rows.find((row) => row.status === "RETIRING") ?? null;
-  const rotationBlockedReason: ReceiverRotationBlockedReason | null = !active.endpointConfirmedAt
-    ? "ENDPOINT_NOT_CONFIRMED"
-    : retiring
-      ? "PREVIOUS_TOKEN_RETIRING"
-      : null;
+  let rotationBlockedReason: ReceiverRotationBlockedReason | null = null;
+  if (!active.endpointConfirmedAt) {
+    rotationBlockedReason = "ENDPOINT_NOT_CONFIRMED";
+  } else if (retiring) {
+    rotationBlockedReason = "PREVIOUS_TOKEN_RETIRING";
+  }
   return {
     tokenId: active.id,
     tokenHint: active.tokenHint,
@@ -106,8 +109,9 @@ export class AppInstallationReceiverTokenStore {
     const result = await this.repository.db.execute<{ status: string }>(
       sql`SELECT status FROM apps.app_installations WHERE id = ${installationId} FOR UPDATE`,
     );
-    if (!result.rows[0] || (active && result.rows[0].status !== "ACTIVE"))
+    if (!result.rows[0] || (active && result.rows[0].status !== "ACTIVE")) {
       throw new KernelError("APP_HTTP_SURFACE_NOT_ACTIVE", "APP_HTTP_SURFACE_NOT_ACTIVE");
+    }
   }
   private async rows(installationId: string) {
     return (
@@ -127,7 +131,9 @@ export class AppInstallationReceiverTokenStore {
     return this.repository.txManager.run(async () => {
       await this.lock(installationId);
       const current = (await this.rows(installationId)).find((token) => token.status === "ACTIVE");
-      if (current) return current.id;
+      if (current) {
+        return current.id;
+      }
       const id = randomUUID();
       const token = randomBytes(32).toString("base64url");
       const ciphertext = this.encrypt(token, installationId, id);
@@ -180,14 +186,18 @@ export class AppInstallationReceiverTokenStore {
       await this.purge(installationId);
       const rows = await this.rows(installationId);
       const active = rows.find((token) => token.status === "ACTIVE");
-      if (!active)
+      if (!active) {
         throw new KernelError("APP_HTTP_SURFACE_NOT_ACTIVE", "APP_HTTP_SURFACE_NOT_ACTIVE");
-      if (!active.endpoint_confirmed_at) return active.id;
-      if (rows.some((token) => token.status === "RETIRING"))
+      }
+      if (!active.endpoint_confirmed_at) {
+        return active.id;
+      }
+      if (rows.some((token) => token.status === "RETIRING")) {
         throw new KernelError(
           "APP_RECEIVER_TOKEN_OVERLAP_ACTIVE",
           "APP_RECEIVER_TOKEN_OVERLAP_ACTIVE",
         );
+      }
       await this.repository.db.execute(
         sql`UPDATE apps.app_installation_receiver_tokens SET status = 'RETIRING', retire_at = NULL WHERE id = ${active.id}`,
       );
@@ -201,8 +211,12 @@ export class AppInstallationReceiverTokenStore {
     return this.repository.txManager.run(async () => {
       await this.lock(installationId);
       const active = (await this.rows(installationId)).find((token) => token.status === "ACTIVE");
-      if (!active || active.id !== tokenId) return "superseded";
-      if (active.endpoint_confirmed_at) return "confirmed";
+      if (!active || active.id !== tokenId) {
+        return "superseded";
+      }
+      if (active.endpoint_confirmed_at) {
+        return "confirmed";
+      }
       const config = appsHttpConfiguration();
       await this.repository.db.execute(
         sql`UPDATE apps.app_installation_receiver_tokens SET endpoint_confirmed_at = now() WHERE id = ${tokenId}`,
@@ -227,12 +241,16 @@ export class AppInstallationReceiverTokenStore {
             : sql`SELECT t.id, t.ciphertext FROM apps.app_installation_receiver_tokens t JOIN apps.app_installations i ON i.id = t.installation_id WHERE i.status IN ('ACTIVE', 'UPDATING', 'UPDATE_FAILED', 'SUSPENDING', 'UNINSTALLING') AND t.installation_id = ${installationId} AND t.status = 'ACTIVE'`,
         )
       ).rows[0];
-      if (active) return this.decrypt(active.ciphertext, installationId, active.id);
+      if (active) {
+        return this.decrypt(active.ciphertext, installationId, active.id);
+      }
     }
     throw new AppHttpHostError(AppsCapabilityErrorCodes.httpSurfaceNotActive);
   }
   async verify(installationId: string, token: string): Promise<boolean> {
-    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) return false;
+    if (!/^[A-Za-z0-9_-]{43}$/.test(token)) {
+      return false;
+    }
     const rows = await this.secrets(installationId);
     const received = createHash("sha256").update(token).digest();
     let valid = 0;
@@ -280,11 +298,12 @@ export class AppInstallationReceiverTokenStore {
         sql`SELECT DISTINCT installation_id FROM apps.app_installation_receiver_tokens WHERE status = 'REVOKED' OR (status = 'RETIRING' AND retire_at <= now())`,
       )
     ).rows;
-    for (const row of installations)
+    for (const row of installations) {
       await this.repository.txManager.run(async () => {
         await this.lock(row.installation_id);
         await this.purge(row.installation_id);
       });
+    }
   }
   private encrypt(value: string, installationId: string, tokenId: string) {
     return this.cipher.seal("receiver-token", value, [installationId, tokenId]);

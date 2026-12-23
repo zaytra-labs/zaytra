@@ -1,0 +1,323 @@
+AWSTemplateFormatVersion: '2010-09-09'
+Description: >-
+  Immutable per-installation Audit evidence and exception reports. Deploy in a dedicated archive
+  account with an independently controlled CloudTrail destination. No application role administers
+  retention or receives the log delivery credentials.
+Metadata:
+  AWSToolsMetrics:
+    AWSAgentToolkit: aws-cloudformation@3
+Parameters:
+  Instance:
+    Type: String
+    AllowedPattern: '[a-zA-Z0-9][a-zA-Z0-9_.-]{0,127}'
+    Description: Stable workflow installation ID. Deploy a new stack for a new identity.
+  RetentionDays:
+    Type: Number
+    MinValue: 1
+    Description: Minimum approved term in whole days for evidence and reports.
+  TrailBucket:
+    Type: String
+    Description: Existing independently administered CloudTrail destination with delivery permissions.
+  AuditTrailName:
+    Type: String
+    Description: Trail name authorized by the destination account.
+  DeliveryRole:
+    Type: String
+    AllowedPattern: 'arn:[a-z0-9-]+:iam::[0-9]{12}:role/.+'
+  ReviewerRole:
+    Type: String
+    AllowedPattern: 'arn:[a-z0-9-]+:iam::[0-9]{12}:role/.+'
+  RetirementRole:
+    Type: String
+    AllowedPattern: 'arn:[a-z0-9-]+:iam::[0-9]{12}:role/.+'
+Rules:
+  SeparateRoles:
+    Assertions:
+      - Assert: !Not [!Equals [!Ref DeliveryRole, !Ref ReviewerRole]]
+        AssertDescription: Delivery and review require different roles.
+      - Assert: !Not [!Equals [!Ref DeliveryRole, !Ref RetirementRole]]
+        AssertDescription: Delivery and retirement require different roles.
+      - Assert: !Not [!Equals [!Ref ReviewerRole, !Ref RetirementRole]]
+        AssertDescription: Review and retirement require different roles.
+Resources:
+  Evidence:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Keep confirmed history outside the service database
+        must:
+          - Keep the approved COMPLIANCE minimum and versioning enabled.
+          - Preserve the bucket on replacement and removal.
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      ObjectLockEnabled: true
+      ObjectLockConfiguration:
+        ObjectLockEnabled: Enabled
+        Rule:
+          DefaultRetention:
+            Mode: COMPLIANCE
+            Days: !Ref RetentionDays
+  EvidencePolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Scope job roles to immutable objects from one installation
+        must:
+          - Separate delivery from independent review and retention administration.
+          - Deny insecure transport and prevent hiding a version behind a delete marker.
+    Properties:
+      Bucket: !Ref Evidence
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: RequireTLS
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt Evidence.Arn
+              - !Sub '${Evidence.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+          - Sid: ListVersions
+            Effect: Allow
+            Principal:
+              AWS: [!Ref DeliveryRole, !Ref ReviewerRole, !Ref RetirementRole]
+            Action: 's3:ListBucketVersions'
+            Resource: !GetAtt Evidence.Arn
+            Condition:
+              StringLike:
+                s3:prefix: !Sub 'history/v1/${Instance}/*'
+          - Sid: ReadProtectedVersions
+            Effect: Allow
+            Principal:
+              AWS: [!Ref DeliveryRole, !Ref ReviewerRole, !Ref RetirementRole]
+            Action: ['s3:GetObjectVersion', 's3:GetObjectRetention']
+            Resource: !Sub '${Evidence.Arn}/history/v1/${Instance}/*'
+          - Sid: Append
+            Effect: Allow
+            Principal:
+              AWS: !Ref DeliveryRole
+            Action: 's3:PutObject'
+            Resource: !Sub '${Evidence.Arn}/history/v1/${Instance}/*'
+            Condition:
+              StringEquals:
+                s3:if-none-match: '*'
+          - Sid: RestrictDataAccess
+            Effect: Deny
+            Principal: '*'
+            Action: ['s3:GetObject', 's3:GetObjectVersion', 's3:GetObjectRetention']
+            Resource: !Sub '${Evidence.Arn}/*'
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn: [!Ref DeliveryRole, !Ref ReviewerRole, !Ref RetirementRole]
+          - Sid: PreventOtherWriters
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:PutObject'
+            Resource: !Sub '${Evidence.Arn}/*'
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn: !Ref DeliveryRole
+          - Sid: RequireCreateOnly
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:PutObject'
+            Resource: !Sub '${Evidence.Arn}/*'
+            Condition:
+              StringNotEquals:
+                s3:if-none-match: '*'
+          - Sid: SeparateAdministration
+            Effect: Deny
+            Principal: '*'
+            Action:
+              - 's3:DeleteObject'
+              - 's3:DeleteObjectVersion'
+              - 's3:PutObjectRetention'
+              - 's3:PutObjectLegalHold'
+              - 's3:PutBucketObjectLockConfiguration'
+              - 's3:PutBucketVersioning'
+              - 's3:PutBucketPolicy'
+              - 's3:DeleteBucketPolicy'
+              - 's3:PutLifecycleConfiguration'
+            Resource:
+              - !GetAtt Evidence.Arn
+              - !Sub '${Evidence.Arn}/*'
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: [!Ref DeliveryRole, !Ref ReviewerRole, !Ref RetirementRole]
+  Reports:
+    Type: AWS::S3::Bucket
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Preserve failed and successful assessments even when evidence delivery fails
+        must:
+          - Keep the approved COMPLIANCE minimum and versioning enabled.
+          - Preserve the bucket on replacement and removal.
+    Properties:
+      PublicAccessBlockConfiguration:
+        BlockPublicAcls: true
+        BlockPublicPolicy: true
+        IgnorePublicAcls: true
+        RestrictPublicBuckets: true
+      OwnershipControls:
+        Rules:
+          - ObjectOwnership: BucketOwnerEnforced
+      BucketEncryption:
+        ServerSideEncryptionConfiguration:
+          - ServerSideEncryptionByDefault:
+              SSEAlgorithm: AES256
+      VersioningConfiguration:
+        Status: Enabled
+      ObjectLockEnabled: true
+      ObjectLockConfiguration:
+        ObjectLockEnabled: Enabled
+        Rule:
+          DefaultRetention:
+            Mode: COMPLIANCE
+            Days: !Ref RetentionDays
+  ReportsPolicy:
+    Type: AWS::S3::BucketPolicy
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Scope job roles to immutable objects from one installation
+        must:
+          - Separate delivery from independent review and retention administration.
+          - Deny insecure transport and prevent hiding a version behind a delete marker.
+    Properties:
+      Bucket: !Ref Reports
+      PolicyDocument:
+        Version: '2012-10-17'
+        Statement:
+          - Sid: RequireTLS
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:*'
+            Resource:
+              - !GetAtt Reports.Arn
+              - !Sub '${Reports.Arn}/*'
+            Condition:
+              Bool:
+                aws:SecureTransport: 'false'
+          - Sid: ListVersions
+            Effect: Allow
+            Principal:
+              AWS: [!Ref DeliveryRole, !Ref ReviewerRole, !Ref RetirementRole]
+            Action: 's3:ListBucketVersions'
+            Resource: !GetAtt Reports.Arn
+            Condition:
+              StringLike:
+                s3:prefix: !Sub 'history/v1/${Instance}/*'
+          - Sid: ReadProtectedVersions
+            Effect: Allow
+            Principal:
+              AWS: [!Ref DeliveryRole, !Ref ReviewerRole, !Ref RetirementRole]
+            Action: ['s3:GetObjectVersion', 's3:GetObjectRetention']
+            Resource: !Sub '${Reports.Arn}/history/v1/${Instance}/*'
+          - Sid: Append
+            Effect: Allow
+            Principal:
+              AWS: !Ref DeliveryRole
+            Action: 's3:PutObject'
+            Resource: !Sub '${Reports.Arn}/history/v1/${Instance}/*'
+            Condition:
+              StringEquals:
+                s3:if-none-match: '*'
+          - Sid: RestrictDataAccess
+            Effect: Deny
+            Principal: '*'
+            Action: ['s3:GetObject', 's3:GetObjectVersion', 's3:GetObjectRetention']
+            Resource: !Sub '${Reports.Arn}/*'
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn: [!Ref DeliveryRole, !Ref ReviewerRole, !Ref RetirementRole]
+          - Sid: PreventOtherWriters
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:PutObject'
+            Resource: !Sub '${Reports.Arn}/*'
+            Condition:
+              ArnNotEquals:
+                aws:PrincipalArn: !Ref DeliveryRole
+          - Sid: RequireCreateOnly
+            Effect: Deny
+            Principal: '*'
+            Action: 's3:PutObject'
+            Resource: !Sub '${Reports.Arn}/*'
+            Condition:
+              StringNotEquals:
+                s3:if-none-match: '*'
+          - Sid: SeparateAdministration
+            Effect: Deny
+            Principal: '*'
+            Action:
+              - 's3:DeleteObject'
+              - 's3:DeleteObjectVersion'
+              - 's3:PutObjectRetention'
+              - 's3:PutObjectLegalHold'
+              - 's3:PutBucketObjectLockConfiguration'
+              - 's3:PutBucketVersioning'
+              - 's3:PutBucketPolicy'
+              - 's3:DeleteBucketPolicy'
+              - 's3:PutLifecycleConfiguration'
+            Resource:
+              - !GetAtt Reports.Arn
+              - !Sub '${Reports.Arn}/*'
+            Condition:
+              ArnEquals:
+                aws:PrincipalArn: [!Ref DeliveryRole, !Ref ReviewerRole, !Ref RetirementRole]
+  ProtectionTrail:
+    Type: AWS::CloudTrail::Trail
+    DeletionPolicy: Retain
+    UpdateReplacePolicy: Retain
+    Metadata:
+      com.aws.cloudformation.Context:
+        why: Preserve management changes and evidence access outside both managed archives
+        must:
+          - The security team controls the destination and monitors trail continuity.
+    Properties:
+      TrailName: !Ref AuditTrailName
+      S3BucketName: !Ref TrailBucket
+      IsLogging: true
+      EnableLogFileValidation: true
+      IncludeGlobalServiceEvents: true
+      IsMultiRegionTrail: true
+      EventSelectors:
+        - IncludeManagementEvents: true
+          ReadWriteType: All
+          DataResources:
+            - Type: AWS::S3::Object
+              Values:
+                - !Sub '${Evidence.Arn}/'
+                - !Sub '${Reports.Arn}/'
+Outputs:
+  EvidenceBucket:
+    Value: !Ref Evidence
+  ReportBucket:
+    Value: !Ref Reports
+  BucketOwner:
+    Value: !Ref AWS::AccountId
+  ProtectionTrail:
+    Value: !GetAtt ProtectionTrail.Arn

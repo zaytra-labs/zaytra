@@ -11,10 +11,8 @@ import { USER_FRAGMENT } from "./fragments";
  */
 export const CURRENT_USER_QUERY = gql`
   query CurrentUser {
-    userQuery {
-      current {
-        ...UserFields
-      }
+    currentUser {
+      ...UserFields
     }
   }
   ${USER_FRAGMENT}

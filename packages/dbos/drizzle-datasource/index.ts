@@ -8,6 +8,8 @@ import {
   DBOSError,
   DBOSStepAlreadyRecordedError,
   replayRecordedStep,
+  serializeTransactionError,
+  toTransactionError,
   registerTransaction,
   runTransaction,
   DBOSDataSource,
@@ -232,7 +234,7 @@ class DrizzleTransactionHandler implements DataSourceTransactionHandler {
           continue;
         } else {
           if (saveResults) {
-            const message = SuperJSON.stringify(error);
+            const message = serializeTransactionError(error);
             try {
               await this.#recordError(workflowID, stepID!, message);
             } catch (recordError) {
@@ -243,16 +245,17 @@ class DrizzleTransactionHandler implements DataSourceTransactionHandler {
             }
           }
 
-          throw error;
+          // The SDK stores what is thrown here, so a workflow gets the same error as on replay.
+          throw workflowID === undefined ? error : toTransactionError(error);
         }
       }
     }
   }
 }
 
-export class DrizzleDataSource<CT = NodePgDatabase<{ [key: string]: object }>>
-  implements DBOSDataSource<TransactionConfig>
-{
+export class DrizzleDataSource<
+  CT = NodePgDatabase<{ [key: string]: object }>,
+> implements DBOSDataSource<TransactionConfig> {
   // User calls this... DBOS not directly involved...
   static #getClient(p?: DrizzleTransactionHandler): NodePgDatabase<{ [key: string]: object }> {
     if (!DBOS.isInTransaction()) {

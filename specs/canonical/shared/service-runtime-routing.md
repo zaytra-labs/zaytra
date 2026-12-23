@@ -2,7 +2,6 @@
 id: "w6t9"
 type: shared
 title: Contract for placing services in runtimes
-status: draft
 owners:
   - service-runtime
 related:
@@ -14,6 +13,9 @@ tags:
   - runtime
   - broker
   - routing
+implementation:
+  - packages/service-config/src/schema.ts
+  - services/bootstrap/src/main.ts
 ---
 
 ## Requirements
@@ -22,6 +24,17 @@ tags:
 
 The global configuration must contain a non-empty name of the current runtime. The name must start
 with a lowercase Latin letter and may contain only lowercase Latin letters, digits, and hyphens.
+
+Workflow configuration must also identify the deployment with `workflows.instance_id`. All runtimes
+of the deployment must share this value independently of their executor names.
+
+A runtime must reject a workflow admission secret that is missing, shorter than 32 characters or an
+unresolved placeholder. A process that does not use the secret can keep the placeholder.
+
+#### SC-m0i1 — Replicas of a deployment have distinct executor names
+
+Two APIs use different `global.instance` settings and the same deployment ID. The worker accepts
+commands from both under that deployment. Omitting the deployment ID prevents startup.
 
 #### SC-n3k7 — Current runtime name is missing
 
@@ -39,7 +52,9 @@ routes.
 
 A service has no API owner, is assigned two different API runtimes, has no broker endpoint address,
 or the address uses a different protocol. Topology validation fails with an explicit error before
-startup. Multiple replicas of the same API runtime are not considered multiple owners.
+startup. Multiple replicas of the same API runtime are not considered multiple owners. The
+Operations API has its own runtime assignment independent of any web listener. Serving the Ops host
+from the Admin server leaves the API owners of IAM and Audit unchanged.
 
 ### BR-v4d8 — Call locality is determined by the role of the target service
 

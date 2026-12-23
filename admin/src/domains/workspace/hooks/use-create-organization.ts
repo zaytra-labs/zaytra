@@ -27,14 +27,14 @@ interface UseCreateOrganizationReturn {
  */
 export function useCreateOrganization(): UseCreateOrganizationReturn {
   const [mutate, { loading, error }] = useMutation<
-    { organizationMutation: { organizationCreate: ApiOrganizationCreatePayload } },
+    { organizationCreate: ApiOrganizationCreatePayload },
     { input: ApiOrganizationCreateInput }
   >(CREATE_ORGANIZATION_MUTATION);
 
   const createOrganization = useCallback(
     async (input: ApiOrganizationCreateInput): Promise<CreateOrganizationResult> => {
       const result = await mutate({ variables: { input } });
-      const payload = result.data?.organizationMutation.organizationCreate;
+      const payload = result.data?.organizationCreate;
 
       return {
         organization: payload?.organization ?? null,

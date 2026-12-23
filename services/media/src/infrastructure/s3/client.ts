@@ -18,25 +18,7 @@ const storage = storageConfig
     }
   : null;
 
-let clientInstance: MinioClient | null = null;
-
-/**
- * Creates or returns a singleton MinIO/S3 client configured from config.
- * MinIO client is compatible with any S3-compatible storage.
- */
-export function getS3Client(): MinioClient {
-  if (clientInstance) {
-    return clientInstance;
-  }
-
-  clientInstance = createMinioClient();
-  return clientInstance;
-}
-
-/**
- * Creates a new MinIO client (for cases where singleton is not desired)
- */
-export function createMinioClient(): MinioClient {
+export function createMinioClient(timeoutMs = 60_000): MinioClient {
   if (!storage) {
     throw new Error("S3 storage configuration is not available");
   }
@@ -58,11 +40,21 @@ export function createMinioClient(): MinioClient {
     useSSL = true;
   }
 
+  const observed = createObservedHttpTransport(useSSL ? https : http, {
+    service: "media",
+    dependency: "s3",
+  });
+  const request = ((...args: Parameters<typeof http.request>) => {
+    const pending = Reflect.apply(observed.request, observed, args) as http.ClientRequest;
+    // Fires only after a minute without socket activity, so a long transfer that keeps
+    // moving bytes is not cut off.
+    pending.setTimeout(timeoutMs, () =>
+      pending.destroy(new Error("Media storage deadline exceeded")),
+    );
+    return pending;
+  }) as typeof http.request;
   return new MinioClient({
-    transport: createObservedHttpTransport(useSSL ? https : http, {
-      service: "media",
-      dependency: "s3",
-    }),
+    transport: { request },
     endPoint: endpointHost,
     port: endpointPort,
     useSSL,
@@ -81,35 +73,6 @@ export function getBucketName(): string {
     throw new Error("S3 storage configuration is not available");
   }
   return storage.bucket;
-}
-
-/**
- * Ensures the configured S3 bucket exists, creates it if not.
- * Returns true if bucket was created, false if it already existed.
- */
-export async function ensureBucketExists(): Promise<boolean> {
-  if (!storage) {
-    throw new Error("S3 storage configuration is not available");
-  }
-  const client = getS3Client();
-  const bucketName = getBucketName();
-  const region = storage.region ?? "us-east-1";
-
-  try {
-    const exists = await client.bucketExists(bucketName);
-    if (exists) {
-      return false;
-    }
-
-    await client.makeBucket(bucketName, region);
-    return true;
-  } catch (error) {
-    // If bucket already exists (race condition), that's fine
-    if ((error as any)?.code === "BucketAlreadyOwnedByYou") {
-      return false;
-    }
-    throw error;
-  }
 }
 
 /**
@@ -135,20 +98,4 @@ export function buildPublicUrl(objectKey: string): string {
       return `${baseEndpoint}/${bucket}/${objectKey}`;
     }
   }
-}
-
-/**
- * Generates a presigned URL for uploading an object to S3
- * @param objectKey - The key (path) where the object will be stored
- * @param expirySeconds - URL expiry time in seconds (default: 3600 = 1 hour)
- * @returns Presigned PUT URL
- */
-export async function getPresignedPutUrl(
-  objectKey: string,
-  expirySeconds: number = 3600,
-): Promise<string> {
-  const client = getS3Client();
-  const bucketName = getBucketName();
-
-  return client.presignedPutObject(bucketName, objectKey, expirySeconds);
 }

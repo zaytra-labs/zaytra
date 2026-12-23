@@ -42,7 +42,11 @@ export class Kernel extends BaseKernel<EventsKernelServices> {
 
     const db = createDatabase(dbClient);
     const dbosDataSource = dataSource;
-    const repository = await Repository.create({ db, dbosDataSource });
+    const repository = await Repository.create({
+      db,
+      dbosDataSource,
+      instanceId: workflow.instanceId,
+    });
 
     this.instance = new Kernel(broker, consoleLogger, repository, workflow, db);
     return this.instance;

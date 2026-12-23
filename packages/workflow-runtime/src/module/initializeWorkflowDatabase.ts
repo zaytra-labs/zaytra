@@ -1,3 +1,6 @@
+import { Pool } from "pg";
+import { IntegrationAdmission } from "../registry/IntegrationAdmission.js";
+import { initializeRuntimeStorage } from "./runtimeStorage.js";
 import { execFile } from "node:child_process";
 import { promisify } from "node:util";
 import type { WorkflowModuleConfig } from "../core/types.js";
@@ -25,5 +28,12 @@ export async function initializeWorkflowDatabase(
     throw new Error(`DBOS system schema initialization failed (exit code: ${code})`, {
       cause: error,
     });
+  }
+  const pool = new Pool({ connectionString: config.dbosDatabaseUrl, max: 1 });
+  try {
+    await initializeRuntimeStorage(pool);
+    await new IntegrationAdmission(pool, config.schema).reconcile();
+  } finally {
+    await pool.end();
   }
 }

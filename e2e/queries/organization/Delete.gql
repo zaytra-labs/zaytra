@@ -1,0 +1,15 @@
+mutation OrganizationDelete($organizationId: ID!, $handle: String!, $commandKey: String!) {
+  organizationDelete(organizationId: $organizationId, handle: $handle, commandKey: $commandKey) {
+    organizationId
+    state
+    requestId
+    cutoffAt
+    purgeDeadlineAt
+    lifecycleGeneration
+    userErrors {
+      code
+      field
+      message
+    }
+  }
+}

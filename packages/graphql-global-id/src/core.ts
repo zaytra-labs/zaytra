@@ -18,7 +18,9 @@ function addType(type: string, code: number): void {
   TYPES_BY_CODE.set(code, type as GlobalIdType);
   CODES_BY_TYPE.set(type, code);
 }
-for (const [type, code] of Object.entries(GLOBAL_ID_TYPE_CODES)) addType(type, code);
+for (const [type, code] of Object.entries(GLOBAL_ID_TYPE_CODES)) {
+  addType(type, code);
+}
 
 /**
  * Registers Global ID types owned by a service or App. Codes are permanent wire values from the
@@ -26,7 +28,9 @@ for (const [type, code] of Object.entries(GLOBAL_ID_TYPE_CODES)) addType(type, c
  */
 export function registerGlobalIdTypes(types: Readonly<Record<string, number>>): void {
   for (const [type, code] of Object.entries(types)) {
-    if (CODES_BY_TYPE.get(type) === code) continue;
+    if (CODES_BY_TYPE.get(type) === code) {
+      continue;
+    }
     if (code < GLOBAL_ID_REGISTERED_CODE_MIN) {
       throw new Error(`Global ID type code ${code} is reserved for the platform`);
     }
@@ -47,7 +51,9 @@ export interface GlobalId {
 
 function toBase64Url(bytes: Uint8Array): string {
   let binary = "";
-  for (const byte of bytes) binary += String.fromCharCode(byte);
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
@@ -57,7 +63,9 @@ export function composeGlobalId(namespace: string, typeName: string, id: string)
     throw new Error(`Unexpected Global ID namespace: ${namespace}`);
   }
   const code = CODES_BY_TYPE.get(typeName);
-  if (!code) throw new Error(`Unknown Global ID type: ${typeName}`);
+  if (!code) {
+    throw new Error(`Unknown Global ID type: ${typeName}`);
+  }
   if (!id || /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/u.test(id)) {
     throw new Error("Invalid Global ID payload");
   }
@@ -84,13 +92,19 @@ export function parseGlobalId(globalId: string): GlobalId {
   }
   const header = new DataView(bytes.buffer).getUint16(0);
   const typeName = TYPES_BY_CODE.get(header & ~STRING_FLAG);
-  if (!typeName) throw new Error("Unknown Global ID type code");
+  if (!typeName) {
+    throw new Error("Unknown Global ID type code");
+  }
   let id: string;
   if (header & STRING_FLAG) {
     id = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true }).decode(bytes.subarray(2));
-    if (UUID_PATTERN.test(id)) throw new Error("Non-canonical Global ID payload");
+    if (UUID_PATTERN.test(id)) {
+      throw new Error("Non-canonical Global ID payload");
+    }
   } else {
-    if (bytes.length !== 18) throw new Error("Invalid Global ID UUID length");
+    if (bytes.length !== 18) {
+      throw new Error("Invalid Global ID UUID length");
+    }
     const hex = Array.from(bytes.subarray(2), (byte) => byte.toString(16).padStart(2, "0")).join(
       "",
     );

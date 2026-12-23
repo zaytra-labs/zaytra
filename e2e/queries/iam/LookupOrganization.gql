@@ -1,0 +1,10 @@
+query LookupOrganization($id: ID!, $name: String!) {
+  selected: organization(by: { id: $id }) {
+    id
+    name
+  }
+  named: organization(by: { name: $name }) {
+    id
+    name
+  }
+}

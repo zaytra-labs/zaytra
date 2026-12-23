@@ -1,1 +1,1 @@
-export { AppRow, AppRowSkeleton, type AppRowProps } from "./app-row";
+export { AppTable, type AppTableProps } from "./app-table";

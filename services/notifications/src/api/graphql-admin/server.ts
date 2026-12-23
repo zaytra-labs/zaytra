@@ -10,13 +10,12 @@ type ServerPluginOptions = ServerExtensions<
 import { ApolloServer } from "@apollo/server";
 import { unwrapResolverError } from "@apollo/server/errors";
 import { ApolloServerPluginInlineTraceDisabled } from "@apollo/server/plugin/disabled";
-import { createHttpCallbackSubscriptionPlugin } from "@zaytra/graphql-subscription-transport";
 import { buildSubgraphSchema } from "@apollo/subgraph";
 import fastifyApollo, { fastifyApolloDrainPlugin } from "@as-integrations/fastify";
 import fastify from "fastify";
 import { join } from "node:path";
 import { GraphQLError } from "graphql";
-import { loadSubgraphTypeDefs } from "@zaytra/graphql-admin-foundation";
+import { assertRootResolvers, loadSubgraphTypeDefs } from "@zaytra/graphql-admin-foundation";
 import { getServiceConfig, isDevelopment } from "@zaytra/service-config";
 import { getServiceAssetsDir } from "@zaytra/service-config/platform";
 import { ResolverError } from "@zaytra/graphql-resolver";
@@ -55,18 +54,18 @@ export async function startServer(
   });
   await installServerExtensions(app, extensions.fastify);
   const schemaDirectory = join(getServiceAssetsDir("notifications"), "schema");
-  const modules = loadSubgraphTypeDefs(schemaDirectory).map((typeDefs) => ({
+  const documents = loadSubgraphTypeDefs(schemaDirectory);
+  assertRootResolvers(documents, resolvers);
+  const modules = documents.map((typeDefs) => ({
     typeDefs,
     resolvers,
   }));
   const apollo = new ApolloServer<ServiceContext>({
     introspection: true,
-    // @ts-expect-error
-    schema: buildSubgraphSchema(modules),
+    schema: buildSubgraphSchema(modules as Parameters<typeof buildSubgraphSchema>[0]),
     plugins: [
       ...(extensions.graphql ?? []),
       fastifyApolloDrainPlugin(app),
-      createHttpCallbackSubscriptionPlugin(),
       ApolloServerPluginInlineTraceDisabled(),
     ],
     formatError: (formattedError, error) => {
@@ -94,7 +93,6 @@ export async function startServer(
           project: request.project,
           user: request.user,
           adminContext: request.adminContext,
-          locale: request.project?.defaultLocale,
         });
         setContext(context);
         return context;

@@ -58,10 +58,28 @@ describe("ConfigSchema runtime system pool override", () => {
     workflows: {
       dbos_database_url: "postgres://direct",
       dbos_pooled_database_url: "postgres://pooler",
+      instance_id: "test",
       app_name: "zaytra",
       execution_version: "1",
       admission_secret: "x".repeat(32),
     },
+  });
+
+  it("SC-m0i1 requires a stable workflow deployment independently of the executor name", () => {
+    const base = config(32);
+    for (const instance of ["worker-a", "worker-b"]) {
+      const parsed = ConfigSchema.parse({ ...base, global: { ...base.global, instance } });
+      assert.equal(parsed.workflows?.instance_id, "test");
+      assert.equal(parsed.global.instance, instance);
+    }
+    for (const instance_id of [undefined, "", "two words", "a".repeat(129)]) {
+      const result = ConfigSchema.safeParse({
+        ...base,
+        workflows: { ...base.workflows, instance_id },
+      });
+      assert.equal(result.success, false);
+      assert.deepEqual(result.error?.issues[0]?.path, ["workflows", "instance_id"]);
+    }
   });
 
   it("accepts an override that leaves headroom over polling and dispatch", () => {

@@ -15,6 +15,7 @@ export class SyncEntityFilesScript extends BaseScript<
   protected async execute(params: SyncEntityFilesParams): Promise<SyncEntityFilesResult> {
     const { entityRef, owner, fileIds, role = DEFAULT_ROLE } = params;
 
+    await this.repository.file.lockGraph(owner.id, fileIds);
     // 1. Clear all existing back-refs for this entity
     const unlinkedCount = await this.repository.fileBackRef.unlinkAllByEntity({
       service: entityRef.service,

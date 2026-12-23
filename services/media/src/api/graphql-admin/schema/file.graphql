@@ -385,9 +385,12 @@ type FileUploadPayload {
   userErrors: [GenericUserError!]!
 }
 
-type PrivateEvidenceUploadPayload {
-  fileId: ID
-  userErrors: [GenericUserError!]!
+"""
+Choose a multipart upload or an external reference. An external reference is never downloaded.
+"""
+input FileCreateInput {
+  upload: FileUploadInput
+  external: FileCreateExternalInput
 }
 
 """
@@ -447,9 +450,9 @@ input FileCreateExternalInput {
 }
 
 """
-Payload for external file creation.
+Result of creating a project file.
 """
-type FileCreateExternalPayload {
+type FileCreatePayload {
   """
   The created file.
   """
@@ -555,6 +558,11 @@ type FileUpdatePayload {
 Payload for file deletion.
 """
 type FileDeletePayload {
+  """
+  Active usage when references prevent the file from moving to trash.
+  """
+  usage: FileUsageSummary
+
   """
   The ID of the deleted file.
   """

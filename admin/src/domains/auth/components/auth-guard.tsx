@@ -1,87 +1,45 @@
+/**
+ * @e2eScope Session
+ * @e2e UI-ssdl — Return to the requested page after the sign-in
+ * @e2e UI-ssun — Retry an unavailable sign-in service and report an unconfirmed sign-out
+ */
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, type ReactNode } from "react";
 import { useRouter, usePathname, useSearchParams } from "next/navigation";
-import { Spin, Flex } from "antd";
-import { createStyles } from "antd-style";
-import { useSession } from "../hooks";
+import { useSession } from "../hooks/use-session";
+import { safeReturnUrl } from "../protocol";
 
-const useStyles = createStyles(({ token }) => ({
-  loading: {
-    height: "100vh",
-    width: "100vw",
-    background: token.colorBgLayout,
-  },
-}));
-
-interface AuthGuardProps {
-  children: React.ReactNode;
-}
-
-/** Public paths that don't require authentication */
-const PUBLIC_PATHS = ["/sign-in", "/sign-up"];
-
-/**
- * Auth guard component for protecting routes.
- *
- * Features:
- * - Redirects unauthenticated users to sign-in with returnUrl
- * - Redirects authenticated users away from auth pages
- * - Shows loading spinner only during initial auth verification (not on refetch)
- */
-export function AuthGuard({ children }: AuthGuardProps) {
-  const { styles } = useStyles();
+export function AuthGuard({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
-  const searchParams = useSearchParams();
-  const { user, isAuthenticated, isLoading } = useSession();
-
-  const isPublicPath = PUBLIC_PATHS.some(
-    (path) => pathname === path || pathname?.startsWith(`${path}/`),
-  );
-
-  // Only show loading on initial load (no cached user data yet)
-  const isInitialLoading = isLoading && user === null;
-
+  const params = useSearchParams();
+  const { user, isLoading } = useSession();
+  const login = pathname === "/sign-in" || pathname === "/sign-up";
+  const recovery = ["/verify-email", "/reset-password", "/forgot-password"].includes(pathname);
+  let destination: string | null = null;
+  if (!isLoading && user && login) {
+    const requested = safeReturnUrl(params.get("returnUrl"));
+    destination =
+      user.isProfileComplete || requested === "/confirm-email"
+        ? requested
+        : onboardingPath(requested);
+  } else if (!isLoading && !user && !login && !recovery) {
+    const requested = safeReturnUrl(pathname + (params.size ? "?" + params.toString() : ""));
+    destination = "/sign-in?returnUrl=" + encodeURIComponent(requested);
+  }
   useEffect(() => {
-    // Wait for initial load to complete before redirecting
-    if (isInitialLoading) {
-      return;
+    if (destination) {
+      router.replace(destination);
     }
+  }, [destination, router]);
+  return isLoading || destination ? null : children;
+}
 
-    // Redirect authenticated users away from auth pages
-    if (isAuthenticated && isPublicPath) {
-      const returnUrl = searchParams.get("returnUrl");
-      router.replace(returnUrl || "/workspace");
-      return;
-    }
-
-    // Redirect unauthenticated users to sign in with returnUrl
-    if (!isAuthenticated && !isPublicPath) {
-      const returnUrl = encodeURIComponent(pathname);
-      router.replace(`/sign-in?returnUrl=${returnUrl}`);
-      return;
-    }
-  }, [isAuthenticated, isInitialLoading, isPublicPath, pathname, router, searchParams]);
-
-  // Show loading state only during initial auth verification
-  if (isInitialLoading) {
-    return (
-      <Flex justify="center" align="center" className={styles.loading}>
-        <Spin size="large" />
-      </Flex>
-    );
-  }
-
-  // Don't render protected content if not authenticated
-  if (!isAuthenticated && !isPublicPath) {
-    return null;
-  }
-
-  // Don't render auth pages if authenticated (redirect will happen)
-  if (isAuthenticated && isPublicPath) {
-    return null;
-  }
-
-  return <>{children}</>;
+export function onboardingPath(returnUrl: string) {
+  const path = "/onboarding/complete-profile";
+  const requested = safeReturnUrl(returnUrl);
+  return requested === "/workspace" || requested.startsWith("/onboarding/")
+    ? path
+    : path + "?returnUrl=" + encodeURIComponent(requested);
 }

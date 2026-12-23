@@ -12,8 +12,7 @@ import type {
   AppGraphQLModuleDefinition,
   AppHostContext,
 } from "@zaytra/app-sdk";
-import { loadSubgraphTypeDefs } from "@zaytra/graphql-admin-foundation";
-import { createHttpCallbackSubscriptionPlugin } from "@zaytra/graphql-subscription-transport";
+import { assertRootResolvers, loadSubgraphTypeDefs } from "@zaytra/graphql-admin-foundation";
 import fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { GraphQLError } from "graphql";
 import { buildAdminContextMiddleware, type AdminContextClaims } from "@zaytra/request-context";
@@ -31,6 +30,16 @@ interface RuntimeGraphQLContext {
   readonly adminContext?: AdminContextClaims;
   readonly requestId: string;
   readonly requestTimestamp: number;
+}
+
+// Bind only the exact frozen installation object selected by the gateway. A copy of
+// the App-visible actor or user-supplied workflow options cannot recreate this authority.
+const verifiedAccounts = new WeakMap<Readonly<AppExecutionContext>, AdminContextClaims>();
+
+export function appAdminContext(
+  app: Readonly<AppExecutionContext>,
+): AdminContextClaims | undefined {
+  return verifiedAccounts.get(app);
 }
 
 @Injectable()
@@ -57,7 +66,9 @@ export class AppGraphQLServerFactory {
       disableRequestLogging: true,
       ...(extensions.logger ? { logger: extensions.logger } : {}),
     });
-    for (const plugin of new Set(extensions.fastify ?? [])) await plugin(app);
+    for (const plugin of new Set(extensions.fastify ?? [])) {
+      await plugin(app);
+    }
     // The App schema is assembled the same way as a service's: dist/schema/** together with the
     // shared SDL in __shared__/.
     const schemaDirectory = fileURLToPath(new URL(`./${APP_SCHEMA_DIRECTORY}/`, hosted.moduleUrl));
@@ -67,15 +78,16 @@ export class AppGraphQLServerFactory {
       );
     }
     const resolvers = this.createResolvers(hosted, module);
+    const documents = loadSubgraphTypeDefs(schemaDirectory);
+    if (surface === "admin") {
+      assertRootResolvers(documents, resolvers);
+    }
     const apollo = new ApolloServer<RuntimeGraphQLContext>({
       introspection: true,
-      schema: buildSubgraphSchema(
-        loadSubgraphTypeDefs(schemaDirectory).map((typeDefs) => ({ typeDefs, resolvers })),
-      ),
+      schema: buildSubgraphSchema(documents.map((typeDefs) => ({ typeDefs, resolvers }))),
       plugins: [
         ...(extensions.graphql ?? []),
         fastifyApolloDrainPlugin(app),
-        createHttpCallbackSubscriptionPlugin(),
         ApolloServerPluginInlineTraceDisabled(),
       ],
     });
@@ -213,15 +225,14 @@ export class AppGraphQLServerFactory {
         extensions: { code: "APP_INSTALLATION_CONTEXT_MISMATCH" },
       });
     }
+    const selected = Object.freeze({
+      ...app,
+      actor: Object.freeze({ type: "USER" as const, id: adminContext.user.id }),
+    });
+    verifiedAccounts.set(selected, adminContext);
     return {
       instance,
-      app: Object.freeze({
-        ...app,
-        actor: Object.freeze({
-          type: "USER" as const,
-          id: adminContext.user.id,
-        }),
-      }),
+      app: selected,
       host,
       adminContext,
       requestId,

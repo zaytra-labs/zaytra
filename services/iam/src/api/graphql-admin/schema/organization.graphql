@@ -28,6 +28,11 @@ type Organization implements Node @key(fields: "id") {
   """
   membership: Membership!
   """
+  All memberships, including users without assignments. Requires org.members:read.
+  """
+  members(first: Int, after: String, last: Int, before: String): OrganizationMemberConnection!
+  application(id: ID!): Application
+  """
   Applications owned by this organization.
   """
   applications(
@@ -176,6 +181,14 @@ Input for creating an organization.
 """
 input OrganizationCreateInput {
   """
+  Invitation accepted by the verified recipient.
+  """
+  invitationId: ID
+  """
+  Optional retry key of 1 to 200 characters after trimming.
+  """
+  commandKey: String
+  """
   URL-friendly unique identifier.
   """
   name: String!
@@ -211,6 +224,15 @@ input MemberInviteInput {
   Role assignments (at least one required).
   """
   roles: [RoleAssignment!]!
+}
+
+"""
+Grant the first role in this domain to an existing organization member.
+"""
+input MemberAccessGrantInput {
+  userId: ID!
+  domain: String!
+  role: String!
 }
 
 """
@@ -252,6 +274,32 @@ input OrganizationUpdateInput {
   fields: OrganizationFieldsInput
   ownership: OrganizationOwnershipOperationInput
   members: [OrganizationMemberOperationInput!]
+  roles: [OrganizationRoleOperationInput!]
+}
+
+enum OrganizationRoleOperationAction {
+  CREATE
+  UPDATE
+  DELETE
+}
+
+"""
+Supply exactly the branch matching action. Role IDs must already exist.
+"""
+input OrganizationRoleOperationInput {
+  action: OrganizationRoleOperationAction!
+  create: RoleCreateInput
+  update: OrganizationRoleUpdateInput
+  delete: OrganizationRoleDeleteInput
+}
+
+input OrganizationRoleUpdateInput {
+  roleId: ID!
+  operations: RoleUpdateInput!
+}
+
+input OrganizationRoleDeleteInput {
+  roleId: ID!
 }
 
 input OrganizationFieldsInput {
@@ -270,12 +318,20 @@ input OrganizationFieldsInput {
 }
 
 input OrganizationOwnershipOperationInput {
-  newOwnerId: ID!
+  """
+  Open proposal addressed to the authenticated recipient.
+  """
+  proposalId: ID!
+  """
+  Stable retry key for the entire atomic update.
+  """
+  commandKey: String!
 }
 
 enum OrganizationMemberOperationAction {
   INVITE
   REMOVE
+  GRANT_ACCESS
   CHANGE_ROLE
   REMOVE_ACCESS
 }
@@ -284,6 +340,7 @@ input OrganizationMemberOperationInput {
   action: OrganizationMemberOperationAction!
   invite: MemberInviteInput
   remove: MemberRemoveInput
+  grantAccess: MemberAccessGrantInput
   changeRole: MemberRoleChangeInput
   removeAccess: MemberAccessRemoveInput
 }
@@ -292,13 +349,16 @@ enum OrganizationOperationType {
   FIELDS
   OWNERSHIP
   MEMBER
+  ROLE
 }
 
 type OrganizationOperationResult {
+  position: Int!
   type: OrganizationOperationType!
   applied: Boolean!
   entityId: ID
   member: Member
+  role: Role
   errors: [GenericUserError!]!
 }
 
@@ -318,38 +378,30 @@ type OrganizationUpdatePayload {
 }
 
 type OrganizationDeletePayload {
-  deletedOrganizationId: ID
+  cutoffAt: String
+  lifecycleGeneration: Int
+  organizationId: ID
+  purgeDeadlineAt: String
+  requestId: ID
+  state: String
   userErrors: [GenericUserError!]!
 }
 
-type MemberInvitePayload {
-  member: Member
-  userErrors: [GenericUserError!]!
+type OrganizationMemberConnection {
+  edges: [OrganizationMemberEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
 }
 
-type MemberRemovePayload {
-  removedMemberId: ID
-  userErrors: [GenericUserError!]!
+type OrganizationMemberEdge {
+  node: OrganizationMember!
+  cursor: String!
 }
 
-type MemberRoleChangePayload {
-  member: Member
-  userErrors: [GenericUserError!]!
-}
-
-type MemberAccessRemovePayload {
-  success: Boolean!
-  userErrors: [GenericUserError!]!
-}
-
-"""
-Input for transferring organization ownership.
-"""
-input OwnershipTransferInput {
-  """
-  User ID of the new owner. Must be an admin of the organization.
-  """
-  newOwnerId: ID!
+type OrganizationMember {
+  id: ID!
+  user: User!
+  isOwner: Boolean!
 }
 
 """
@@ -362,24 +414,28 @@ input MemberRemoveInput {
   userId: ID!
 }
 
-type OwnershipTransferPayload {
-  """
-  Whether the transfer was successful.
-  """
-  success: Boolean!
+"""
+Supply exactly one non-empty organization key.
+"""
+input OrganizationLookupInput {
+  id: ID
+  name: String
+}
+
+type OwnershipProposalPayload {
+  proposalId: ID
   userErrors: [GenericUserError!]!
 }
 
-"""
-Organization queries.
-"""
-type OrganizationQuery {
-  """
-  Returns organization by ID or name (if user has access).
-  Provide either id or name, not both.
-  """
-  organization(id: ID!): Organization
-  organizationByName(name: String!): Organization
+type OwnershipOffer {
+  id: ID!
+  handle: String!
+  displayName: String!
+  kind: String!
+}
+extend type Query {
+  ownershipOffers: [OwnershipOffer!]!
+  organization(by: OrganizationLookupInput!): Organization
   """
   Returns all organizations the current user has access to with cursor pagination.
   Returns empty connection if not authenticated.
@@ -412,25 +468,36 @@ type OrganizationQuery {
   ): OrganizationConnection!
 }
 
-"""
-Organization mutations.
-"""
-type OrganizationMutation {
+extend type Mutation {
   """
-  Create a new organization.
-  Current user becomes the owner.
+  Propose a transfer to an active organization administrator without changing the owner.
+  """
+  proposeOwnership(
+    organizationId: ID!
+    recipientId: ID!
+    commandKey: String!
+  ): OwnershipProposalPayload!
+  """
+  Create an organization owned by the current user or accept an owner invitation.
   """
   organizationCreate(input: OrganizationCreateInput!): OrganizationCreatePayload!
   """
   Update organization.
-  Requires: org admin or owner.
+  All operations commit together. Fields require org.profile:write.
+  Ownership requires a reauthenticated recipient with the system admin role. Invite, grant and change
+  require org.members:write and delegation. Removals require org.members:admin.
+  Roles run last. Creation and editing require org.roles:write, deletion requires org.roles:admin.
   """
   organizationUpdate(
     organizationId: ID!
     operations: OrganizationUpdateInput!
   ): OrganizationUpdatePayload!
   """
-  Delete organization. Requires: org owner only.
+  Request organization deletion with a 30-day recovery period.
   """
-  organizationDelete(organizationId: ID!): OrganizationDeletePayload!
+  organizationDelete(
+    organizationId: ID!
+    handle: String!
+    commandKey: String!
+  ): OrganizationDeletePayload!
 }

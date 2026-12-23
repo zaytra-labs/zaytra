@@ -1,4 +1,4 @@
-import type { ApiResourceDefinition, ApiRole, ApiRolePermissionInput } from "@/graphql/types";
+import type { ApiRole, ApiRolePermissionInput } from "@/graphql/types";
 import { Action } from "@/graphql/types";
 import type { ReactNode } from "react";
 
@@ -8,24 +8,12 @@ import type { ReactNode } from "react";
 export type RoleModalMode = "create" | "edit" | "view";
 
 /**
- * Permission resource category for UI grouping.
- * Uses ApiResourceDefinition directly instead of local wrapper type.
- */
-export interface IPermissionCategory {
-  id: string;
-  label: ReactNode;
-  description?: ReactNode;
-  resources: ApiResourceDefinition[];
-}
-
-/**
- * Permission level with visual properties (UI-only)
+ * Permission level (UI-only)
  */
 export interface IPermissionLevel {
   action: Action;
   label: string;
   description: string;
-  color: string;
 }
 
 /**
@@ -45,7 +33,8 @@ export interface IPermissionPreset {
   label: ReactNode;
   description: ReactNode;
   icon: ReactNode;
-  getPermissions: (resources: string[]) => FormPermission[];
+  /** Absent for "Custom": it describes the current setup and does not change it */
+  getPermissions?: (resources: string[]) => FormPermission[];
 }
 
 /**

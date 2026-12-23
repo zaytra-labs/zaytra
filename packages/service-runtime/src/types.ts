@@ -99,22 +99,34 @@ export class KernelError extends Error {
 export const consoleLogger: Logger = {
   info: (obj, msg) => {
     const logger = runtimeLogger();
-    if (logger) logger.info(obj, msg);
-    else console.log("[INFO]", obj, msg);
+    if (logger) {
+      logger.info(obj, msg);
+    } else {
+      console.log("[INFO]", obj, msg);
+    }
   },
   warn: (obj, msg) => {
     const logger = runtimeLogger();
-    if (logger) logger.warn(obj, msg);
-    else console.warn("[WARN]", obj, msg);
+    if (logger) {
+      logger.warn(obj, msg);
+    } else {
+      console.warn("[WARN]", obj, msg);
+    }
   },
   error: (obj, msg) => {
     const logger = runtimeLogger();
-    if (logger) logger.error(obj, msg);
-    else console.error("[ERROR]", obj, msg);
+    if (logger) {
+      logger.error(obj, msg);
+    } else {
+      console.error("[ERROR]", obj, msg);
+    }
   },
   debug: (obj, msg) => {
     const logger = runtimeLogger();
-    if (logger) logger.debug(obj, msg);
-    else console.debug("[DEBUG]", obj, msg);
+    if (logger) {
+      logger.debug(obj, msg);
+    } else {
+      console.debug("[DEBUG]", obj, msg);
+    }
   },
 };

@@ -1,11 +1,12 @@
-import type { Repository } from "../../repositories/Repository.js";
+import { normalizeConditions } from "./routingConditions.js";
+import { validConfig, validOverrides } from "./transformSchema.js";
 import type {
   CdnConfiguration,
   CdnRoutingConditions,
   CdnRoutingRule,
   File,
 } from "../../repositories/models/index.js";
-import { getS3Client } from "../s3/index.js";
+
 import {
   cdnAdapterRegistry,
   type CdnAdapterContext,
@@ -37,54 +38,41 @@ export interface CdnDeliveryError {
 
 export interface CdnDeliveryResult {
   url: string;
-  originUrl: string;
+  /** A private object has no public address. */
+  originUrl: string | null;
   configuration: CdnConfiguration | null;
   routingRule: CdnRoutingRule | null;
   fallback: boolean;
   userErrors: CdnDeliveryError[];
 }
 
+const PRIVATE_URL_TTL_SECONDS = 300;
+
+const PLACEHOLDERS =
+  /\{(baseUrl|pathPrefix|objectPath|width|height|fit|gravity|scale|format|quality|query)\}/g;
+
 export class CdnDeliveryService {
-  constructor(
-    private readonly repository: Repository,
-    private readonly adapters: CdnAdapterRegistry = cdnAdapterRegistry,
-  ) {}
+  constructor(private readonly adapters: CdnAdapterRegistry = cdnAdapterRegistry) {}
 
-  async resolve(file: File, options: CdnDeliveryOptions = {}): Promise<CdnDeliveryResult> {
-    const originUrl = file.url;
-    const s3Object =
-      file.provider === "S3" ? await this.repository.s3Object.findByFileId(file.id) : null;
-
-    if (isPrivateFile(file)) {
-      if (!s3Object) {
-        throw new Error("Private media object is unavailable");
-      }
-      const expiresAt =
-        typeof file.meta?.expiresAt === "string" ? Date.parse(file.meta.expiresAt) : undefined;
-      const ttl =
-        expiresAt === undefined ? 300 : Math.min(300, Math.floor((expiresAt - Date.now()) / 1000));
-      if (!Number.isFinite(ttl) || ttl < 1) throw new Error("PRIVATE_ARTIFACT_EXPIRED");
-      const bucket = await this.repository.bucket.findAnyById(s3Object.bucketId);
-      if (!bucket) throw new Error("Private media bucket is unavailable");
-      const url = await getS3Client().presignedGetObject(
-        bucket.bucketName,
-        s3Object.objectKey,
-        ttl,
-        {
-          "response-cache-control": "private, no-store",
-        },
-      );
-      return {
-        url,
-        originUrl: url,
-        configuration: null,
-        routingRule: null,
-        fallback: false,
-        userErrors: [],
-      };
+  async resolve(
+    file: File,
+    data: {
+      objectPath?: string;
+      rules: CdnRoutingRule[];
+      configurations: CdnConfiguration[];
+      /** Signs a temporary URL of the storage object that forbids public caching. */
+      sign?: (ttlSeconds: number) => Promise<string>;
+    },
+    options: CdnDeliveryOptions = {},
+  ): Promise<CdnDeliveryResult> {
+    if (file.access !== "PUBLIC") {
+      return this.resolvePrivate(file, data.sign);
     }
-
-    if (!s3Object) {
+    if (!file.url) {
+      throw new Error("Media origin unavailable");
+    }
+    const originUrl = file.url;
+    if (!data.objectPath) {
       return {
         url: originUrl,
         originUrl,
@@ -95,7 +83,7 @@ export class CdnDeliveryService {
       };
     }
 
-    const selection = await this.selectConfiguration(file, options);
+    const selection = this.selectConfiguration(file, options, data.rules, data.configurations);
     if (!selection.configuration) {
       return {
         url: originUrl,
@@ -107,6 +95,20 @@ export class CdnDeliveryService {
       };
     }
 
+    const errors = this.validateConfiguration(selection.configuration);
+    if (!validOverrides(selection.routingRule?.transformOverrides ?? {})) {
+      errors.push(invalidConfig());
+    }
+    if (errors.length) {
+      return {
+        url: originUrl,
+        originUrl,
+        configuration: selection.configuration,
+        routingRule: selection.routingRule,
+        fallback: true,
+        userErrors: errors,
+      };
+    }
     const values = this.mergeTransformValues(
       selection.configuration,
       selection.routingRule,
@@ -123,11 +125,11 @@ export class CdnDeliveryService {
         userErrors: [...selection.userErrors, ...transformErrors],
       };
     }
-    const candidateUrl = this.buildUrl(selection.configuration, s3Object.objectKey, values);
+    const candidateUrl = this.buildUrl(selection.configuration, data.objectPath, values);
     const adapted = await this.applyAdapters({
       configuration: selection.configuration,
       routingRule: selection.routingRule,
-      objectPath: s3Object.objectKey,
+      objectPath: data.objectPath,
       transform: values,
       url: candidateUrl,
     });
@@ -143,28 +145,66 @@ export class CdnDeliveryService {
     };
   }
 
+  private async resolvePrivate(
+    file: File,
+    sign?: (ttlSeconds: number) => Promise<string>,
+  ): Promise<CdnDeliveryResult> {
+    const remaining = file.expiresAt
+      ? Math.floor((Date.parse(file.expiresAt) - Date.now()) / 1000)
+      : Infinity;
+    const ttl = Math.min(PRIVATE_URL_TTL_SECONDS, remaining);
+    if (!sign || !(ttl > 0)) {
+      throw new Error("Media origin unavailable");
+    }
+    return {
+      url: await sign(ttl),
+      originUrl: null,
+      configuration: null,
+      routingRule: null,
+      fallback: false,
+      userErrors: [],
+    };
+  }
+
   async preview(
     configuration: CdnConfiguration,
     objectPath: string,
     transform?: ImageTransformOptions | null,
   ): Promise<CdnDeliveryResult> {
     const userErrors = this.validateConfiguration(configuration);
+    if (userErrors.length) {
+      return {
+        url: objectPath,
+        originUrl: objectPath,
+        configuration,
+        routingRule: null,
+        fallback: true,
+        userErrors,
+      };
+    }
     const values = this.mergeTransformValues(configuration, null, transform);
     userErrors.push(...this.validateTransformValues(configuration, values));
+    if (userErrors.length) {
+      return {
+        url: objectPath,
+        originUrl: objectPath,
+        configuration,
+        routingRule: null,
+        fallback: true,
+        userErrors,
+      };
+    }
     const candidateUrl = this.buildUrl(configuration, objectPath, values);
-    const adapted =
-      userErrors.length === 0
-        ? await this.applyAdapters({
-            configuration,
-            routingRule: null,
-            objectPath,
-            transform: values,
-            url: candidateUrl,
-          })
-        : { url: candidateUrl, userErrors: [] };
+    const adapted = await this.applyAdapters({
+      configuration,
+      routingRule: null,
+      objectPath,
+      transform: values,
+      url: candidateUrl,
+    });
     userErrors.push(...adapted.userErrors);
     return {
-      url: adapted.url,
+      url: userErrors.length ? objectPath : adapted.url,
       originUrl: objectPath,
       configuration,
       routingRule: null,
@@ -176,10 +216,18 @@ export class CdnDeliveryService {
   validateConfiguration(
     configuration: Pick<
       CdnConfiguration,
-      "baseUrl" | "signingMode" | "secretRef" | "transformStrategy" | "urlTemplate"
+      | "baseUrl"
+      | "signingMode"
+      | "secretRef"
+      | "transformStrategy"
+      | "urlTemplate"
+      | "transformConfig"
     >,
   ): CdnDeliveryError[] {
     const errors: CdnDeliveryError[] = [];
+    if (!validConfig(configuration.transformConfig)) {
+      errors.push({ field: ["transformConfig"], ...invalidConfig() });
+    }
     try {
       const url = new URL(configuration.baseUrl);
       if (!["http:", "https:"].includes(url.protocol)) {
@@ -202,30 +250,37 @@ export class CdnDeliveryService {
     }
 
     if (configuration.urlTemplate?.trim() && errors.length === 0) {
+      // Reserved characters must not let a value leave its place in the URL.
       const rendered = this.renderTemplate(configuration.urlTemplate, {
         baseUrl: configuration.baseUrl.replace(/\/$/, ""),
         pathPrefix: "media/",
-        objectPath: "preview.jpg",
+        objectPath: "a%20b/%3Fc%23%40.jpg",
         width: 320,
         height: 240,
-        fit: "cover",
-        gravity: "center",
+        fit: "@/?#",
+        gravity: "@/?#",
         scale: 1,
-        format: "webp",
+        format: "@/?#",
         quality: 80,
         query: "width=320",
       });
       try {
-        const base = new URL(configuration.baseUrl);
         const resolved = new URL(rendered);
-        if (resolved.origin !== base.origin) {
-          throw new Error("Origin mismatch");
+        if (
+          !validPlaceholders(configuration.urlTemplate) ||
+          resolved.hash ||
+          resolved.username ||
+          resolved.password ||
+          resolved.origin !== new URL(configuration.baseUrl).origin
+        ) {
+          throw new Error("Unsafe template");
         }
       } catch {
         errors.push({
           field: ["urlTemplate"],
           code: "INVALID_URL_TEMPLATE",
-          message: "urlTemplate must resolve to the configured baseUrl origin",
+          message:
+            "urlTemplate must contain {objectPath} once, use only supported placeholders and keep the baseUrl origin",
         });
       }
     }
@@ -233,50 +288,46 @@ export class CdnDeliveryService {
     return errors;
   }
 
-  private async selectConfiguration(
+  private selectConfiguration(
     file: File,
     options: CdnDeliveryOptions,
-  ): Promise<{
+    rules: CdnRoutingRule[],
+    configurations: CdnConfiguration[],
+  ): {
     configuration: CdnConfiguration | null;
     routingRule: CdnRoutingRule | null;
     userErrors: CdnDeliveryError[];
-  }> {
+  } {
+    const profiles = configurations.filter(
+      (item) => item.assetGroupId === file.assetGroupId && item.enabled,
+    );
     if (options.configurationId) {
-      const configuration = await this.repository.cdnConfiguration.findById(
-        file.assetGroupId,
-        options.configurationId,
-      );
-      return configuration
-        ? { configuration, routingRule: null, userErrors: [] }
-        : {
-            configuration: null,
-            routingRule: null,
-            userErrors: [
-              {
-                field: ["configurationId"],
-                code: "CDN_CONFIGURATION_NOT_FOUND",
-                message: "CDN configuration was not found in this media library",
-              },
-            ],
-          };
+      const configuration = profiles.find((item) => item.id === options.configurationId) ?? null;
+      return {
+        configuration,
+        routingRule: null,
+        userErrors: configuration
+          ? []
+          : [{ code: "CDN_CONFIGURATION_NOT_FOUND", message: "CDN configuration unavailable" }],
+      };
     }
-
-    const rules = await this.repository.cdnRoutingRule.getEnabled(file.assetGroupId);
     for (const rule of rules) {
-      if (!this.matches(file, rule.conditions, options.country)) {
+      const conditions = normalizeConditions(rule.conditions);
+      if (
+        !rule.enabled ||
+        rule.assetGroupId !== file.assetGroupId ||
+        !conditions ||
+        !this.matches(file, conditions, options.country)
+      ) {
         continue;
       }
-      const configuration = await this.repository.cdnConfiguration.findById(
-        file.assetGroupId,
-        rule.cdnConfigurationId,
-      );
-      if (configuration?.enabled) {
+      const configuration = profiles.find((item) => item.id === rule.cdnConfigurationId);
+      if (configuration) {
         return { configuration, routingRule: rule, userErrors: [] };
       }
     }
-
     return {
-      configuration: await this.repository.cdnConfiguration.findDefault(file.assetGroupId),
+      configuration: profiles.find((item) => item.isDefault) ?? null,
       routingRule: null,
       userErrors: [],
     };
@@ -359,12 +410,21 @@ export class CdnDeliveryService {
         requested?.maxWidth ??
         numberValue(overrides.maxWidth) ??
         numberValue(configured.defaultWidth),
-      format:
-        requested?.preferredContentType?.toLowerCase() ??
-        (typeof overrides.format === "string" ? overrides.format : undefined) ??
-        (typeof configured.defaultFormat === "string" ? configured.defaultFormat : undefined),
+      format: (
+        requested?.preferredContentType ??
+        (typeof overrides.preferredContentType === "string"
+          ? overrides.preferredContentType
+          : undefined) ??
+        (typeof configured.defaultFormat === "string" ? configured.defaultFormat : undefined)
+      )
+        ?.trim()
+        .toLowerCase()
+        .replace(/^image\//, ""),
       scale:
-        requested?.scale ?? numberValue(overrides.scale) ?? numberValue(configured.defaultScale),
+        requested?.scale ??
+        numberValue(overrides.scale) ??
+        numberValue(configured.defaultScale) ??
+        1,
       quality:
         numberValue(requested?.quality) ??
         numberValue(overrides.quality) ??
@@ -377,11 +437,29 @@ export class CdnDeliveryService {
     objectPath: string,
     values: CdnNormalizedTransform,
   ): string {
-    const baseUrl = configuration.baseUrl.replace(/\/$/, "");
+    const base = new URL(configuration.baseUrl);
+    const existing = new URLSearchParams(base.search);
+    base.search = "";
+    base.hash = "";
+    const baseUrl = base.toString().replace(/\/$/, "");
     const pathPrefix = configuration.pathPrefix.replace(/^\/+|\/+$/g, "");
     const encodedPath = objectPath.split("/").filter(Boolean).map(encodeURIComponent).join("/");
     const path = [pathPrefix, encodedPath].filter(Boolean).join("/");
-    const directUrl = `${baseUrl}/${path}`;
+    const directUrl = new URL(`${baseUrl}/${path}`);
+    directUrl.search = existing.toString();
+    if (
+      ["composed-options-v1", "bunny-v1"].includes(configuration.transformStrategy.toLowerCase())
+    ) {
+      const names = configuration.transformConfig.parameterMap as
+        Record<string, string> | undefined;
+      for (const field of ["width", "height", "quality", "scale", "fit", "gravity", "format"]) {
+        directUrl.searchParams.delete(field);
+        if (names?.[field]) {
+          directUrl.searchParams.delete(names[field]);
+        }
+      }
+      return directUrl.toString();
+    }
 
     const transformConfig = configuration.transformConfig as Record<string, unknown>;
     const configuredMap = transformConfig.parameterMap;
@@ -440,6 +518,11 @@ export class CdnDeliveryService {
         const base = new URL(baseUrl);
         const resolved = new URL(rendered);
         if (resolved.origin === base.origin) {
+          existing.forEach((value, key) => {
+            if (!resolved.searchParams.has(key)) {
+              resolved.searchParams.append(key, value);
+            }
+          });
           return resolved.toString();
         }
       } catch {
@@ -447,7 +530,8 @@ export class CdnDeliveryService {
       }
     }
 
-    return parameters.size > 0 ? `${directUrl}?${parameters}` : directUrl;
+    parameters.forEach((value, key) => directUrl.searchParams.set(key, value));
+    return directUrl.toString();
   }
 
   private validateTransformValues(
@@ -467,6 +551,21 @@ export class CdnDeliveryService {
       maxKey: string,
     ) => {
       if (value === undefined) {
+        return;
+      }
+      let upper = 16384;
+      if (field === "scale") {
+        upper = 4;
+      }
+      if (field === "quality") {
+        upper = 100;
+      }
+      if (!Number.isInteger(value) || value < 1 || value > upper) {
+        errors.push({
+          field: ["transform", field],
+          code: "TRANSFORM_OUT_OF_RANGE",
+          message: "Invalid transform range",
+        });
         return;
       }
       const min = finiteNumber(minKey);
@@ -510,9 +609,9 @@ export class CdnDeliveryService {
     template: string,
     values: Record<string, string | number | undefined>,
   ): string {
-    return template.replace(/\{([a-zA-Z]+)\}/g, (_match, key: string) => {
-      const value = values[key];
-      return value === undefined ? "" : String(value);
+    return template.replace(PLACEHOLDERS, (_match, key: string) => {
+      const value = String(values[key] ?? "");
+      return ["fit", "gravity", "format"].includes(key) ? encodeURIComponent(value) : value;
     });
   }
 
@@ -587,11 +686,16 @@ export function mapValue(
   return valueMap?.[field]?.[normalizedValue] ?? normalizedValue.toLowerCase();
 }
 
-function isPrivateFile(file: File): file is File & { meta: Record<string, unknown> } {
+/** Only the supported placeholders, and the object path exactly once. */
+function validPlaceholders(template: string): boolean {
   return (
-    file.meta !== null &&
-    typeof file.meta === "object" &&
-    !Array.isArray(file.meta) &&
-    (file.meta as Record<string, unknown>).access === "PRIVATE"
+    template.split("{objectPath}").length === 2 && !/[{}]/.test(template.replace(PLACEHOLDERS, ""))
   );
+}
+
+function invalidConfig() {
+  return {
+    code: "INVALID_TRANSFORM_CONFIGURATION",
+    message: "Invalid CDN transform configuration",
+  };
 }

@@ -148,6 +148,45 @@ describe("executeCompensations", () => {
     );
   });
 
+  it("SC-r7m2: compensates an external effect before the local write, each in its own boundary", async () => {
+    const runStep = jest.spyOn(DBOS, "runStep").mockImplementation(async (callback) => callback());
+    const calls: string[] = [];
+    const instance = {
+      async compensateCreateProject(projectId: string) {
+        calls.push(`write:${projectId}`);
+      },
+      async compensateProvisionAccess(projectId: string, role: string) {
+        calls.push(`effect:${projectId}:${role}`);
+      },
+    };
+    Reflect.defineMetadata(
+      TRANSACTIONAL_STEP_METADATA_KEY,
+      { name: "compensateCreateProject" },
+      instance,
+      "compensateCreateProject",
+    );
+    const context = new SagaExecutionContext("workflow-mixed");
+    context.recordStep("createProject", "createProject", ["project-1"], {}, "transactional-step");
+    context.recordStep("provisionAccess", "provisionAccess", ["project-1", "admin"], {});
+
+    const result = await executeCompensations({
+      instance,
+      context,
+      retryPolicy: DEFAULT_COMPENSATION_RETRY,
+      onCompensationExhausted: jest.fn<OnCompensationExhausted>(),
+      logger,
+    });
+
+    expect(result).toEqual({ compensationFailed: false, failures: [] });
+    expect(calls).toEqual(["effect:project-1:admin", "write:project-1"]);
+    // Only the external effect is a DBOS step; the write commits with its own checkpoint.
+    expect(runStep).toHaveBeenCalledTimes(1);
+    expect(runStep).toHaveBeenCalledWith(
+      expect.any(Function),
+      expect.objectContaining({ name: "compensate:provisionAccess" }),
+    );
+  });
+
   it("executes a transactional compensation through its own transactional boundary", async () => {
     const runStep = jest.spyOn(DBOS, "runStep");
     const instance = {
@@ -175,7 +214,7 @@ describe("executeCompensations", () => {
     expect(runStep).not.toHaveBeenCalled();
   });
 
-  it("rejects a non-transactional compensation for a transactional step", async () => {
+  it("SC-h8q5: rejects a non-transactional compensation for a transactional step", async () => {
     const configurationErrors: Error[] = [];
     const instance = {
       compensateCreateProject: jest.fn(async () => undefined),

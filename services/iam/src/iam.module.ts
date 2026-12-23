@@ -1,5 +1,7 @@
 import { RedisApplicationAuthRateLimitAdapter } from "./services/RedisApplicationAuthRateLimitAdapter.js";
 import { loadWorkerProviders } from "./worker-providers.js";
+import { BrokerApplicationAuthAuditAdapter } from "./infrastructure/audit/BrokerApplicationAuthAuditAdapter.js";
+import { createDatabase } from "./infrastructure/db/database.js";
 import { Module } from "@nestjs/common";
 
 import {
@@ -17,10 +19,6 @@ import { IamNestService } from "./iam.nest-service.js";
 import { IamBrokerActions } from "./actions/index.js";
 
 import { Kernel } from "./kernel/Kernel.js";
-import {
-  APPLICATION_AUTH_EMAIL_DELIVERY_PORT,
-  type ApplicationAuthEmailDeliveryPort,
-} from "./services/ApplicationAuthEmailDeliveryPort.js";
 import {
   APPLICATION_AUTH_RATE_LIMIT_PORT,
   InMemoryApplicationAuthRateLimitAdapter,
@@ -55,16 +53,25 @@ const iamConfig = getServiceConfig("iam");
     ...(await loadWorkerProviders()),
     IamBrokerActions,
     {
+      provide: APPLICATION_AUTH_AUDIT_PORT,
+      inject: [getBrokerToken("iam"), DATABASE_CLIENT, WORKFLOW_REGISTRY],
+      useFactory: (broker: ServiceBroker, client: DatabaseClient, workflow: WorkflowRegistry) =>
+        new BrokerApplicationAuthAuditAdapter(broker, createDatabase(client), workflow.instanceId),
+    },
+    {
+      provide: APPLICATION_AUTH_ADMIN_AUDIT_PORT,
+      useExisting: APPLICATION_AUTH_AUDIT_PORT,
+    },
+    {
       provide: Kernel,
       inject: [
         getBrokerToken("iam"),
         WORKFLOW_REGISTRY,
         DATABASE_CLIENT,
         DBOS_DATASOURCE,
-        { token: APPLICATION_AUTH_EMAIL_DELIVERY_PORT, optional: true },
+        APPLICATION_AUTH_AUDIT_PORT,
+        APPLICATION_AUTH_ADMIN_AUDIT_PORT,
         { token: APPLICATION_AUTH_RATE_LIMIT_PORT, optional: true },
-        { token: APPLICATION_AUTH_AUDIT_PORT, optional: true },
-        { token: APPLICATION_AUTH_ADMIN_AUDIT_PORT, optional: true },
         { token: APPLICATION_AUTH_PROVIDER_VALIDATION_PORT, optional: true },
         { token: APPLICATION_AUTH_LIVE_STATE_INVALIDATION_PORT, optional: true },
       ],
@@ -73,10 +80,9 @@ const iamConfig = getServiceConfig("iam");
         workflow: WorkflowRegistry,
         dbClient: DatabaseClient,
         dataSource: DrizzleDataSource,
-        applicationAuthEmailDelivery?: ApplicationAuthEmailDeliveryPort,
+        applicationAuthAudit: ApplicationAuthAuditPort,
+        applicationAuthAdminAudit: ApplicationAuthAdminAuditPort,
         applicationAuthRateLimit?: ApplicationAuthRateLimitPort,
-        applicationAuthAudit?: ApplicationAuthAuditPort,
-        applicationAuthAdminAudit?: ApplicationAuthAdminAuditPort,
         applicationAuthProviderValidation?: ApplicationAuthProviderValidationPort,
         applicationAuthLiveStateInvalidation?: ApplicationAuthLiveStateInvalidationPort,
       ) => {
@@ -96,7 +102,6 @@ const iamConfig = getServiceConfig("iam");
         }
         return Kernel.create(broker, workflow, dbClient, dataSource, {
           applicationAuthPublicBaseUrl: http.publicBaseUrl,
-          applicationAuthEmailDelivery,
           applicationAuthRateLimit,
           applicationAuthAudit,
           applicationAuthAdminAudit,
@@ -116,18 +121,7 @@ const iamConfig = getServiceConfig("iam");
 })
 export class IamModule {}
 
-export {
-  APPLICATION_AUTH_EMAIL_DELIVERY_PORT,
-  type ApplicationAuthEmailDeliveryPort,
-} from "./services/ApplicationAuthEmailDeliveryPort.js";
-export {
-  APPLICATION_AUTH_SMS_DELIVERY_PORT,
-  type ApplicationAuthSmsDeliveryPort,
-} from "./services/ApplicationAuthSmsDeliveryPort.js";
-export {
-  APPLICATION_AUTH_SMS_PROVIDER_AVAILABILITY_PORT,
-  type ApplicationAuthSmsProviderAvailabilityPort,
-} from "./services/ApplicationAuthSmsProviderAvailabilityPort.js";
+export type { AuthDeliveryPort, AuthDeliveryRequest } from "./services/AuthDeliveryPort.js";
 export {
   APPLICATION_AUTH_RATE_LIMIT_PORT,
   type ApplicationAuthRateLimitPort,
@@ -149,18 +143,15 @@ export {
   type ApplicationOAuthClient,
   type ApplicationOAuthClientAdminActor,
   type ApplicationOAuthClientCacheInvalidator,
-  type ApplicationOAuthClientFirstPartyPolicy,
   type ApplicationOAuthClientTransactionRunner,
   type ListOAuthClientsInput,
   type GetOAuthClientInput,
-  type CreateOAuthClientInput,
-  type CreateOAuthClientResult,
+  type ProvisionWebClientInput,
+  type ProvisionWebClientResult,
   type UpdateOAuthClientInput,
   type SetOAuthClientEnabledInput,
-  type SetOAuthClientSkipConsentInput,
   type RotateOAuthClientSecretInput,
   type RotateSecretResult,
-  type ArchiveOAuthClientInput,
   type OAuthClientPage,
 } from "./services/ApplicationOAuthClientManagementService.js";
 export {

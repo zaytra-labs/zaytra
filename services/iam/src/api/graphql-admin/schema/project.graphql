@@ -1,0 +1,126 @@
+extend type Query {
+  """
+  Returns all projects accessible to the current user in the organization.
+  """
+  projects(
+    """
+    Organization ID to list projects from.
+    """
+    organizationId: ID!
+    first: Int
+    after: String
+    last: Int
+    before: String
+  ): ProjectConnection!
+
+  """
+  Returns the current project from context.
+  """
+  currentProject: Project
+}
+
+extend type Mutation {
+  # Project mutations
+  """
+  Create a new project.
+  """
+  projectCreate(input: ProjectCreateInput!): ProjectCreatePayload!
+  """
+  Replace the name and display name of the selected project together.
+  """
+  projectUpdate(
+    """
+    The project ID to update.
+    """
+    projectId: ID!
+    """
+    The complete project identity to apply.
+    """
+    operations: ProjectUpdateInput!
+  ): ProjectUpdatePayload!
+  """
+  Request project deletion with a 30-day recovery period.
+  """
+  projectDelete(projectId: ID!, commandKey: String!): ProjectDeletePayload!
+}
+
+enum ProjectStatus {
+  ACTIVE
+  INACTIVE
+}
+
+"""
+An organization-owned tenant and authorization domain.
+"""
+type Project implements Node @key(fields: "id") {
+  id: ID!
+  organization: Organization
+  """
+  Globally unique slug of a non-deleted project.
+  """
+  name: String!
+  displayName: String!
+  status: ProjectStatus!
+  createdAt: DateTime!
+  updatedAt: DateTime!
+  membership: Membership!
+}
+
+type ProjectConnection {
+  edges: [ProjectEdge!]!
+  pageInfo: PageInfo!
+  totalCount: Int!
+}
+
+type ProjectEdge {
+  node: Project!
+  cursor: String!
+}
+
+input ProjectCreateInput {
+  organizationId: ID!
+  name: String!
+  displayName: String!
+  status: ProjectStatus
+}
+
+input ProjectIdentityInput {
+  name: String!
+  displayName: String!
+}
+
+input ProjectUpdateInput {
+  identity: ProjectIdentityInput!
+}
+
+enum ProjectUpdateOperationType {
+  IDENTITY_UPDATE
+}
+
+type ProjectUpdateOperationResult {
+  type: ProjectUpdateOperationType!
+  applied: Boolean!
+  entityId: ID
+  errors: [GenericUserError!]!
+}
+
+type ProjectCreatePayload {
+  project: Project
+  userErrors: [GenericUserError!]!
+}
+
+type ProjectUpdatePayload {
+  project: Project
+  operationResults: [ProjectUpdateOperationResult!]!
+  userErrors: [GenericUserError!]!
+}
+
+type ProjectDeletePayload {
+  cutoffAt: String
+  lifecycleGeneration: Int
+  projectId: ID
+  purgeDeadlineAt: String
+  requestId: ID
+  state: String
+  userErrors: [GenericUserError!]!
+}

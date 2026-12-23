@@ -1,9 +1,19 @@
-import { createHmac, timingSafeEqual } from "node:crypto";
-import { makeSignature } from "better-auth/crypto";
+import {
+  AccountError,
+  accountOperation,
+  insufficientScope,
+  ACCOUNT_OPERATIONS,
+} from "../../../../auth/accountCommands.js";
+import type { AccountScope } from "../../../../auth/applicationOAuthPolicy.js";
+import type { ActiveApplicationTokenValidationResult } from "../../../../services/ApplicationTokenValidationService.js";
+import { executeAccount } from "../account.js";
+import { createHash, createHmac, timingSafeEqual } from "node:crypto";
+import { authPayloadContext } from "../../../../services/ApplicationAuthKeyring.js";
+import { sessionCookie } from "../../../../auth/providerSession.js";
 import { isIP } from "node:net";
 import type { FastifyReply, FastifyRequest } from "fastify";
 import { z } from "zod";
-import type { ApplicationAuthFactoryRuntime } from "../../../../auth/ApplicationAuthFactory.js";
+import type { AuthRealmRuntime } from "../../../../auth/AuthRealmFactory.js";
 import {
   HEADLESS_BASE_PATH,
   HEADLESS_EMAIL_VERIFICATION_LINK_PATH,
@@ -15,18 +25,27 @@ import {
   isFreshApplicationSession,
 } from "../../../../auth/applicationAuthSessionPolicy.js";
 import {
-  APPLICATION_AUTH_PROVIDER_NAMES,
   parseApplicationAuthProviderName,
   type ApplicationAuthProviderName,
 } from "../../../../auth/applicationSocialProviders.js";
 import type { Kernel } from "../../../../kernel/Kernel.js";
 import type { ApplicationHeadlessSession } from "../../../../repositories/ApplicationAuthorizationContextRepository.js";
+import {
+  identifyAuthClient,
+  rejectAuthAttempt,
+} from "../../../../services/ApplicationAuthAuditService.js";
 import type {
   ApplicationAuthAuditAction,
   ApplicationAuthAuditMethod,
   ApplicationAuthAuditReasonCategory,
 } from "../../../../services/ApplicationAuthAuditService.js";
-import { normalizeApplicationAuthEmailRecipient } from "../../../../services/ApplicationAuthEmailDeliveryPort.js";
+import {
+  AuthOperations,
+  readBetterAuthRedirect,
+  type AuthOperationContext,
+} from "../../../../auth/AuthOperations.js";
+import { OTP } from "../../../../auth/authMethods.js";
+export { readBetterAuthRedirect };
 import { ApplicationAuthRateLimitError } from "../../../../services/ApplicationAuthRateLimiter.js";
 import {
   ApplicationOAuthClientAuthenticator,
@@ -40,7 +59,13 @@ import {
   validateApplicationAuthRequestBody,
   type RawApplicationAuthRequest,
 } from "../rawRequestBridge.js";
-import { mapBetterAuthAccountError } from "../betterAuthAccountErrors.js";
+import {
+  beginSocialRedirect,
+  linkDenial,
+  listConnections,
+  socialProviderEnabled,
+  unlinkConnection,
+} from "../../../../auth/socialOperations.js";
 import {
   ACCOUNT_LINK_RETURN_TTL_SECONDS,
   accountLinkReturnCookie,
@@ -55,16 +80,11 @@ import {
   ApplicationHeadlessTransactionExpiredError,
   HEADLESS_TRANSACTION_TTL_SECONDS,
   type ActiveApplicationAuthorizationContext,
-} from "../ui/ApplicationAuthorizationContextService.js";
+} from "./ApplicationAuthorizationContextService.js";
 
 const END_USER_IP_HEADER = "zaytra-end-user-ip";
 const END_USER_AGENT_HEADER = "zaytra-end-user-agent";
-const OTP_GENERIC_RESPONSE_FLOOR_MS = 250;
 const OTP_RESEND_AFTER_SECONDS = 60;
-const OTP_EXPIRES_IN_SECONDS = 5 * 60;
-const OTP_CODE_LENGTH = 6;
-const PASSWORD_MIN_LENGTH = 10;
-const PASSWORD_MAX_LENGTH = 128;
 const SOCIAL_LAUNCH_TTL_SECONDS = 60;
 const SOCIAL_ERROR_TTL_SECONDS = 10 * 60;
 const ACCOUNT_LINK_LAUNCH_TTL_SECONDS = 60;
@@ -90,10 +110,25 @@ export class ApplicationHeadlessError extends Error {
     public readonly oauthError: string,
     message: string,
     public readonly transactionId?: string,
+    public readonly retryAfterSeconds?: number,
   ) {
     super(message);
     this.name = "ApplicationHeadlessError";
   }
+}
+
+// These fields stay fixed across transaction ID rotation and retries.
+function factorContext({ context }: ActiveApplicationAuthorizationContext) {
+  return authPayloadContext(
+    "two-factor",
+    context.realmId,
+    JSON.stringify([
+      context.clientId,
+      context.nonce,
+      context.codeChallenge,
+      context.startedAt.toISOString(),
+    ]),
+  );
 }
 
 interface EndUser {
@@ -106,7 +141,7 @@ interface HeadlessInput {
   reply: FastifyReply;
   raw: RawApplicationAuthRequest;
   normalizedPath: string;
-  runtime: ApplicationAuthFactoryRuntime;
+  runtime: AuthRealmRuntime;
   publicBaseUrl: string;
 }
 
@@ -116,6 +151,13 @@ interface AuthenticatedHeadlessInput extends HeadlessInput {
 }
 
 type HeadlessStepResponse =
+  | {
+      status: "two_factor_setup_required";
+      transaction_id: string;
+      totpURI: string;
+      backupCodes: string[];
+    }
+  | { status: "two_factor_required"; transaction_id: string }
   | { status: "completed"; code: string; state: string; iss: string }
   | {
       status: "otp_sent";
@@ -145,6 +187,7 @@ type AccountConnectionError =
 
 /** Signed-in user of an account connection request. */
 interface HeadlessEndUserSession {
+  grant: ActiveApplicationTokenValidationResult;
   userId: string;
   session: ApplicationHeadlessSession;
   fresh: boolean;
@@ -162,45 +205,9 @@ const transactionStartSchema = z
   })
   .strict();
 
-const emailSchema = z.string().trim().email().max(320);
-const phoneSchema = z
-  .string()
-  .trim()
-  .regex(/^\+[1-9][0-9]{6,14}$/u);
-const otpSchema = z.string().regex(/^\d{6}$/u);
-const passwordSchema = z.string().min(PASSWORD_MIN_LENGTH).max(PASSWORD_MAX_LENGTH);
-const nameSchema = z.string().trim().min(1).max(80);
-
 const clientPageUriSchema = z.string().min(1).max(CLIENT_PAGE_URI_MAX_LENGTH);
-const passwordSignInSchema = z
-  .object({
-    email: emailSchema,
-    password: passwordSchema,
-    verify_uri: clientPageUriSchema.optional(),
-  })
-  .strict();
-const passwordSignUpSchema = z
-  .object({
-    email: emailSchema,
-    password: passwordSchema,
-    firstName: nameSchema,
-    lastName: nameSchema.optional(),
-    verify_uri: clientPageUriSchema.optional(),
-  })
-  .strict();
-const emailOtpSendSchema = z.object({ email: emailSchema }).strict();
-const emailOtpVerifySchema = z.object({ email: emailSchema, otp: otpSchema }).strict();
-const phoneOtpSendSchema = z.object({ phoneNumber: phoneSchema }).strict();
-const phoneOtpVerifySchema = z.object({ phoneNumber: phoneSchema, code: otpSchema }).strict();
-const socialStartSchema = z.object({ provider: z.string().min(1).max(64) }).strict();
-const passwordForgotSchema = z
-  .object({ email: emailSchema, reset_uri: clientPageUriSchema })
-  .strict();
-const passwordResetSchema = z
-  .object({ token: z.string().min(16).max(2048), password: passwordSchema })
-  .strict();
-const emailVerificationResendSchema = z
-  .object({ email: emailSchema, verify_uri: clientPageUriSchema.optional() })
+const socialStartSchema = z
+  .object({ provider: z.string().min(1).max(64), verify_uri: clientPageUriSchema.optional() })
   .strict();
 const accountLinkSchema = z
   .object({ provider: z.string().min(1).max(64), return_uri: clientPageUriSchema })
@@ -239,7 +246,9 @@ export class ApplicationAuthHeadlessController {
   private readonly contexts: ApplicationAuthorizationContextService;
   private readonly authenticator: ApplicationOAuthClientAuthenticator;
 
+  private readonly operations: AuthOperations;
   constructor(private readonly kernel: Kernel) {
+    this.operations = new AuthOperations(kernel);
     this.contexts = new ApplicationAuthorizationContextService(
       kernel.repository.applicationAuthorizationContext,
       kernel.repository.applicationOAuthClient,
@@ -275,7 +284,7 @@ export class ApplicationAuthHeadlessController {
     // Browser navigations: the one-time ticket/reference is the credential.
     if (input.request.method === "GET" && BROWSER_NAVIGATION_PATHS.has(input.normalizedPath)) {
       await this.kernel.applicationAuthRateLimiter.assertSocialNavigation({
-        applicationId: input.runtime.applicationId,
+        realmId: input.runtime.realm.id,
         ip: input.request.ip,
         secret: this.rateLimitSecret(input.runtime),
       });
@@ -321,9 +330,10 @@ export class ApplicationAuthHeadlessController {
         );
       }
       const client = await this.authenticateClient(input);
+      identifyAuthClient(client.credentials.clientId);
       const endUser = readEndUser(input.request);
       await this.kernel.applicationAuthRateLimiter.assertHeadlessClient({
-        applicationId: input.runtime.applicationId,
+        realmId: input.runtime.realm.id,
         clientId: client.credentials.clientId,
         secret: this.rateLimitSecret(input.runtime),
       });
@@ -340,6 +350,28 @@ export class ApplicationAuthHeadlessController {
       normalizedPath === `${HEADLESS_BASE_PATH}/configuration`
     ) {
       await this.configuration(input);
+      return;
+    }
+    const prefix = `${HEADLESS_BASE_PATH}/account/`;
+    const operation = normalizedPath.startsWith(prefix)
+      ? accountOperation(normalizedPath.slice(prefix.length))
+      : undefined;
+    if (operation) {
+      const { grant, session } = await this.authenticateEndUserSession(
+        input,
+        ACCOUNT_OPERATIONS[operation].scope,
+      );
+      const response = await executeAccount(
+        this.kernel,
+        input.runtime,
+        String(input.request.id),
+        { channel: "headless", grant },
+        operation,
+        operation === "sessions" ? {} : readJsonBody(input.raw),
+        session,
+        this.operationContext(input).headers,
+      );
+      await sendJson(input.reply, 200, response);
       return;
     }
     if (input.request.method === "GET" && normalizedPath === accountPath()) {
@@ -383,74 +415,267 @@ export class ApplicationAuthHeadlessController {
     transactionId: string,
   ): Promise<HeadlessStepResponse> {
     const body = readJsonBody(input.raw);
-    switch (step) {
-      case "password/sign-in":
-        return this.passwordSignIn(input, transactionId, parseBody(passwordSignInSchema, body));
-      case "password/sign-up":
-        return this.passwordSignUp(input, transactionId, parseBody(passwordSignUpSchema, body));
-      case "email-otp/send":
-        return this.emailOtpSend(input, transactionId, parseBody(emailOtpSendSchema, body));
-      case "email-otp/verify":
-        return this.emailOtpVerify(input, transactionId, parseBody(emailOtpVerifySchema, body));
-      case "phone-otp/send":
-        return this.phoneOtpSend(input, transactionId, parseBody(phoneOtpSendSchema, body));
-      case "phone-otp/verify":
-        return this.phoneOtpVerify(input, transactionId, parseBody(phoneOtpVerifySchema, body));
-      case "social/start":
-        return this.socialStart(input, transactionId, parseBody(socialStartSchema, body));
-      case "password/forgot":
-        return this.passwordForgot(input, transactionId, parseBody(passwordForgotSchema, body));
-      case "email-verification/resend":
-        return this.emailVerificationResend(
-          input,
-          transactionId,
-          parseBody(emailVerificationResendSchema, body),
+    if (step === "social/start") {
+      return this.socialStart(input, transactionId, parseBody(socialStartSchema, body));
+    }
+    let verifyUri: string | undefined;
+    let resetUri: string | undefined;
+    if (
+      step === "password/sign-in" ||
+      step === "password/sign-up" ||
+      step === "email-verification/resend"
+    ) {
+      verifyUri = parseBody(clientPageUriSchema.optional(), body.verify_uri);
+      delete body.verify_uri;
+    }
+    if (step === "password/forgot") {
+      resetUri = parseBody(clientPageUriSchema, body.reset_uri);
+      delete body.reset_uri;
+    }
+    let completed: HeadlessStepResponse | undefined;
+    const execution = await this.operations.execute(
+      this.operationContext(input),
+      step,
+      body,
+      async ({ action, method }) => {
+        const rotated = await this.rotate(input, transactionId, action, method);
+        let callbackURL: string | undefined;
+        if (resetUri) {
+          callbackURL = await this.resetCallbackUrl(input, rotated, resetUri);
+        } else if (step.startsWith("password/") || step === "email-verification/resend") {
+          callbackURL = await this.emailVerificationCallbackUrl(input, rotated, verifyUri);
+        }
+        const factorCookie =
+          step === "two-factor/verify" && rotated.context.twoFactorCookie
+            ? this.kernel.applicationAuthKeyring.decrypt(
+                rotated.context.twoFactorCookie,
+                factorContext(rotated),
+              )
+            : undefined;
+        // Allow the provider to authorize only a real challenge when MFA is mandatory.
+        const authorizing =
+          (action === "sign_in" || action === "sign_up") &&
+          (!input.runtime.policy.requireMfa ||
+            (step === "two-factor/verify" && !!factorCookie && !factorCookie.startsWith("setup:")));
+        return {
+          current: rotated,
+          factorCookie,
+          callbackURL,
+          ...(authorizing
+            ? { oauthQuery: await this.contexts.buildSignedOAuthQuery(input.runtime, rotated) }
+            : {}),
+          acceptRedirect: async (target) => {
+            completed = await this.completeRedirect(input, rotated, target, action, method);
+          },
+        };
+      },
+    );
+    if (execution.status === "disabled") {
+      if (step === "password/sign-up") {
+        throw new ApplicationHeadlessError(400, "signup_disabled", "Password sign-up is disabled");
+      }
+      throw notFound();
+    }
+    if (execution.status === "invalid_input") {
+      throw new ApplicationAuthRequestError("Request body is invalid");
+    }
+    const { result, current } = execution;
+    const transaction_id = current.opaqueId;
+    switch (result.status) {
+      case "transaction_expired":
+        await this.kernel.repository.applicationAuthorizationContext.consume(
+          input.runtime.realm,
+          transaction_id,
         );
+        throw new ApplicationHeadlessTransactionExpiredError();
+      case "begin_enrollment":
+      case "confirm_enrollment": {
+        const { runtime } = input;
+        if (runtime.realm.kind !== "platform" || !runtime.policy.requireMfa) {
+          throw new ApplicationHeadlessTransactionExpiredError();
+        }
+        const session = await this.kernel.repository.applicationAuthorizationContext.findSession(
+          runtime.realm,
+          result.status === "begin_enrollment"
+            ? { setupToken: result.sessionToken }
+            : result.sessionId,
+        );
+        if (!session) {
+          throw new ApplicationHeadlessTransactionExpiredError();
+        }
+        const subject = {
+          channel: "headless" as const,
+          enrollment: {
+            userId: session.userId,
+            sessionId: session.id,
+            clientId: input.client.credentials.clientId,
+          },
+        };
+        try {
+          const outcome = await executeAccount(
+            this.kernel,
+            runtime,
+            String(input.request.id),
+            subject,
+            result.status === "begin_enrollment" ? "two-factor/enable" : "two-factor/confirm",
+            result.status === "begin_enrollment"
+              ? { password: body.password }
+              : { code: result.code },
+            session,
+            this.operationContext(input).headers,
+          );
+          if (!("status" in outcome)) {
+            throw temporarilyUnavailable(current);
+          }
+          if (outcome.status === "setup" && result.status === "begin_enrollment") {
+            const bound = await this.kernel.repository.applicationAuthorizationContext.bindFactor(
+              runtime.realm,
+              transaction_id,
+              this.kernel.applicationAuthKeyring.encrypt(
+                "setup:" + session.id,
+                factorContext(current),
+                current.context.secretKeyVersion,
+              ),
+            );
+            if (!bound) {
+              throw new ApplicationHeadlessTransactionExpiredError();
+            }
+            return {
+              status: "two_factor_setup_required",
+              transaction_id,
+              totpURI: outcome.totpURI,
+              backupCodes: outcome.backupCodes,
+            };
+          }
+          if (outcome.status === "factor_enabled" && result.status === "confirm_enrollment") {
+            // The plugin's rotated setup session has been retired. Start a new
+            // password challenge, with no transfer of this session into OAuth.
+            return { status: "sign_in_required", transaction_id };
+          }
+          throw temporarilyUnavailable(current);
+        } catch (error) {
+          if (error instanceof AccountError && error.code === "invalid_credentials") {
+            throw await this.failAttempt(
+              input,
+              current,
+              new ApplicationHeadlessError(
+                400,
+                "invalid_grant",
+                "Credentials are invalid",
+                transaction_id,
+              ),
+            );
+          }
+          if (error instanceof ApplicationAuthRateLimitError) {
+            throw slowDown(current, error.retryAfterSeconds);
+          }
+          throw error;
+        }
+      }
+      case "two_factor_required": {
+        const bound = await this.kernel.repository.applicationAuthorizationContext.bindFactor(
+          input.runtime.realm,
+          transaction_id,
+          this.kernel.applicationAuthKeyring.encrypt(
+            result.cookie,
+            factorContext(current),
+            current.context.secretKeyVersion,
+          ),
+        );
+        if (!bound) {
+          throw new ApplicationHeadlessTransactionExpiredError();
+        }
+        return { status: result.status, transaction_id };
+      }
+      case "redirect":
+        if (!completed) {
+          throw temporarilyUnavailable(current);
+        }
+        return completed;
+      case "otp_sent":
+        return {
+          status: "otp_sent",
+          channel: step === "phone-otp/send" ? "phone" : "email",
+          resend_after: OTP_RESEND_AFTER_SECONDS,
+          expires_in: OTP.expiresIn,
+          transaction_id,
+        };
+      case "verification_required":
+        return {
+          status: "verification_required",
+          channel: "email",
+          method: input.runtime.policy.emailVerificationMethod,
+          transaction_id,
+        };
+      case "sign_in_required":
+      case "reset_link_sent":
+      case "verification_sent":
+        return { status: result.status, transaction_id };
+      case "rate_limited":
+        throw slowDown(current, result.retryAfterSeconds);
+      case "delivery_unavailable":
+        throw deliveryUnavailable(current);
+      case "user_exists":
+        throw await this.failAttempt(
+          input,
+          current,
+          new ApplicationHeadlessError(
+            409,
+            "user_exists",
+            "Account already exists",
+            transaction_id,
+          ),
+        );
+      case "invalid_request":
+        throw await this.failAttempt(
+          input,
+          current,
+          new ApplicationHeadlessError(
+            400,
+            "invalid_request",
+            "Account could not be created",
+            transaction_id,
+          ),
+        );
+      case "invalid_credentials":
+        throw await this.failAttempt(
+          input,
+          current,
+          new ApplicationHeadlessError(
+            400,
+            "invalid_grant",
+            "Credentials are invalid",
+            transaction_id,
+          ),
+        );
+      default:
+        throw temporarilyUnavailable(current);
     }
   }
 
   private async configuration(input: AuthenticatedHeadlessInput): Promise<void> {
     const { runtime } = input;
-    const revision = runtime.configurationRevision;
-    const etag = `"${revision}"`;
+    const { policy } = runtime;
+    const configuration = {
+      methods: policy.methods,
+      requireFirstName: policy.requireFirstName,
+      emailVerificationRequired: policy.emailVerificationRequired,
+      emailVerificationMethod: policy.emailVerificationMethod,
+      defaultLocale: runtime.defaultLocale,
+      revision: runtime.configurationRevision,
+    };
+    // Two realms can share a revision. Delivery capabilities can change without a policy edit.
+    const digest = createHash("sha256")
+      .update(JSON.stringify([runtime.realm.id, configuration]))
+      .digest("base64url");
+    const etag = `"${digest}"`;
     input.reply.header("etag", etag);
     if (input.request.headers["if-none-match"] === etag) {
       input.reply.code(304).header("cache-control", "no-store");
       await input.reply.send();
       return;
     }
-    const policy = runtime.policy;
-    await sendJson(input.reply, 200, {
-      methods: {
-        password: {
-          signIn: policy.passwordSignInAllowed,
-          signUp: policy.passwordSignUpAllowed,
-          reset: policy.passwordResetAllowed,
-          minLength: PASSWORD_MIN_LENGTH,
-          maxLength: PASSWORD_MAX_LENGTH,
-        },
-        emailOtp: {
-          signIn: policy.emailOtpSignInAllowed,
-          signUp: policy.emailOtpSignUpAllowed,
-          codeLength: OTP_CODE_LENGTH,
-        },
-        phoneOtp: {
-          signIn: policy.phoneOtpSignInAllowed,
-          signUp: policy.phoneOtpSignUpAllowed,
-          codeLength: OTP_CODE_LENGTH,
-        },
-        social: runtime.routeManifest.allowedSocialProviders.map((provider) => ({
-          provider,
-          signUp:
-            policy.socialProviders.find((candidate) => candidate.provider === provider)
-              ?.signUpAllowed ?? false,
-        })),
-      },
-      emailVerificationRequired: runtime.emailVerificationRequired,
-      emailVerificationMethod: emailVerificationMethod(runtime),
-      defaultLocale: runtime.defaultLocale,
-      revision,
-    });
+    await sendJson(input.reply, 200, configuration);
   }
 
   private async startTransaction(input: AuthenticatedHeadlessInput): Promise<void> {
@@ -472,344 +697,39 @@ export class ApplicationAuthHeadlessController {
     });
   }
 
-  private async passwordSignIn(
-    input: AuthenticatedHeadlessInput,
-    transactionId: string,
-    body: z.infer<typeof passwordSignInSchema>,
-  ): Promise<HeadlessStepResponse> {
-    // The route also exists when only password sign-up is enabled, and Better
-    // Auth keeps `/sign-in/email` open whenever password auth is enabled at all.
-    if (!input.runtime.policy.passwordSignInAllowed) {
-      throw notFound();
-    }
-    const email = normalizeApplicationAuthEmailRecipient(body.email);
-    await this.limit(input, "sign_in", "password", async (secret) => {
-      await this.kernel.applicationAuthRateLimiter.assertPasswordSignIn({
-        applicationId: input.runtime.applicationId,
-        normalizedEmail: email,
-        ip: input.endUser.ip,
-        secret,
-      });
-      await this.kernel.applicationAuthRateLimiter.assertPasswordSignInIdentityAvailable({
-        applicationId: input.runtime.applicationId,
-        normalizedEmail: email,
-        secret,
-      });
-    });
-    const rotated = await this.rotate(input, transactionId, "sign_in", "password");
-    const callbackURL = await this.emailVerificationCallbackUrl(input, rotated, body.verify_uri);
-    const response = await this.callBetterAuthStep(input, rotated, "sign_in", "password", {
-      path: "/sign-in/email",
-      // Better Auth sends the verification email again to an unverified user.
-      body: { email, password: body.password, rememberMe: true, callbackURL },
-    });
-    const completed = await this.completeIfRedirect(
-      input,
-      rotated,
-      response,
-      "sign_in",
-      "password",
-    );
-    if (completed) {
-      return completed;
-    }
-    if (
-      response.status === 403 &&
-      (await readBetterAuthErrorCode(response)) === "EMAIL_NOT_VERIFIED"
-    ) {
-      // Better Auth checks the password before email verification, so only a
-      // caller who knows the password reaches this branch.
-      await this.audit(input, "sign_in", "failure", "verification_required", "password");
-      return verificationRequired(input.runtime, rotated);
-    }
-    await this.assertNotUnavailable(input, rotated, response, "sign_in", "password");
-    await this.kernel.applicationAuthRateLimiter.recordPasswordSignInIdentityFailure({
-      applicationId: input.runtime.applicationId,
-      normalizedEmail: email,
-      secret: this.rateLimitSecret(input.runtime),
-    });
-    throw await this.rejectCredentials(input, rotated, "sign_in", "password");
-  }
-
-  private async passwordSignUp(
-    input: AuthenticatedHeadlessInput,
-    transactionId: string,
-    body: z.infer<typeof passwordSignUpSchema>,
-  ): Promise<HeadlessStepResponse> {
-    if (!input.runtime.policy.passwordSignUpAllowed) {
-      throw new ApplicationHeadlessError(400, "signup_disabled", "Password sign-up is disabled");
-    }
-    const email = normalizeApplicationAuthEmailRecipient(body.email);
-    await this.limit(input, "sign_up", "password", async (secret) => {
-      await this.kernel.applicationAuthRateLimiter.assertPasswordSignUp({
-        applicationId: input.runtime.applicationId,
-        normalizedEmail: email,
-        ip: input.endUser.ip,
-        secret,
-      });
-      await this.kernel.applicationAuthRateLimiter.assertPasswordSignUpIdentity({
-        applicationId: input.runtime.applicationId,
-        normalizedEmail: email,
-        secret,
-      });
-    });
-    const rotated = await this.rotate(input, transactionId, "sign_up", "password");
-    const callbackURL = await this.emailVerificationCallbackUrl(input, rotated, body.verify_uri);
-    const firstName = body.firstName;
-    const lastName = body.lastName;
-    const response = await this.callBetterAuthStep(input, rotated, "sign_up", "password", {
-      path: "/sign-up/email",
-      body: {
-        name: [firstName, lastName].filter(Boolean).join(" ").trim(),
-        email,
-        password: body.password,
-        firstName,
-        ...(lastName ? { lastName } : {}),
-        rememberMe: true,
-        callbackURL,
-      },
-    });
-    const completed = await this.completeIfRedirect(
-      input,
-      rotated,
-      response,
-      "sign_up",
-      "password",
-    );
-    if (completed) {
-      return completed;
-    }
-    if (response.ok) {
-      // No session: Better Auth hides duplicates in these modes (synthetic success).
-      if (input.runtime.emailVerificationRequired) {
-        await this.audit(input, "sign_up", "success", "verification_required", "password");
-        return verificationRequired(input.runtime, rotated);
-      }
-      await this.audit(input, "sign_up", "success", "success", "password");
-      return { status: "sign_in_required", transaction_id: rotated.opaqueId };
-    }
-    const code = await readBetterAuthErrorCode(response);
-    if (response.status === 422 && code?.startsWith("USER_ALREADY_EXISTS")) {
-      // Only reachable when verification is off and auto sign-in is on (decision v1).
-      await this.audit(input, "sign_up", "failure", "user_exists", "password");
-      throw await this.failAttempt(
-        input,
-        rotated,
-        new ApplicationHeadlessError(
-          409,
-          "user_exists",
-          "Account already exists",
-          rotated.opaqueId,
-        ),
-      );
-    }
-    await this.assertNotUnavailable(input, rotated, response, "sign_up", "password");
-    await this.audit(input, "sign_up", "failure", "invalid_request", "password");
-    throw await this.failAttempt(
-      input,
-      rotated,
-      new ApplicationHeadlessError(
-        400,
-        "invalid_request",
-        "Account could not be created",
-        rotated.opaqueId,
-      ),
+  private socialVerificationRequired(
+    runtime: AuthRealmRuntime,
+    provider: ApplicationAuthProviderName,
+  ) {
+    return (
+      runtime.policy.emailVerificationEnabled &&
+      runtime.policy.methods.social.some((entry) => entry.provider === provider && entry.signUp)
     );
   }
-
-  private async emailOtpSend(
-    input: AuthenticatedHeadlessInput,
-    transactionId: string,
-    body: z.infer<typeof emailOtpSendSchema>,
-  ): Promise<HeadlessStepResponse> {
-    const email = normalizeApplicationAuthEmailRecipient(body.email);
-    await this.limit(input, "otp_request", "email_otp", async (secret) => {
-      await this.kernel.applicationAuthRateLimiter.assertEmailOtpRequest({
-        applicationId: input.runtime.applicationId,
-        normalizedEmail: email,
-        ip: input.endUser.ip,
-        secret,
-      });
-      await this.kernel.applicationAuthRateLimiter.assertOtpRequestIdentity({
-        applicationId: input.runtime.applicationId,
-        channel: "email",
-        identity: email,
-        secret,
-      });
-    });
-    return this.sendOtp(input, transactionId, "email", "/email-otp/send-verification-otp", {
-      email,
-      type: "sign-in",
-    });
-  }
-
-  private async phoneOtpSend(
-    input: AuthenticatedHeadlessInput,
-    transactionId: string,
-    body: z.infer<typeof phoneOtpSendSchema>,
-  ): Promise<HeadlessStepResponse> {
-    const phoneNumber = body.phoneNumber;
-    await this.limit(input, "otp_request", "phone_otp", async (secret) => {
-      await this.kernel.applicationAuthRateLimiter.assertPhoneOtpRequest({
-        applicationId: input.runtime.applicationId,
-        phoneNumber,
-        ip: input.endUser.ip,
-        secret,
-      });
-      await this.kernel.applicationAuthRateLimiter.assertOtpRequestIdentity({
-        applicationId: input.runtime.applicationId,
-        channel: "phone",
-        identity: phoneNumber,
-        secret,
-      });
-    });
-    return this.sendOtp(input, transactionId, "phone", "/phone-number/send-otp", { phoneNumber });
-  }
-
-  /**
-   * Send steps answer `otp_sent` with the same latency floor whether or not
-   * the identity exists. They do not count towards the failed-attempt limit.
-   */
-  private async sendOtp(
-    input: AuthenticatedHeadlessInput,
-    transactionId: string,
-    channel: "email" | "phone",
-    path: string,
-    body: Record<string, unknown>,
-  ): Promise<HeadlessStepResponse> {
-    const method: ApplicationAuthAuditMethod = channel === "email" ? "email_otp" : "phone_otp";
-    const startedAt = Date.now();
-    const rotated = await this.rotate(input, transactionId, "otp_request", method);
-    let response: Response;
-    try {
-      response = await this.callBetterAuth(input, path, body);
-    } catch {
-      await waitForResponseFloor(startedAt);
-      await this.audit(input, "otp_request", "failure", "delivery_unavailable", method);
-      throw deliveryUnavailable(rotated);
-    }
-    await waitForResponseFloor(startedAt);
-    if (!response.ok) {
-      if (response.status === 429) {
-        await this.audit(input, "otp_request", "failure", "rate_limited", method);
-        throw new ApplicationHeadlessError(
-          429,
-          "slow_down",
-          "Authentication request rate limit exceeded",
-          rotated.opaqueId,
-        );
-      }
-      await this.audit(input, "otp_request", "failure", "delivery_unavailable", method);
-      throw deliveryUnavailable(rotated);
-    }
-    await this.audit(input, "otp_request", "success", "success", method);
-    return {
-      status: "otp_sent",
-      channel,
-      resend_after: OTP_RESEND_AFTER_SECONDS,
-      expires_in: OTP_EXPIRES_IN_SECONDS,
-      transaction_id: rotated.opaqueId,
-    };
-  }
-
-  private async emailOtpVerify(
-    input: AuthenticatedHeadlessInput,
-    transactionId: string,
-    body: z.infer<typeof emailOtpVerifySchema>,
-  ): Promise<HeadlessStepResponse> {
-    const email = normalizeApplicationAuthEmailRecipient(body.email);
-    await this.limit(input, "sign_in", "email_otp", (secret) =>
-      this.kernel.applicationAuthRateLimiter.assertEmailOtpVerify({
-        applicationId: input.runtime.applicationId,
-        verificationId: `sign-in-otp-${email}`,
-        ip: input.endUser.ip,
-        secret,
-      }),
-    );
-    const rotated = await this.rotate(input, transactionId, "sign_in", "email_otp");
-    const user = await this.kernel.repository.applicationUser
-      .forApplication(input.runtime.applicationId)
-      .findByEmail(email);
-    if (user?.status === "blocked") {
-      throw await this.rejectCredentials(input, rotated, "sign_in", "email_otp", "user_blocked");
-    }
-    const response = await this.callBetterAuthStep(input, rotated, "sign_in", "email_otp", {
-      path: "/sign-in/email-otp",
-      body: { email, otp: body.otp },
-    });
-    const completed = await this.completeIfRedirect(
-      input,
-      rotated,
-      response,
-      "sign_in",
-      "email_otp",
-    );
-    if (completed) {
-      return completed;
-    }
-    await this.assertNotUnavailable(input, rotated, response, "sign_in", "email_otp");
-    throw await this.rejectCredentials(input, rotated, "sign_in", "email_otp");
-  }
-
-  private async phoneOtpVerify(
-    input: AuthenticatedHeadlessInput,
-    transactionId: string,
-    body: z.infer<typeof phoneOtpVerifySchema>,
-  ): Promise<HeadlessStepResponse> {
-    const phoneNumber = body.phoneNumber;
-    await this.limit(input, "sign_in", "phone_otp", (secret) =>
-      this.kernel.applicationAuthRateLimiter.assertPhoneOtpVerify({
-        applicationId: input.runtime.applicationId,
-        phoneNumber,
-        ip: input.endUser.ip,
-        secret,
-      }),
-    );
-    const rotated = await this.rotate(input, transactionId, "sign_in", "phone_otp");
-    const user = await this.kernel.repository.applicationUser
-      .forApplication(input.runtime.applicationId)
-      .findByPhoneNumber(phoneNumber);
-    if (user?.status === "blocked") {
-      throw await this.rejectCredentials(input, rotated, "sign_in", "phone_otp", "user_blocked");
-    }
-    const response = await this.callBetterAuthStep(input, rotated, "sign_in", "phone_otp", {
-      path: "/phone-number/verify",
-      body: { phoneNumber, code: body.code },
-    });
-    const completed = await this.completeIfRedirect(
-      input,
-      rotated,
-      response,
-      "sign_in",
-      "phone_otp",
-    );
-    if (completed) {
-      return completed;
-    }
-    await this.assertNotUnavailable(input, rotated, response, "sign_in", "phone_otp");
-    throw await this.rejectCredentials(input, rotated, "sign_in", "phone_otp");
-  }
-
   private async socialStart(
     input: AuthenticatedHeadlessInput,
     transactionId: string,
     body: z.infer<typeof socialStartSchema>,
   ): Promise<HeadlessStepResponse> {
     const provider = this.requireSocialProvider(input.runtime, body.provider);
-    await this.limit(input, "sign_in", "social", (secret) =>
-      this.kernel.applicationAuthRateLimiter.assertSocialStart({
-        applicationId: input.runtime.applicationId,
-        ip: input.endUser.ip,
-        secret,
-      }),
-    );
+    await this.operations.limitSocial(this.operationContext(input), {
+      action: "sign_in",
+      provider,
+    });
     const rotated = await this.rotate(input, transactionId, "sign_in", "social");
+    const verifyUri = await this.verificationPageUri(
+      input,
+      rotated,
+      body.verify_uri,
+      this.socialVerificationRequired(input.runtime, provider),
+    );
     const ticket = await this.kernel.repository.applicationAuthorizationContext.createSocialTicket(
-      input.runtime.applicationId,
+      input.runtime.realm,
       {
         contextId: rotated.context.id,
         kind: "launch",
         provider,
+        verifyUri,
         ttlSeconds: SOCIAL_LAUNCH_TTL_SECONDS,
       },
     );
@@ -827,25 +747,25 @@ export class ApplicationAuthHeadlessController {
     const ticket = singleQueryValue(input.raw, "ticket");
     const consumed =
       await this.kernel.repository.applicationAuthorizationContext.consumeSocialTicket(
-        input.runtime.applicationId,
+        input.runtime.realm,
         ticket,
         "launch",
       );
     if (!consumed) {
-      throw new ApplicationAuthRequestError(
-        "Authentication transaction is expired or already used",
-        400,
-        "transaction_expired",
-      );
+      throw expiredBrowserTicket("Authentication transaction is expired or already used");
     }
     const active: ActiveApplicationAuthorizationContext = {
       opaqueId: "",
       context: consumed.context,
     };
     const provider = this.requireSocialProvider(input.runtime, consumed.ticket.provider);
+    const { verifyUri } = consumed.ticket;
+    if (!verifyUri && this.socialVerificationRequired(input.runtime, provider)) {
+      throw new ApplicationAuthRequestError("Verification page is required");
+    }
     const errorReference =
       await this.kernel.repository.applicationAuthorizationContext.createSocialTicket(
-        input.runtime.applicationId,
+        input.runtime.realm,
         {
           contextId: consumed.context.id,
           kind: "error",
@@ -855,28 +775,25 @@ export class ApplicationAuthHeadlessController {
       );
     const errorCallback = new URL(`${input.runtime.issuer}${socialPath("error")}`);
     errorCallback.searchParams.set("ref", errorReference);
-    let response: Response | null = null;
-    try {
-      response = await input.runtime.auth.handler(
-        new Request(`${input.runtime.issuer}/sign-in/social`, {
-          method: "POST",
-          headers: browserNavigationHeaders(input),
-          body: JSON.stringify({
-            provider,
-            errorCallbackURL: errorCallback.toString(),
-            oauth_query: await this.contexts.buildSignedOAuthQuery(input.runtime, active),
-          }),
-          redirect: "manual",
-        }),
-      );
-    } catch {
-      response = null;
-    }
-    const location = response ? await readBetterAuthRedirect(response) : null;
-    if (!response || !location) {
+    const started = await beginSocialRedirect(
+      input.runtime,
+      browserNavigationHeaders(input),
+      provider,
+      {
+        action: "sign_in",
+        callbackURL: verifyUri
+          ? this.verificationLink(input.runtime, consumed.context.clientId, verifyUri)
+          : undefined,
+        errorCallbackURL: errorCallback.toString(),
+        oauthQuery: await this.contexts.buildSignedOAuthQuery(input.runtime, active),
+      },
+    );
+    if (!started.ok) {
+      await this.audit(input, "sign_in", "failure", started.reason, "social");
       await this.redirectWithError(input, active, "server_error");
       return;
     }
+    const { response, location } = started;
     const headers = new Headers(response.headers);
     headers.set("location", location);
     headers.delete("content-length");
@@ -891,26 +808,22 @@ export class ApplicationAuthHeadlessController {
 
   /**
    * Error callback of a headless social sign-in: returns the browser to the
-   * transaction's redirect URI with a public error code instead of the hosted
-   * error page. Better Auth internal codes are never forwarded.
+   * transaction's redirect URI with a public error code.
    */
   private async socialError(input: HeadlessInput): Promise<void> {
     const query = parseRawSearchParams(input.raw.rawQuery);
     const reference = singleQueryValue(input.raw, "ref");
     const consumed =
       await this.kernel.repository.applicationAuthorizationContext.consumeSocialTicket(
-        input.runtime.applicationId,
+        input.runtime.realm,
         reference,
         "error",
       );
     if (!consumed) {
-      throw new ApplicationAuthRequestError(
-        "Authentication transaction is expired or already used",
-        400,
-        "transaction_expired",
-      );
+      throw expiredBrowserTicket("Authentication transaction is expired or already used");
     }
     const errors = query.getAll("error");
+    await this.audit(input, "social_return", "failure", "provider_error", "social");
     await this.redirectWithError(
       input,
       { opaqueId: "", context: consumed.context },
@@ -930,34 +843,13 @@ export class ApplicationAuthHeadlessController {
     await redirectBrowser(input, target.toString());
   }
 
-  /**
-   * Password reset request inside a transaction, like the hosted forgot-password
-   * page. The email links to `password/reset-link`, which forwards the browser
-   * to the client application page `reset_uri` with the reset token. The answer is the
-   * same whether or not the email belongs to a user.
-   */
-  private async passwordForgot(
+  private async resetCallbackUrl(
     input: AuthenticatedHeadlessInput,
-    transactionId: string,
-    body: z.infer<typeof passwordForgotSchema>,
-  ): Promise<HeadlessStepResponse> {
-    if (!input.runtime.policy.passwordResetAllowed) {
-      throw notFound();
-    }
-    const email = normalizeApplicationAuthEmailRecipient(body.email);
-    await this.kernel.applicationAuthRateLimiter.assertPasswordReset({
-      applicationId: input.runtime.applicationId,
-      normalizedEmail: email,
-      ip: input.endUser.ip,
-      secret: this.rateLimitSecret(input.runtime),
-    });
-    const rotated = await this.contexts.rotateHeadless(
-      input.runtime,
-      input.client.credentials.clientId,
-      transactionId,
-    );
+    rotated: ActiveApplicationAuthorizationContext,
+    uri: string,
+  ): Promise<string> {
     const redirectUri = await this.contexts.resolveBoundRedirectUri(input.runtime, rotated);
-    const resetUri = parseClientPageUri(body.reset_uri, [new URL(redirectUri).origin]);
+    const resetUri = parseClientPageUri(uri, [new URL(redirectUri).origin]);
     if (!resetUri) {
       throw new ApplicationHeadlessError(
         400,
@@ -966,52 +858,26 @@ export class ApplicationAuthHeadlessController {
         rotated.opaqueId,
       );
     }
-    const startedAt = Date.now();
-    let response: Response;
-    try {
-      response = await this.callBetterAuth(input, "/request-password-reset", {
-        email,
-        redirectTo: this.clientLinkUrl(
-          input.runtime,
-          "headless-password-reset",
-          HEADLESS_PASSWORD_RESET_LINK_PATH,
-          resetUri,
-          APPLICATION_PASSWORD_RESET_TOKEN_TTL_SECONDS,
-        ),
-      });
-    } catch {
-      response = new Response(null, { status: 503 });
-    }
-    await waitForResponseFloor(startedAt);
-    if (response.status === 429) {
-      throw slowDown(rotated);
-    }
-    // Better Auth sends only to an existing user, so a failed delivery is an
-    // answer about the email: it is audited and the step answers as usual.
-    if (!response.ok) {
-      await this.audit(
-        input,
-        "password_reset_request",
-        "failure",
-        "delivery_unavailable",
-        "password",
-      );
-    }
-    return { status: "reset_link_sent", transaction_id: rotated.opaqueId };
+    return this.clientLinkUrl(
+      input.runtime,
+      input.client.credentials.clientId,
+      "headless-password-reset",
+      HEADLESS_PASSWORD_RESET_LINK_PATH,
+      resetUri,
+      APPLICATION_PASSWORD_RESET_TOKEN_TTL_SECONDS,
+    );
   }
 
   /**
-   * Browser navigation from the reset email: Better Auth checked the token and
-   * appended it (or `error`) to this signed link, which forwards the browser to
-   * the client application page the reset was requested for. The signed link outlives
-   * the token, so an expired token still reaches the client application page.
+   * Validate the signed destination and its live recovery ticket separately.
+   * The destination outlives the ticket so the client can explain an expired link.
    */
   private async passwordResetLink(input: HeadlessInput): Promise<void> {
     const query = parseRawSearchParams(input.raw.rawQuery);
     const refs = query.getAll("ref");
     const resetUri =
       refs.length === 1
-        ? this.verifyClientLinkRef(input.runtime, "headless-password-reset", refs[0]!)
+        ? await this.verifyClientLinkRef(input.runtime, "headless-password-reset", refs[0]!)
         : null;
     if (!resetUri) {
       throw new ApplicationAuthRequestError(
@@ -1024,26 +890,53 @@ export class ApplicationAuthHeadlessController {
     target.searchParams.delete("token");
     target.searchParams.delete("error");
     const tokens = query.getAll("token");
-    if (query.getAll("error").length === 0 && tokens.length === 1 && tokens[0]) {
+    if (
+      !query.has("error") &&
+      tokens.length === 1 &&
+      tokens[0] &&
+      (await input.runtime.auth.proofs.isActiveResetLink(refs[0]!, tokens[0]))
+    ) {
       target.searchParams.set("token", tokens[0]);
     } else {
       target.searchParams.set("error", "invalid_token");
+      await this.audit(input, "reset_link", "failure", "invalid_request", "password");
     }
     await redirectBrowser(input, target.toString());
   }
 
-  /**
-   * Where the verification email leads after Better Auth checks its token: the
-   * client application page `verify_uri` through a signed link, or the hosted
-   * `/verified` page when the step names no client application page.
-   */
   private async emailVerificationCallbackUrl(
     input: AuthenticatedHeadlessInput,
     rotated: ActiveApplicationAuthorizationContext,
     verifyUri: string | undefined,
-  ): Promise<string> {
+  ): Promise<string | undefined> {
+    const page = await this.verificationPageUri(
+      input,
+      rotated,
+      verifyUri,
+      input.runtime.policy.emailVerificationEnabled,
+    );
+    if (page) {
+      return this.verificationLink(input.runtime, rotated.context.clientId, page);
+    }
+    return undefined;
+  }
+
+  private async verificationPageUri(
+    input: AuthenticatedHeadlessInput,
+    rotated: ActiveApplicationAuthorizationContext,
+    verifyUri: string | undefined,
+    required: boolean,
+  ): Promise<string | undefined> {
     if (verifyUri === undefined) {
-      return `${input.runtime.issuer}/verified`;
+      if (required) {
+        throw new ApplicationHeadlessError(
+          400,
+          "invalid_request",
+          "verify_uri is required",
+          rotated.opaqueId,
+        );
+      }
+      return undefined;
     }
     const redirectUri = await this.contexts.resolveBoundRedirectUri(input.runtime, rotated);
     const clientPageUri = parseClientPageUri(verifyUri, [new URL(redirectUri).origin]);
@@ -1055,11 +948,16 @@ export class ApplicationAuthHeadlessController {
         rotated.opaqueId,
       );
     }
+    return clientPageUri;
+  }
+
+  private verificationLink(runtime: AuthRealmRuntime, clientId: string, page: string) {
     return this.clientLinkUrl(
-      input.runtime,
+      runtime,
+      clientId,
       "headless-email-verification",
       HEADLESS_EMAIL_VERIFICATION_LINK_PATH,
-      clientPageUri,
+      page,
       APPLICATION_EMAIL_VERIFICATION_TOKEN_TTL_SECONDS,
     );
   }
@@ -1076,7 +974,7 @@ export class ApplicationAuthHeadlessController {
     const refs = query.getAll("ref");
     const verifyUri =
       refs.length === 1
-        ? this.verifyClientLinkRef(input.runtime, "headless-email-verification", refs[0]!)
+        ? await this.verifyClientLinkRef(input.runtime, "headless-email-verification", refs[0]!)
         : null;
     if (!verifyUri) {
       throw new ApplicationAuthRequestError(
@@ -1093,35 +991,18 @@ export class ApplicationAuthHeadlessController {
       target.searchParams.set("email_verified", "true");
     } else {
       target.searchParams.set("error", "invalid_token");
+      await this.audit(input, "email_verify", "failure", "invalid_request");
     }
     await redirectBrowser(input, target.toString());
   }
 
-  /**
-   * Verifies the email of a verification token once. Better Auth's token is a
-   * stateless JWT and Better Auth answers an already verified user with
-   * success, so a user verified before counts as a used token.
-   */
+  /** Bind the one-use email proof to the signed client navigation. */
   private async verifyEmailToken(input: HeadlessInput, token: string): Promise<boolean> {
-    const email = readVerificationTokenEmail(token);
-    if (!email) {
-      return false;
-    }
     try {
-      const context = await input.runtime.auth.$context;
-      const found = await context.internalAdapter.findUserByEmail(email);
-      if (!found || found.user.emailVerified) {
-        return false;
-      }
       const url = new URL(`${input.runtime.issuer}/verify-email`);
+      url.searchParams.set("ref", parseRawSearchParams(input.raw.rawQuery).get("ref") ?? "");
       url.searchParams.set("token", token);
-      const response = await input.runtime.auth.handler(
-        new Request(url, {
-          method: "GET",
-          headers: { accept: "application/json", "x-request-id": String(input.request.id) },
-          redirect: "manual",
-        }),
-      );
+      const response = await input.runtime.auth.proofs.verifyEmail(url);
       return response.ok;
     } catch {
       return false;
@@ -1130,120 +1011,49 @@ export class ApplicationAuthHeadlessController {
 
   /** Sets a new password with the token of a reset link; the user then signs in again. */
   private async passwordReset(input: AuthenticatedHeadlessInput): Promise<void> {
-    if (!input.runtime.policy.passwordResetAllowed) {
-      throw notFound();
-    }
-    const body = parseBody(passwordResetSchema, readJsonBody(input.raw));
-    let response: Response;
-    try {
-      response = await this.callBetterAuth(input, "/reset-password", {
-        token: body.token,
-        newPassword: body.password,
-      });
-    } catch {
-      throw new ApplicationHeadlessError(
-        503,
-        "temporarily_unavailable",
-        "Password could not be reset",
-      );
-    }
-    if (response.ok) {
-      await sendJson(input.reply, 200, { status: "password_reset" });
-      return;
-    }
-    if (response.status === 429) {
-      throw new ApplicationHeadlessError(
-        429,
-        "slow_down",
-        "Authentication request rate limit exceeded",
-      );
-    }
-    if (response.status >= 500) {
-      throw new ApplicationHeadlessError(
-        503,
-        "temporarily_unavailable",
-        "Password could not be reset",
-      );
-    }
-    const code = (await readBetterAuthErrorCode(response))?.toUpperCase();
-    if (code === "PASSWORD_TOO_SHORT" || code === "PASSWORD_TOO_LONG") {
-      throw new ApplicationHeadlessError(400, "invalid_request", "Password is invalid");
-    }
-    throw new ApplicationHeadlessError(400, "invalid_grant", "Reset token is invalid or expired");
-  }
-
-  /**
-   * Sends the email verification link again, like the hosted verification
-   * page. The answer does not say whether the email exists or is verified.
-   */
-  private async emailVerificationResend(
-    input: AuthenticatedHeadlessInput,
-    transactionId: string,
-    body: z.infer<typeof emailVerificationResendSchema>,
-  ): Promise<HeadlessStepResponse> {
-    if (!input.runtime.emailVerificationRequired) {
-      throw notFound();
-    }
-    const email = normalizeApplicationAuthEmailRecipient(body.email);
-    await this.kernel.applicationAuthRateLimiter.assertEmailVerificationResend({
-      applicationId: input.runtime.applicationId,
-      normalizedEmail: email,
-      ip: input.endUser.ip,
-      secret: this.rateLimitSecret(input.runtime),
-    });
-    const rotated = await this.contexts.rotateHeadless(
-      input.runtime,
-      input.client.credentials.clientId,
-      transactionId,
+    const execution = await this.operations.execute(
+      this.operationContext(input),
+      "password/reset",
+      readJsonBody(input.raw),
+      async () => ({ current: null }),
     );
-    const callbackURL = await this.emailVerificationCallbackUrl(input, rotated, body.verify_uri);
-    const startedAt = Date.now();
-    let response: Response;
-    try {
-      response = await this.callBetterAuth(input, "/send-verification-email", {
-        email,
-        callbackURL,
-      });
-    } catch {
-      response = new Response(null, { status: 503 });
+    if (execution.status === "disabled") {
+      throw notFound();
     }
-    await waitForResponseFloor(startedAt);
-    if (response.status === 429) {
-      throw slowDown(rotated);
+    if (execution.status === "invalid_input") {
+      throw new ApplicationAuthRequestError("Request body is invalid");
     }
-    // Better Auth sends only to an existing unverified user, so a failed
-    // delivery is an answer about the email: it is audited and the step
-    // answers as usual.
-    if (!response.ok) {
-      await this.audit(
-        input,
-        "email_verification_resend",
-        "failure",
-        "delivery_unavailable",
-        "password",
-      );
+    switch (execution.result.status) {
+      case "password_reset":
+        return sendJson(input.reply, 200, { status: "password_reset" });
+      case "invalid_token":
+        throw new ApplicationHeadlessError(
+          400,
+          "invalid_grant",
+          "Reset token is invalid or expired",
+        );
+      case "invalid_request":
+        throw new ApplicationHeadlessError(400, "invalid_request", "Password is invalid");
+      case "rate_limited":
+        throw new ApplicationAuthRateLimitError(
+          429,
+          execution.result.retryAfterSeconds,
+          "slow_down",
+        );
+      default:
+        throw new ApplicationHeadlessError(
+          503,
+          "temporarily_unavailable",
+          "Password could not be reset",
+        );
     }
-    return { status: "verification_sent", transaction_id: rotated.opaqueId };
   }
 
-  /** Social accounts of the signed-in user, as the hosted `/account/connections` page shows them. */
+  /** Social accounts of the signed-in user, for the current realm. */
   private async accountConnections(input: AuthenticatedHeadlessInput): Promise<void> {
-    const endUser = await this.authenticateEndUserSession(input);
-    const accounts = await this.listAccounts(input, endUser.session);
-    const providers = APPLICATION_AUTH_PROVIDER_NAMES.flatMap((provider) => {
-      const connected = accounts.filter((account) => account.providerId === provider).length;
-      const enabled = input.runtime.routeManifest.allowedSocialProviders.includes(provider);
-      if (connected === 0 && !enabled) {
-        return [];
-      }
-      return [
-        {
-          provider,
-          enabled,
-          status: connected === 0 ? "not_connected" : connected === 1 ? "connected" : "conflict",
-        },
-      ];
-    });
+    const endUser = await this.authenticateEndUserSession(input, "account.connections.read");
+    const providers = await this.listAccounts(input, endUser.session);
+    await this.audit(input, "connections_read", "success", "success", "social", endUser.userId);
     await sendJson(input.reply, 200, {
       providers,
       reauthentication_required: !endUser.fresh,
@@ -1256,34 +1066,22 @@ export class ApplicationAuthHeadlessController {
    */
   private async accountConnectionLink(input: AuthenticatedHeadlessInput): Promise<void> {
     const body = parseBody(accountLinkSchema, readJsonBody(input.raw));
-    const endUser = await this.authenticateEndUserSession(input);
+    const endUser = await this.authenticateEndUserSession(input, "account.connections.write");
     const provider = this.requireSocialProvider(input.runtime, body.provider);
-    if (!endUser.fresh) {
-      await this.accountAudit(
-        input,
-        "account_link",
-        "failure",
-        "session_not_fresh",
-        provider,
-        endUser.userId,
-      );
-      throw reauthenticationRequired();
-    }
-    // The launch URL is a bearer link that any browser can open. Without a verified email,
-    // a stranger could register someone else's email, send its owner the launch URL and
-    // link the owner's provider account (same email) to an account the stranger controls.
-    const user = await this.kernel.repository.applicationUser
-      .forApplication(input.runtime.applicationId)
-      .find(endUser.userId);
-    if (user?.emailVerified !== true) {
-      await this.accountAudit(
-        input,
-        "account_link",
-        "failure",
-        "verification_required",
-        provider,
-        endUser.userId,
-      );
+    const reason = linkDenial(
+      input.runtime,
+      provider,
+      endUser.session.createdAt,
+      endUser.session.emailVerified,
+    );
+    if (reason) {
+      await this.accountAudit(input, "account_link", "failure", reason, provider, endUser.userId);
+      if (reason === "session_not_fresh") {
+        throw reauthenticationRequired();
+      }
+      if (reason === "provider_disabled") {
+        throw notFound();
+      }
       throw new ApplicationHeadlessError(
         403,
         "verification_required",
@@ -1309,15 +1107,17 @@ export class ApplicationAuthHeadlessController {
         "Return URI must belong to a registered redirect URI origin",
       );
     }
-    await this.kernel.applicationAuthRateLimiter.assertSocialStart({
-      applicationId: input.runtime.applicationId,
-      ip: input.endUser.ip,
-      secret: this.rateLimitSecret(input.runtime),
+    await this.operations.limitSocial(this.operationContext(input), {
+      action: "account_link",
+      provider,
+      actorId: endUser.userId,
     });
     const ticket = await this.kernel.repository.applicationAuthorizationContext.createAccountTicket(
-      input.runtime.applicationId,
+      input.runtime.realm,
       {
         sessionId: endUser.session.id,
+        grantId: endUser.grant.tokenFamilyId,
+        tokenExpiresAt: endUser.grant.expiresAt,
         userId: endUser.userId,
         clientId: input.client.credentials.clientId,
         kind: "launch",
@@ -1340,18 +1140,92 @@ export class ApplicationAuthHeadlessController {
   private async accountConnectionLaunch(input: HeadlessInput): Promise<void> {
     const ticket =
       await this.kernel.repository.applicationAuthorizationContext.consumeAccountTicket(
-        input.runtime.applicationId,
+        input.runtime.realm,
         singleQueryValue(input.raw, "ticket"),
         "launch",
       );
     if (!ticket) {
-      throw new ApplicationAuthRequestError(
-        "Account connection link is expired or already used",
-        400,
-        "transaction_expired",
-      );
+      throw expiredBrowserTicket("Account connection link is expired or already used");
     }
     const provider = parseApplicationAuthProviderName(ticket.provider);
+    await this.requireAccountReturnUri(input, ticket, provider);
+    const fail = async (
+      error: AccountConnectionError,
+      reason: ApplicationAuthAuditReasonCategory,
+    ) => {
+      await this.accountAudit(input, "account_link", "failure", reason, provider, ticket.userId);
+      await redirectToAccountResult(input, ticket.returnUri, provider, error);
+    };
+    if (!socialProviderEnabled(input.runtime, provider)) {
+      await fail("linking_failed", "provider_disabled");
+      return;
+    }
+    const session = await this.kernel.repository.applicationAuthorizationContext.findSession(
+      input.runtime.realm,
+      ticket.sessionId,
+    );
+    if (!session || session.userId !== ticket.userId) {
+      await fail("reauthentication_required", "session_missing");
+      return;
+    }
+    if (!isFreshApplicationSession(session.createdAt)) {
+      await fail("reauthentication_required", "session_not_fresh");
+      return;
+    }
+    const reference =
+      await this.kernel.repository.applicationAuthorizationContext.createAccountTicket(
+        input.runtime.realm,
+        {
+          sessionId: ticket.sessionId,
+          grantId: ticket.grantId,
+          tokenExpiresAt: ticket.tokenExpiresAt,
+          userId: ticket.userId,
+          clientId: ticket.clientId,
+          kind: "return",
+          provider,
+          returnUri: ticket.returnUri,
+          ttlSeconds: ACCOUNT_LINK_RETURN_TTL_SECONDS,
+        },
+      );
+    const callback = new URL(`${input.runtime.issuer}${accountPath("return")}`);
+    callback.searchParams.set("ref", reference);
+    const headers = browserNavigationHeaders(input);
+    headers.set("cookie", await sessionCookie(input.runtime, session));
+    const started = await beginSocialRedirect(input.runtime, headers, provider, {
+      action: "account_link",
+      callbackURL: callback.toString(),
+      createdAt: session.createdAt,
+      verified: session.emailVerified,
+    });
+    if (!started.ok) {
+      await fail("linking_failed", started.reason);
+      return;
+    }
+    const { response, location } = started;
+    const redirect = new Headers({
+      location,
+      "cache-control": "no-store",
+      pragma: "no-cache",
+      "referrer-policy": "no-referrer",
+    });
+    for (const cookie of response.headers.getSetCookie()) {
+      if (!isBetterAuthSessionCookie(cookie)) {
+        redirect.append("set-cookie", cookie);
+      }
+    }
+    redirect.append("set-cookie", accountLinkReturnCookie(input.runtime, reference));
+    await sendApplicationAuthFetchResponse(
+      new Response(null, { status: 303, headers: redirect }),
+      input.reply,
+    );
+  }
+
+  /** Provider callback of an account link: returns the browser to the client application page. */
+  private async requireAccountReturnUri(
+    input: HeadlessInput,
+    ticket: { clientId: string; returnUri: string; userId: string },
+    provider: ReturnType<typeof parseApplicationAuthProviderName>,
+  ) {
     // The client may have been disabled or its redirect URIs changed since `link`.
     if (
       !parseClientPageUri(
@@ -1373,106 +1247,21 @@ export class ApplicationAuthHeadlessController {
         "invalid_request",
       );
     }
-    const fail = async (
-      error: AccountConnectionError,
-      reason: ApplicationAuthAuditReasonCategory,
-    ) => {
-      await this.accountAudit(input, "account_link", "failure", reason, provider, ticket.userId);
-      await redirectToAccountResult(input, ticket.returnUri, provider, error);
-    };
-    if (!input.runtime.routeManifest.allowedSocialProviders.includes(provider)) {
-      await fail("linking_failed", "provider_disabled");
-      return;
-    }
-    const session = await this.kernel.repository.applicationAuthorizationContext.findSession(
-      input.runtime.applicationId,
-      ticket.sessionId,
-    );
-    if (!session || session.userId !== ticket.userId) {
-      await fail("reauthentication_required", "session_missing");
-      return;
-    }
-    if (!isFreshApplicationSession(session.createdAt)) {
-      await fail("reauthentication_required", "session_not_fresh");
-      return;
-    }
-    const reference =
-      await this.kernel.repository.applicationAuthorizationContext.createAccountTicket(
-        input.runtime.applicationId,
-        {
-          sessionId: ticket.sessionId,
-          userId: ticket.userId,
-          clientId: ticket.clientId,
-          kind: "return",
-          provider,
-          returnUri: ticket.returnUri,
-          ttlSeconds: ACCOUNT_LINK_RETURN_TTL_SECONDS,
-        },
-      );
-    const callback = new URL(`${input.runtime.issuer}${accountPath("return")}`);
-    callback.searchParams.set("ref", reference);
-    const headers = browserNavigationHeaders(input);
-    headers.set("cookie", await this.sessionCookie(input.runtime, session));
-    let response: Response | null = null;
-    try {
-      response = await input.runtime.auth.handler(
-        new Request(sessionRequestUrl(input.runtime, "/link-social"), {
-          method: "POST",
-          headers,
-          body: JSON.stringify({
-            provider,
-            callbackURL: callback.toString(),
-            errorCallbackURL: callback.toString(),
-          }),
-          redirect: "manual",
-        }),
-      );
-    } catch {
-      response = null;
-    }
-    const location = response ? await readBetterAuthRedirect(response) : null;
-    if (!response || !location) {
-      await fail(
-        "linking_failed",
-        response ? mapBetterAuthAccountError(await readBetterAuthErrorCode(response)) : "unknown",
-      );
-      return;
-    }
-    const redirect = new Headers({
-      location,
-      "cache-control": "no-store",
-      pragma: "no-cache",
-      "referrer-policy": "no-referrer",
-    });
-    for (const cookie of response.headers.getSetCookie()) {
-      if (!isBetterAuthSessionCookie(cookie)) {
-        redirect.append("set-cookie", cookie);
-      }
-    }
-    redirect.append("set-cookie", accountLinkReturnCookie(input.runtime, reference));
-    await sendApplicationAuthFetchResponse(
-      new Response(null, { status: 303, headers: redirect }),
-      input.reply,
-    );
   }
 
-  /** Provider callback of an account link: returns the browser to the client application page. */
   private async accountConnectionReturn(input: HeadlessInput): Promise<void> {
     input.reply.header("set-cookie", accountLinkReturnCookie(input.runtime, null));
     const ticket =
       await this.kernel.repository.applicationAuthorizationContext.consumeAccountTicket(
-        input.runtime.applicationId,
+        input.runtime.realm,
         singleQueryValue(input.raw, "ref"),
         "return",
       );
     if (!ticket) {
-      throw new ApplicationAuthRequestError(
-        "Account connection link is expired or already used",
-        400,
-        "transaction_expired",
-      );
+      throw expiredBrowserTicket("Account connection link is expired or already used");
     }
     const provider = parseApplicationAuthProviderName(ticket.provider);
+    await this.requireAccountReturnUri(input, ticket, provider);
     const errors = parseRawSearchParams(input.raw.rawQuery).getAll("error");
     if (errors.length > 0) {
       const error = mapAccountLinkError(errors.length === 1 ? errors[0]! : null);
@@ -1487,17 +1276,13 @@ export class ApplicationAuthHeadlessController {
       await redirectToAccountResult(input, ticket.returnUri, provider, error);
       return;
     }
-    // Success is what Better Auth stored, not the absence of an error.
-    let linked: boolean;
-    try {
-      const context = await input.runtime.auth.$context;
-      linked = (await context.internalAdapter.findAccounts(ticket.userId)).some(
-        (account) => account.providerId === provider,
-      );
-    } catch {
-      linked = false;
-    }
-    if (!linked) {
+    if (
+      !(await this.kernel.repository.applicationAuthorizationContext.hasConnection(
+        input.runtime.realm,
+        ticket.userId,
+        provider,
+      ))
+    ) {
       await this.accountAudit(
         input,
         "account_link",
@@ -1516,7 +1301,7 @@ export class ApplicationAuthHeadlessController {
   /** Removes the single connection of a provider, unless it is the last way to sign in. */
   private async accountConnectionUnlink(input: AuthenticatedHeadlessInput): Promise<void> {
     const body = parseBody(accountUnlinkSchema, readJsonBody(input.raw));
-    const endUser = await this.authenticateEndUserSession(input);
+    const endUser = await this.authenticateEndUserSession(input, "account.connections.write");
     // A disabled provider may still be unlinked; an unknown one is not served, as in `link`.
     let provider: ApplicationAuthProviderName;
     try {
@@ -1524,78 +1309,62 @@ export class ApplicationAuthHeadlessController {
     } catch {
       throw notFound();
     }
-    const audit = (outcome: "success" | "failure", reason: ApplicationAuthAuditReasonCategory) =>
-      this.accountAudit(input, "account_unlink", outcome, reason, provider, endUser.userId);
-    if (!endUser.fresh) {
-      await audit("failure", "session_not_fresh");
-      throw reauthenticationRequired();
-    }
-    const matches = (await this.listAccounts(input, endUser.session)).filter(
-      (account) => account.providerId === provider,
+    const headers = await this.sessionHeaders(input, endUser.session);
+    const reason = await unlinkConnection(
+      input.runtime,
+      headers,
+      provider,
+      endUser.session.createdAt,
     );
-    if (matches.length !== 1) {
-      await audit("failure", matches.length === 0 ? "invalid_request" : "account_conflict");
-      throw matches.length === 0
-        ? new ApplicationHeadlessError(400, "invalid_request", "Provider is not connected")
-        : new ApplicationHeadlessError(409, "account_conflict", "Provider is connected twice");
-    }
-    let response: Response;
-    try {
-      response = await this.callBetterAuthAsSession(
-        input,
-        endUser.session,
-        "POST",
-        "/unlink-account",
-        {
-          providerId: provider,
-        },
-      );
-    } catch {
-      await audit("failure", "unknown");
-      throw new ApplicationHeadlessError(
-        503,
-        "temporarily_unavailable",
-        "Account connection could not be removed",
-      );
-    }
-    if (!response.ok) {
-      const reason = mapBetterAuthAccountError(await readBetterAuthErrorCode(response));
-      await audit("failure", reason);
-      if (reason === "last_login_method") {
+    await this.accountAudit(
+      input,
+      "account_unlink",
+      reason === "success" ? "success" : "failure",
+      reason,
+      provider,
+      endUser.userId,
+    );
+    switch (reason) {
+      case "success":
+        break;
+      case "session_not_fresh":
+        throw reauthenticationRequired();
+      case "invalid_request":
+        throw new ApplicationHeadlessError(400, "invalid_request", "Provider is not connected");
+      case "account_conflict":
+        throw new ApplicationHeadlessError(409, "account_conflict", "Provider is connected twice");
+      case "last_login_method":
         throw new ApplicationHeadlessError(
           400,
           "last_login_method",
           "The last way to sign in cannot be removed",
         );
-      }
-      if (reason === "session_not_fresh") {
-        throw reauthenticationRequired();
-      }
-      throw response.status >= 500
-        ? new ApplicationHeadlessError(
-            503,
-            "temporarily_unavailable",
-            "Account connection could not be removed",
-          )
-        : new ApplicationHeadlessError(
-            400,
-            "linking_failed",
-            "Account connection could not be removed",
-          );
+      case "unknown":
+        throw new ApplicationHeadlessError(
+          503,
+          "temporarily_unavailable",
+          "Account connection could not be removed",
+        );
+      default:
+        throw new ApplicationHeadlessError(
+          400,
+          "linking_failed",
+          "Account connection could not be removed",
+        );
     }
-    await audit("success", "success");
     await sendJson(input.reply, 200, { status: "unlinked" });
   }
 
   /** Origins of an active client's registered redirect URIs; none for an inactive client. */
   private async clientRedirectOrigins(
-    runtime: ApplicationAuthFactoryRuntime,
+    runtime: AuthRealmRuntime,
     clientId: string,
   ): Promise<string[]> {
-    const client = await this.kernel.repository.applicationOAuthClient.findActiveHostedUiClient(
-      runtime.applicationId,
-      clientId,
-    );
+    const client =
+      await this.kernel.repository.applicationOAuthClient.findActiveAuthorizationClient(
+        runtime.realm,
+        clientId,
+      );
     return (client?.redirectUris ?? []).map((uri) => new URL(uri).origin);
   }
 
@@ -1606,6 +1375,7 @@ export class ApplicationAuthHeadlessController {
    */
   private async authenticateEndUserSession(
     input: AuthenticatedHeadlessInput,
+    scope: AccountScope,
   ): Promise<HeadlessEndUserSession> {
     const token = readSingleHeader(input.request.headers[END_USER_ACCESS_TOKEN_HEADER]);
     if (!token) {
@@ -1613,99 +1383,74 @@ export class ApplicationAuthHeadlessController {
     }
     const result = await this.kernel.applicationTokenValidation.validateAccessToken({
       token,
-      expectedApplicationId: input.runtime.applicationId,
+      realm: input.runtime.realm,
       expectedAudience: input.runtime.resource,
     });
-    if (!result.active || result.clientId !== input.client.credentials.clientId) {
+    if (result.status === "unavailable") {
+      throw new ApplicationHeadlessError(
+        503,
+        "temporarily_unavailable",
+        "Token validation unavailable",
+      );
+    }
+    if (result.status !== "active" || result.clientId !== input.client.credentials.clientId) {
       throw invalidEndUserToken();
     }
+    if (!result.scopes.includes(scope) || !input.client.credentials.scopes.includes(scope)) {
+      const operation = accountOperation(
+        input.normalizedPath.slice(HEADLESS_BASE_PATH.length + "/account/".length),
+      );
+      let action: ApplicationAuthAuditAction;
+      if (operation) {
+        action = ACCOUNT_OPERATIONS[operation].action;
+      } else if (input.request.method === "GET") {
+        action = "connections_read";
+      } else {
+        action = input.normalizedPath.endsWith("/unlink") ? "account_unlink" : "account_link";
+      }
+      await this.audit(input, action, "failure", "insufficient_scope", undefined, result.userId);
+      throw insufficientScope();
+    }
     const session = await this.kernel.repository.applicationAuthorizationContext.findSession(
-      input.runtime.applicationId,
+      input.runtime.realm,
       result.sessionId,
     );
     if (!session || session.userId !== result.userId) {
       throw invalidEndUserToken();
     }
-    return { userId: result.userId, session, fresh: isFreshApplicationSession(session.createdAt) };
+    return {
+      grant: result,
+      userId: result.userId,
+      session,
+      fresh: isFreshApplicationSession(session.createdAt),
+    };
   }
 
   private async listAccounts(
     input: AuthenticatedHeadlessInput,
     session: ApplicationHeadlessSession,
-  ): Promise<{ providerId: string }[]> {
-    let response: Response;
-    try {
-      response = await this.callBetterAuthAsSession(input, session, "GET", "/list-accounts");
-    } catch {
-      response = new Response(null, { status: 503 });
-    }
-    const value: unknown = response.ok ? await response.json().catch(() => null) : null;
-    if (
-      !Array.isArray(value) ||
-      value.some(
-        (account) =>
-          !account ||
-          typeof account !== "object" ||
-          typeof (account as { providerId?: unknown }).providerId !== "string",
-      )
-    ) {
+  ) {
+    const accounts = await listConnections(
+      input.runtime,
+      await this.sessionHeaders(input, session),
+    );
+    if (!accounts) {
       throw new ApplicationHeadlessError(
         503,
         "temporarily_unavailable",
         "Account connections are unavailable",
       );
     }
-    return (value as { providerId: string }[]).map(({ providerId }) => ({ providerId }));
+    return accounts;
   }
 
-  /**
-   * Better Auth call on behalf of a user session, with the session cookie
-   * signed in-process. The cookie never leaves IAM.
-   */
-  private async callBetterAuthAsSession(
+  private async sessionHeaders(
     input: AuthenticatedHeadlessInput,
     session: ApplicationHeadlessSession,
-    method: "GET" | "POST",
-    path: string,
-    body?: Record<string, unknown>,
-  ): Promise<Response> {
-    const headers = new Headers({
-      accept: "application/json",
-      cookie: await this.sessionCookie(input.runtime, session),
-      host: new URL(input.publicBaseUrl).host,
-      origin: input.publicBaseUrl,
-      "x-forwarded-for": input.endUser.ip,
-      "x-request-id": String(input.request.id),
-    });
-    if (body !== undefined) {
-      headers.set("content-type", "application/json; charset=utf-8");
-    }
-    if (input.endUser.userAgent) {
-      headers.set("user-agent", input.endUser.userAgent);
-    }
-    return input.runtime.auth.handler(
-      new Request(sessionRequestUrl(input.runtime, path), {
-        method,
-        headers,
-        ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-        redirect: "manual",
-      }),
-    );
-  }
-
-  /**
-   * Better Auth session cookie under the realm's own name and secret, signed
-   * with Better Auth's own cookie signature (HMAC-SHA256, base64).
-   */
-  private async sessionCookie(
-    runtime: ApplicationAuthFactoryRuntime,
-    session: ApplicationHeadlessSession,
-  ): Promise<string> {
-    const context = await runtime.auth.$context;
-    const signature = await makeSignature(session.token, context.secret);
-    return `${context.authCookies.sessionToken.name}=${encodeURIComponent(
-      `${session.token}.${signature}`,
-    )}`;
+  ) {
+    return this.operationContext(input, {
+      cookie: await sessionCookie(input.runtime, session),
+    }).headers;
   }
 
   /**
@@ -1714,7 +1459,8 @@ export class ApplicationAuthHeadlessController {
    * email token by `CLIENT_LINK_GRACE_SECONDS`.
    */
   private clientLinkUrl(
-    runtime: ApplicationAuthFactoryRuntime,
+    runtime: AuthRealmRuntime,
+    clientId: string,
     purpose: ClientLinkPurpose,
     path: string,
     clientPageUri: string,
@@ -1722,6 +1468,7 @@ export class ApplicationAuthHeadlessController {
   ): string {
     const payload = Buffer.from(
       JSON.stringify({
+        c: clientId,
         u: clientPageUri,
         v: runtime.secretKeyVersion,
         e: Math.floor(Date.now() / 1_000) + ttlSeconds + CLIENT_LINK_GRACE_SECONDS,
@@ -1734,11 +1481,11 @@ export class ApplicationAuthHeadlessController {
     return url.toString();
   }
 
-  private verifyClientLinkRef(
-    runtime: ApplicationAuthFactoryRuntime,
+  private async verifyClientLinkRef(
+    runtime: AuthRealmRuntime,
     purpose: ClientLinkPurpose,
     ref: string,
-  ): string | null {
+  ): Promise<string | null> {
     const [payload, signature, extra] = ref.split(".");
     if (!payload || !signature || extra !== undefined) {
       return null;
@@ -1746,11 +1493,14 @@ export class ApplicationAuthHeadlessController {
     // A link signed before a key rotation stays valid while its key version is available.
     try {
       const value = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
+        c?: unknown;
         u?: unknown;
         v?: unknown;
         e?: unknown;
       };
       if (
+        typeof value.c !== "string" ||
+        !value.c ||
         typeof value.u !== "string" ||
         typeof value.v !== "number" ||
         !Number.isSafeInteger(value.v) ||
@@ -1764,29 +1514,26 @@ export class ApplicationAuthHeadlessController {
         "utf8",
       );
       const actual = Buffer.from(signature, "utf8");
-      return expected.length === actual.length && timingSafeEqual(expected, actual)
-        ? value.u
-        : null;
+      if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+        return null;
+      }
+      return parseClientPageUri(value.u, await this.clientRedirectOrigins(runtime, value.c));
     } catch {
       return null;
     }
   }
 
   private clientLinkSignature(
-    runtime: ApplicationAuthFactoryRuntime,
+    runtime: AuthRealmRuntime,
     keyVersion: number,
     purpose: ClientLinkPurpose,
     payload: string,
   ): string {
     return createHmac(
       "sha256",
-      this.kernel.applicationAuthSecrets.derivePurposeSecret(
-        runtime.applicationId,
-        keyVersion,
-        purpose,
-      ),
+      this.kernel.applicationAuthSecrets.derivePurposeSecret(runtime.realm, keyVersion, purpose),
     )
-      .update(`zaytra:iam:${purpose}:v1\0${runtime.applicationId}\0${payload}`, "utf8")
+      .update(`zaytra:iam:${purpose}:v1\0${runtime.realm.id}\0${payload}`, "utf8")
       .digest("base64url");
   }
 
@@ -1803,10 +1550,8 @@ export class ApplicationAuthHeadlessController {
       outcome,
       reasonCategory,
       provider,
-      actorType: "application_user",
       actorId,
-      organizationId: input.runtime.organizationId,
-      applicationId: input.runtime.applicationId,
+      realm: input.runtime.realm,
       secretKeyVersion: input.runtime.secretKeyVersion,
       requestId: String(input.request.id),
       channel: "headless",
@@ -1817,7 +1562,7 @@ export class ApplicationAuthHeadlessController {
   private async logout(input: AuthenticatedHeadlessInput): Promise<void> {
     const body = parseBody(logoutSchema, readJsonBody(input.raw));
     const result = await this.kernel.applicationTokenValidation.revokeClientSession({
-      applicationId: input.runtime.applicationId,
+      realm: input.runtime.realm,
       clientId: input.client.credentials.clientId,
       ...(body.refresh_token ? { refreshToken: body.refresh_token } : {}),
       ...(body.id_token_hint ? { idTokenHint: body.id_token_hint } : {}),
@@ -1838,17 +1583,18 @@ export class ApplicationAuthHeadlessController {
     input: HeadlessInput,
   ): Promise<AuthenticatedApplicationOAuthClient> {
     const client = await this.authenticator.authenticateHeadless(
-      input.runtime.applicationId,
+      input.runtime.realm,
       input.request.headers.authorization,
     );
     if (client) {
       return client;
     }
     await this.kernel.applicationAuthRateLimiter.assertClientAuthenticationFailure({
-      applicationId: input.runtime.applicationId,
+      realmId: input.runtime.realm.id,
       ip: input.request.ip,
       secret: this.rateLimitSecret(input.runtime),
     });
+    rejectAuthAttempt("invalid_client");
     input.reply.header("www-authenticate", 'Basic realm="zaytra-application-auth"');
     throw new ApplicationHeadlessError(401, "invalid_client", "Client authentication failed");
   }
@@ -1864,6 +1610,7 @@ export class ApplicationAuthHeadlessController {
         input.runtime,
         input.client.credentials.clientId,
         transactionId,
+        method === "two_factor",
       );
     } catch (error) {
       if (error instanceof ApplicationHeadlessTransactionExpiredError) {
@@ -1873,52 +1620,11 @@ export class ApplicationAuthHeadlessController {
     }
   }
 
-  private async limit(
+  /** Only IAM can add a session cookie. Browser headers from a BFF are never forwarded. */
+  private operationContext(
     input: AuthenticatedHeadlessInput,
-    action: ApplicationAuthAuditAction,
-    method: ApplicationAuthAuditMethod,
-    assert: (secret: string) => Promise<void>,
-  ): Promise<void> {
-    try {
-      await assert(this.rateLimitSecret(input.runtime));
-    } catch (error) {
-      if (error instanceof ApplicationAuthRateLimitError) {
-        await this.audit(input, action, "failure", "rate_limited", method);
-      }
-      throw error;
-    }
-  }
-
-  private async callBetterAuthStep(
-    input: AuthenticatedHeadlessInput,
-    rotated: ActiveApplicationAuthorizationContext,
-    action: ApplicationAuthAuditAction,
-    method: ApplicationAuthAuditMethod,
-    call: { path: string; body: Record<string, unknown> },
-  ): Promise<Response> {
-    try {
-      return await this.callBetterAuth(input, call.path, {
-        ...call.body,
-        oauth_query: await this.contexts.buildSignedOAuthQuery(input.runtime, rotated),
-      });
-    } catch {
-      await this.audit(input, action, "failure", "unknown", method);
-      throw temporarilyUnavailable(rotated);
-    }
-  }
-
-  /**
-   * In-process Better Auth call without browser semantics: JSON accept, no
-   * `sec-fetch-mode` and no cookies from the caller (only IAM's own session
-   * cookie when a session is discarded). The end user's IP and user agent
-   * become the session's metadata.
-   */
-  private callBetterAuth(
-    input: AuthenticatedHeadlessInput,
-    path: string,
-    body: Record<string, unknown>,
     extraHeaders: Record<string, string> = {},
-  ): Promise<Response> {
+  ): AuthOperationContext {
     const headers = new Headers({
       ...extraHeaders,
       accept: "application/json",
@@ -1931,14 +1637,14 @@ export class ApplicationAuthHeadlessController {
     if (input.endUser.userAgent) {
       headers.set("user-agent", input.endUser.userAgent);
     }
-    return input.runtime.auth.handler(
-      new Request(`${input.runtime.issuer}${path}`, {
-        method: "POST",
-        headers,
-        body: JSON.stringify(body),
-        redirect: "manual",
-      }),
-    );
+    return {
+      runtime: input.runtime,
+      headers,
+      requestId: String(input.request.id),
+      clientId: input.client.credentials.clientId,
+      ip: input.endUser.ip,
+      channel: "headless",
+    };
   }
 
   /**
@@ -1947,17 +1653,13 @@ export class ApplicationAuthHeadlessController {
    * transaction's registered redirect URI with its state and issuer and no
    * error. The Better Auth session cookie is dropped here.
    */
-  private async completeIfRedirect(
+  private async completeRedirect(
     input: AuthenticatedHeadlessInput,
     rotated: ActiveApplicationAuthorizationContext,
-    response: Response,
+    target: string,
     action: ApplicationAuthAuditAction,
     method: ApplicationAuthAuditMethod,
-  ): Promise<HeadlessStepResponse | null> {
-    const target = await readBetterAuthRedirect(response);
-    if (target === null) {
-      return null;
-    }
+  ): Promise<HeadlessStepResponse> {
     const authorization = parseAuthorizationRedirect(target, {
       state: rotated.context.state,
       issuer: input.runtime.issuer,
@@ -1992,87 +1694,15 @@ export class ApplicationAuthHeadlessController {
         { requestId: String(input.request.id) },
         "Headless transaction expired after an authorization code was issued",
       );
-      await this.discardSession(input, response);
       await this.audit(input, action, "failure", "transaction_expired", method);
       throw new ApplicationHeadlessTransactionExpiredError();
     }
-    await this.audit(input, action, "success", "success", method);
     return {
       status: "completed",
       code: authorization.code,
       state: authorization.state,
       iss: authorization.iss,
     };
-  }
-
-  /** Sign out the Better Auth session created by `response` (its cookies never leave IAM). */
-  private async discardSession(
-    input: AuthenticatedHeadlessInput,
-    response: Response,
-  ): Promise<void> {
-    const cookie = response.headers
-      .getSetCookie()
-      .map((value) => value.split(";", 1)[0]!.trim())
-      .filter((pair) => pair.includes("="))
-      .join("; ");
-    if (!cookie) {
-      return;
-    }
-    try {
-      await this.callBetterAuth(input, "/sign-out", {}, { cookie });
-    } catch {
-      input.request.log.error(
-        { requestId: String(input.request.id) },
-        "Headless session could not be signed out",
-      );
-    }
-  }
-
-  /**
-   * Better Auth failures that are not about the credentials (its own rate
-   * limit, server errors) must not look like a wrong password and must not
-   * consume the transaction's attempts.
-   */
-  private async assertNotUnavailable(
-    input: AuthenticatedHeadlessInput,
-    rotated: ActiveApplicationAuthorizationContext,
-    response: Response,
-    action: ApplicationAuthAuditAction,
-    method: ApplicationAuthAuditMethod,
-  ): Promise<void> {
-    if (response.status === 429) {
-      await this.audit(input, action, "failure", "rate_limited", method);
-      throw new ApplicationHeadlessError(
-        429,
-        "slow_down",
-        "Authentication request rate limit exceeded",
-        rotated.opaqueId,
-      );
-    }
-    if (response.status >= 500) {
-      await this.audit(input, action, "failure", "unknown", method);
-      throw temporarilyUnavailable(rotated);
-    }
-  }
-
-  private async rejectCredentials(
-    input: AuthenticatedHeadlessInput,
-    rotated: ActiveApplicationAuthorizationContext,
-    action: ApplicationAuthAuditAction,
-    method: ApplicationAuthAuditMethod,
-    reason: ApplicationAuthAuditReasonCategory = "invalid_credentials",
-  ): Promise<Error> {
-    await this.audit(input, action, "failure", reason, method);
-    return this.failAttempt(
-      input,
-      rotated,
-      new ApplicationHeadlessError(
-        400,
-        "invalid_grant",
-        "Credentials are invalid",
-        rotated.opaqueId,
-      ),
-    );
   }
 
   /** Count the failure; an exhausted transaction turns the error into `transaction_expired`. */
@@ -2086,7 +1716,7 @@ export class ApplicationAuthHeadlessController {
   }
 
   private requireSocialProvider(
-    runtime: ApplicationAuthFactoryRuntime,
+    runtime: AuthRealmRuntime,
     value: string,
   ): ApplicationAuthProviderName {
     let provider: ApplicationAuthProviderName;
@@ -2095,7 +1725,7 @@ export class ApplicationAuthHeadlessController {
     } catch {
       throw notFound();
     }
-    if (!runtime.routeManifest.allowedSocialProviders.includes(provider)) {
+    if (!socialProviderEnabled(runtime, provider)) {
       throw notFound();
     }
     return provider;
@@ -2113,10 +1743,8 @@ export class ApplicationAuthHeadlessController {
       action,
       outcome,
       reasonCategory,
-      actorType: actorId ? "application_user" : "anonymous",
       ...(actorId ? { actorId } : {}),
-      organizationId: input.runtime.organizationId,
-      applicationId: input.runtime.applicationId,
+      realm: input.runtime.realm,
       secretKeyVersion: input.runtime.secretKeyVersion,
       requestId: String(input.request.id),
       channel: "headless",
@@ -2125,9 +1753,9 @@ export class ApplicationAuthHeadlessController {
     });
   }
 
-  private rateLimitSecret(runtime: ApplicationAuthFactoryRuntime): string {
+  private rateLimitSecret(runtime: AuthRealmRuntime): string {
     return this.kernel.applicationAuthSecrets.derivePurposeSecret(
-      runtime.applicationId,
+      runtime.realm,
       runtime.secretKeyVersion,
       "rate-limit",
     );
@@ -2136,14 +1764,6 @@ export class ApplicationAuthHeadlessController {
 
 function socialPath(kind: "launch" | "error"): string {
   return `${HEADLESS_BASE_PATH}/social/${kind}`;
-}
-
-/**
- * Better Auth URL of a call made with a user's session. `disableRefresh` keeps
- * these internal calls from extending the session.
- */
-function sessionRequestUrl(runtime: ApplicationAuthFactoryRuntime, path: string): string {
-  return `${runtime.issuer}${path}?disableRefresh=true`;
 }
 
 function accountPath(kind?: "link" | "unlink" | "launch" | "return"): string {
@@ -2243,22 +1863,6 @@ async function redirectToAccountResult(
   await redirectBrowser(input, target.toString());
 }
 
-function emailVerificationMethod(runtime: ApplicationAuthFactoryRuntime): "otp" | "link" {
-  return runtime.policy.emailOtpSignInAllowed ? "otp" : "link";
-}
-
-function verificationRequired(
-  runtime: ApplicationAuthFactoryRuntime,
-  rotated: ActiveApplicationAuthorizationContext,
-): HeadlessStepResponse {
-  return {
-    status: "verification_required",
-    channel: "email",
-    method: emailVerificationMethod(runtime),
-    transaction_id: rotated.opaqueId,
-  };
-}
-
 export function readEndUser(request: FastifyRequest): EndUser {
   const ip = readSingleHeader(request.headers[END_USER_IP_HEADER]);
   if (!ip || isIP(ip.trim()) === 0) {
@@ -2299,26 +1903,6 @@ function parseBody<TSchema extends z.ZodTypeAny>(
   return result.data;
 }
 
-/**
- * Email of a Better Auth verification token, read without checking the
- * signature (Better Auth checks it). An email change token is not served.
- */
-function readVerificationTokenEmail(token: string): string | null {
-  const [, payload] = token.split(".");
-  if (!payload) {
-    return null;
-  }
-  try {
-    const value = JSON.parse(Buffer.from(payload, "base64url").toString("utf8")) as {
-      email?: unknown;
-      updateTo?: unknown;
-    };
-    return typeof value.email === "string" && value.updateTo === undefined ? value.email : null;
-  } catch {
-    return null;
-  }
-}
-
 function singleQueryValue(raw: RawApplicationAuthRequest, name: string): string {
   const values = parseRawSearchParams(raw.rawQuery).getAll(name);
   const value = values[0];
@@ -2326,23 +1910,6 @@ function singleQueryValue(raw: RawApplicationAuthRequest, name: string): string 
     throw new ApplicationAuthRequestError(`${name} is invalid`);
   }
   return value;
-}
-
-/** Read `Location` or the JSON `{ redirect: true, url }` form of a Better Auth redirect. */
-export async function readBetterAuthRedirect(response: Response): Promise<string | null> {
-  const location = response.headers.get("location");
-  if (location && response.status >= 300 && response.status < 400) {
-    return location;
-  }
-  if (!response.ok) {
-    return null;
-  }
-  try {
-    const value = (await response.clone().json()) as { redirect?: unknown; url?: unknown } | null;
-    return value?.redirect === true && typeof value.url === "string" ? value.url : null;
-  } catch {
-    return null;
-  }
 }
 
 /**
@@ -2391,18 +1958,6 @@ export function mapSocialError(
   }
 }
 
-async function readBetterAuthErrorCode(response: Response): Promise<string | null> {
-  try {
-    const value = (await response.clone().json()) as { code?: unknown; error?: { code?: unknown } };
-    if (typeof value.code === "string") {
-      return value.code;
-    }
-    return typeof value.error?.code === "string" ? value.error.code : null;
-  } catch {
-    return null;
-  }
-}
-
 function browserNavigationHeaders(input: HeadlessInput): Headers {
   const headers = new Headers({
     accept: "text/html,application/xhtml+xml",
@@ -2418,14 +1973,6 @@ function browserNavigationHeaders(input: HeadlessInput): Headers {
     headers.set("user-agent", input.request.headers["user-agent"]);
   }
   return headers;
-}
-
-async function waitForResponseFloor(startedAt: number): Promise<void> {
-  const remaining = OTP_GENERIC_RESPONSE_FLOOR_MS - (Date.now() - startedAt);
-  if (remaining <= 0) {
-    return;
-  }
-  await new Promise<void>((resolve) => setTimeout(resolve, remaining));
 }
 
 function deliveryUnavailable(
@@ -2450,13 +1997,23 @@ function temporarilyUnavailable(
   );
 }
 
-function slowDown(rotated: ActiveApplicationAuthorizationContext): ApplicationHeadlessError {
+function slowDown(
+  rotated: ActiveApplicationAuthorizationContext,
+  retryAfterSeconds: number,
+): ApplicationHeadlessError {
   return new ApplicationHeadlessError(
     429,
     "slow_down",
     "Authentication request rate limit exceeded",
     rotated.opaqueId,
+    retryAfterSeconds,
   );
+}
+
+// Navigation errors go to the outer HTTP handler, outside sendHeadlessError.
+function expiredBrowserTicket(message: string) {
+  rejectAuthAttempt("transaction_expired");
+  return new ApplicationAuthRequestError(message, 400, "transaction_expired");
 }
 
 function invalidEndUserToken(): ApplicationHeadlessError {
@@ -2491,11 +2048,19 @@ async function sendHeadlessError(input: HeadlessInput, error: unknown): Promise<
   let message: string;
   let transactionId: string | undefined;
   let retryAfter: number | undefined;
-  if (error instanceof ApplicationHeadlessError) {
+  if (error instanceof AccountError) {
+    status = error.status;
+    code = error.code;
+    message = error.message;
+    if (code === "insufficient_scope") {
+      input.reply.header("www-authenticate", 'Bearer error="insufficient_scope"');
+    }
+  } else if (error instanceof ApplicationHeadlessError) {
     status = error.statusCode;
     code = error.oauthError;
     message = error.message;
     transactionId = error.transactionId;
+    retryAfter = error.retryAfterSeconds;
   } else if (error instanceof ApplicationHeadlessTransactionExpiredError) {
     status = 400;
     code = "transaction_expired";
@@ -2512,14 +2077,17 @@ async function sendHeadlessError(input: HeadlessInput, error: unknown): Promise<
   } else {
     throw error;
   }
+  if (code === "transaction_expired") {
+    rejectAuthAttempt("transaction_expired");
+  }
   if (status >= 500) {
     input.request.log.error(
-      { requestId: String(input.request.id), path: input.normalizedPath, error: code },
+      { requestId: String(input.request.id), path: input.request.routeOptions?.url, error: code },
       "Headless application auth request failed",
     );
   } else {
     input.request.log.warn(
-      { requestId: String(input.request.id), path: input.normalizedPath, error: code },
+      { requestId: String(input.request.id), path: input.request.routeOptions?.url, error: code },
       "Headless application auth request rejected",
     );
   }

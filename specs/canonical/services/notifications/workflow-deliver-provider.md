@@ -2,7 +2,6 @@
 id: "4rql"
 type: feature
 title: Workflow `deliverProvider`
-status: draft
 service: notifications
 owners:
   - notifications
@@ -18,6 +17,8 @@ includes:
 tags:
   - workflow
   - dbos
+related:
+  - "[[specs/canonical/shared/broker-workflow-invocation]]"
 ---
 
 ## Requirements
@@ -28,12 +29,12 @@ For a pair of a delivery and a provider installation, `deliverProvider` must sen
 provider only if the pair has no attempt that is accepted, delivered, completed with an unknown
 outcome, or still running. If such an attempt exists, a repeated run does not create a new attempt
 and does not call the provider: an accepted or delivered attempt returns its outcome with the
-provider message identifier, an unknown one returns the outcome `UNKNOWN`, and another running one
-returns the outcome `UNKNOWN` with the code `PROVIDER_ATTEMPT_IN_PROGRESS`. The rule must hold both
-after the history of a completed workflow is deleted and with parallel runs: the storage allows at
-most one such attempt per pair. An attempt that failed with an error does not block a retry: a
-scheduled retry after a transient error or rate limiting creates a new attempt and sends the message
-again.
+provider message identifier when available, an unknown one returns the outcome `UNKNOWN`, and
+another running one returns the outcome `UNKNOWN` with the code `PROVIDER_ATTEMPT_IN_PROGRESS`. The
+rule must hold both after the history of a completed workflow is deleted and with parallel runs: the
+storage allows at most one such attempt per pair. An attempt that failed with an error does not
+block a retry: a scheduled retry after a transient error or rate limiting creates a new attempt and
+sends the message again.
 
 #### SC-d7p3 — A retry after the history is deleted does not resend the email
 
@@ -81,3 +82,32 @@ is not supported. If no installation declares the channel, the delivery complete
 The project has an SMTP App with the EMAIL channel and an SMS provider with the SMS channel
 installed. An SMS delivery is sent only through the SMS provider; no attempt is created for the SMTP
 installation.
+
+### BR-d7pe — Sender identity comes from channel configuration
+
+When the email channel has a sender address, Notifications must send that address to the provider.
+Otherwise it must omit the sender and let the provider apply its own requirements.
+
+#### SC-d7pf — A sender is required by SMTP
+
+The email channel has no sender address and its SMTP provider requires one. The provider reports a
+configuration failure without inventing a project address. The attempt is recorded as failed, not as
+unknown, and is not repeated.
+
+### BR-d9s4 — Protected attempts retain only classified results
+
+For a protected delivery the workflow must omit free-form provider diagnostics and message
+identifiers. The outcome and retry decision must be independent of any secret reflected by the
+provider. The durable invocation and result must not contain a rendered authentication secret. A
+failure during rendering before content binding must create no provider attempt.
+
+#### SC-d9s4 — A provider quotes the message body in its response
+
+An error includes a login code and a subsequent success contains the link in a receipt. The two
+attempts record their outcomes without retaining the code or link.
+
+#### SC-d9sa — The worker cannot confirm the provider result
+
+A transport error known to precede execution permits a bounded retry. A step timeout, unknown
+transport outcome or possible provider acceptance produces `UNKNOWN` and no retry. A temporary
+provider rejection retains the same retry decision across a local or remote broker call.

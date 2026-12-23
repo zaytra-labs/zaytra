@@ -2,13 +2,14 @@
 id: "4jbg"
 type: feature
 title: "`applicationUserUpdatedEvent` workflow"
-status: draft
 service: iam
 owners:
   - iam
 parent: "[[specs/canonical/services/iam/index]]"
 implementation:
   - services/iam/src/workflows/ApplicationUserCreatedEventWorkflow.ts
+  - services/iam/src/services/ApplicationUserLifecyclePort.ts
+  - services/iam/src/repositories/user/AuthUserRepository.ts
 includes:
   - spec: "5085"
     ref: "[[specs/canonical/shared/durable-workflow]]"
@@ -28,7 +29,10 @@ listed order before the event identity is computed. `updatedAt` must be the mome
 change. An empty list, an unknown field, a repeated field, an inconsistent tenant or a missing
 `updatedAt` must end the workflow with an explicit error without `events.emit`. A change to
 credentials, sessions or other internal fields that does not change this projection must not produce
-`applicationUserUpdated`.
+`applicationUserUpdated`. A write that stores the same names, phone or verification flag again must
+not publish an event, and a write of several fields must list only those whose value changed. A new
+email must always list both `email` and `emailVerified`, because the flag then describes another
+address.
 
 #### SC-au11 — Email and its verification flag changed
 
@@ -39,6 +43,11 @@ the moment of the change. The event becomes available only after the updated ide
 
 An internal credential or session of the application user is changed without changing the public
 projection. The `applicationUserUpdated` event is not published.
+
+#### SC-au16 — A profile write changes one name or none
+
+The user saves the profile with the same first name and a new last name. The event lists only
+`lastName`. The user saves the same names again. The request succeeds and publishes no event.
 
 #### SC-r7gx — Corrupted changedFields rejected
 

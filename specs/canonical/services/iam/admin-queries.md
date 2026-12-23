@@ -2,33 +2,30 @@
 id: "2v67"
 type: library
 title: "iam service Admin API query library"
-status: draft
 service: iam
 owners:
   - iam
 includes:
+  - spec: "omem"
+    ref: "[[specs/canonical/services/iam/contract-organization-members]]"
   - spec: "6spm"
-    ref: "[[specs/canonical/services/iam/query-application-query-application]]"
+    ref: "[[specs/canonical/services/iam/organization-application]]"
   - spec: "5723"
-    ref: "[[specs/canonical/services/iam/query-application-query-applications]]"
+    ref: "[[specs/canonical/services/iam/organization-applications]]"
   - spec: "nyvy"
-    ref: "[[specs/canonical/services/iam/query-organization-query-organization]]"
-  - spec: "s5ts"
-    ref: "[[specs/canonical/services/iam/query-organization-query-organization-by-name]]"
+    ref: "[[specs/canonical/services/iam/query-organization]]"
   - spec: "cp87"
-    ref: "[[specs/canonical/services/iam/query-organization-query-organizations]]"
+    ref: "[[specs/canonical/services/iam/query-organizations]]"
   - spec: "d23o"
-    ref: "[[specs/canonical/services/iam/query-query-application-query]]"
+    ref: "[[specs/canonical/services/iam/contract-application-read-context]]"
   - spec: "376z"
-    ref: "[[specs/canonical/services/iam/query-query-organization-query]]"
+    ref: "[[specs/canonical/services/iam/contract-organization-read-context]]"
   - spec: "n8cn"
-    ref: "[[specs/canonical/services/iam/query-query-user-query]]"
+    ref: "[[specs/canonical/services/iam/contract-user-read-context]]"
   - spec: "ipok"
-    ref: "[[specs/canonical/services/iam/query-user-query-authorize]]"
+    ref: "[[specs/canonical/services/iam/query-authorization-check]]"
   - spec: "gj2u"
-    ref: "[[specs/canonical/services/iam/query-user-query-current]]"
-  - spec: "r6wi"
-    ref: "[[specs/canonical/services/iam/query-user-query-my-sessions]]"
+    ref: "[[specs/canonical/services/iam/query-current-user]]"
 tags:
   - admin
   - graphql

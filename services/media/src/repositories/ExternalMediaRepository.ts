@@ -1,7 +1,7 @@
-import { eq, and, inArray } from "drizzle-orm";
+import { eq, and, asc, inArray, isNull } from "drizzle-orm";
 import type { Database } from "../infrastructure/db/database";
 import type { TransactionManager } from "@zaytra/service-runtime";
-import { externalMedia, type ExternalMedia, type NewExternalMedia } from "./models";
+import { externalMedia, files, type ExternalMedia, type NewExternalMedia } from "./models";
 
 // ---- Types ----
 
@@ -110,19 +110,28 @@ export class ExternalMediaRepository {
     await this.connection.delete(externalMedia).where(eq(externalMedia.fileId, fileId));
   }
 
-  /**
-   * Find external media by external ID within an asset group
-   */
-  async findByExternalId(assetGroupId: string, externalId: string): Promise<ExternalMedia | null> {
+  /** The active file of a provider with this external ID in the asset group. */
+  async findActive(
+    assetGroupId: string,
+    provider: string,
+    externalId: string,
+  ): Promise<ExternalMedia | null> {
     const result = await this.connection
-      .select()
+      .select({ media: externalMedia })
       .from(externalMedia)
+      .innerJoin(files, eq(files.id, externalMedia.fileId))
       .where(
-        and(eq(externalMedia.assetGroupId, assetGroupId), eq(externalMedia.externalId, externalId)),
+        and(
+          eq(externalMedia.assetGroupId, assetGroupId),
+          eq(externalMedia.externalId, externalId),
+          eq(files.provider, provider),
+          isNull(files.deletedAt),
+        ),
       )
+      .orderBy(asc(files.createdAt), asc(files.id))
       .limit(1);
 
-    return result[0] ?? null;
+    return result[0]?.media ?? null;
   }
 
   /**

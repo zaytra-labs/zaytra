@@ -146,25 +146,27 @@ export class AppManifestSnapshotRepository extends BaseRepository {
     installationId: string,
     input: AppManifestSnapshotConnectionInput,
   ): Promise<AppManifestSnapshotConnectionResult> {
-    if (!(await this.installationBelongsToCurrentProject(installationId))) {
-      return emptyConnection();
-    }
-
     const scope: AppManifestSnapshotRelayInput["where"] = {
       installationId: { _eq: installationId },
     };
     const relayInput: AppManifestSnapshotRelayInput = {
-      first: input.first == null && input.last == null ? 20 : input.first,
+      first: input.first,
       after: input.after,
       last: input.last,
       before: input.before,
+      select: ["id"],
       scope,
+      filters: { projectId: this.projectId },
       orderBy: [
         { field: "createdAt", direction: "desc" },
         { field: "id", direction: "desc" },
       ],
     };
 
+    if (!(await this.installationBelongsToCurrentProject(installationId))) {
+      appManifestSnapshotRelayQuery.getSql(relayInput);
+      return emptyConnection();
+    }
     const [result, totalCount] = await Promise.all([
       appManifestSnapshotRelayQuery.execute(this.connection, relayInput),
       appManifestSnapshotRelayQuery.count(this.connection, {

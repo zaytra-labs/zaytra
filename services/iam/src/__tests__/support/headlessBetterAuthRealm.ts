@@ -1,13 +1,14 @@
+import { createJwtPlugin } from "../../auth/realmJwt.js";
+import { realmEndpoints } from "../../auth/providerSession.js";
 import { createHash, randomBytes } from "node:crypto";
 import { oauthProvider } from "@better-auth/oauth-provider";
-import { betterAuth } from "better-auth";
+import { betterAuth, type BetterAuthPlugin } from "better-auth";
 import { memoryAdapter } from "better-auth/adapters/memory";
-import { jwt } from "better-auth/plugins";
-import type { ApplicationAuthFactoryRuntime } from "../../auth/ApplicationAuthFactory.js";
+import type { ApplicationAuthRuntime } from "../../auth/AuthRealmFactory.js";
 import {
   ApplicationAuthorizationContextService,
   type ActiveApplicationAuthorizationContext,
-} from "../../api/http/application-auth/ui/ApplicationAuthorizationContextService.js";
+} from "../../api/http/application-auth/headless/ApplicationAuthorizationContextService.js";
 import type { ApplicationAuthorizationContextRepository } from "../../repositories/ApplicationAuthorizationContextRepository.js";
 import type { ApplicationOAuthClientRepository } from "../../repositories/ApplicationOAuthClientRepository.js";
 import type { ApplicationAuthorizationContext } from "../../repositories/models/index.js";
@@ -20,6 +21,12 @@ import { OAuthClientSecretCodec } from "../../services/OAuthClientSecretCodec.js
  * confidential `skipConsent` service-managed web client.
  */
 export const applicationId = "018f8f6d-7980-7000-9000-000000000010";
+export const realm = {
+  kind: "application",
+  id: "018f8f6d-7980-7000-9000-000000000022",
+  applicationId,
+  organizationId: "018f8f6d-7980-7000-9000-000000000001",
+} as const;
 export const publicBaseUrl = "https://iam.example.test";
 export const basePath = `/auth/applications/${applicationId}`;
 export const issuer = `${publicBaseUrl}${basePath}`;
@@ -46,6 +53,7 @@ export const db: Record<string, Record<string, unknown>[]> = {
   oauthClientResource: [],
 };
 
+const signing = createJwtPlugin(issuer, resource);
 export const auth = betterAuth({
   baseURL: publicBaseUrl,
   basePath,
@@ -55,14 +63,18 @@ export const auth = betterAuth({
   emailAndPassword: { enabled: true, autoSignIn: true },
   logger: { disabled: true },
   plugins: [
-    jwt({ jwt: { issuer, audience: resource } }),
+    signing,
+    realmEndpoints(realm, signing),
+    // Match the runtime's Better Auth 1.7.30 plugin init type adaptation.
     oauthProvider({
-      loginPage: `${basePath}/login`,
-      consentPage: `${basePath}/consent`,
+      // Better Auth requires redirect targets. IAM consumes the signed query in process
+      // and exposes neither target as a public route.
+      loginPage: `${basePath}/internal/authorization-query`,
+      consentPage: `${basePath}/internal/unsupported-interaction`,
       postLogin: {
-        page: `${basePath}/consent`,
+        page: `${basePath}/internal/unsupported-interaction`,
         shouldRedirect: () => false,
-        consentReferenceId: () => applicationId,
+        consentReferenceId: () => realm.id,
       },
       scopes,
       resources: [resource],
@@ -73,21 +85,23 @@ export const auth = betterAuth({
       storeClientSecret: "hashed",
       storeTokens: "hashed",
       silenceWarnings: { oauthAuthServerConfig: true, openidConfig: true },
-    }),
+    }) as BetterAuthPlugin,
   ],
 });
 
 export const runtime = {
-  applicationId,
+  auth,
+  realm,
+  basePath,
   resource,
   issuer,
   secretKeyVersion: 1,
-} as unknown as ApplicationAuthFactoryRuntime;
+} as unknown as ApplicationAuthRuntime;
 
 export const contexts = new ApplicationAuthorizationContextService(
   {} as ApplicationAuthorizationContextRepository,
   {
-    findActiveHostedUiClient: async () => ({ redirectUris: [redirectUri], scopes }),
+    findActiveAuthorizationClient: async () => ({ redirectUris: [redirectUri], scopes }),
   } as unknown as ApplicationOAuthClientRepository,
   { deriveRealmSecret: () => realmSecret } as unknown as ApplicationAuthSecretService,
 );
@@ -101,7 +115,7 @@ export function transaction(): { active: ActiveApplicationAuthorizationContext; 
   const now = new Date();
   const context = {
     id: sha256("transaction"),
-    applicationId,
+    realmId: realm.id,
     clientId,
     redirectUriHash: sha256(redirectUri),
     postLoginReturnPathHash: sha256("/oauth2/continue"),
@@ -111,10 +125,9 @@ export function transaction(): { active: ActiveApplicationAuthorizationContext; 
     codeChallengeMethod: "S256",
     scopes,
     resource,
-    currentStep: "login",
+    secretKeyVersion: 1,
     channel: "headless",
     failedAttempts: 0,
-    sessionId: null,
     startedAt: now,
     createdAt: now,
     updatedAt: now,
@@ -124,8 +137,8 @@ export function transaction(): { active: ActiveApplicationAuthorizationContext; 
   return { active: { opaqueId: "opaque", context }, verifier };
 }
 
-/** Register the service-managed web client and one application user. */
-export async function seedHeadlessRealm(): Promise<void> {
+/** The direct provider fixture can host two clients. IAM has one per realm. */
+export async function seedClient(clientId: string, clientSecret: string) {
   const context = await auth.$context;
   await context.adapter.create({
     model: "oauthClient",
@@ -148,25 +161,38 @@ export async function seedHeadlessRealm(): Promise<void> {
       updatedAt: new Date(),
     },
   });
+}
+
+export async function seedHeadlessRealm(): Promise<void> {
+  await seedClient(clientId, clientSecret);
   await auth.api.signUpEmail({ body: { email, password, name: "User" } });
 }
 
 /** Exchange a code on the token endpoint as the client application server does. */
 export function exchangeCode(code: string, verifier: string): Promise<Response> {
+  return directProtocol("token", {
+    grant_type: "authorization_code",
+    code,
+    code_verifier: verifier,
+    redirect_uri: redirectUri,
+    resource,
+  });
+}
+
+export function directProtocol(
+  path: "token" | "introspect" | "revoke",
+  body: Record<string, string>,
+  id = clientId,
+  secret = clientSecret,
+) {
   return auth.handler(
-    new Request(`${issuer}/oauth2/token`, {
+    new Request(`${issuer}/oauth2/${path}`, {
       method: "POST",
       headers: {
-        authorization: `Basic ${Buffer.from(`${clientId}:${clientSecret}`).toString("base64")}`,
+        authorization: `Basic ${Buffer.from(`${id}:${secret}`).toString("base64")}`,
         "content-type": "application/x-www-form-urlencoded",
       },
-      body: new URLSearchParams({
-        grant_type: "authorization_code",
-        code,
-        code_verifier: verifier,
-        redirect_uri: redirectUri,
-        resource,
-      }).toString(),
+      body: new URLSearchParams(body).toString(),
     }),
   );
 }

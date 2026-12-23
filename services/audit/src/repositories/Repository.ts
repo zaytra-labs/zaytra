@@ -10,14 +10,14 @@ export class Repository {
   readonly comments: AuditCommentRepository;
   readonly activity: AuditActivityRepository;
 
-  private constructor(db: Database, txManager: TransactionManager<Database>) {
+  private constructor(db: Database, txManager: TransactionManager<Database>, instanceId: string) {
     this.txManager = txManager;
-    this.entries = new AuditEntryRepository(db, txManager);
+    this.entries = new AuditEntryRepository(db, txManager, instanceId);
     this.comments = new AuditCommentRepository(db, txManager);
     this.activity = new AuditActivityRepository(db, txManager);
   }
 
-  static create(db: Database): Repository {
-    return new Repository(db, new TransactionManager(db));
+  static create(db: Database, instanceId: string): Repository {
+    return new Repository(db, new TransactionManager(db), instanceId);
   }
 }

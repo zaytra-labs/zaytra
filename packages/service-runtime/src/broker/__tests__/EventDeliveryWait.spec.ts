@@ -6,7 +6,11 @@ import { runWithBrokerContext } from "../BrokerInvocationContext.js";
 
 const idempotency = { source: "workflow" as const, workflowId: "parent", stepId: "nested-event" };
 const forbidden = { code: "EVENT_DELIVERY_WAIT_FORBIDDEN" };
-const awaitParams = { organizationId: "org", eventIds: ["event"], timeoutMs: 1000 };
+const awaitParams = {
+  scope: { scopeId: "org", scopeType: "organization" },
+  eventIds: ["event"],
+  timeoutMs: 1000,
+};
 
 function setup(remote = false) {
   const actions = new ActionRegistry();
@@ -16,7 +20,12 @@ function setup(remote = false) {
   }));
   const workflowRegistry = {
     start,
-    getDescriptor: () => ({ instance: {}, metadata: { name: "test" } }),
+    instanceId: "test",
+    getDescriptor: () => ({
+      instance: {},
+      metadata: { name: "test" },
+      declaration: { policies: [], serviceAccess: { callers: ["documents"], scope: "instance" } },
+    }),
   };
   const router = {
     isLocal: () => false,
@@ -46,6 +55,7 @@ describe("SC-v8q2: event handlers cannot wait for nested delivery", () => {
       for (const name of [
         "events.dispatch",
         "events.dispatchPage",
+        "events.dispatchFollowUp",
         "events.settlePage",
         "events.deliver",
         "events.deliverAttempt",
@@ -119,9 +129,11 @@ describe("SC-v8q2: event handlers cannot wait for nested delivery", () => {
         await expect(
           consumer.startWorkflow("events.dispatch", {}, idempotency),
         ).resolves.toMatchObject({ workflowId: "child" });
-        await expect(consumer.call("events.dispatch", { organizationId: "org" })).resolves.toBe(
-          "accepted",
-        );
+        await expect(
+          consumer.call("events.dispatch", {
+            scope: { scopeId: "org", scopeType: "organization" },
+          }),
+        ).resolves.toBe("accepted");
       });
     },
   );

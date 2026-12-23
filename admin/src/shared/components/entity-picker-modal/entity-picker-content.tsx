@@ -11,49 +11,25 @@ import {
   type GridState,
   type RowStyle,
 } from "ag-grid-community";
-import { createStyles } from "antd-style";
-import { Skeleton } from "antd";
 import { FilterWidget } from "@/layouts/filters";
 import { CursorPagination } from "@/ui-kit/cursor-pagination";
 import type { IEntityPickerContentProps, IPickableEntity } from "./types";
 import { useAgGridTheme, usePageConfig } from "@/hooks";
 import type { SortFieldMapping } from "@/hooks";
 import { useIntl } from "react-intl";
+import { SkeletonParagraph } from "zaytra/admin";
 
 ModuleRegistry.registerModules([AllCommunityModule, RowSelectionModule, GridStateModule]);
 
 const EMPTY_SORT_FIELD_MAPPING: SortFieldMapping<string> = {};
 
-const useStyles = createStyles(({ token }) => ({
-  container: {
-    display: "flex",
-    flexDirection: "column",
-    height: "100%",
-    width: "100%",
-    minHeight: 0,
-    flex: 1,
-  },
-  toolbar: {
-    paddingTop: token.paddingSM,
-    flexShrink: 0,
-    marginBottom: token.marginSM,
-  },
-  gridContainer: {
-    flex: 1,
-    minHeight: 400,
-    width: "100%",
-  },
-  gridSkeleton: {
-    flex: 1,
-    minHeight: 400,
-    width: "100%",
-    padding: token.padding,
-    boxSizing: "border-box",
-  },
-  pagination: {
-    flexShrink: 0,
-  },
-}));
+const styles = {
+  container: "flex flex-col h-full w-full min-h-0 flex-1",
+  toolbar: "pt-3 shrink-0 mb-3",
+  gridContainer: "flex-1 min-h-100 w-full",
+  gridSkeleton: "flex-1 min-h-100 w-full p-4 box-border",
+  pagination: "shrink-0",
+};
 
 function areStringArraysEqual(a: string[], b: string[]) {
   return a.length === b.length && a.every((value, index) => value === b[index]);
@@ -85,7 +61,6 @@ export function EntityPickerContent<T extends IPickableEntity>({
   onSelectionChange,
 }: IEntityPickerContentProps<T>) {
   const adminIntl = useIntl();
-  const { styles } = useStyles();
   const agGridTheme = useAgGridTheme();
   const gridRef = useRef<AgGridReact<T>>(null);
   const selectedIdsRef = useRef<string[]>(initialSelection);
@@ -342,7 +317,7 @@ export function EntityPickerContent<T extends IPickableEntity>({
 
       {showInitialLoadingSkeleton ? (
         <div className={styles.gridSkeleton} data-testid={`${config.entityType}-picker-loading`}>
-          <Skeleton active paragraph={{ rows: 6 }} />
+          <SkeletonParagraph rows={6} />
         </div>
       ) : (
         <div className={styles.gridContainer} data-testid={`${config.entityType}-picker-grid`}>

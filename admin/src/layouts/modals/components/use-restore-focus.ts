@@ -5,7 +5,7 @@ import { useEffect, useState } from "react";
 /**
  * Returns focus to the element from which the stack modal was opened, after the modal is removed.
  *
- * antd Modal does not return focus itself (`focusTriggerAfterClose={false}`): otherwise, after the close
+ * The stack dialog does not return focus itself (`onCloseAutoFocus` is prevented): otherwise, after the close
  * animation it would override focus that the opening code has already moved (for example, the filter picker
  * moves focus to the input field after confirmation). So focus is restored only if it
  * was lost: it stayed on `body` after the modal was removed. Modals restored from the URL open

@@ -61,9 +61,12 @@ export function getProject(): Project {
   return current;
 }
 
-/** Project supergraph; read by `zaytra gateway` and the `zaytra-runtime` launcher. */
+/**
+ * Project supergraph; read by `zaytra gateway` and the `zaytra-runtime` launcher. Stands that run side
+ * by side on one machine have different subgraph addresses, so each names a file of its own.
+ */
 export function supergraphPath(project: Project = getProject()): string {
-  return join(project.buildDir, "supergraph-admin.graphql");
+  return process.env.ZAYTRA_SUPERGRAPH_FILE ?? join(project.buildDir, "supergraph-admin.graphql");
 }
 
 /**

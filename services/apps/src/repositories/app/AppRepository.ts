@@ -34,20 +34,21 @@ export class AppRepository extends BaseRepository {
     input: AppConnectionInput,
     definitions: readonly ZaytraAppDefinition[],
   ): Promise<AppConnectionResult> {
-    await this.synchronizeCatalog(definitions);
-
     const { where: inputWhere, orderBy, ...pagination } = input;
     const queryScope: AppRelayInput["where"] = {
       _and: [{ projectId: { _eq: this.projectId } }],
     };
     const relayInput: AppRelayInput = {
       ...pagination,
-      first: input.first == null && input.last == null ? 20 : input.first,
+      select: ["code"],
       where: inputWhere,
       scope: queryScope,
-      orderBy: orderBy ?? [{ field: "code", direction: "asc" }],
+      orderBy: orderBy?.length ? orderBy : [{ field: "code", direction: "asc" }],
     };
 
+    // Reject invalid sizes and cursors before refreshing the catalog projection.
+    appRelayQuery.getSql(relayInput);
+    await this.synchronizeCatalog(definitions);
     const [result, totalCount] = await Promise.all([
       appRelayQuery.execute(this.connection, relayInput),
       appRelayQuery.count(this.connection, { where: inputWhere, scope: queryScope }),

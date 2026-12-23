@@ -1,3 +1,4 @@
+import { sql } from "drizzle-orm";
 import { describe, it, expect, beforeEach } from "vitest";
 import "./test/setup.js";
 import { getDb, users, tasks, translations, events, clearTables } from "./test/setup.js";
@@ -111,6 +112,28 @@ describe("SQL Integration Tests with PGlite", () => {
       });
       expect(result).toHaveLength(1);
       expect(result[0].name).toBe("Alice");
+    });
+
+    it("should filter a date column with a string and keep its microseconds", async () => {
+      const db = getDb();
+      const times = ["2026-01-01 10:00:00.000100", "2026-01-01 10:00:00.000200"];
+      for (const [index, time] of times.entries()) {
+        await db
+          .insert(users)
+          .values({ name: `Time ${index}`, age: 1, isActive: true, createdAt: sql`${time}` });
+      }
+      for (const createdAt of [
+        { _gt: times[0], _lte: times[1] },
+        { _in: [times[1]] },
+        { _between: [times[1], times[1]] as [string, string] },
+      ]) {
+        // oxlint-disable-next-line typescript/no-explicit-any
+        const result = await usersQuery.execute(db as any, {
+          // oxlint-disable-next-line typescript/no-explicit-any
+          where: { createdAt } as any,
+        });
+        expect(result.map(({ name }) => name)).toEqual(["Time 1"]);
+      }
     });
 
     it("should filter with _neq operator", async () => {

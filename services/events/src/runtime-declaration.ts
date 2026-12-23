@@ -5,9 +5,10 @@ export const runtimeDeclaration: ServiceDeclaration = {
   groups: ["operations", "maintenance"],
   workflows: [
     {
-      // One coordinator per organization through queue deduplication, which DBOS supports only
+      // One coordinator per scope through queue deduplication, which DBOS supports only
       // without a partition key.
       name: "events.dispatch",
+      serviceAccess: { callers: ["events"], scope: "event" },
       className: "EventDispatchWorkflow",
       group: "operations",
       execution: "queued",
@@ -17,13 +18,25 @@ export const runtimeDeclaration: ServiceDeclaration = {
     },
     {
       name: "events.dispatchPage",
+      serviceAccess: { callers: ["events"], scope: "event" },
       className: "EventDispatchPageWorkflow",
       execution: "direct",
       group: "api",
       policies: [],
     },
     {
+      // Outside `event_dispatch`: it waits for the coordinator that started it.
+      name: "events.dispatchFollowUp",
+      serviceAccess: { callers: ["events"], scope: "event" },
+      className: "EventDispatchFollowUpWorkflow",
+      execution: "direct",
+      group: "api",
+      policies: [],
+      waitsFor: ["events.dispatch"],
+    },
+    {
       name: "events.settlePage",
+      serviceAccess: { callers: ["events"], scope: "event" },
       className: "EventSettlePageWorkflow",
       execution: "direct",
       group: "api",
@@ -34,27 +47,32 @@ export const runtimeDeclaration: ServiceDeclaration = {
       // Retries only: the first attempt is a step of `events.deliver`. Each retry is awaited by a
       // delivery that holds its own `event_delivery` slot of the same partition.
       name: "events.deliverAttempt",
+      serviceAccess: { callers: ["events"], scope: "event" },
       className: "EventDeliveryAttemptWorkflow",
       group: "operations",
       execution: "queued",
       queue: "event_handler_attempts",
-      partition: "organization",
+      partition: "event",
       partitionDiscriminatorPath: "orderingKey",
       policies: [],
     },
     {
       name: "events.deliver",
+      serviceAccess: { callers: ["events"], scope: "event" },
       className: "EventDeliveryWorkflow",
       group: "operations",
       execution: "queued",
       queue: "event_delivery",
-      partition: "organization",
+      partition: "event",
       partitionDiscriminatorPath: "orderingKey",
       policies: [],
       waitsFor: ["events.deliverAttempt"],
     },
     {
       name: "events.emit",
+      commandRecovery: "identity",
+      authorization: "tenant",
+      serviceAccess: { callers: "registered", scope: "event" },
       className: "EventEmitWorkflow",
       execution: "direct",
       group: "api",
@@ -62,6 +80,7 @@ export const runtimeDeclaration: ServiceDeclaration = {
     },
     {
       name: "events.cleanupGlobal",
+      serviceAccess: { callers: ["events"], scope: "instance" },
       className: "EventCleanupGlobalWorkflow",
       group: "maintenance",
       execution: "queued",

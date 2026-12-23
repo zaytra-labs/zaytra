@@ -197,7 +197,7 @@ function watchUnit(unit: ProjectUnit, project: Project) {
       analyzeService(unit).externalSdl.map((file) => dirname(file)),
     )) {
       watch(directory, (_event, filename) => {
-        if (filename?.endsWith(".graphql")) {
+        if (filename?.endsWith(".graphql") || filename?.endsWith(".gql")) {
           scheduleRebuild(key, () => rebuildUnit(unit, project));
         }
       });

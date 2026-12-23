@@ -1,6 +1,6 @@
 extend type Query {
   """
-  Admin extensions available to the current user in the current project: UI of services for which
+  Admin extensions available to the current user in the current project or organization: UI of services for which
   the user has all required permissions, and UI of Apps with an active installation in the project. Sorted
   by `key`.
   """
@@ -85,6 +85,7 @@ type AdminExtensionSlot {
 Admin extension descriptor: the module, its remote and what is available to the current user.
 """
 type AdminExtension {
+  scope: String!
   """
   Unique key: `service:<module>` or `app:<code>`.
   """

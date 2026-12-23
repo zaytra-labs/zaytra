@@ -1,251 +1,46 @@
-import { createStyles } from "antd-style";
-
-export const useStyles = createStyles(({ token }) => ({
-  mediaGrid: {
-    display: "grid",
-    gridTemplateColumns: "repeat(8, 1fr)",
-    gridGap: 8,
-    position: "relative",
-    "& > *:nth-child(1)": {
-      gridColumnStart: "span 2",
-      gridRowStart: "span 2",
-    },
-  },
-  mediaGridOverlay: {
-    position: "absolute",
-    top: 0,
-    left: 0,
-    right: 0,
-    bottom: 0,
-    display: "grid",
-    gridTemplateColumns: "repeat(8, 1fr)",
-    gridGap: 8,
-    pointerEvents: "none",
-    "& > *:nth-child(1)": {
-      gridColumnStart: "span 2",
-      gridRowStart: "span 2",
-    },
-  },
-  placeholderCell: {
-    aspectRatio: "1/1",
-    width: "100%",
-    borderRadius: token.borderRadius,
-    border: `1px dashed ${token.colorBorder}`,
-    backgroundColor: token.colorBgLayout,
-    boxSizing: "border-box",
-  },
-  spacerCell: {
-    aspectRatio: "1/1",
-  },
-  uploadCell: {
-    aspectRatio: "1/1",
-    width: "100%",
-    "&& .ant-upload": {
-      width: "100%",
-      height: "100%",
-    },
-  },
-  mediaItem: {
-    position: "relative",
-    borderRadius: token.borderRadius,
-    overflow: "hidden",
-    background: token.colorBgContainer,
-    aspectRatio: "1/1",
-    cursor: "grab",
-    "&:hover .media-actions": {
-      opacity: 1,
-    },
-  },
-  mediaItemDragging: {
-    opacity: 0.5,
-  },
-  mediaItemSelected: {
-    boxShadow: `inset 0 0 0 1px ${token.colorPrimary}`,
-  },
-  mediaImage: {
-    width: "100%",
-    height: "100%",
-    objectFit: "cover",
-  },
-  mediaActions: {
-    position: "absolute",
-    top: 4,
-    right: 4,
-    zIndex: 2,
-    opacity: 0,
-    transition: "opacity 0.2s ease",
-  },
-  itemBadge: {
-    position: "absolute",
-    top: 4,
-    left: 4,
-    zIndex: 2,
-    pointerEvents: "none",
-  },
-  uploadArea: {
-    width: "100%",
-    height: "100%",
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    background: token.colorBgLayout,
-    border: `1px dashed ${token.colorBorder}`,
-    borderRadius: token.borderRadiusLG,
-    cursor: "pointer",
-    transition: "all 0.2s ease",
-    boxSizing: "border-box",
-    "&:hover": {
-      borderColor: token.colorPrimary,
-      background: `color-mix(in srgb, ${token.colorPrimaryBg} 50%, ${token.colorBgContainer})`,
-    },
-  },
-  uploadIcon: {
-    fontSize: 20,
-    color: token.colorIcon,
-    marginBottom: 4,
-  },
-  draggerIcon: {
-    fontSize: 24,
-    color: token.colorIcon,
-    marginBottom: token.marginXS,
-  },
-  draggerTitle: {
-    fontSize: token.fontSizeLG,
-  },
-  uploadText: {
-    fontSize: token.fontSizeSM,
-    color: token.colorTextSecondary,
-  },
-  fileInfo: {
-    position: "absolute",
-    bottom: 0,
-    left: 0,
-    right: 0,
-    padding: "4px 8px",
-    background: `linear-gradient(transparent, ${token.colorBgMask})`,
-    color: token.colorTextLightSolid,
-    fontSize: 10,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
-  footer: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginTop: 12,
-    fontSize: token.fontSizeSM,
-    color: token.colorTextSecondary,
-  },
-  emptyContainer: {
-    gridColumn: "1 / -1",
-    padding: "40px 20px",
-  },
-  emptyUploadArea: {
-    padding: "40px 20px",
-    border: `1px dashed ${token.colorBorder}`,
-    borderRadius: token.borderRadiusLG,
-    background: token.colorBgLayout,
-    cursor: "pointer",
-    transition: "all 0.2s ease",
-    "&:hover": {
-      borderColor: token.colorPrimary,
-      background: `color-mix(in srgb, ${token.colorPrimaryBg} 50%, ${token.colorBgContainer})`,
-    },
-  },
-  // List view styles
-  listContainer: {
-    display: "flex",
-    flexDirection: "column",
-    gap: 16,
-  },
-  listSection: {
-    display: "flex",
-    flexDirection: "column",
-    gap: 8,
-  },
-  listSectionTitle: {
-    fontSize: token.fontSizeSM,
-    fontWeight: 500,
-    textTransform: "uppercase",
-    letterSpacing: 0,
-  },
-  listItem: {
-    display: "flex",
-    alignItems: "center",
-    gap: 12,
-    padding: 8,
-    borderRadius: 8,
-    border: `1px solid ${token.colorBorder}`,
-    background: token.colorBgContainer,
-    cursor: "grab",
-    "&:hover": {
-      background: token.colorBgLayout,
-    },
-  },
-  listItemDragging: {
-    opacity: 0.5,
-  },
-  listItemSelected: {
-    borderColor: token.colorPrimary,
-  },
-  listItemSelectionMode: {
-    cursor: "pointer",
-  },
-  listItemStatic: {
-    cursor: "pointer",
-  },
-  listItemMedia: {
-    display: "flex",
-    alignItems: "center",
-    gap: 8,
-    flexShrink: 0,
-  },
-  listItemImage: {
-    width: 40,
-    height: 40,
-    borderRadius: 6,
-    objectFit: "cover",
-    flexShrink: 0,
-  },
-  listItemInfo: {
-    flex: 1,
-    minWidth: 0,
-    display: "flex",
-    flexDirection: "column",
-  },
-  listItemName: {
-    fontSize: 13,
-    fontWeight: 500,
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-  },
-  listItemMeta: {
-    fontSize: token.fontSizeSM,
-    color: token.colorTextSecondary,
-    display: "flex",
-    alignItems: "center",
-    gap: 8,
-  },
-  listItemActions: {
-    display: "flex",
-    alignItems: "center",
-    gap: 4,
-    flexShrink: 0,
-  },
-  dragHandle: {
-    cursor: "grab",
-    color: token.colorTextSecondary,
-    "&:hover": {
-      color: token.colorText,
-    },
-  },
-  emptySelectionState: {
-    padding: "12px 8px",
-    border: `1px dashed ${token.colorBorder}`,
-    borderRadius: 8,
-    background: token.colorBgLayout,
-  },
-}));
+export const mediaGalleryStyles = {
+  mediaGrid:
+    "grid grid-cols-8 [grid-gap:8px] relative [&_>_*:nth-child(1)]:[grid-column-start:span_2] [&_>_*:nth-child(1)]:[grid-row-start:span_2]",
+  mediaGridOverlay:
+    "absolute top-0 left-0 right-0 bottom-0 grid grid-cols-8 [grid-gap:8px] pointer-events-none [&_>_*:nth-child(1)]:[grid-column-start:span_2] [&_>_*:nth-child(1)]:[grid-row-start:span_2]",
+  placeholderCell:
+    "aspect-[1/1] w-full rounded-md border border-dashed border-input bg-muted box-border",
+  spacerCell: "aspect-[1/1]",
+  uploadCell: "aspect-[1/1] w-full",
+  mediaItem:
+    "relative rounded-md overflow-hidden bg-card aspect-[1/1] cursor-grab [&:hover_.media-actions]:opacity-100",
+  mediaItemDragging: "opacity-50",
+  mediaItemSelected: "shadow-[inset_0_0_0_1px_var(--primary)]",
+  mediaImage: "w-full h-full object-cover",
+  mediaActions: "absolute top-1 right-1 z-[2] opacity-0 transition-opacity duration-200",
+  itemBadge: "absolute top-1 left-1 z-[2] pointer-events-none",
+  uploadArea:
+    "w-full h-full flex flex-col items-center justify-center bg-muted border border-dashed border-input rounded-lg cursor-pointer transition-all duration-200 box-border hover:border-primary hover:bg-[color-mix(in_srgb,_color-mix(in_oklab,_var(--primary)_5%,_transparent)_50%,_var(--card))]",
+  uploadIcon: "text-xl text-muted-foreground mb-1",
+  draggerIcon: "text-2xl text-muted-foreground mb-2",
+  draggerTitle: "text-base",
+  uploadText: "text-xs text-muted-foreground",
+  fileInfo:
+    "absolute bottom-0 left-0 right-0 py-1 px-2 bg-[linear-gradient(transparent,_rgb(0_0_0_/_0.5))] text-primary-foreground text-[10px] overflow-hidden text-ellipsis whitespace-nowrap",
+  footer: "flex justify-between items-center mt-3 text-xs text-muted-foreground",
+  emptyContainer: "col-span-full py-10 px-5",
+  emptyUploadArea:
+    "py-10 px-5 border border-dashed border-input rounded-lg bg-muted cursor-pointer transition-all duration-200 hover:border-primary hover:bg-[color-mix(in_srgb,_color-mix(in_oklab,_var(--primary)_5%,_transparent)_50%,_var(--card))]",
+  listContainer: "flex flex-col gap-4",
+  listSection: "flex flex-col gap-2",
+  listSectionTitle: "text-xs font-medium uppercase tracking-[0]",
+  listItem:
+    "flex items-center gap-3 p-2 rounded-lg border border-input bg-card cursor-grab hover:bg-muted",
+  listItemDragging: "opacity-50",
+  listItemSelected: "border-primary",
+  listItemSelectionMode: "cursor-pointer",
+  listItemStatic: "cursor-pointer",
+  listItemMedia: "flex items-center gap-2 shrink-0",
+  listItemImage: "w-10 h-10 rounded-md object-cover shrink-0",
+  listItemInfo: "flex-1 min-w-0 flex flex-col",
+  listItemName: "text-[13px] font-medium overflow-hidden text-ellipsis whitespace-nowrap",
+  listItemMeta: "text-xs text-muted-foreground flex items-center gap-2",
+  listItemActions: "flex items-center gap-1 shrink-0",
+  dragHandle: "cursor-grab text-muted-foreground hover:text-foreground",
+  emptySelectionState: "py-3 px-2 border border-dashed border-input rounded-lg bg-muted",
+};

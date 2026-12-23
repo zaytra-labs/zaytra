@@ -8,284 +8,74 @@ import {
   smallint,
   text,
   timestamp,
+  unique,
   uniqueIndex,
   uuid,
   varchar,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+
+import { authRealm, authUser, applicationProfile, session } from "./auth.js";
 import { application } from "./authorization.js";
-import { user } from "./auth.js";
+export { applicationUser, type ApplicationUser } from "./auth.js";
 import { iamSchema } from "./schema.js";
 
 export type ApplicationUserStatus = "active" | "blocked";
 export type ApplicationRegistrationMode = "open" | "disabled";
-export type ApplicationConsentMode = "explicit";
 export type ApplicationOAuthClientEnvironment = "development" | "production";
-export type ApplicationAuthorizationStep = "login" | "consent";
-export type ApplicationAuthorizationChannel = "hosted" | "headless";
+export type ApplicationAuthorizationChannel = "headless";
 export type ApplicationHeadlessSocialTicketKind = "launch" | "error";
 export type ApplicationHeadlessAccountTicketKind = "launch" | "return";
 
-export interface ApplicationAuthBranding {
-  displayName?: string;
-  headline?: string;
-  logoUrl?: string;
-  primaryColor?: string;
-  backgroundColor?: string;
-}
-
-/**
- * Authentication identity owned by exactly one IAM application.
- * Linking to a platform user is optional and must be performed explicitly
- * after proving ownership of both identities.
- */
-export const applicationUser = iamSchema.table(
-  "application_user",
+const policyFields = () => ({
+  resource: text("resource").notNull(),
+  registrationMode: varchar("registration_mode", { length: 16 })
+    .$type<ApplicationRegistrationMode>()
+    .notNull()
+    .default("disabled"),
+  passwordSignUpEnabled: boolean("password_sign_up_enabled").notNull().default(false),
+  passwordSignInEnabled: boolean("password_sign_in_enabled").notNull().default(false),
+  passwordResetEnabled: boolean("password_reset_enabled").notNull().default(false),
+  emailVerificationRequired: boolean("email_verification_required").notNull().default(true),
+  emailOtpSignInEnabled: boolean("email_otp_sign_in_enabled").notNull().default(false),
+  emailOtpSignUpEnabled: boolean("email_otp_sign_up_enabled").notNull().default(false),
+  phoneOtpSignInEnabled: boolean("phone_otp_sign_in_enabled").notNull().default(false),
+  phoneOtpSignUpEnabled: boolean("phone_otp_sign_up_enabled").notNull().default(false),
+  accessTokenTtlSeconds: integer("access_token_ttl_seconds")
+    .notNull()
+    .default(15 * 60),
+  idTokenTtlSeconds: integer("id_token_ttl_seconds")
+    .notNull()
+    .default(60 * 60),
+  refreshTokenTtlSeconds: integer("refresh_token_ttl_seconds")
+    .notNull()
+    .default(30 * 24 * 60 * 60),
+  sessionTtlSeconds: integer("session_ttl_seconds")
+    .notNull()
+    .default(30 * 24 * 60 * 60),
+  secretKeyVersion: integer("secret_key_version").notNull(),
+  defaultLocale: varchar("default_locale", { length: 35 }).notNull().default("en"),
+  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+});
+export const authConfiguration = iamSchema.table(
+  "auth_configuration",
   {
-    id: text("id").primaryKey(),
-    applicationId: uuid("application_id")
-      .notNull()
-      .references(() => application.id, { onDelete: "cascade" }),
-    globalUserId: text("global_user_id").references(() => user.id, {
-      onDelete: "set null",
-    }),
-    name: text("name").notNull(),
-    firstName: text("first_name"),
-    lastName: text("last_name"),
-    email: text("email").notNull(),
-    emailVerified: boolean("email_verified").notNull().default(false),
-    phoneNumber: varchar("phone_number", { length: 32 }),
-    phoneNumberVerified: boolean("phone_number_verified").notNull().default(false),
-    syntheticEmail: boolean("synthetic_email").notNull().default(false),
-    image: text("image"),
-    status: varchar("status", { length: 16 })
-      .$type<ApplicationUserStatus>()
-      .notNull()
-      .default("active"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [
-    uniqueIndex("idx_application_user_application_id").on(table.applicationId, table.id),
-    uniqueIndex("idx_application_user_application_email").on(table.applicationId, table.email),
-    uniqueIndex("idx_application_user_application_phone")
-      .on(table.applicationId, table.phoneNumber)
-      .where(sql`${table.phoneNumber} IS NOT NULL`),
-    check(
-      "application_user_phone_e164_check",
-      sql`${table.phoneNumber} IS NULL OR ${table.phoneNumber} ~ '^[+][1-9][0-9]{6,14}$'`,
-    ),
-    check(
-      "application_user_phone_verified_check",
-      sql`NOT ${table.phoneNumberVerified} OR ${table.phoneNumber} IS NOT NULL`,
-    ),
-    uniqueIndex("idx_application_user_application_global_user").on(
-      table.applicationId,
-      table.globalUserId,
-    ),
-    index("idx_application_user_application_status").on(table.applicationId, table.status),
-  ],
-);
-
-export type ApplicationUser = typeof applicationUser.$inferSelect;
-export type NewApplicationUser = typeof applicationUser.$inferInsert;
-
-export const applicationSession = iamSchema.table(
-  "application_session",
-  {
-    id: text("id").primaryKey(),
-    applicationId: uuid("application_id")
-      .notNull()
-      .references(() => application.id, { onDelete: "cascade" }),
-    userId: text("user_id").notNull(),
-    token: text("token").notNull(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    ipAddress: text("ip_address"),
-    userAgent: text("user_agent"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [
-    uniqueIndex("idx_application_session_application_id").on(table.applicationId, table.id),
-    uniqueIndex("idx_application_session_application_token").on(table.applicationId, table.token),
-    index("idx_application_session_application_user").on(table.applicationId, table.userId),
-    index("idx_application_session_expires_at").on(table.expiresAt),
-    foreignKey({
-      name: "application_session_application_user_fk",
-      columns: [table.applicationId, table.userId],
-      foreignColumns: [applicationUser.applicationId, applicationUser.id],
-    }).onDelete("cascade"),
-  ],
-);
-
-export type ApplicationSession = typeof applicationSession.$inferSelect;
-export type NewApplicationSession = typeof applicationSession.$inferInsert;
-
-export const applicationAccount = iamSchema.table(
-  "application_account",
-  {
-    id: text("id").primaryKey(),
-    applicationId: uuid("application_id")
-      .notNull()
-      .references(() => application.id, { onDelete: "cascade" }),
-    userId: text("user_id").notNull(),
-    accountId: text("account_id").notNull(),
-    providerId: text("provider_id").notNull(),
-    accessToken: text("access_token"),
-    refreshToken: text("refresh_token"),
-    accessTokenExpiresAt: timestamp("access_token_expires_at", {
-      withTimezone: true,
-    }),
-    refreshTokenExpiresAt: timestamp("refresh_token_expires_at", {
-      withTimezone: true,
-    }),
-    scope: text("scope"),
-    idToken: text("id_token"),
-    password: text("password"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [
-    uniqueIndex("idx_application_account_application_id").on(table.applicationId, table.id),
-    uniqueIndex("idx_application_account_provider").on(
-      table.applicationId,
-      table.providerId,
-      table.accountId,
-    ),
-    index("idx_application_account_application_user").on(table.applicationId, table.userId),
-    foreignKey({
-      name: "application_account_application_user_fk",
-      columns: [table.applicationId, table.userId],
-      foreignColumns: [applicationUser.applicationId, applicationUser.id],
-    }).onDelete("cascade"),
-  ],
-);
-
-export type ApplicationAccount = typeof applicationAccount.$inferSelect;
-export type NewApplicationAccount = typeof applicationAccount.$inferInsert;
-
-export const applicationVerification = iamSchema.table(
-  "application_verification",
-  {
-    id: text("id").primaryKey(),
-    applicationId: uuid("application_id")
-      .notNull()
-      .references(() => application.id, { onDelete: "cascade" }),
-    identifier: text("identifier").notNull(),
-    value: text("value").notNull(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [
-    uniqueIndex("idx_application_verification_application_id").on(table.applicationId, table.id),
-    index("idx_application_verification_identifier").on(table.applicationId, table.identifier),
-    uniqueIndex("idx_application_verification_password_reset_user")
-      .on(table.applicationId, table.value)
-      .where(sql`${table.identifier} LIKE 'reset-password:%'`),
-    index("idx_application_verification_expires_at").on(table.expiresAt),
-  ],
-);
-
-export type ApplicationVerification = typeof applicationVerification.$inferSelect;
-export type NewApplicationVerification = typeof applicationVerification.$inferInsert;
-
-export const applicationJwks = iamSchema.table(
-  "application_jwks",
-  {
-    id: text("id").primaryKey(),
-    applicationId: uuid("application_id")
-      .notNull()
-      .references(() => application.id, { onDelete: "cascade" }),
-    publicKey: text("public_key").notNull(),
-    privateKey: text("private_key").notNull(),
-    privateKeyKeyVersion: integer("private_key_key_version").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }),
-  },
-  (table) => [
-    uniqueIndex("idx_application_jwks_application_id").on(table.applicationId, table.id),
-    index("idx_application_jwks_application_created").on(table.applicationId, table.createdAt),
-    check(
-      "application_jwks_private_key_ciphertext_check",
-      sql`${table.privateKey} LIKE 'iam-auth-keyring.v1.%' AND split_part(${table.privateKey}, '.', 3) = ${table.privateKeyKeyVersion}::text`,
-    ),
-    check("application_jwks_private_key_version_check", sql`${table.privateKeyKeyVersion} > 0`),
-  ],
-);
-
-export type ApplicationJwks = typeof applicationJwks.$inferSelect;
-export type NewApplicationJwks = typeof applicationJwks.$inferInsert;
-
-/**
- * Server-owned application realm configuration. The resource is derived from
- * applicationId and is deliberately absent from every mutable repository DTO.
- */
-export const applicationAuthConfiguration = iamSchema.table(
-  "application_auth_configuration",
-  {
-    applicationId: uuid("application_id")
+    realmId: uuid("realm_id")
       .primaryKey()
-      .references(() => application.id, { onDelete: "cascade" }),
-    revision: integer("revision").notNull().default(1),
-    realmEnabled: boolean("realm_enabled").notNull().default(false),
-    resource: text("resource").notNull(),
-    registrationMode: varchar("registration_mode", { length: 16 })
-      .$type<ApplicationRegistrationMode>()
-      .notNull()
-      .default("disabled"),
-    passwordSignUpEnabled: boolean("password_sign_up_enabled").notNull().default(false),
-    passwordSignInEnabled: boolean("password_sign_in_enabled").notNull().default(false),
-    passwordResetEnabled: boolean("password_reset_enabled").notNull().default(false),
-    emailVerificationRequired: boolean("email_verification_required").notNull().default(true),
-    emailOtpSignInEnabled: boolean("email_otp_sign_in_enabled").notNull().default(false),
-    emailOtpSignUpEnabled: boolean("email_otp_sign_up_enabled").notNull().default(false),
-    phoneOtpSignInEnabled: boolean("phone_otp_sign_in_enabled").notNull().default(false),
-    phoneOtpSignUpEnabled: boolean("phone_otp_sign_up_enabled").notNull().default(false),
-    consentMode: varchar("consent_mode", { length: 16 })
-      .$type<ApplicationConsentMode>()
-      .notNull()
-      .default("explicit"),
-    accessTokenTtlSeconds: integer("access_token_ttl_seconds")
-      .notNull()
-      .default(15 * 60),
-    idTokenTtlSeconds: integer("id_token_ttl_seconds")
-      .notNull()
-      .default(60 * 60),
-    refreshTokenTtlSeconds: integer("refresh_token_ttl_seconds")
-      .notNull()
-      .default(30 * 24 * 60 * 60),
-    sessionTtlSeconds: integer("session_ttl_seconds")
-      .notNull()
-      .default(30 * 24 * 60 * 60),
-    secretKeyVersion: integer("secret_key_version").notNull(),
-    brandingJson: jsonb("branding_json")
-      .$type<ApplicationAuthBranding>()
-      .notNull()
-      .default(sql`'{}'::jsonb`),
-    defaultLocale: varchar("default_locale", { length: 35 }).notNull().default("en"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+      .references(() => authRealm.id, { onDelete: "cascade" }),
+    ...policyFields(),
+    resource: text("resource"),
   },
   (table) => [
     uniqueIndex("idx_application_auth_configuration_resource").on(table.resource),
     uniqueIndex("idx_application_auth_configuration_application_resource").on(
-      table.applicationId,
+      table.realmId,
       table.resource,
     ),
-    index("idx_application_auth_configuration_active").on(table.realmEnabled, table.applicationId),
-    check(
-      "application_auth_configuration_resource_check",
-      sql`${table.resource} = 'urn:zaytra:application:' || ${table.applicationId}::text`,
-    ),
-    check("application_auth_configuration_revision_check", sql`${table.revision} > 0`),
     check(
       "application_auth_configuration_registration_mode_check",
       sql`${table.registrationMode} IN ('open', 'disabled')`,
-    ),
-    check(
-      "application_auth_configuration_consent_mode_check",
-      sql`${table.consentMode} = 'explicit'`,
     ),
     check(
       "application_auth_configuration_otp_flags_check",
@@ -315,35 +105,38 @@ export const applicationAuthConfiguration = iamSchema.table(
       "application_auth_configuration_secret_version_check",
       sql`${table.secretKeyVersion} > 0`,
     ),
-    check(
-      "application_auth_configuration_branding_check",
-      sql`jsonb_typeof(${table.brandingJson}) = 'object'`,
-    ),
   ],
 );
 
+export const applicationAuthConfiguration = iamSchema
+  .view("application_policy", {
+    applicationId: uuid("application_id").notNull(),
+    realmId: uuid("realm_id").notNull(),
+    revision: integer("revision").notNull(),
+    realmEnabled: boolean("realm_enabled").notNull(),
+    ...policyFields(),
+  })
+  .existing();
 export type ApplicationAuthConfigurationRecord = typeof applicationAuthConfiguration.$inferSelect;
-export type NewApplicationAuthConfigurationRecord =
-  typeof applicationAuthConfiguration.$inferInsert;
+export type NewApplicationAuthConfigurationRecord = typeof authConfiguration.$inferInsert & {
+  resource: string;
+};
 
 export const applicationAuthOrigin = iamSchema.table(
-  "application_auth_origin",
+  "auth_origin",
   {
     id: uuid("id")
       .primaryKey()
       .default(sql`uuidv7()`),
-    applicationId: uuid("application_id")
+    realmId: uuid("realm_id")
       .notNull()
-      .references(() => application.id, { onDelete: "cascade" }),
+      .references(() => authRealm.id, { onDelete: "cascade" }),
     origin: text("origin").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    uniqueIndex("idx_application_auth_origin_application_origin").on(
-      table.applicationId,
-      table.origin,
-    ),
-    index("idx_application_auth_origin_application").on(table.applicationId),
+    uniqueIndex("idx_application_auth_origin_application_origin").on(table.realmId, table.origin),
+    index("idx_application_auth_origin_application").on(table.realmId),
     check(
       "application_auth_origin_normalized_check",
       sql`${table.origin} ~ '^https://[^/?#@]+$' OR ${table.origin} ~ '^http://(localhost|127\\.0\\.0\\.1|\\[::1\\])(:[0-9]{1,5})?$'`,
@@ -355,14 +148,14 @@ export type ApplicationAuthOrigin = typeof applicationAuthOrigin.$inferSelect;
 export type NewApplicationAuthOrigin = typeof applicationAuthOrigin.$inferInsert;
 
 export const applicationAuthProvider = iamSchema.table(
-  "application_auth_provider",
+  "auth_provider",
   {
     id: uuid("id")
       .primaryKey()
       .default(sql`uuidv7()`),
-    applicationId: uuid("application_id")
+    realmId: uuid("realm_id")
       .notNull()
-      .references(() => application.id, { onDelete: "cascade" }),
+      .references(() => authRealm.id, { onDelete: "cascade" }),
     provider: varchar("provider", { length: 64 }).notNull(),
     enabled: boolean("enabled").notNull().default(false),
     encryptedClientId: text("encrypted_client_id").notNull(),
@@ -378,13 +171,10 @@ export const applicationAuthProvider = iamSchema.table(
   },
   (table) => [
     uniqueIndex("idx_application_auth_provider_application_provider").on(
-      table.applicationId,
+      table.realmId,
       table.provider,
     ),
-    index("idx_application_auth_provider_application_enabled").on(
-      table.applicationId,
-      table.enabled,
-    ),
+    index("idx_application_auth_provider_application_enabled").on(table.realmId, table.enabled),
     check(
       "application_auth_provider_name_check",
       sql`${table.provider} ~ '^[a-z][a-z0-9]*(-[a-z0-9]+)*$'`,
@@ -408,11 +198,11 @@ export type ApplicationAuthProvider = typeof applicationAuthProvider.$inferSelec
 export type NewApplicationAuthProvider = typeof applicationAuthProvider.$inferInsert;
 
 export const applicationAuthDeliveryProfile = iamSchema.table(
-  "application_auth_delivery_profile",
+  "auth_delivery_profile",
   {
-    applicationId: uuid("application_id")
+    realmId: uuid("realm_id")
       .primaryKey()
-      .references(() => application.id, { onDelete: "cascade" }),
+      .references(() => authRealm.id, { onDelete: "cascade" }),
     transportProfile: varchar("transport_profile", { length: 128 }).notNull(),
     senderIdentity: varchar("sender_identity", { length: 320 }).notNull(),
     emailVerificationTemplateId: varchar("email_verification_template_id", {
@@ -439,76 +229,14 @@ export const applicationAuthDeliveryProfile = iamSchema.table(
 export type ApplicationAuthDeliveryProfile = typeof applicationAuthDeliveryProfile.$inferSelect;
 export type NewApplicationAuthDeliveryProfile = typeof applicationAuthDeliveryProfile.$inferInsert;
 
-/**
- * Durable append-only administrative audit log.
- *
- * Organization/application columns deliberately have no foreign keys: a
- * failure record must survive a rolled-back create and the later archival or
- * deletion of its target. The service admits only its closed versioned audit
- * contract into safeDiffJson.
- */
-export const applicationAuthAdminAudit = iamSchema.table(
-  "application_auth_admin_audit",
-  {
-    recordId: uuid("record_id").primaryKey(),
-    schemaVersion: integer("schema_version").notNull(),
-    occurredAt: timestamp("occurred_at", { withTimezone: true }).notNull(),
-    category: varchar("category", { length: 64 }).notNull(),
-    action: varchar("action", { length: 64 }).notNull(),
-    outcome: varchar("outcome", { length: 16 }).notNull(),
-    reasonCategory: varchar("reason_category", { length: 64 }).notNull(),
-    actorType: varchar("actor_type", { length: 32 }).notNull(),
-    actorId: text("actor_id"),
-    organizationId: uuid("organization_id"),
-    applicationId: uuid("application_id"),
-    targetType: varchar("target_type", { length: 64 }).notNull(),
-    targetId: text("target_id"),
-    requestId: varchar("request_id", { length: 256 }).notNull(),
-    safeDiffJson: jsonb("safe_diff_json")
-      .$type<Record<string, unknown>>()
-      .notNull()
-      .default(sql`'{}'::jsonb`),
-  },
-  (table) => [
-    index("idx_application_auth_admin_audit_org_occurred").on(
-      table.organizationId,
-      table.occurredAt,
-    ),
-    index("idx_application_auth_admin_audit_application_occurred").on(
-      table.applicationId,
-      table.occurredAt,
-    ),
-    index("idx_application_auth_admin_audit_request").on(table.requestId),
-    check(
-      "application_auth_admin_audit_schema_check",
-      sql`${table.schemaVersion} = 1 AND ${table.category} IN ('application_auth_admin', 'iam_resource_admin')`,
-    ),
-    check(
-      "application_auth_admin_audit_outcome_check",
-      sql`${table.outcome} IN ('success', 'failure')`,
-    ),
-    check(
-      "application_auth_admin_audit_actor_check",
-      sql`(${table.actorType} IN ('platform_admin', 'external_service') AND ${table.actorId} IS NOT NULL) OR (${table.actorType} = 'anonymous' AND ${table.actorId} IS NULL)`,
-    ),
-    check(
-      "application_auth_admin_audit_safe_diff_check",
-      sql`jsonb_typeof(${table.safeDiffJson}) = 'object'`,
-    ),
-  ],
-);
-
-export type ApplicationAuthAdminAuditRecord = typeof applicationAuthAdminAudit.$inferSelect;
-export type NewApplicationAuthAdminAuditRecord = typeof applicationAuthAdminAudit.$inferInsert;
-
 /** OAuth Provider 1.7.30 compatible client model plus IAM-owned policy fields. */
 export const applicationOauthClient = iamSchema.table(
-  "application_oauth_client",
+  "oauth_client",
   {
     id: text("id").primaryKey(),
-    applicationId: uuid("application_id")
+    realmId: uuid("realm_id")
       .notNull()
-      .references(() => application.id, { onDelete: "cascade" }),
+      .references(() => authRealm.id, { onDelete: "cascade" }),
     clientId: text("client_id").notNull(),
     clientSecret: text("client_secret"),
     /**
@@ -520,16 +248,12 @@ export const applicationOauthClient = iamSchema.table(
       withTimezone: true,
       mode: "string",
     }),
-    /** First-party confidential client may call the headless sign-in API. */
-    headlessEnabled: boolean("headless_enabled").notNull().default(false),
     disabled: boolean("disabled").notNull().default(false),
-    skipConsent: boolean("skip_consent").notNull().default(false),
     enableEndSession: boolean("enable_end_session").notNull().default(true),
+    skipConsent: boolean("skip_consent").notNull().default(true),
     subjectType: text("subject_type"),
     scopes: text("scopes").array(),
-    userId: text("user_id").references(() => applicationUser.id, {
-      onDelete: "set null",
-    }),
+    userId: text("user_id"),
     createdAt: timestamp("created_at", {
       withTimezone: true,
       mode: "string",
@@ -552,7 +276,6 @@ export const applicationOauthClient = iamSchema.table(
     softwareVersion: text("software_version"),
     softwareStatement: text("software_statement"),
     redirectUris: text("redirect_uris").array().notNull(),
-    postLogoutRedirectUris: text("post_logout_redirect_uris").array(),
     tokenEndpointAuthMethod: text("token_endpoint_auth_method").notNull(),
     grantTypes: text("grant_types")
       .array()
@@ -594,29 +317,22 @@ export const applicationOauthClient = iamSchema.table(
   (table) => [
     uniqueIndex("idx_application_oauth_client_client_id").on(table.clientId),
     uniqueIndex("idx_application_oauth_client_application_client_id").on(
-      table.applicationId,
+      table.realmId,
       table.clientId,
     ),
-    uniqueIndex("idx_application_oauth_client_application_id").on(table.applicationId, table.id),
+    uniqueIndex("idx_application_oauth_client_application_id").on(table.realmId, table.id),
     index("idx_application_oauth_client_application_state").on(
-      table.applicationId,
+      table.realmId,
       table.disabled,
       table.deletedAt,
     ),
-    index("idx_application_oauth_client_application_user").on(table.applicationId, table.userId),
+    index("idx_application_oauth_client_application_user").on(table.realmId, table.userId),
     foreignKey({
-      name: "application_oauth_client_application_user_fk",
-      columns: [table.applicationId, table.userId],
-      foreignColumns: [applicationUser.applicationId, applicationUser.id],
+      // Migration 0900 limits ON DELETE SET NULL to user_id. Drizzle cannot name a subset.
+      name: "oauth_client_realm_id_user_id_fkey",
+      columns: [table.realmId, table.userId],
+      foreignColumns: [authUser.realmId, authUser.id],
     }),
-    foreignKey({
-      name: "application_oauth_client_resource_fk",
-      columns: [table.applicationId, table.resourceAudience],
-      foreignColumns: [
-        applicationAuthConfiguration.applicationId,
-        applicationAuthConfiguration.resource,
-      ],
-    }).onDelete("cascade"),
     check(
       "application_oauth_client_environment_check",
       sql`${table.environment} IN ('development', 'production')`,
@@ -625,19 +341,13 @@ export const applicationOauthClient = iamSchema.table(
       "application_oauth_client_protocol_policy_check",
       sql`${table.protocolPolicyVersion} = 1 AND ${table.grantTypes} = ARRAY['authorization_code', 'refresh_token']::text[] AND ${table.responseTypes} = ARRAY['code']::text[] AND ${table.requirePKCE}`,
     ),
+    uniqueIndex("oauth_client_realm_unique").on(table.realmId, table.resourceAudience),
+    unique().on(table.realmId, table.clientId, table.resourceAudience),
     check(
-      "application_oauth_client_auth_method_check",
-      sql`${table.tokenEndpointAuthMethod} IN ('none', 'client_secret_basic', 'client_secret_post')`,
-    ),
-    check(
-      "application_oauth_client_secret_policy_check",
-      sql`(${table.public} AND ${table.clientSecret} IS NULL AND ${table.tokenEndpointAuthMethod} = 'none') OR (NOT ${table.public} AND ${table.clientSecret} IS NOT NULL AND ${table.tokenEndpointAuthMethod} IN ('client_secret_basic', 'client_secret_post'))`,
+      "oauth_client_web_check",
+      sql`NOT ${table.public} AND ${table.clientSecret} IS NOT NULL AND ${table.tokenEndpointAuthMethod} = 'client_secret_basic' AND ${table.skipConsent} AND ${table.type} IS NOT DISTINCT FROM 'web'`,
     ),
     check("application_oauth_client_revision_check", sql`${table.revision} > 0`),
-    check(
-      "application_oauth_client_headless_check",
-      sql`NOT ${table.headlessEnabled} OR (NOT ${table.public} AND ${table.skipConsent})`,
-    ),
     check(
       "application_oauth_client_previous_secret_check",
       sql`(${table.previousClientSecret} IS NULL) = (${table.previousClientSecretExpiresAt} IS NULL) AND (${table.previousClientSecret} IS NULL OR NOT ${table.public})`,
@@ -648,21 +358,112 @@ export const applicationOauthClient = iamSchema.table(
 export type ApplicationOauthClient = typeof applicationOauthClient.$inferSelect;
 export type NewApplicationOauthClient = typeof applicationOauthClient.$inferInsert;
 
-export const applicationOauthRefreshToken = iamSchema.table(
-  "application_oauth_refresh_token",
+export const applicationOauthConsent = iamSchema.table(
+  "oauth_consent",
   {
     id: text("id").primaryKey(),
-    applicationId: uuid("application_id")
+    realmId: uuid("realm_id")
       .notNull()
-      .references(() => application.id, { onDelete: "cascade" }),
-    token: text("token").notNull(),
+      .references(() => authRealm.id, { onDelete: "cascade" }),
     clientId: text("client_id").notNull(),
-    sessionId: text("session_id").references(() => applicationSession.id, {
-      onDelete: "set null",
-    }),
     userId: text("user_id").notNull(),
     referenceId: text("reference_id"),
-    authorizationCodeId: text("authorization_code_id"),
+    resources: text("resources").array(),
+    requestedUserInfoClaims: text("requested_user_info_claims").array(),
+    scopes: text("scopes").array().notNull(),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (table) => [
+    unique().on(table.realmId, table.id, table.clientId, table.userId),
+    uniqueIndex("idx_application_oauth_consent_application_id").on(table.realmId, table.id),
+    index("idx_application_oauth_consent_application_client").on(table.realmId, table.clientId),
+    index("idx_application_oauth_consent_application_user").on(table.realmId, table.userId),
+    foreignKey({
+      name: "application_oauth_consent_client_fk",
+      columns: [table.realmId, table.clientId],
+      foreignColumns: [applicationOauthClient.realmId, applicationOauthClient.clientId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "application_oauth_consent_user_fk",
+      columns: [table.realmId, table.userId],
+      foreignColumns: [authUser.realmId, authUser.id],
+    }).onDelete("cascade"),
+  ],
+);
+
+// Migration 0904 limits ON DELETE SET NULL to session_id on the four composite
+// session keys below. Drizzle cannot represent a column list for this action.
+export const oauthGrant = iamSchema.table(
+  "oauth_grant",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    realmId: uuid("realm_id")
+      .notNull()
+      .references(() => authRealm.id, { onDelete: "cascade" }),
+    clientId: text("client_id").notNull(),
+    userId: text("user_id").notNull(),
+    sessionId: text("session_id"),
+    authorizationCodeId: text("authorization_code_id").notNull(),
+    consentId: text("consent_id"),
+    resources: text("resources").array().notNull(),
+    scopes: text("scopes").array().notNull(),
+    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    revokedAt: timestamp("revoked_at", { withTimezone: true }),
+    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+  },
+  (t) => [
+    unique().on(t.realmId, t.id),
+    unique().on(t.realmId, t.clientId, t.authorizationCodeId),
+    unique().on(t.realmId, t.id, t.clientId, t.userId, t.authorizationCodeId),
+    unique().on(t.realmId, t.id, t.sessionId),
+    check("oauth_grant_check", sql`${t.sessionId} IS NOT NULL OR ${t.revokedAt} IS NOT NULL`),
+    index("oauth_grant_expiry").on(t.expiresAt),
+    index("oauth_grant_session").on(t.realmId, t.userId, t.sessionId),
+    index("oauth_grant_session_id").on(t.sessionId),
+    foreignKey({
+      columns: [t.realmId, t.userId],
+      foreignColumns: [authUser.realmId, authUser.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.realmId, t.clientId],
+      foreignColumns: [applicationOauthClient.realmId, applicationOauthClient.clientId],
+    }).onDelete("cascade"),
+    foreignKey({
+      name: "oauth_grant_session_owner_fk",
+      columns: [t.realmId, t.sessionId, t.userId],
+      foreignColumns: [session.realmId, session.id, session.userId],
+    }),
+    foreignKey({
+      columns: [t.realmId, t.consentId, t.clientId, t.userId],
+      foreignColumns: [
+        applicationOauthConsent.realmId,
+        applicationOauthConsent.id,
+        applicationOauthConsent.clientId,
+        applicationOauthConsent.userId,
+      ],
+    }).onDelete("cascade"),
+  ],
+);
+
+export const applicationOauthRefreshToken = iamSchema.table(
+  "oauth_refresh_token",
+  {
+    id: text("id").primaryKey(),
+    realmId: uuid("realm_id")
+      .notNull()
+      .references(() => authRealm.id, { onDelete: "cascade" }),
+    token: text("token_hash").notNull(),
+    predecessorId: text("predecessor_id"),
+    endReason: text("end_reason"),
+    clientId: text("client_id").notNull(),
+    sessionId: text("session_id"),
+    userId: text("user_id").notNull(),
+    referenceId: text("reference_id"),
+    authorizationCodeId: text("authorization_code_id").notNull(),
+    grantId: uuid("grant_id").notNull(),
     resources: text("resources").array(),
     requestedUserInfoClaims: text("requested_user_info_claims").array(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
@@ -676,38 +477,66 @@ export const applicationOauthRefreshToken = iamSchema.table(
     scopes: text("scopes").array().notNull(),
   },
   (table) => [
+    unique().on(table.realmId, table.id, table.grantId),
+    foreignKey({
+      columns: [table.realmId, table.predecessorId, table.grantId],
+      foreignColumns: [table.realmId, table.id, table.grantId],
+    }),
+    check("oauth_refresh_token_check", sql`${table.predecessorId} IS DISTINCT FROM ${table.id}`),
+    uniqueIndex("oauth_refresh_one_active")
+      .on(table.realmId, table.grantId)
+      .where(sql`${table.revoked} IS NULL`),
+    uniqueIndex("oauth_refresh_one_successor")
+      .on(table.realmId, table.predecessorId)
+      .where(sql`${table.predecessorId} IS NOT NULL`),
     uniqueIndex("idx_application_oauth_refresh_token_token").on(table.token),
-    uniqueIndex("idx_application_oauth_refresh_token_application_id").on(
-      table.applicationId,
-      table.id,
+    check(
+      "refresh_end_reason",
+      sql`${table.endReason} IN ('rotated', 'consumed', 'revoked', 'replay', 'session', 'policy', 'disabled')`,
     ),
+    check("refresh_end", sql`(${table.revoked} IS NULL) = (${table.endReason} IS NULL)`),
+    uniqueIndex("idx_application_oauth_refresh_token_application_id").on(table.realmId, table.id),
     index("idx_application_oauth_refresh_token_application_client").on(
-      table.applicationId,
+      table.realmId,
       table.clientId,
     ),
-    index("idx_application_oauth_refresh_token_application_user").on(
-      table.applicationId,
-      table.userId,
-    ),
-    index("idx_application_oauth_refresh_token_expires").on(table.applicationId, table.expiresAt),
+    index("idx_application_oauth_refresh_token_application_user").on(table.realmId, table.userId),
+    index("oauth_refresh_token_session").on(table.sessionId, table.realmId),
+    index("oauth_refresh_token_grant").on(table.grantId, table.realmId),
+    index("idx_application_oauth_refresh_token_expires").on(table.realmId, table.expiresAt),
     index("idx_application_oauth_refresh_token_authorization_code").on(
-      table.applicationId,
+      table.realmId,
       table.authorizationCodeId,
     ),
     foreignKey({
       name: "application_oauth_refresh_token_client_fk",
-      columns: [table.applicationId, table.clientId],
-      foreignColumns: [applicationOauthClient.applicationId, applicationOauthClient.clientId],
+      columns: [table.realmId, table.clientId],
+      foreignColumns: [applicationOauthClient.realmId, applicationOauthClient.clientId],
     }).onDelete("cascade"),
     foreignKey({
-      name: "application_oauth_refresh_token_session_scope_fk",
-      columns: [table.applicationId, table.sessionId],
-      foreignColumns: [applicationSession.applicationId, applicationSession.id],
+      name: "oauth_refresh_token_session_owner_fk",
+      columns: [table.realmId, table.sessionId, table.userId],
+      foreignColumns: [session.realmId, session.id, session.userId],
     }),
     foreignKey({
-      name: "application_oauth_refresh_token_user_fk",
-      columns: [table.applicationId, table.userId],
-      foreignColumns: [applicationUser.applicationId, applicationUser.id],
+      columns: [table.realmId, table.grantId, table.sessionId],
+      foreignColumns: [oauthGrant.realmId, oauthGrant.id, oauthGrant.sessionId],
+    }),
+    foreignKey({
+      columns: [
+        table.realmId,
+        table.grantId,
+        table.clientId,
+        table.userId,
+        table.authorizationCodeId,
+      ],
+      foreignColumns: [
+        oauthGrant.realmId,
+        oauthGrant.id,
+        oauthGrant.clientId,
+        oauthGrant.userId,
+        oauthGrant.authorizationCodeId,
+      ],
     }).onDelete("cascade"),
   ],
 );
@@ -716,21 +545,20 @@ export type ApplicationOauthRefreshToken = typeof applicationOauthRefreshToken.$
 export type NewApplicationOauthRefreshToken = typeof applicationOauthRefreshToken.$inferInsert;
 
 export const applicationOauthAccessToken = iamSchema.table(
-  "application_oauth_access_token",
+  "oauth_access_token",
   {
     id: text("id").primaryKey(),
-    applicationId: uuid("application_id")
+    realmId: uuid("realm_id")
       .notNull()
-      .references(() => application.id, { onDelete: "cascade" }),
+      .references(() => authRealm.id, { onDelete: "cascade" }),
     token: text("token"),
     clientId: text("client_id").notNull(),
-    sessionId: text("session_id").references(() => applicationSession.id, {
-      onDelete: "set null",
-    }),
-    userId: text("user_id"),
+    sessionId: text("session_id"),
+    userId: text("user_id").notNull(),
     referenceId: text("reference_id"),
     refreshId: text("refresh_id"),
-    authorizationCodeId: text("authorization_code_id"),
+    authorizationCodeId: text("authorization_code_id").notNull(),
+    grantId: uuid("grant_id").notNull(),
     resources: text("resources").array(),
     requestedUserInfoClaims: text("requested_user_info_claims").array(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
@@ -740,43 +568,62 @@ export const applicationOauthAccessToken = iamSchema.table(
     scopes: text("scopes").array().notNull(),
   },
   (table) => [
+    unique().on(table.realmId, table.id),
     uniqueIndex("idx_application_oauth_access_token_token").on(table.token),
     index("idx_application_oauth_access_token_application_client").on(
-      table.applicationId,
+      table.realmId,
       table.clientId,
     ),
-    index("idx_application_oauth_access_token_application_user").on(
-      table.applicationId,
-      table.userId,
-    ),
+    index("idx_application_oauth_access_token_application_user").on(table.realmId, table.userId),
+    index("oauth_access_token_session").on(table.sessionId, table.realmId),
+    index("oauth_access_token_grant").on(table.grantId, table.realmId),
     index("idx_application_oauth_access_token_application_refresh").on(
-      table.applicationId,
+      table.realmId,
       table.refreshId,
     ),
-    index("idx_application_oauth_access_token_expires").on(table.applicationId, table.expiresAt),
+    index("idx_application_oauth_access_token_expires").on(table.realmId, table.expiresAt),
     index("idx_application_oauth_access_token_authorization_code").on(
-      table.applicationId,
+      table.realmId,
       table.authorizationCodeId,
     ),
     foreignKey({
       name: "application_oauth_access_token_client_fk",
-      columns: [table.applicationId, table.clientId],
-      foreignColumns: [applicationOauthClient.applicationId, applicationOauthClient.clientId],
+      columns: [table.realmId, table.clientId],
+      foreignColumns: [applicationOauthClient.realmId, applicationOauthClient.clientId],
     }).onDelete("cascade"),
     foreignKey({
-      name: "application_oauth_access_token_session_scope_fk",
-      columns: [table.applicationId, table.sessionId],
-      foreignColumns: [applicationSession.applicationId, applicationSession.id],
+      name: "oauth_access_token_session_owner_fk",
+      columns: [table.realmId, table.sessionId, table.userId],
+      foreignColumns: [session.realmId, session.id, session.userId],
     }),
     foreignKey({
-      name: "application_oauth_access_token_user_fk",
-      columns: [table.applicationId, table.userId],
-      foreignColumns: [applicationUser.applicationId, applicationUser.id],
+      columns: [table.realmId, table.grantId, table.sessionId],
+      foreignColumns: [oauthGrant.realmId, oauthGrant.id, oauthGrant.sessionId],
+    }),
+    foreignKey({
+      columns: [
+        table.realmId,
+        table.grantId,
+        table.clientId,
+        table.userId,
+        table.authorizationCodeId,
+      ],
+      foreignColumns: [
+        oauthGrant.realmId,
+        oauthGrant.id,
+        oauthGrant.clientId,
+        oauthGrant.userId,
+        oauthGrant.authorizationCodeId,
+      ],
     }).onDelete("cascade"),
     foreignKey({
       name: "application_oauth_access_token_refresh_fk",
-      columns: [table.applicationId, table.refreshId],
-      foreignColumns: [applicationOauthRefreshToken.applicationId, applicationOauthRefreshToken.id],
+      columns: [table.realmId, table.refreshId, table.grantId],
+      foreignColumns: [
+        applicationOauthRefreshToken.realmId,
+        applicationOauthRefreshToken.id,
+        applicationOauthRefreshToken.grantId,
+      ],
     }).onDelete("cascade"),
   ],
 );
@@ -784,50 +631,14 @@ export const applicationOauthAccessToken = iamSchema.table(
 export type ApplicationOauthAccessToken = typeof applicationOauthAccessToken.$inferSelect;
 export type NewApplicationOauthAccessToken = typeof applicationOauthAccessToken.$inferInsert;
 
-export const applicationOauthConsent = iamSchema.table(
-  "application_oauth_consent",
-  {
-    id: text("id").primaryKey(),
-    applicationId: uuid("application_id")
-      .notNull()
-      .references(() => application.id, { onDelete: "cascade" }),
-    clientId: text("client_id").notNull(),
-    userId: text("user_id"),
-    referenceId: text("reference_id"),
-    resources: text("resources").array(),
-    requestedUserInfoClaims: text("requested_user_info_claims").array(),
-    scopes: text("scopes").array().notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-  },
-  (table) => [
-    uniqueIndex("idx_application_oauth_consent_application_id").on(table.applicationId, table.id),
-    index("idx_application_oauth_consent_application_client").on(
-      table.applicationId,
-      table.clientId,
-    ),
-    index("idx_application_oauth_consent_application_user").on(table.applicationId, table.userId),
-    foreignKey({
-      name: "application_oauth_consent_client_fk",
-      columns: [table.applicationId, table.clientId],
-      foreignColumns: [applicationOauthClient.applicationId, applicationOauthClient.clientId],
-    }).onDelete("cascade"),
-    foreignKey({
-      name: "application_oauth_consent_user_fk",
-      columns: [table.applicationId, table.userId],
-      foreignColumns: [applicationUser.applicationId, applicationUser.id],
-    }).onDelete("cascade"),
-  ],
-);
-
 /** Protected resource of an application realm (Better Auth OAuth provider `oauthResource`). */
 export const applicationOauthResource = iamSchema.table(
-  "application_oauth_resource",
+  "oauth_resource",
   {
     id: text("id").primaryKey(),
-    applicationId: uuid("application_id")
+    realmId: uuid("realm_id")
       .notNull()
-      .references(() => application.id, { onDelete: "cascade" }),
+      .references(() => authRealm.id, { onDelete: "cascade" }),
     identifier: text("identifier").notNull(),
     name: text("name").notNull(),
     accessTokenTtl: integer("access_token_ttl"),
@@ -848,7 +659,7 @@ export const applicationOauthResource = iamSchema.table(
   (table) => [
     uniqueIndex("idx_application_oauth_resource_identifier").on(table.identifier),
     uniqueIndex("idx_application_oauth_resource_application_identifier").on(
-      table.applicationId,
+      table.realmId,
       table.identifier,
     ),
   ],
@@ -856,12 +667,12 @@ export const applicationOauthResource = iamSchema.table(
 
 /** Client to resource link (Better Auth OAuth provider `oauthClientResource`). */
 export const applicationOauthClientResource = iamSchema.table(
-  "application_oauth_client_resource",
+  "oauth_client_resource",
   {
     id: text("id").primaryKey(),
-    applicationId: uuid("application_id")
+    realmId: uuid("realm_id")
       .notNull()
-      .references(() => application.id, { onDelete: "cascade" }),
+      .references(() => authRealm.id, { onDelete: "cascade" }),
     clientId: text("client_id").notNull(),
     resourceId: text("resource_id").notNull(),
     metadata: jsonb("metadata").$type<Record<string, unknown>>(),
@@ -869,19 +680,19 @@ export const applicationOauthClientResource = iamSchema.table(
   },
   (table) => [
     uniqueIndex("idx_application_oauth_client_resource_pair").on(
-      table.applicationId,
+      table.realmId,
       table.clientId,
       table.resourceId,
     ),
     foreignKey({
       name: "application_oauth_client_resource_client_fk",
-      columns: [table.applicationId, table.clientId],
-      foreignColumns: [applicationOauthClient.applicationId, applicationOauthClient.clientId],
+      columns: [table.realmId, table.clientId],
+      foreignColumns: [applicationOauthClient.realmId, applicationOauthClient.clientId],
     }).onDelete("cascade"),
     foreignKey({
       name: "application_oauth_client_resource_resource_fk",
-      columns: [table.applicationId, table.resourceId],
-      foreignColumns: [applicationOauthResource.applicationId, applicationOauthResource.identifier],
+      columns: [table.realmId, table.resourceId],
+      foreignColumns: [applicationOauthResource.realmId, applicationOauthResource.identifier],
     }).onDelete("cascade"),
   ],
 );
@@ -890,13 +701,14 @@ export type ApplicationOauthConsent = typeof applicationOauthConsent.$inferSelec
 export type NewApplicationOauthConsent = typeof applicationOauthConsent.$inferInsert;
 
 export const applicationAuthorizationContext = iamSchema.table(
-  "application_authorization_context",
+  "auth_authorization_context",
   {
+    twoFactorCookie: text("two_factor_cookie"),
     /** SHA-256 hash of the browser-held 256-bit opaque context id. */
     id: text("id").primaryKey(),
-    applicationId: uuid("application_id")
+    realmId: uuid("realm_id")
       .notNull()
-      .references(() => application.id, { onDelete: "cascade" }),
+      .references(() => authRealm.id, { onDelete: "cascade" }),
     clientId: text("client_id").notNull(),
     redirectUriHash: text("redirect_uri_hash").notNull(),
     postLoginReturnPathHash: text("post_login_return_path_hash").notNull(),
@@ -906,22 +718,15 @@ export const applicationAuthorizationContext = iamSchema.table(
     codeChallengeMethod: varchar("code_challenge_method", { length: 8 }).notNull().default("S256"),
     scopes: text("scopes").array().notNull(),
     resource: text("resource").notNull(),
-    currentStep: varchar("current_step", { length: 16 })
-      .$type<ApplicationAuthorizationStep>()
-      .notNull()
-      .default("login"),
-    /** A hosted browser context cannot be continued through headless and vice versa. */
+    secretKeyVersion: integer("secret_key_version").notNull(),
     channel: varchar("channel", { length: 16 })
       .$type<ApplicationAuthorizationChannel>()
       .notNull()
-      .default("hosted"),
+      .default("headless"),
     /** Failed headless credential steps; carried over by rotation. */
     failedAttempts: smallint("failed_attempts").notNull().default(0),
     /** Creation time of the first context of a rotation chain; carried over by rotation. */
     startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
-    sessionId: text("session_id").references(() => applicationSession.id, {
-      onDelete: "set null",
-    }),
     expiresAt: timestamp("expires_at", { withTimezone: true })
       .notNull()
       .default(sql`now() + interval '10 minutes'`),
@@ -931,26 +736,23 @@ export const applicationAuthorizationContext = iamSchema.table(
   },
   (table) => [
     index("idx_application_authorization_context_application_client").on(
-      table.applicationId,
+      table.realmId,
       table.clientId,
     ),
     index("idx_application_authorization_context_cleanup").on(table.expiresAt, table.consumedAt),
+    unique().on(table.realmId, table.id),
     foreignKey({
       name: "application_authorization_context_client_fk",
-      columns: [table.applicationId, table.clientId],
-      foreignColumns: [applicationOauthClient.applicationId, applicationOauthClient.clientId],
+      columns: [table.realmId, table.clientId],
+      foreignColumns: [applicationOauthClient.realmId, applicationOauthClient.clientId],
     }).onDelete("cascade"),
     foreignKey({
-      name: "application_authorization_context_session_scope_fk",
-      columns: [table.applicationId, table.sessionId],
-      foreignColumns: [applicationSession.applicationId, applicationSession.id],
-    }),
-    foreignKey({
       name: "application_authorization_context_resource_fk",
-      columns: [table.applicationId, table.resource],
+      columns: [table.realmId, table.clientId, table.resource],
       foreignColumns: [
-        applicationAuthConfiguration.applicationId,
-        applicationAuthConfiguration.resource,
+        applicationOauthClient.realmId,
+        applicationOauthClient.clientId,
+        applicationOauthClient.resourceAudience,
       ],
     }).onDelete("cascade"),
     check(
@@ -958,18 +760,11 @@ export const applicationAuthorizationContext = iamSchema.table(
       sql`${table.codeChallengeMethod} = 'S256'`,
     ),
     check(
-      "application_authorization_context_step_check",
-      sql`${table.currentStep} IN ('login', 'consent')`,
-    ),
-    check(
       "application_authorization_context_ttl_check",
       sql`${table.expiresAt} = ${table.createdAt} + interval '10 minutes'`,
     ),
     check("application_authorization_context_scopes_check", sql`cardinality(${table.scopes}) > 0`),
-    check(
-      "application_authorization_context_channel_check",
-      sql`${table.channel} IN ('hosted', 'headless')`,
-    ),
+    check("application_authorization_context_channel_check", sql`${table.channel} = 'headless'`),
     check(
       "application_authorization_context_failed_attempts_check",
       sql`${table.failedAttempts} >= 0`,
@@ -992,22 +787,25 @@ export type NewApplicationAuthorizationContext =
  * transaction's redirect URI. Only SHA-256 hashes of the opaque values are stored.
  */
 export const applicationHeadlessSocialTicket = iamSchema.table(
-  "application_headless_social_ticket",
+  "auth_headless_social_ticket",
   {
     id: text("id").primaryKey(),
-    applicationId: uuid("application_id")
+    realmId: uuid("realm_id")
       .notNull()
-      .references(() => application.id, { onDelete: "cascade" }),
-    contextId: text("context_id")
-      .notNull()
-      .references(() => applicationAuthorizationContext.id, { onDelete: "cascade" }),
+      .references(() => authRealm.id, { onDelete: "cascade" }),
+    contextId: text("context_id").notNull(),
     kind: varchar("kind", { length: 16 }).$type<ApplicationHeadlessSocialTicketKind>().notNull(),
+    verifyUri: text("verify_uri"),
     provider: varchar("provider", { length: 64 }).notNull(),
     expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
     consumedAt: timestamp("consumed_at", { withTimezone: true }),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
+    foreignKey({
+      columns: [table.realmId, table.contextId],
+      foreignColumns: [applicationAuthorizationContext.realmId, applicationAuthorizationContext.id],
+    }).onDelete("cascade"),
     index("idx_application_headless_social_ticket_context").on(table.contextId),
     index("idx_application_headless_social_ticket_cleanup").on(table.expiresAt, table.consumedAt),
     check(
@@ -1026,15 +824,17 @@ export type ApplicationHeadlessSocialTicket = typeof applicationHeadlessSocialTi
  * provider. Only SHA-256 hashes of the opaque values are stored.
  */
 export const applicationHeadlessAccountTicket = iamSchema.table(
-  "application_headless_account_ticket",
+  "auth_headless_account_ticket",
   {
     id: text("id").primaryKey(),
-    applicationId: uuid("application_id")
+    realmId: uuid("realm_id")
       .notNull()
-      .references(() => application.id, { onDelete: "cascade" }),
+      .references(() => authRealm.id, { onDelete: "cascade" }),
     sessionId: text("session_id").notNull(),
     userId: text("user_id").notNull(),
     clientId: text("client_id").notNull(),
+    grantId: uuid("grant_id").notNull(),
+    tokenExpiresAt: timestamp("token_expires_at", { withTimezone: true }).notNull(),
     kind: varchar("kind", { length: 16 }).$type<ApplicationHeadlessAccountTicketKind>().notNull(),
     provider: varchar("provider", { length: 64 }).notNull(),
     returnUri: text("return_uri").notNull(),
@@ -1043,15 +843,21 @@ export const applicationHeadlessAccountTicket = iamSchema.table(
     createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
   },
   (table) => [
-    index("idx_application_headless_account_ticket_session").on(
-      table.applicationId,
-      table.sessionId,
-    ),
+    foreignKey({
+      columns: [table.realmId, table.clientId],
+      foreignColumns: [applicationOauthClient.realmId, applicationOauthClient.clientId],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [table.realmId, table.grantId],
+      foreignColumns: [oauthGrant.realmId, oauthGrant.id],
+    }).onDelete("cascade"),
+    index("idx_application_headless_account_ticket_grant").on(table.realmId, table.grantId),
+    index("idx_application_headless_account_ticket_session").on(table.realmId, table.sessionId),
     index("idx_application_headless_account_ticket_cleanup").on(table.expiresAt, table.consumedAt),
     foreignKey({
       name: "application_headless_account_ticket_session_fk",
-      columns: [table.applicationId, table.sessionId],
-      foreignColumns: [applicationSession.applicationId, applicationSession.id],
+      columns: [table.realmId, table.sessionId, table.userId],
+      foreignColumns: [session.realmId, session.id, session.userId],
     }).onDelete("cascade"),
     check(
       "application_headless_account_ticket_kind_check",
@@ -1065,3 +871,36 @@ export const applicationHeadlessAccountTicket = iamSchema.table(
 );
 
 export type ApplicationHeadlessAccountTicket = typeof applicationHeadlessAccountTicket.$inferSelect;
+
+export const applicationRegistrationConfirmation = iamSchema.table(
+  "application_registration_confirmation",
+  {
+    id: uuid("id")
+      .primaryKey()
+      .default(sql`uuidv7()`),
+    realmId: uuid("realm_id").notNull(),
+    applicationId: uuid("application_id").notNull(),
+    applicationUserId: text("application_user_id").notNull(),
+    organizationId: uuid("organization_id").notNull(),
+    policyRevision: integer("policy_revision").notNull(),
+    completedAt: timestamp("completed_at", { withTimezone: true }).notNull(),
+  },
+  (t) => [
+    unique("application_registration_confirmation_application_user_unique").on(
+      t.applicationId,
+      t.applicationUserId,
+    ),
+    foreignKey({
+      columns: [t.organizationId, t.applicationId],
+      foreignColumns: [application.organizationId, application.id],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.realmId, t.applicationId],
+      foreignColumns: [authRealm.id, authRealm.applicationId],
+    }).onDelete("cascade"),
+    foreignKey({
+      columns: [t.realmId, t.applicationUserId],
+      foreignColumns: [applicationProfile.realmId, applicationProfile.id],
+    }).onDelete("cascade"),
+  ],
+);

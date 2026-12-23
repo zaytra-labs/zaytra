@@ -1,0 +1,47 @@
+query AppInstallationAdministration($id: ID!) {
+  appInstallation(id: $id) {
+    id
+    status
+    configuration
+    configuredSecretNames
+    capabilities {
+      capability
+    }
+    readiness {
+      capability
+      status
+      reasonCode
+    }
+  }
+}
+
+mutation AppReadinessCheck($id: ID!) {
+  appInstallationCheckReadiness(appInstallationId: $id) {
+    readiness {
+      capability
+      status
+    }
+    userErrors {
+      code
+    }
+  }
+}
+
+mutation AppInstallationChange($id: ID!, $operations: AppInstallationUpdateInput!) {
+  appInstallationUpdate(appInstallationId: $id, operations: $operations) {
+    appInstallation {
+      id
+    }
+    operationResults {
+      applied
+      errors {
+        code
+      }
+    }
+    userErrors {
+      code
+      field
+      message
+    }
+  }
+}

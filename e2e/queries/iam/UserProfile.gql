@@ -1,0 +1,55 @@
+fragment UserProfile on User {
+  id
+  email
+  emailVerified
+  firstName
+  lastName
+  avatar {
+    id
+  }
+  locale
+  isForbidden
+  isDeleted
+  createdAt
+  updatedAt
+  isProfileComplete
+}
+
+query UserProfileCurrent {
+  currentUser {
+    ...UserProfile
+  }
+}
+
+mutation UserProfileUpdate($profile: UserUpdateProfileInput!) {
+  userUpdate(operations: { profile: $profile }) {
+    user {
+      ...UserProfile
+    }
+    operationResults {
+      type
+      applied
+      entityId
+      errors {
+        code
+        field
+      }
+    }
+    userErrors {
+      code
+      field
+    }
+  }
+}
+
+mutation UserAvatarUpload($input: FileUploadInput!) {
+  profileAvatarUpload(input: $input) {
+    file {
+      id
+    }
+    userErrors {
+      code
+      field
+    }
+  }
+}

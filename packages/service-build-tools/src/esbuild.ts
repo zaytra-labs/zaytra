@@ -1,6 +1,5 @@
 import { readFileSync, existsSync, statSync } from "fs";
 import { dirname, resolve, extname, parse } from "path";
-import { parseCircular, parseDependencyTree, prettyCircular } from "dpdm";
 import type { BuildOptions, PartialMessage, Plugin } from "esbuild";
 
 /**
@@ -112,6 +111,8 @@ export const detectCircularImportsPlugin: Plugin = {
         findNearestTsconfigDir(entryPoints[0]) ??
         process.cwd();
       const tsconfig = existsSync(resolve(cwd, "tsconfig.json")) ? "tsconfig.json" : undefined;
+      // Load the CommonJS analyzer after CLI initialization to avoid a cycle with Chalk.
+      const { parseCircular, parseDependencyTree, prettyCircular } = await import("dpdm");
       const tree = await parseDependencyTree(entryPoints, {
         cwd,
         context: cwd,

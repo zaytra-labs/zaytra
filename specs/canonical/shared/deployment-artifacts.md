@@ -2,7 +2,6 @@
 id: "dp7k"
 type: shared
 title: Zaytra deployment artifacts
-status: draft
 owners:
   - cli
 tags:
@@ -15,19 +14,21 @@ tags:
 ### BR-dp7a — Generation is separate from execution
 
 The generator must create a self-contained set of artifacts from the application configuration and
-the environment profile without calling cloud APIs, running builds, or changing infrastructure. An
-existing output directory must not be overwritten.
+the environment profile without calling cloud APIs, running builds, or changing infrastructure. The
+output is always the `release` directory next to the environment profile. It belongs to the
+generator: each successful generation must replace it as a whole, and a failed one must leave the
+previous release unchanged.
 
 #### SC-dp7a — Preparing a release locally
 
-An operator passes the configuration, the profile, and a new output directory. The generator writes
-stack files, the configuration, the secret and config contracts, and the manifest. No cloud
-credentials are required, and no resources are created.
+An operator passes the configuration and the profile. The generator writes to `release` the stack
+files, the configuration, the secret and config contracts, and the manifest. No cloud credentials
+are required, and no resources are created.
 
-#### SC-dp7b — Protecting an existing output
+#### SC-dp7b — Generating a release again
 
-An operator specifies an existing output directory. Generation is rejected, and its contents are
-preserved.
+An operator generates a release when `release` already exists. The new release replaces it, and no
+file of the previous one remains. If generation fails, the previous release is preserved.
 
 ### BR-dp7e — The application configuration is read the same way by the generator and the runtime
 
@@ -108,6 +109,33 @@ Swarm secrets and attach them to the specified consumers.
 The password exists in the environment's store. The bundle contains the source name and the list of
 consumers, but not the value. On deploy, a Swarm secret version is created that is available only to
 the specified services.
+
+### BR-dp9a — IAM keys are part of the deployment contract
+
+A profile whose runtimes host IAM must bind the versioned root keys as a secret of every such
+runtime and must set the active version. Generation must be rejected when either is missing, and
+when the keys are given as a non-secret value. An assertion by the operator must not replace the
+binding. The bundle and the messages must name the keys without their values.
+
+#### SC-dp9a — A profile without IAM keys
+
+An operator generates a bundle for a runtime that hosts IAM without binding the root keys, with an
+invalid active version, or with the keys among the non-secret variables. Generation is rejected with
+the name of the missing setting, and no output directory is created.
+
+### BR-dp9b — A process receives only the secrets it uses
+
+The generator must derive the consumers of each secret from the services that the process hosts and
+from the configuration that it reads. A missing consumer and a consumer that does not use the secret
+must be rejected. A runtime may bind a secret unknown to the platform for its project services. The
+gateway, the Admin server and the migration must not.
+
+#### SC-dp9b — An unused key in the gateway
+
+An operator adds the gateway to the consumers of the Apps master key and the object storage
+credentials. Generation names the process and the unused secret and stops. With the shipped profile
+the gateway receives its signing key and resolver token, and the migration receives the database
+credentials.
 
 ### BR-dp7d — Migrations run after the application is stopped
 

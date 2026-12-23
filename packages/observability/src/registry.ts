@@ -17,7 +17,9 @@ export function createMetricRegistry() {
   let lag: ReturnType<typeof monitorEventLoopDelay> | undefined;
 
   function registerRuntimeDefaultMetrics(): void {
-    if (defaultsRegistered) return;
+    if (defaultsRegistered) {
+      return;
+    }
     defaultsRegistered = true;
     // prom-client default collectors expose no disposal for their GC/event-loop observers.
     // Own the Node collector lifecycle instead of leaking those observers across restarts.

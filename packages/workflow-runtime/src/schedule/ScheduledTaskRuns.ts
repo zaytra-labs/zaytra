@@ -50,7 +50,7 @@ export function scheduledTaskWorkflowId(slot: ScheduledTaskSlot, attempt: number
 }
 
 /**
- * Scheduled task buckets in `workflow_control.scheduled_task_run` of the workflows system database.
+ * Scheduled task buckets in `workflow_runtime.scheduled_task_run` of the workflows system database.
  *
  * A bucket is occupied by an insert before the workflow starts, so a repeated tick, a process
  * restart or a second scheduler instance do not repeat the bucket's work even when the DBOS history
@@ -69,12 +69,12 @@ export class ScheduledTaskRuns {
       throw new Error(`Invalid scheduled task lease: ${leaseMs}`);
     }
     await this.database.query(
-      `DELETE FROM workflow_control.scheduled_task_run
+      `DELETE FROM workflow_runtime.scheduled_task_run
        WHERE task = $1 AND claimed_at < clock_timestamp() - $2::interval`,
       [slot.task, SCHEDULED_TASK_RUN_RETENTION],
     );
     const { rows } = await this.database.query<{ attempt: number }>(
-      `INSERT INTO workflow_control.scheduled_task_run AS r
+      `INSERT INTO workflow_runtime.scheduled_task_run AS r
          (task, scope, bucket, state, attempt, lease_until)
        VALUES ($1, $2, $3, 'RUNNING', 1, clock_timestamp() + $4 * interval '1 millisecond')
        ON CONFLICT (task, scope, bucket) DO UPDATE
@@ -98,7 +98,7 @@ export class ScheduledTaskRuns {
    */
   async release(run: ScheduledTaskRun): Promise<void> {
     await this.database.query(
-      `UPDATE workflow_control.scheduled_task_run
+      `UPDATE workflow_runtime.scheduled_task_run
        SET lease_until = clock_timestamp(), attempt = attempt - 1
        WHERE task = $1 AND scope = $2 AND bucket = $3 AND attempt = $4 AND state = 'RUNNING'`,
       [run.task, run.scope, run.bucket, run.attempt],
@@ -108,7 +108,7 @@ export class ScheduledTaskRuns {
   /** Marks the bucket as done; called as the last step of this attempt's workflow. */
   async complete(run: ScheduledTaskRun): Promise<void> {
     await this.database.query(
-      `UPDATE workflow_control.scheduled_task_run
+      `UPDATE workflow_runtime.scheduled_task_run
        SET state = 'DONE', completed_at = clock_timestamp()
        WHERE task = $1 AND scope = $2 AND bucket = $3 AND attempt = $4 AND state = 'RUNNING'`,
       [run.task, run.scope, run.bucket, run.attempt],

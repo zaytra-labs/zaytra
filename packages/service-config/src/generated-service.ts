@@ -50,7 +50,7 @@ export function readGeneratedServiceDeclaration(
   expectedHash: string,
   sourceRoot?: string,
 ): ServiceDeclaration<string> {
-  const instruction = `Generated service declaration is missing or stale in ${directory}; run zaytra codegen or zaytra build`;
+  const instruction = `Generated service declaration is missing or stale in ${directory}. Run "npx zaytra build" from the project root and restart the runtime.`;
   try {
     const metadata = JSON.parse(
       readFileSync(join(directory, "declaration.meta.json"), "utf8"),

@@ -32,7 +32,7 @@ const declaration = (
 });
 
 describe("Notification event subscriptions", () => {
-  it("registers exactly the trigger types of contributed definitions", async () => {
+  it("SC-n6q1 SC-n5r2 registers exactly the trigger types of contributed definitions", async () => {
     setServiceDeclarations([
       declaration("alpha", [
         { key: "alpha.entity.created", triggerEventType: "alphaEntityCreated" },

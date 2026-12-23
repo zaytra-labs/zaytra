@@ -1,3 +1,4 @@
+import { CommandEffects } from "../CommandEffects.js";
 import { GlobalIdEntity } from "@zaytra/graphql-global-id";
 import { aggregateMutationAudit } from "@zaytra/event-contracts";
 import type { AppCapabilityReconcileParams } from "@zaytra/app-sdk";
@@ -6,7 +7,6 @@ import {
   eventWorkflowContext,
   AggregateUpdateWorkflow,
   ChildWorkflowStep,
-  DBOS,
   InjectBroker,
   Policy,
   ServiceBroker,
@@ -27,7 +27,6 @@ import {
   AppInstallationUpdateScript,
 } from "./scripts/index.js";
 import type {
-  AppInstallationAuditOperation,
   AppInstallationOperationResult,
   AppInstallationUpdateChanges,
   AppInstallationUpdateOperation,
@@ -85,9 +84,16 @@ export class AppInstallationUpdateWorkflow extends AggregateUpdateWorkflow<
     return input.operations;
   }
 
-  @WorkflowStep()
-  protected prevalidateAggregate(input: AppInstallationUpdateWorkflowInput) {
-    return this.kernel.runScript(AppInstallationUpdatePrevalidateScript, input, input.context);
+  @TransactionalStep()
+  protected prevalidateAggregate(
+    input: AppInstallationUpdateWorkflowInput,
+    registry?: WorkflowExecutionContext,
+  ) {
+    return this.kernel.repository.commandResults.once(
+      registry,
+      "appInstallationUpdate:validation",
+      () => this.kernel.runScript(AppInstallationUpdatePrevalidateScript, input, input.context),
+    );
   }
 
   protected planOperations(
@@ -99,28 +105,46 @@ export class AppInstallationUpdateWorkflow extends AggregateUpdateWorkflow<
   protected async applyPlanItem(
     input: AppInstallationUpdateWorkflowInput,
     item: AggregateOperationPlanItem,
+    registry?: WorkflowExecutionContext,
   ): Promise<ReadonlyMap<number, AppInstallationStepResult>> {
     if (item.positions.length !== 1) {
       throw new Error("App installation operations are applied independently");
     }
     const position = item.positions[0]!;
-    return new Map([[position, await this.applyOperation(input, position)]]);
+    return new Map([[position, await this.applyOperation(input, position, registry)]]);
   }
 
   @TransactionalStep()
   private applyOperation(
     input: AppInstallationUpdateWorkflowInput,
     position: number,
+    registry?: WorkflowExecutionContext,
   ): Promise<AppInstallationStepResult> {
-    return this.kernel.runScript(
-      AppInstallationUpdateScript,
-      {
-        workflow: input,
-        operation: input.operations[position]!,
-        position,
-        idempotencyKey: `${DBOS.workflowID!}:${position}`,
+    return this.kernel.repository.commandResults.once(
+      registry,
+      "appInstallationUpdate:" + position,
+      async () => {
+        const step = await this.kernel.runScript(
+          AppInstallationUpdateScript,
+          {
+            workflow: input,
+            operation: input.operations[position]!,
+            position,
+            idempotencyKey: `${registry!.commandId}:${position}`,
+          },
+          input.context,
+        );
+        if (step.changes?.operations.length) {
+          step.changes.applications = [
+            await this.kernel.repository.commandResults.application(
+              { type: GlobalIdEntity.AppInstallation, id: input.appInstallationId },
+              [position],
+              "position:" + position,
+            ),
+          ];
+        }
+        return step;
       },
-      input.context,
     );
   }
 
@@ -136,6 +160,7 @@ export class AppInstallationUpdateWorkflow extends AggregateUpdateWorkflow<
       return;
     }
     target.operations.push(...source.operations);
+    (target.applications ??= []).push(...(source.applications ?? []));
     if (source.lifecycleOperationId) {
       Object.assign(target, {
         lifecycleOperationId: source.lifecycleOperationId,
@@ -172,63 +197,81 @@ export class AppInstallationUpdateWorkflow extends AggregateUpdateWorkflow<
     changes: AppInstallationUpdateChanges,
     workflowContext?: WorkflowExecutionContext,
   ): Promise<AppInstallationUpdateWorkflowResult> {
+    const effects = new CommandEffects(this.transactionKernel, workflowContext);
     if (this.hasActualChanges(changes)) {
-      await this.emitUpdated(input, changes.operations, workflowContext);
+      await effects.run("emitUpdated", () => this.emitUpdated(input, changes, workflowContext));
     }
     if (changes.lifecycleOperationId && changes.lifecycleOperationType) {
-      await this.runLifecycle(
-        input,
-        changes.lifecycleOperationId,
-        changes.lifecycleOperationType,
-        workflowContext,
+      const { lifecycleOperationId, lifecycleOperationType } = changes;
+      await effects.run("lifecycle", () =>
+        this.runLifecycle(input, lifecycleOperationId, lifecycleOperationType, workflowContext),
       );
     }
     const revoked = operationResults.some(
       (result) => result.type === "RECEIVER_TOKEN_REVOKE" && result.applied,
     );
     if (revoked) {
-      for (const target of await this.reconcileTargets(input))
-        await this.reconcileRevokedInstallation(input, target);
+      for (const target of await this.reconcileTargets(input)) {
+        await effects.run("reconcile:" + JSON.stringify(target), () =>
+          this.reconcileRevokedInstallation(input, target),
+        );
+      }
     }
     if (
       revoked ||
       operationResults.some((result) => result.type === "RECEIVER_TOKEN_ROTATE" && result.applied)
     ) {
-      const endpoint = await this.receiverEndpoint(input, revoked ? "REVOKED" : "ROTATED");
-      if (endpoint) {
-        const result = await this.broker.runWorkflow<{ endpointConfirmed: boolean }>(
-          "apps.appEndpointChanged",
-          endpoint,
-          {
-            source: "workflow",
-            organizationId: input.context.organizationId,
-            workflowId: DBOS.workflowID!,
-            stepId: "rotatedEndpoint",
-            callId: endpoint.tokenId,
-          },
-          { workflowContext: eventWorkflowContext(input.context.organizationId, workflowContext) },
-        );
-        if (!result.endpointConfirmed)
-          await this.broker.startWorkflow(
-            "apps.appEndpointRepair",
+      await effects.run("endpoint", async () => {
+        const endpoint = await this.receiverEndpoint(input, revoked ? "REVOKED" : "ROTATED");
+        if (endpoint) {
+          const result = await this.broker.runWorkflow<{ endpointConfirmed: boolean }>(
+            "apps.appEndpointChanged",
             endpoint,
             {
               source: "workflow",
               organizationId: input.context.organizationId,
-              workflowId: DBOS.workflowID!,
-              stepId: "repairRotatedEndpoint",
+              workflowId: workflowContext!.commandId!,
+              stepId: "rotatedEndpoint",
               callId: endpoint.tokenId,
             },
             {
               workflowContext: eventWorkflowContext(input.context.organizationId, workflowContext),
             },
           );
-      }
+          if (!result.endpointConfirmed) {
+            await this.broker.startWorkflow(
+              "apps.appEndpointRepair",
+              endpoint,
+              {
+                source: "workflow",
+                organizationId: input.context.organizationId,
+                workflowId: workflowContext!.commandId!,
+                stepId: "repairRotatedEndpoint",
+                callId: endpoint.tokenId,
+              },
+              {
+                workflowContext: eventWorkflowContext(
+                  input.context.organizationId,
+                  workflowContext,
+                ),
+              },
+            );
+          }
+        }
+      });
     }
     const secretNames = input.operations.flatMap((operation, index) =>
       operation.type === "SECRET_SET" && operationResults[index]?.applied ? [operation.name] : [],
     );
-    if (secretNames.length) await this.emitSecretsChanged(input, [...new Set(secretNames)].sort());
+    if (secretNames.length) {
+      await effects.run("secretsChanged", () =>
+        this.emitSecretsChanged(
+          input,
+          [...new Set(secretNames)].sort(),
+          workflowContext!.commandId!,
+        ),
+      );
+    }
     return {
       appInstallation: operationResults.some((result) => result.applied)
         ? { id: input.appInstallationId }
@@ -293,6 +336,7 @@ export class AppInstallationUpdateWorkflow extends AggregateUpdateWorkflow<
   private async emitSecretsChanged(
     input: AppInstallationUpdateWorkflowInput,
     secretNames: string[],
+    commandId: string,
   ) {
     const appCode = await this.appCode(input.appInstallationId);
     return emitPlatformEvent(
@@ -304,7 +348,7 @@ export class AppInstallationUpdateWorkflow extends AggregateUpdateWorkflow<
           appCode,
           projectId: input.context.projectId,
           organizationId: input.context.organizationId,
-          operationId: DBOS.workflowID!,
+          operationId: commandId,
           secretNames,
         },
         context: { organizationId: input.context.organizationId },
@@ -315,11 +359,13 @@ export class AppInstallationUpdateWorkflow extends AggregateUpdateWorkflow<
       {
         source: "workflow",
         organizationId: input.context.organizationId,
-        workflowId: DBOS.workflowID!,
+        workflowId: commandId,
         stepId: "emitSecretsChanged",
         callId: input.appInstallationId,
       },
-      { workflowContext: eventWorkflowContext(input.context.organizationId) },
+      {
+        workflowContext: eventWorkflowContext(input.context.organizationId, this.workflowExecution),
+      },
     );
   }
 
@@ -342,7 +388,7 @@ export class AppInstallationUpdateWorkflow extends AggregateUpdateWorkflow<
       },
       {
         source: "workflow",
-        workflowId: DBOS.workflowID!,
+        workflowId: workflowContext!.commandId!,
         stepId: "runAppInstallationLifecycle",
         callId: operationId,
         organizationId: input.context.organizationId,
@@ -354,23 +400,24 @@ export class AppInstallationUpdateWorkflow extends AggregateUpdateWorkflow<
   @ChildWorkflowStep()
   private emitUpdated(
     input: AppInstallationUpdateWorkflowInput,
-    operations: readonly AppInstallationAuditOperation[],
+    changes: AppInstallationUpdateChanges,
     workflowContext?: WorkflowExecutionContext,
   ) {
     return emitEvent(
       this.broker,
       {
         eventType: "appInstallationUpdated",
+        audit: aggregateMutationAudit("appInstallationUpdated", {
+          projectId: input.context.projectId,
+          action: "UPDATE",
+          command: "appInstallationUpdate",
+          aggregate: { type: GlobalIdEntity.AppInstallation, id: input.appInstallationId },
+          operations: changes.operations,
+          applications: changes.applications,
+        }),
         payload: {
           projectId: input.context.projectId,
           appInstallationId: input.appInstallationId,
-          audit: aggregateMutationAudit("appInstallationUpdated", {
-            projectId: input.context.projectId,
-            action: "UPDATE",
-            command: "appInstallationUpdate",
-            aggregate: { type: GlobalIdEntity.AppInstallation, id: input.appInstallationId },
-            operations,
-          }),
         },
         context: { organizationId: input.context.organizationId, userId: input.context.userId },
         subject: { type: GlobalIdEntity.AppInstallation, id: input.appInstallationId },
@@ -379,7 +426,7 @@ export class AppInstallationUpdateWorkflow extends AggregateUpdateWorkflow<
       },
       {
         source: "workflow",
-        workflowId: DBOS.workflowID!,
+        workflowId: workflowContext!.commandId!,
         stepId: "emitAppInstallationUpdated",
         callId: input.appInstallationId,
         organizationId: input.context.organizationId,

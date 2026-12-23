@@ -17,8 +17,8 @@ export const FullLogo = ({ noText = false, theme = "light", size }: IProps) => {
   const width = noText ? noTextWidth : getLogoWidth(size);
   const height = size;
 
-  const textColor = theme === "light" ? "var(--ant-color-text)" : "var(--ant-color-bg-layout)";
-  const markColor = theme === "light" ? "var(--ant-color-bg-layout)" : "var(--ant-color-text)";
+  const textColor = theme === "light" ? "var(--foreground)" : "var(--muted)";
+  const markColor = theme === "light" ? "var(--muted)" : "var(--foreground)";
 
   return (
     <svg

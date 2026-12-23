@@ -16,8 +16,13 @@ must not be edited.
 
 Before changing behaviour, read the effective view of the specs that cover it with
 `npx zaytra specs compose <spec-id>`. Update the spec in the same change as the code, then run
-`npx zaytra specs validate` and `npx zaytra specs check-changes --staged` and fix every error. The
-pre-commit hook and CI run the same checks.
+`npx zaytra specs validate` and `npx zaytra specs check-changes --staged` and fix every error. If the
+behaviour stays the same, record why in the commit message as described in `specs/AGENTS.md`. The git
+hooks and CI run the same checks.
+
+Omit `status` until test results are reviewed. Record it manually as described in
+`specs/AGENTS.md`. Only `verified` requires test links for every own scenario. Name Playwright
+files `e2e/**/*.spec.ts`.
 
 ## Shared documentation
 

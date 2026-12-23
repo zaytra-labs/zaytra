@@ -1,3 +1,4 @@
+import { CacheSession } from "@zaytra/cache";
 import "reflect-metadata";
 import { afterEach, describe, expect, it } from "@jest/globals";
 import { setServiceDeclarations, type RuntimeRole } from "@zaytra/service-config";
@@ -332,7 +333,7 @@ describe("ServiceHost", () => {
     await runtime.initialize();
     expect([...broker.actions.keys()]).toEqual(["demo.a.created", "demo.b.created"]);
     await expect(
-      broker.actions.get("demo.a.created")!({ event: {} }, {} as BrokerCallContext),
+      broker.actions.get("demo.a.created")!({ event: { context: {} } }, {} as BrokerCallContext),
     ).resolves.toEqual({ service: "demo" });
 
     setServiceDeclarations([]);
@@ -439,49 +440,101 @@ describe("ServiceHost", () => {
       await runtime.initialize();
       const run = (args: unknown[]) =>
         instance[WORKFLOW_EXECUTION_SCOPE](args, async () => runtime.contexts.require());
-      return { runtime, instance, run };
+      return { runtime, instance, run, broker };
     }
 
-    it("restores scope and user from the workflow authorization", async () => {
-      const { runtime, run } = await scopedWorkflow();
-      const context = await run([
-        { context: { organizationId: "org-input", requestId: "req-1" } },
-        { authorization: { organizationId: "org-1", projectId: "project-1", subject: "user-1" } },
-      ]);
+    const session = {
+      subject: "user-1",
+      sessionId: "session",
+      mode: "TENANT",
+      admittedAt: 5000,
+      grant: {
+        id: "018f8f6d-7980-7000-9000-000000000001",
+        scopes: ["openid"],
+        expiresAt: 60000,
+        expirySource: "grant",
+      },
+    } as const;
+
+    it("SC-m0a3 passes the original execution to a child on a generated service", async () => {
+      const { runtime, run, broker } = await scopedWorkflow();
+      const organization = { organizationId: "org-1", projectId: "project-1" };
+      const execution = {
+        callerService: "other",
+        scope: { kind: "organization", instanceId: "test", ...organization },
+        authorization: { ...session, kind: "tenant", ...organization },
+      };
+      const context = await run([{ context: { requestId: "req-1" } }, execution]);
       expect(context).toMatchObject({
         service: "demo",
         kind: "workflow",
         requestId: "req-1",
-        scope: { organizationId: "org-1", projectId: "project-1" },
+        requestTimestamp: 5000,
+        scope: { instanceId: "test", ...organization },
         user: { id: "user-1" },
+        execution,
       });
+      const idempotency = { source: "workflow", workflowId: "parent", stepId: "child" };
+      await context.workflows.child.start({}, { idempotency });
+      expect(broker.calls.at(-1)).toEqual({
+        method: "startWorkflow",
+        args: ["demo.child", {}, idempotency, { workflowContext: execution }],
+      });
+      expect(() =>
+        context.workflows.child.start({}, { idempotency, adminContext: adminCall.adminContext }),
+      ).toThrow("cannot override");
       await runtime.close();
     });
 
-    it("falls back to the durable input context on recovery without authorization", async () => {
+    it("SC-m0d1 never restores user authority from the business input", async () => {
       const { runtime, run } = await scopedWorkflow();
-      const context = await run([
-        { context: { organizationId: "org-2", projectId: "project-2", userId: "user-2" } },
-      ]);
-      expect(context.scope).toEqual({ organizationId: "org-2", projectId: "project-2" });
-      expect(context.user).toEqual({ id: "user-2" });
-      expect(typeof context.requestId).toBe("string");
-      await runtime.close();
-    });
-
-    it("prefers the service execution scope over the durable input", async () => {
-      const { runtime, run } = await scopedWorkflow();
-      const context = await run([
-        { context: { organizationId: "org-input" } },
-        { service: { organizationId: "org-service", projectId: "project-service" } },
-      ]);
+      const input = {
+        context: { organizationId: "org-2", projectId: "project-2", userId: "user-2" },
+      };
+      await expect(run([input])).rejects.toThrow("verified workflow execution");
+      const execution = {
+        callerService: "demo",
+        scope: {
+          kind: "organization",
+          instanceId: "test",
+          organizationId: "org-2",
+          projectId: "project-2",
+        },
+      };
+      const context = await run([input, execution]);
       expect(context.scope).toEqual({
-        organizationId: "org-service",
-        projectId: "project-service",
+        instanceId: "test",
+        organizationId: "org-2",
+        projectId: "project-2",
       });
+      expect(context.user).toBeUndefined();
       await runtime.close();
     });
 
+    it("SC-m0d1 restores an account cache for the body and compensation, then releases it", async () => {
+      const { runtime, instance } = await scopedWorkflow();
+      const execution = {
+        callerService: "demo",
+        scope: { kind: "instance", instanceId: "test" },
+        authorization: { ...session, kind: "account" },
+      };
+      const outer = new CacheSession({
+        organizationId: "old",
+        projectId: "old-project",
+        user: "other",
+      });
+      await CacheSession.run(async () => {
+        for (const phase of ["run", "compensate"]) {
+          await instance[WORKFLOW_EXECUTION_SCOPE]([{}, execution], async () => {
+            expect(runtime.contexts.require().execution).toBe(execution);
+            expect(CacheSession.current()?.context).toEqual({ instanceId: "test", user: "user-1" });
+            return phase;
+          });
+          expect(CacheSession.current()).toBe(outer);
+        }
+      }, outer);
+      await runtime.close();
+    });
     it("passes input, execution and instance to the workflow hook and merges its fields", async () => {
       const seen: any[] = [];
       const { runtime, instance, run } = await scopedWorkflow((base, source) => {
@@ -489,7 +542,11 @@ describe("ServiceHost", () => {
         return { deferred: [] };
       });
       const input = { context: { organizationId: "org-3" } };
-      const execution = { authorization: { organizationId: "org-3", subject: "user-3" } };
+      const execution = {
+        callerService: "demo",
+        scope: { kind: "organization", instanceId: "test", organizationId: "org-3" },
+        authorization: { ...session, kind: "tenant", organizationId: "org-3", subject: "user-3" },
+      };
       const context = await run([input, execution]);
       expect(context.deferred).toEqual([]);
       expect(seen[0].source).toEqual({ input, execution, instance });

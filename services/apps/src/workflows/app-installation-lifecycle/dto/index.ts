@@ -1,6 +1,6 @@
 import { GlobalIdEntity } from "@zaytra/graphql-global-id";
 import type { AppLifecycleOperationType } from "@zaytra/app-sdk";
-import type { DurableWorkflowContext } from "@zaytra/service-runtime";
+import type { AppsWorkflowContext } from "../../AppsWorkflowKernel.js";
 import type { PreparedAppWorkflowInvocation } from "../../../runtime/AppsRuntimeRouter.js";
 
 export interface AppInstallationLifecycleWorkflowInput {
@@ -9,12 +9,13 @@ export interface AppInstallationLifecycleWorkflowInput {
   readonly organizationId: string;
   readonly projectId: string;
   readonly operationType: AppLifecycleOperationType;
-  readonly context: DurableWorkflowContext;
+  readonly context: AppsWorkflowContext;
 }
 
 export interface AppInstallationLifecycleWorkflowResult {
   readonly installationId: string;
   readonly status: string;
+  readonly application?: import("@zaytra/event-contracts").CommandApplicationFact;
   readonly deleteAuditOperation?: AppInstallationLifecycleDeleteAuditOperation;
 }
 
@@ -67,5 +68,6 @@ export type AppInstallationLifecycleStateResult =
       readonly action: "COMPLETE";
       readonly installationId: string;
       readonly status: string;
+      readonly application?: import("@zaytra/event-contracts").CommandApplicationFact;
       readonly deleteAuditOperation?: AppInstallationLifecycleDeleteAuditOperation;
     };

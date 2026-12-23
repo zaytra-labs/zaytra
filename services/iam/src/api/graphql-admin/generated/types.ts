@@ -136,31 +136,6 @@ export type ApplicationArchivePayload = {
   userErrors: Array<GenericUserError>;
 };
 
-/** Allowed background colors for hosted authentication UI. */
-export enum ApplicationAuthBackgroundColor {
-  Slate = 'SLATE',
-  White = 'WHITE'
-}
-
-/** Branding values used by the hosted authentication UI. */
-export type ApplicationAuthBranding = {
-  __typename?: 'ApplicationAuthBranding';
-  backgroundColor: Maybe<ApplicationAuthBackgroundColor>;
-  displayName: Maybe<Scalars['String']['output']>;
-  headline: Maybe<Scalars['String']['output']>;
-  logoUrl: Maybe<Scalars['String']['output']>;
-  primaryColor: Maybe<ApplicationAuthPrimaryColor>;
-};
-
-/** Branding values for the hosted authentication UI. */
-export type ApplicationAuthBrandingInput = {
-  backgroundColor?: InputMaybe<ApplicationAuthBackgroundColor>;
-  displayName?: InputMaybe<Scalars['String']['input']>;
-  headline?: InputMaybe<Scalars['String']['input']>;
-  logoUrl?: InputMaybe<Scalars['String']['input']>;
-  primaryColor?: InputMaybe<ApplicationAuthPrimaryColor>;
-};
-
 /** Administrative authentication configuration of an application realm. */
 export type ApplicationAuthConfiguration = {
   __typename?: 'ApplicationAuthConfiguration';
@@ -172,13 +147,9 @@ export type ApplicationAuthConfiguration = {
   authMethod: ApplicationAuthMethod;
   /** Authentication methods supported by the realm. */
   authMethods: Array<ApplicationAuthMethod>;
-  /** Hosted authentication UI branding. */
-  branding: ApplicationAuthBranding;
-  /** Read-only consent policy enforced by the protocol version. */
-  consentMode: ApplicationConsentMode;
   /** Timestamp when the configuration was created. */
   createdAt: Scalars['DateTime']['output'];
-  /** Default locale for hosted authentication UI and messages. */
+  /** Default locale for authentication messages. */
   defaultLocale: LocaleCode;
   /** Email delivery configuration without credential values. */
   emailDelivery: ApplicationAuthEmailDeliveryConfiguration;
@@ -186,7 +157,7 @@ export type ApplicationAuthConfiguration = {
   emailVerificationRequired: Scalars['Boolean']['output'];
   /** ID token lifetime in seconds. */
   idTokenTtlSeconds: Scalars['Int']['output'];
-  /** Canonical OAuth 2.1 and OpenID Connect endpoint URLs. */
+  /** Headless OAuth endpoint URLs. */
   protocolUrls: ApplicationAuthProtocolUrls;
   /** Find a social provider by its catalog name. */
   provider: ApplicationAuthProvider;
@@ -284,23 +255,11 @@ export type ApplicationAuthMethodUpdateInput = {
   methodId: Scalars['ApplicationAuthMethodId']['input'];
 };
 
-/** Allowed primary colors for hosted authentication UI. */
-export enum ApplicationAuthPrimaryColor {
-  Blue = 'BLUE',
-  Emerald = 'EMERALD',
-  Indigo = 'INDIGO',
-  Violet = 'VIOLET'
-}
-
 /** Canonical OAuth 2.1 and OpenID Connect URLs for an application realm. */
 export type ApplicationAuthProtocolUrls = {
   __typename?: 'ApplicationAuthProtocolUrls';
-  authorizationUrl: Scalars['String']['output'];
-  endSessionUrl: Scalars['String']['output'];
   issuer: Scalars['String']['output'];
   jwksUrl: Scalars['String']['output'];
-  oauthAuthorizationServerMetadataUrl: Scalars['String']['output'];
-  oidcDiscoveryUrl: Scalars['String']['output'];
   providerCallbackUrls: Array<ApplicationAuthProviderCallbackUrl>;
   revocationUrl: Scalars['String']['output'];
   tokenUrl: Scalars['String']['output'];
@@ -386,36 +345,6 @@ export type ApplicationAuthProviderUpdateInput = {
   scopes?: InputMaybe<Array<Scalars['String']['input']>>;
 };
 
-/** Input for safely validating a social provider configuration. */
-export type ApplicationAuthProviderValidateInput = {
-  provider: ApplicationAuthProviderName;
-};
-
-/** Safe validation result for a social provider configuration. */
-export type ApplicationAuthProviderValidation = {
-  __typename?: 'ApplicationAuthProviderValidation';
-  checkedAt: Scalars['DateTime']['output'];
-  provider: ApplicationAuthProviderName;
-  /** Stable non-secret reason code when validation did not succeed. */
-  reasonCode: Maybe<Scalars['String']['output']>;
-  revision: Scalars['Int']['output'];
-  status: ApplicationAuthProviderValidationStatus;
-};
-
-/** Result of validating a social provider configuration. */
-export type ApplicationAuthProviderValidationPayload = {
-  __typename?: 'ApplicationAuthProviderValidationPayload';
-  userErrors: Array<GenericUserError>;
-  validation: Maybe<ApplicationAuthProviderValidation>;
-};
-
-/** Result status of a safe provider configuration validation. */
-export enum ApplicationAuthProviderValidationStatus {
-  Invalid = 'INVALID',
-  Unavailable = 'UNAVAILABLE',
-  Valid = 'VALID'
-}
-
 /** Input for enabling or disabling an application realm. */
 export type ApplicationAuthRealmEnabledSetInput = {
   enabled: Scalars['Boolean']['input'];
@@ -431,11 +360,12 @@ export type ApplicationAuthTrustedOrigin = {
 /** Input for updating application authentication policy and presentation. */
 export type ApplicationAuthUpdateInput = {
   accessTokenTtlSeconds?: InputMaybe<Scalars['Int']['input']>;
-  branding?: InputMaybe<ApplicationAuthBrandingInput>;
   defaultLocale?: InputMaybe<LocaleCode>;
   emailDelivery?: InputMaybe<ApplicationAuthEmailDeliveryInput>;
   emailVerificationRequired?: InputMaybe<Scalars['Boolean']['input']>;
   idTokenTtlSeconds?: InputMaybe<Scalars['Int']['input']>;
+  /** Initial callback URLs for provisioning the confidential web client. */
+  redirectUris?: InputMaybe<Array<Scalars['String']['input']>>;
   refreshTokenTtlSeconds?: InputMaybe<Scalars['Int']['input']>;
   registrationMode?: InputMaybe<ApplicationRegistrationMode>;
   sessionTtlSeconds?: InputMaybe<Scalars['Int']['input']>;
@@ -459,12 +389,6 @@ export type ApplicationConnection = {
   /** Total number of applications matching the filter. */
   totalCount: Scalars['Int']['output'];
 };
-
-/** Consent policy supported by the current protocol version. */
-export enum ApplicationConsentMode {
-  /** Authorization requires explicit user consent when consent is applicable. */
-  Explicit = 'EXPLICIT'
-}
 
 /** Input for creating an application. */
 export type ApplicationCreateInput = {
@@ -519,39 +443,6 @@ export enum ApplicationLifecycleStatus {
   Archived = 'ARCHIVED'
 }
 
-/** Application realm management mutations. */
-export type ApplicationMutation = {
-  __typename?: 'ApplicationMutation';
-  /** Safely validate a social provider configuration. */
-  applicationAuthProviderValidate: ApplicationAuthProviderValidationPayload;
-  /** Create an application realm. */
-  applicationCreate: ApplicationCreatePayload;
-  /** Update application metadata. */
-  applicationUpdate: ApplicationUpdatePayload;
-};
-
-
-/** Application realm management mutations. */
-export type ApplicationMutationApplicationAuthProviderValidateArgs = {
-  applicationId: Scalars['ID']['input'];
-  input: ApplicationAuthProviderValidateInput;
-  organizationId: Scalars['ID']['input'];
-};
-
-
-/** Application realm management mutations. */
-export type ApplicationMutationApplicationCreateArgs = {
-  input: ApplicationCreateInput;
-};
-
-
-/** Application realm management mutations. */
-export type ApplicationMutationApplicationUpdateArgs = {
-  applicationId: Scalars['ID']['input'];
-  operations: ApplicationUpdateInput;
-  organizationId: Scalars['ID']['input'];
-};
-
 /** An OAuth 2.1 client registered within an application realm. */
 export type ApplicationOAuthClient = Node & {
   __typename?: 'ApplicationOAuthClient';
@@ -564,19 +455,12 @@ export type ApplicationOAuthClient = Node & {
   createdAt: Scalars['DateTime']['output'];
   createdBy: Scalars['ID']['output'];
   disabled: Scalars['Boolean']['output'];
-  enableEndSession: Scalars['Boolean']['output'];
   environment: ApplicationOAuthClientEnvironment;
   /** Read-only grant types enforced by the protocol policy. */
   grantTypes: Array<Scalars['String']['output']>;
-  /**
-   * Read-only. Whether the client may call the headless sign-in API. Set only for
-   * the service-managed web client; not configurable through this API.
-   */
-  headlessEnabled: Scalars['Boolean']['output'];
   id: Scalars['ID']['output'];
   name: Scalars['String']['output'];
   organizationId: Scalars['ID']['output'];
-  postLogoutRedirectUris: Array<Scalars['String']['output']>;
   protocolPolicyVersion: Scalars['Int']['output'];
   redirectUris: Array<Scalars['String']['output']>;
   /** Whether Proof Key for Code Exchange is required. */
@@ -586,7 +470,6 @@ export type ApplicationOAuthClient = Node & {
   /** Read-only response types enforced by the protocol policy. */
   responseTypes: Array<Scalars['String']['output']>;
   revision: Scalars['Int']['output'];
-  skipConsent: Scalars['Boolean']['output'];
   tokenEndpointAuthMethod: ApplicationOAuthTokenEndpointAuthMethod;
   updatedAt: Scalars['DateTime']['output'];
   updatedBy: Scalars['ID']['output'];
@@ -598,26 +481,6 @@ export type ApplicationOAuthClientConnection = {
   edges: Array<ApplicationOAuthClientEdge>;
   pageInfo: PageInfo;
   totalCount: Scalars['Int']['output'];
-};
-
-/** Input for creating an OAuth client with fixed protocol policy. */
-export type ApplicationOAuthClientCreateInput = {
-  clientType: ApplicationOAuthClientType;
-  enableEndSession?: InputMaybe<Scalars['Boolean']['input']>;
-  environment: ApplicationOAuthClientEnvironment;
-  name: Scalars['String']['input'];
-  postLogoutRedirectUris?: InputMaybe<Array<Scalars['String']['input']>>;
-  redirectUris: Array<Scalars['String']['input']>;
-  skipConsent?: InputMaybe<Scalars['Boolean']['input']>;
-};
-
-/** Result of creating an OAuth client. */
-export type ApplicationOAuthClientCreatePayload = {
-  __typename?: 'ApplicationOAuthClientCreatePayload';
-  client: Maybe<ApplicationOAuthClient>;
-  /** One-time plaintext secret for a confidential client; otherwise null. */
-  clientSecret: Maybe<Scalars['String']['output']>;
-  userErrors: Array<GenericUserError>;
 };
 
 /** An OAuth client and its pagination cursor. */
@@ -639,20 +502,15 @@ export enum ApplicationOAuthClientEnvironment {
 }
 
 export enum ApplicationOAuthClientOperationAction {
-  Archive = 'ARCHIVE',
-  Create = 'CREATE',
   RotateSecret = 'ROTATE_SECRET',
   SetEnabled = 'SET_ENABLED',
-  SetSkipConsent = 'SET_SKIP_CONSENT',
   Update = 'UPDATE'
 }
 
 export type ApplicationOAuthClientOperationInput = {
   action: ApplicationOAuthClientOperationAction;
   clientId?: InputMaybe<Scalars['String']['input']>;
-  create?: InputMaybe<ApplicationOAuthClientCreateInput>;
   enabled?: InputMaybe<Scalars['Boolean']['input']>;
-  skipConsent?: InputMaybe<Scalars['Boolean']['input']>;
   update?: InputMaybe<ApplicationOAuthClientUpdateInput>;
 };
 
@@ -685,23 +543,15 @@ export type ApplicationOAuthClientSecretRotatePayload = {
   userErrors: Array<GenericUserError>;
 };
 
-/** Input for changing first-party consent bypass policy. */
-export type ApplicationOAuthClientSkipConsentSetInput = {
-  skipConsent: Scalars['Boolean']['input'];
-};
-
 /** OAuth client confidentiality classification. */
 export enum ApplicationOAuthClientType {
-  Confidential = 'CONFIDENTIAL',
-  Public = 'PUBLIC'
+  Confidential = 'CONFIDENTIAL'
 }
 
 /** Input for updating mutable OAuth client metadata. */
 export type ApplicationOAuthClientUpdateInput = {
-  enableEndSession?: InputMaybe<Scalars['Boolean']['input']>;
   environment?: InputMaybe<ApplicationOAuthClientEnvironment>;
   name?: InputMaybe<Scalars['String']['input']>;
-  postLogoutRedirectUris?: InputMaybe<Array<Scalars['String']['input']>>;
   redirectUris?: InputMaybe<Array<Scalars['String']['input']>>;
 };
 
@@ -716,8 +566,7 @@ export type ApplicationOAuthClientWhereInput = {
 
 /** Token endpoint authentication method enforced by IAM. */
 export enum ApplicationOAuthTokenEndpointAuthMethod {
-  ClientSecretBasic = 'CLIENT_SECRET_BASIC',
-  None = 'NONE'
+  ClientSecretBasic = 'CLIENT_SECRET_BASIC'
 }
 
 export type ApplicationOperationResult = {
@@ -763,34 +612,6 @@ export enum ApplicationOrderField {
   Name = 'NAME',
   UpdatedAt = 'UPDATED_AT'
 }
-
-/** Application realm management queries. */
-export type ApplicationQuery = {
-  __typename?: 'ApplicationQuery';
-  /** Returns an application owned by the selected organization. */
-  application: Maybe<Application>;
-  /** List applications owned by the selected organization. */
-  applications: ApplicationConnection;
-};
-
-
-/** Application realm management queries. */
-export type ApplicationQueryApplicationArgs = {
-  id: Scalars['ID']['input'];
-  organizationId: Scalars['ID']['input'];
-};
-
-
-/** Application realm management queries. */
-export type ApplicationQueryApplicationsArgs = {
-  after?: InputMaybe<Scalars['String']['input']>;
-  before?: InputMaybe<Scalars['String']['input']>;
-  first?: InputMaybe<Scalars['Int']['input']>;
-  last?: InputMaybe<Scalars['Int']['input']>;
-  orderBy?: InputMaybe<Array<ApplicationOrderByInput>>;
-  organizationId: Scalars['ID']['input'];
-  where?: InputMaybe<ApplicationWhereInput>;
-};
 
 /** Registration policy for new application users. */
 export enum ApplicationRegistrationMode {
@@ -963,45 +784,6 @@ export type ApplicationWhereInput = {
   status?: InputMaybe<Array<ApplicationLifecycleStatus>>;
 };
 
-export type AuthMutation = {
-  __typename?: 'AuthMutation';
-  signIn: UserSignInPayload;
-  signOut: UserSignOutPayload;
-  signUp: UserSignUpPayload;
-  tokenRefresh: UserTokenRefreshPayload;
-};
-
-
-export type AuthMutationSignInArgs = {
-  input: UserSignInInput;
-};
-
-
-export type AuthMutationSignOutArgs = {
-  input: UserSignOutInput;
-};
-
-
-export type AuthMutationSignUpArgs = {
-  input: UserSignUpInput;
-};
-
-
-export type AuthMutationTokenRefreshArgs = {
-  input: UserTokenRefreshInput;
-};
-
-/** Authentication tokens. */
-export type AuthTokenPayload = {
-  __typename?: 'AuthTokenPayload';
-  /** Access token for API requests. */
-  accessToken: Scalars['String']['output'];
-  /** Expiration time in seconds. */
-  expiresIn: Scalars['Int']['output'];
-  /** Refresh token for obtaining new access tokens. */
-  refreshToken: Scalars['String']['output'];
-};
-
 /** Input for authorize check. */
 export type AuthorizeInput = {
   /** Action to check. */
@@ -1097,18 +879,19 @@ export type Member = {
   user: User;
 };
 
+/** Grant the first role in this domain to an existing organization member. */
+export type MemberAccessGrantInput = {
+  domain: Scalars['String']['input'];
+  role: Scalars['String']['input'];
+  userId: Scalars['ID']['input'];
+};
+
 /** Input for removing member's access. */
 export type MemberAccessRemoveInput = {
   /** Domain to remove access from. */
   domain: Scalars['String']['input'];
   /** User ID. */
   userId: Scalars['ID']['input'];
-};
-
-export type MemberAccessRemovePayload = {
-  __typename?: 'MemberAccessRemovePayload';
-  success: Scalars['Boolean']['output'];
-  userErrors: Array<GenericUserError>;
 };
 
 /** Input for inviting a member to organization. */
@@ -1119,22 +902,10 @@ export type MemberInviteInput = {
   roles: Array<RoleAssignment>;
 };
 
-export type MemberInvitePayload = {
-  __typename?: 'MemberInvitePayload';
-  member: Maybe<Member>;
-  userErrors: Array<GenericUserError>;
-};
-
 /** Input for removing a member from organization. */
 export type MemberRemoveInput = {
   /** User ID of the member to remove. */
   userId: Scalars['ID']['input'];
-};
-
-export type MemberRemovePayload = {
-  __typename?: 'MemberRemovePayload';
-  removedMemberId: Maybe<Scalars['ID']['output']>;
-  userErrors: Array<GenericUserError>;
 };
 
 /** Input for changing member's role. */
@@ -1145,12 +916,6 @@ export type MemberRoleChangeInput = {
   role: Scalars['String']['input'];
   /** User ID. */
   userId: Scalars['ID']['input'];
-};
-
-export type MemberRoleChangePayload = {
-  __typename?: 'MemberRoleChangePayload';
-  member: Maybe<Member>;
-  userErrors: Array<GenericUserError>;
 };
 
 /**
@@ -1174,16 +939,90 @@ export type Membership = {
 
 export type Mutation = {
   __typename?: 'Mutation';
-  /** Application realm management mutations. */
-  applicationMutation: ApplicationMutation;
-  /** Authentication mutations. */
-  authMutation: AuthMutation;
-  /** Organization management mutations. */
-  organizationMutation: OrganizationMutation;
-  /** Role management mutations. */
-  roleMutation: RoleMutation;
-  /** User management mutations. */
-  userMutation: UserMutation;
+  /** Create an application realm. */
+  applicationCreate: ApplicationCreatePayload;
+  /** Update application metadata. */
+  applicationUpdate: ApplicationUpdatePayload;
+  /** Create an organization owned by the current user or accept an owner invitation. */
+  organizationCreate: OrganizationCreatePayload;
+  /** Request organization deletion with a 30-day recovery period. */
+  organizationDelete: OrganizationDeletePayload;
+  /**
+   * Update organization.
+   * All operations commit together. Fields require org.profile:write.
+   * Ownership requires a reauthenticated recipient with the system admin role. Invite, grant and change
+   * require org.members:write and delegation. Removals require org.members:admin.
+   * Roles run last. Creation and editing require org.roles:write, deletion requires org.roles:admin.
+   */
+  organizationUpdate: OrganizationUpdatePayload;
+  /** Create a new project. */
+  projectCreate: ProjectCreatePayload;
+  /** Request project deletion with a 30-day recovery period. */
+  projectDelete: ProjectDeletePayload;
+  /** Replace the name and display name of the selected project together. */
+  projectUpdate: ProjectUpdatePayload;
+  /** Propose a transfer to an active organization administrator without changing the owner. */
+  proposeOwnership: OwnershipProposalPayload;
+  userUpdate: UserUpdatePayload;
+};
+
+
+export type MutationApplicationCreateArgs = {
+  input: ApplicationCreateInput;
+};
+
+
+export type MutationApplicationUpdateArgs = {
+  applicationId: Scalars['ID']['input'];
+  operations: ApplicationUpdateInput;
+  organizationId: Scalars['ID']['input'];
+};
+
+
+export type MutationOrganizationCreateArgs = {
+  input: OrganizationCreateInput;
+};
+
+
+export type MutationOrganizationDeleteArgs = {
+  commandKey: Scalars['String']['input'];
+  handle: Scalars['String']['input'];
+  organizationId: Scalars['ID']['input'];
+};
+
+
+export type MutationOrganizationUpdateArgs = {
+  operations: OrganizationUpdateInput;
+  organizationId: Scalars['ID']['input'];
+};
+
+
+export type MutationProjectCreateArgs = {
+  input: ProjectCreateInput;
+};
+
+
+export type MutationProjectDeleteArgs = {
+  commandKey: Scalars['String']['input'];
+  projectId: Scalars['ID']['input'];
+};
+
+
+export type MutationProjectUpdateArgs = {
+  operations: ProjectUpdateInput;
+  projectId: Scalars['ID']['input'];
+};
+
+
+export type MutationProposeOwnershipArgs = {
+  commandKey: Scalars['String']['input'];
+  organizationId: Scalars['ID']['input'];
+  recipientId: Scalars['ID']['input'];
+};
+
+
+export type MutationUserUpdateArgs = {
+  operations: UserUpdateInput;
 };
 
 /**
@@ -1202,6 +1041,7 @@ export type Node = {
  */
 export type Organization = Node & {
   __typename?: 'Organization';
+  application: Maybe<Application>;
   /** Applications owned by this organization. */
   applications: ApplicationConnection;
   /** Timestamp when the organization was created. */
@@ -1212,12 +1052,23 @@ export type Organization = Node & {
   id: Scalars['ID']['output'];
   /** Organization logo (from Media service). */
   logo: Maybe<File>;
+  /** All memberships, including users without assignments. Requires org.members:read. */
+  members: OrganizationMemberConnection;
   /** Membership info (members + roles). Domain = orgId. */
   membership: Membership;
   /** URL-friendly unique identifier. */
   name: Scalars['String']['output'];
   /** Timestamp when the organization was last updated. */
   updatedAt: Maybe<Scalars['DateTime']['output']>;
+};
+
+
+/**
+ * Organization - top level entity for multi-tenancy.
+ * Users belong to organizations, organizations contain projects.
+ */
+export type OrganizationApplicationArgs = {
+  id: Scalars['ID']['input'];
 };
 
 
@@ -1232,6 +1083,18 @@ export type OrganizationApplicationsArgs = {
   last?: InputMaybe<Scalars['Int']['input']>;
   orderBy?: InputMaybe<Array<ApplicationOrderByInput>>;
   where?: InputMaybe<ApplicationWhereInput>;
+};
+
+
+/**
+ * Organization - top level entity for multi-tenancy.
+ * Users belong to organizations, organizations contain projects.
+ */
+export type OrganizationMembersArgs = {
+  after?: InputMaybe<Scalars['String']['input']>;
+  before?: InputMaybe<Scalars['String']['input']>;
+  first?: InputMaybe<Scalars['Int']['input']>;
+  last?: InputMaybe<Scalars['Int']['input']>;
 };
 
 /** A connection to a list of Organization items. */
@@ -1250,8 +1113,12 @@ export type OrganizationConnection = {
 
 /** Input for creating an organization. */
 export type OrganizationCreateInput = {
+  /** Optional retry key of 1 to 200 characters after trimming. */
+  commandKey?: InputMaybe<Scalars['String']['input']>;
   /** Display name. */
   displayName: Scalars['String']['input'];
+  /** Invitation accepted by the verified recipient. */
+  invitationId?: InputMaybe<Scalars['ID']['input']>;
   /** URL-friendly unique identifier. */
   name: Scalars['String']['input'];
 };
@@ -1264,7 +1131,12 @@ export type OrganizationCreatePayload = {
 
 export type OrganizationDeletePayload = {
   __typename?: 'OrganizationDeletePayload';
-  deletedOrganizationId: Maybe<Scalars['ID']['output']>;
+  cutoffAt: Maybe<Scalars['String']['output']>;
+  lifecycleGeneration: Maybe<Scalars['Int']['output']>;
+  organizationId: Maybe<Scalars['ID']['output']>;
+  purgeDeadlineAt: Maybe<Scalars['String']['output']>;
+  requestId: Maybe<Scalars['ID']['output']>;
+  state: Maybe<Scalars['String']['output']>;
   userErrors: Array<GenericUserError>;
 };
 
@@ -1289,8 +1161,35 @@ export type OrganizationFieldsInput = {
   name?: InputMaybe<Scalars['String']['input']>;
 };
 
+/** Supply exactly one non-empty organization key. */
+export type OrganizationLookupInput = {
+  id?: InputMaybe<Scalars['ID']['input']>;
+  name?: InputMaybe<Scalars['String']['input']>;
+};
+
+export type OrganizationMember = {
+  __typename?: 'OrganizationMember';
+  id: Scalars['ID']['output'];
+  isOwner: Scalars['Boolean']['output'];
+  user: User;
+};
+
+export type OrganizationMemberConnection = {
+  __typename?: 'OrganizationMemberConnection';
+  edges: Array<OrganizationMemberEdge>;
+  pageInfo: PageInfo;
+  totalCount: Scalars['Int']['output'];
+};
+
+export type OrganizationMemberEdge = {
+  __typename?: 'OrganizationMemberEdge';
+  cursor: Scalars['String']['output'];
+  node: OrganizationMember;
+};
+
 export enum OrganizationMemberOperationAction {
   ChangeRole = 'CHANGE_ROLE',
+  GrantAccess = 'GRANT_ACCESS',
   Invite = 'INVITE',
   Remove = 'REMOVE',
   RemoveAccess = 'REMOVE_ACCESS'
@@ -1299,45 +1198,10 @@ export enum OrganizationMemberOperationAction {
 export type OrganizationMemberOperationInput = {
   action: OrganizationMemberOperationAction;
   changeRole?: InputMaybe<MemberRoleChangeInput>;
+  grantAccess?: InputMaybe<MemberAccessGrantInput>;
   invite?: InputMaybe<MemberInviteInput>;
   remove?: InputMaybe<MemberRemoveInput>;
   removeAccess?: InputMaybe<MemberAccessRemoveInput>;
-};
-
-/** Organization mutations. */
-export type OrganizationMutation = {
-  __typename?: 'OrganizationMutation';
-  /**
-   * Create a new organization.
-   * Current user becomes the owner.
-   */
-  organizationCreate: OrganizationCreatePayload;
-  /** Delete organization. Requires: org owner only. */
-  organizationDelete: OrganizationDeletePayload;
-  /**
-   * Update organization.
-   * Requires: org admin or owner.
-   */
-  organizationUpdate: OrganizationUpdatePayload;
-};
-
-
-/** Organization mutations. */
-export type OrganizationMutationOrganizationCreateArgs = {
-  input: OrganizationCreateInput;
-};
-
-
-/** Organization mutations. */
-export type OrganizationMutationOrganizationDeleteArgs = {
-  organizationId: Scalars['ID']['input'];
-};
-
-
-/** Organization mutations. */
-export type OrganizationMutationOrganizationUpdateArgs = {
-  operations: OrganizationUpdateInput;
-  organizationId: Scalars['ID']['input'];
 };
 
 export type OrganizationOperationResult = {
@@ -1346,13 +1210,16 @@ export type OrganizationOperationResult = {
   entityId: Maybe<Scalars['ID']['output']>;
   errors: Array<GenericUserError>;
   member: Maybe<Member>;
+  position: Scalars['Int']['output'];
+  role: Maybe<Role>;
   type: OrganizationOperationType;
 };
 
 export enum OrganizationOperationType {
   Fields = 'FIELDS',
   Member = 'MEMBER',
-  Ownership = 'OWNERSHIP'
+  Ownership = 'OWNERSHIP',
+  Role = 'ROLE'
 }
 
 /** Ordering configuration for Organization. */
@@ -1376,46 +1243,33 @@ export enum OrganizationOrderField {
 }
 
 export type OrganizationOwnershipOperationInput = {
-  newOwnerId: Scalars['ID']['input'];
+  /** Stable retry key for the entire atomic update. */
+  commandKey: Scalars['String']['input'];
+  /** Open proposal addressed to the authenticated recipient. */
+  proposalId: Scalars['ID']['input'];
 };
 
-/** Organization queries. */
-export type OrganizationQuery = {
-  __typename?: 'OrganizationQuery';
-  /**
-   * Returns organization by ID or name (if user has access).
-   * Provide either id or name, not both.
-   */
-  organization: Maybe<Organization>;
-  organizationByName: Maybe<Organization>;
-  /**
-   * Returns all organizations the current user has access to with cursor pagination.
-   * Returns empty connection if not authenticated.
-   */
-  organizations: OrganizationConnection;
+export type OrganizationRoleDeleteInput = {
+  roleId: Scalars['ID']['input'];
 };
 
+export enum OrganizationRoleOperationAction {
+  Create = 'CREATE',
+  Delete = 'DELETE',
+  Update = 'UPDATE'
+}
 
-/** Organization queries. */
-export type OrganizationQueryOrganizationArgs = {
-  id: Scalars['ID']['input'];
+/** Supply exactly the branch matching action. Role IDs must already exist. */
+export type OrganizationRoleOperationInput = {
+  action: OrganizationRoleOperationAction;
+  create?: InputMaybe<RoleCreateInput>;
+  delete?: InputMaybe<OrganizationRoleDeleteInput>;
+  update?: InputMaybe<OrganizationRoleUpdateInput>;
 };
 
-
-/** Organization queries. */
-export type OrganizationQueryOrganizationByNameArgs = {
-  name: Scalars['String']['input'];
-};
-
-
-/** Organization queries. */
-export type OrganizationQueryOrganizationsArgs = {
-  after?: InputMaybe<Scalars['String']['input']>;
-  before?: InputMaybe<Scalars['String']['input']>;
-  first?: InputMaybe<Scalars['Int']['input']>;
-  last?: InputMaybe<Scalars['Int']['input']>;
-  orderBy?: InputMaybe<Array<OrganizationOrderByInput>>;
-  where?: InputMaybe<OrganizationWhereInput>;
+export type OrganizationRoleUpdateInput = {
+  operations: RoleUpdateInput;
+  roleId: Scalars['ID']['input'];
 };
 
 /** Input for updating organization. */
@@ -1423,6 +1277,7 @@ export type OrganizationUpdateInput = {
   fields?: InputMaybe<OrganizationFieldsInput>;
   members?: InputMaybe<Array<OrganizationMemberOperationInput>>;
   ownership?: InputMaybe<OrganizationOwnershipOperationInput>;
+  roles?: InputMaybe<Array<OrganizationRoleOperationInput>>;
 };
 
 export type OrganizationUpdatePayload = {
@@ -1452,16 +1307,17 @@ export type OrganizationWhereInput = {
   updatedAt?: InputMaybe<DateTimeFilter>;
 };
 
-/** Input for transferring organization ownership. */
-export type OwnershipTransferInput = {
-  /** User ID of the new owner. Must be an admin of the organization. */
-  newOwnerId: Scalars['ID']['input'];
+export type OwnershipOffer = {
+  __typename?: 'OwnershipOffer';
+  displayName: Scalars['String']['output'];
+  handle: Scalars['String']['output'];
+  id: Scalars['ID']['output'];
+  kind: Scalars['String']['output'];
 };
 
-export type OwnershipTransferPayload = {
-  __typename?: 'OwnershipTransferPayload';
-  /** Whether the transfer was successful. */
-  success: Scalars['Boolean']['output'];
+export type OwnershipProposalPayload = {
+  __typename?: 'OwnershipProposalPayload';
+  proposalId: Maybe<Scalars['ID']['output']>;
   userErrors: Array<GenericUserError>;
 };
 
@@ -1478,14 +1334,141 @@ export type PageInfo = {
   startCursor: Maybe<Scalars['String']['output']>;
 };
 
+/** An organization-owned tenant and authorization domain. */
+export type Project = Node & {
+  __typename?: 'Project';
+  createdAt: Scalars['DateTime']['output'];
+  displayName: Scalars['String']['output'];
+  id: Scalars['ID']['output'];
+  membership: Membership;
+  /** Globally unique slug of a non-deleted project. */
+  name: Scalars['String']['output'];
+  organization: Maybe<Organization>;
+  status: ProjectStatus;
+  updatedAt: Scalars['DateTime']['output'];
+};
+
+export type ProjectConnection = {
+  __typename?: 'ProjectConnection';
+  edges: Array<ProjectEdge>;
+  pageInfo: PageInfo;
+  totalCount: Scalars['Int']['output'];
+};
+
+export type ProjectCreateInput = {
+  displayName: Scalars['String']['input'];
+  name: Scalars['String']['input'];
+  organizationId: Scalars['ID']['input'];
+  status?: InputMaybe<ProjectStatus>;
+};
+
+export type ProjectCreatePayload = {
+  __typename?: 'ProjectCreatePayload';
+  project: Maybe<Project>;
+  userErrors: Array<GenericUserError>;
+};
+
+export type ProjectDeletePayload = {
+  __typename?: 'ProjectDeletePayload';
+  cutoffAt: Maybe<Scalars['String']['output']>;
+  lifecycleGeneration: Maybe<Scalars['Int']['output']>;
+  projectId: Maybe<Scalars['ID']['output']>;
+  purgeDeadlineAt: Maybe<Scalars['String']['output']>;
+  requestId: Maybe<Scalars['ID']['output']>;
+  state: Maybe<Scalars['String']['output']>;
+  userErrors: Array<GenericUserError>;
+};
+
+export type ProjectEdge = {
+  __typename?: 'ProjectEdge';
+  cursor: Scalars['String']['output'];
+  node: Project;
+};
+
+export type ProjectIdentityInput = {
+  displayName: Scalars['String']['input'];
+  name: Scalars['String']['input'];
+};
+
+export enum ProjectStatus {
+  Active = 'ACTIVE',
+  Inactive = 'INACTIVE'
+}
+
+export type ProjectUpdateInput = {
+  identity: ProjectIdentityInput;
+};
+
+export type ProjectUpdateOperationResult = {
+  __typename?: 'ProjectUpdateOperationResult';
+  applied: Scalars['Boolean']['output'];
+  entityId: Maybe<Scalars['ID']['output']>;
+  errors: Array<GenericUserError>;
+  type: ProjectUpdateOperationType;
+};
+
+export enum ProjectUpdateOperationType {
+  IdentityUpdate = 'IDENTITY_UPDATE'
+}
+
+export type ProjectUpdatePayload = {
+  __typename?: 'ProjectUpdatePayload';
+  operationResults: Array<ProjectUpdateOperationResult>;
+  project: Maybe<Project>;
+  userErrors: Array<GenericUserError>;
+};
+
 export type Query = {
   __typename?: 'Query';
-  /** Application realm management queries. */
-  applicationQuery: ApplicationQuery;
-  /** Organization queries namespace. */
-  organizationQuery: OrganizationQuery;
-  /** User management queries. */
-  userQuery: UserQuery;
+  /**
+   * Check authorization for current user.
+   * Used for server-side permission checks.
+   * A decision does not authorize later operations.
+   */
+  authorizationCheck: AuthorizePayload;
+  /** Returns the current project from context. */
+  currentProject: Maybe<Project>;
+  /** Returns current authenticated admin user. */
+  currentUser: Maybe<User>;
+  organization: Maybe<Organization>;
+  /**
+   * Returns all organizations the current user has access to with cursor pagination.
+   * Returns empty connection if not authenticated.
+   */
+  organizations: OrganizationConnection;
+  ownershipOffers: Array<OwnershipOffer>;
+  /** Returns all projects accessible to the current user in the organization. */
+  projects: ProjectConnection;
+  tenantInstance: Maybe<TenantInstance>;
+};
+
+
+export type QueryAuthorizationCheckArgs = {
+  input: AuthorizeInput;
+};
+
+
+export type QueryOrganizationArgs = {
+  by: OrganizationLookupInput;
+};
+
+
+export type QueryOrganizationsArgs = {
+  after?: InputMaybe<Scalars['String']['input']>;
+  before?: InputMaybe<Scalars['String']['input']>;
+  first?: InputMaybe<Scalars['Int']['input']>;
+  last?: InputMaybe<Scalars['Int']['input']>;
+  orderBy?: InputMaybe<Array<OrganizationOrderByInput>>;
+  where?: InputMaybe<OrganizationWhereInput>;
+};
+
+
+export type QueryProjectsArgs = {
+  after?: InputMaybe<Scalars['String']['input']>;
+  before?: InputMaybe<Scalars['String']['input']>;
+  first?: InputMaybe<Scalars['Int']['input']>;
+  last?: InputMaybe<Scalars['Int']['input']>;
+  organizationId: Scalars['ID']['input'];
 };
 
 /** Resource definition for role editor UI. */
@@ -1573,80 +1556,9 @@ export type RoleCreateInput = {
   domain: Scalars['String']['input'];
   /** Unique role name (slug). */
   name: Scalars['String']['input'];
-  /** Organization ID where the role will be created. */
-  organizationId: Scalars['ID']['input'];
   /** Role permissions. */
   permissions: Array<RolePermissionInput>;
 };
-
-export type RoleCreatePayload = {
-  __typename?: 'RoleCreatePayload';
-  role: Maybe<Role>;
-  userErrors: Array<GenericUserError>;
-};
-
-export type RoleDeletePayload = {
-  __typename?: 'RoleDeletePayload';
-  deletedRoleId: Maybe<Scalars['ID']['output']>;
-  userErrors: Array<GenericUserError>;
-};
-
-/** Role mutations. */
-export type RoleMutation = {
-  __typename?: 'RoleMutation';
-  /**
-   * Create custom role.
-   * Requires: project:admin permission.
-   */
-  roleCreate: RoleCreatePayload;
-  /**
-   * Delete custom role.
-   * Requires: project:admin permission.
-   * System roles cannot be deleted.
-   * Assigned users lose this role atomically when it is deleted.
-   */
-  roleDelete: RoleDeletePayload;
-  /**
-   * Update role.
-   * Requires: project:admin permission.
-   * System roles cannot be modified.
-   */
-  roleUpdate: RoleUpdatePayload;
-};
-
-
-/** Role mutations. */
-export type RoleMutationRoleCreateArgs = {
-  input: RoleCreateInput;
-};
-
-
-/** Role mutations. */
-export type RoleMutationRoleDeleteArgs = {
-  organizationId: Scalars['ID']['input'];
-  roleId: Scalars['ID']['input'];
-};
-
-
-/** Role mutations. */
-export type RoleMutationRoleUpdateArgs = {
-  operations: RoleUpdateInput;
-  organizationId: Scalars['ID']['input'];
-  roleId: Scalars['ID']['input'];
-};
-
-export type RoleOperationResult = {
-  __typename?: 'RoleOperationResult';
-  applied: Scalars['Boolean']['output'];
-  entityId: Maybe<Scalars['ID']['output']>;
-  errors: Array<GenericUserError>;
-  type: RoleOperationType;
-};
-
-export enum RoleOperationType {
-  Fields = 'FIELDS',
-  Permissions = 'PERMISSIONS'
-}
 
 /** Role permission - access to resource with specific actions. */
 export type RolePermission = {
@@ -1675,62 +1587,6 @@ export type RoleUpdateInput = {
   permissions?: InputMaybe<Array<RolePermissionInput>>;
 };
 
-export type RoleUpdatePayload = {
-  __typename?: 'RoleUpdatePayload';
-  operationResults: Array<RoleOperationResult>;
-  role: Maybe<Role>;
-  userErrors: Array<GenericUserError>;
-};
-
-/** User session representing an active login. */
-export type Session = {
-  __typename?: 'Session';
-  /** The date and time when the session was created. */
-  createdAt: Scalars['DateTime']['output'];
-  /** When the session expires. */
-  expiresAt: Scalars['DateTime']['output'];
-  /** The globally unique ID of the session. */
-  id: Scalars['ID']['output'];
-  /** IP address from which the session was created. */
-  ipAddress: Maybe<Scalars['String']['output']>;
-  /** Whether this is the current session making the request. */
-  isCurrent: Scalars['Boolean']['output'];
-  /** The date and time when the session was last updated. */
-  updatedAt: Scalars['DateTime']['output'];
-  /** User agent string (browser/device info). */
-  userAgent: Maybe<Scalars['String']['output']>;
-};
-
-/** Payload for revoking all sessions. */
-export type SessionRevokeAllPayload = {
-  __typename?: 'SessionRevokeAllPayload';
-  /** Number of sessions revoked. */
-  revokedCount: Scalars['Int']['output'];
-  /**
-   * Validation and business errors reported by the mutation. An empty list indicates that no such
-   * errors were reported.
-   */
-  userErrors: Array<GenericUserError>;
-};
-
-/** Input for revoking a specific session. */
-export type SessionRevokeInput = {
-  /** The ID of the session to revoke. */
-  sessionId: Scalars['ID']['input'];
-};
-
-/** Payload for session revoke operation. */
-export type SessionRevokePayload = {
-  __typename?: 'SessionRevokePayload';
-  /** Whether the session was successfully revoked. */
-  success: Scalars['Boolean']['output'];
-  /**
-   * Validation and business errors reported by the mutation. An empty list indicates that no such
-   * errors were reported.
-   */
-  userErrors: Array<GenericUserError>;
-};
-
 /** Sort direction. */
 export enum SortDirection {
   Asc = 'asc',
@@ -1743,6 +1599,10 @@ export type StringFilter = {
   _contains?: InputMaybe<Scalars['String']['input']>;
   /** Matches text containing the supplied substring using case-insensitive comparison. */
   _containsi?: InputMaybe<Scalars['String']['input']>;
+  /** Matches text ending with the supplied suffix using case-sensitive comparison. */
+  _endsWith?: InputMaybe<Scalars['String']['input']>;
+  /** Matches text ending with the supplied suffix using case-insensitive comparison. */
+  _endsWithi?: InputMaybe<Scalars['String']['input']>;
   /** Matches values equal to the supplied value. */
   _eq?: InputMaybe<Scalars['String']['input']>;
   /** Matches values equal to any value in the supplied list. */
@@ -1753,12 +1613,25 @@ export type StringFilter = {
   _isNot?: InputMaybe<Scalars['Boolean']['input']>;
   /** Matches values different from the supplied value. */
   _neq?: InputMaybe<Scalars['String']['input']>;
+  /** Matches text without the supplied substring using case-sensitive comparison. */
+  _notContains?: InputMaybe<Scalars['String']['input']>;
+  /** Matches text without the supplied substring using case-insensitive comparison. */
+  _notContainsi?: InputMaybe<Scalars['String']['input']>;
   /** Excludes values equal to any value in the supplied list. */
   _notIn?: InputMaybe<Array<Scalars['String']['input']>>;
   /** Matches text beginning with the supplied prefix using case-sensitive comparison. */
   _startsWith?: InputMaybe<Scalars['String']['input']>;
   /** Matches text beginning with the supplied prefix using case-insensitive comparison. */
   _startsWithi?: InputMaybe<Scalars['String']['input']>;
+};
+
+export type TenantInstance = {
+  __typename?: 'TenantInstance';
+  banner: Scalars['String']['output'];
+  defaultLocale: Scalars['String']['output'];
+  maintenance: Scalars['Boolean']['output'];
+  name: Scalars['String']['output'];
+  registration: Scalars['String']['output'];
 };
 
 /** User type representing admin users (CMS/backoffice). */
@@ -1776,8 +1649,6 @@ export type User = {
   firstName: Maybe<Scalars['String']['output']>;
   /** The globally unique ID of the user. */
   id: Scalars['ID']['output'];
-  /** Whether the user has admin privileges. */
-  isAdmin: Maybe<Scalars['Boolean']['output']>;
   /** Whether the user account is deleted. */
   isDeleted: Maybe<Scalars['Boolean']['output']>;
   /** Whether the user account is forbidden/banned. */
@@ -1805,186 +1676,20 @@ export type UserError = {
   message: Scalars['String']['output'];
 };
 
-export type UserMutation = {
-  __typename?: 'UserMutation';
-  userUpdate: UserUpdatePayload;
-};
-
-
-export type UserMutationUserUpdateArgs = {
-  operations: UserUpdateInput;
-};
-
 export type UserOperationResult = {
   __typename?: 'UserOperationResult';
   applied: Scalars['Boolean']['output'];
   entityId: Maybe<Scalars['ID']['output']>;
   errors: Array<GenericUserError>;
-  revokedSessionCount: Maybe<Scalars['Int']['output']>;
   type: UserOperationType;
 };
 
 export enum UserOperationType {
-  Email = 'EMAIL',
-  Password = 'PASSWORD',
-  Profile = 'PROFILE',
-  Session = 'SESSION'
+  Profile = 'PROFILE'
 }
-
-export type UserQuery = {
-  __typename?: 'UserQuery';
-  /**
-   * Check authorization for current user.
-   * Used for server-side permission checks.
-   * For client-side checks, use project.roles + user.role.
-   */
-  authorize: AuthorizePayload;
-  /** Returns current authenticated admin user. */
-  current: Maybe<User>;
-  /** Returns all active sessions for the current user. */
-  mySessions: Array<Session>;
-};
-
-
-export type UserQueryAuthorizeArgs = {
-  input: AuthorizeInput;
-};
-
-export enum UserSessionOperationAction {
-  Revoke = 'REVOKE',
-  RevokeAll = 'REVOKE_ALL'
-}
-
-export type UserSessionOperationInput = {
-  action: UserSessionOperationAction;
-  sessionId?: InputMaybe<Scalars['ID']['input']>;
-};
-
-/** Input for admin user authentication. */
-export type UserSignInInput = {
-  /** Email address. */
-  email: Scalars['Email']['input'];
-  /** Password. */
-  password: Scalars['String']['input'];
-};
-
-/** Payload for admin user sign in. */
-export type UserSignInPayload = {
-  __typename?: 'UserSignInPayload';
-  /** Authentication tokens. */
-  token: Maybe<AuthTokenPayload>;
-  /** The authenticated user. */
-  user: Maybe<User>;
-  /**
-   * Validation and business errors reported by the mutation. An empty list indicates that no such
-   * errors were reported.
-   */
-  userErrors: Array<GenericUserError>;
-};
-
-/** Input for admin user sign out. */
-export type UserSignOutInput = {
-  /** Sign out from all sessions. */
-  allSessions?: InputMaybe<Scalars['Boolean']['input']>;
-};
-
-/** Payload for admin user sign out. */
-export type UserSignOutPayload = {
-  __typename?: 'UserSignOutPayload';
-  /** Whether sign out was successful. */
-  success: Scalars['Boolean']['output'];
-  /**
-   * Validation and business errors reported by the mutation. An empty list indicates that no such
-   * errors were reported.
-   */
-  userErrors: Array<GenericUserError>;
-};
-
-/** Input for admin user sign up. */
-export type UserSignUpInput = {
-  /** Email address. */
-  email: Scalars['Email']['input'];
-  /** Password. */
-  password: Scalars['String']['input'];
-};
-
-/** Payload for admin user sign up. */
-export type UserSignUpPayload = {
-  __typename?: 'UserSignUpPayload';
-  /** Authentication tokens. */
-  token: Maybe<AuthTokenPayload>;
-  /** The created user. */
-  user: Maybe<User>;
-  /**
-   * Validation and business errors reported by the mutation. An empty list indicates that no such
-   * errors were reported.
-   */
-  userErrors: Array<GenericUserError>;
-};
-
-/** Input for refreshing admin user access token. */
-export type UserTokenRefreshInput = {
-  /** Refresh token to use for obtaining new access token. */
-  refreshToken: Scalars['String']['input'];
-};
-
-/** Payload for admin user token refresh. */
-export type UserTokenRefreshPayload = {
-  __typename?: 'UserTokenRefreshPayload';
-  /** New authentication tokens. */
-  token: Maybe<AuthTokenPayload>;
-  /**
-   * Validation and business errors reported by the mutation. An empty list indicates that no such
-   * errors were reported.
-   */
-  userErrors: Array<GenericUserError>;
-};
-
-/** Input for updating user email. */
-export type UserUpdateEmailInput = {
-  /** Current password, required to change the platform login email. */
-  currentPassword: Scalars['String']['input'];
-  /** New email address. */
-  newEmail: Scalars['Email']['input'];
-};
-
-/** Payload for user email update. */
-export type UserUpdateEmailPayload = {
-  __typename?: 'UserUpdateEmailPayload';
-  /** The updated user. */
-  user: Maybe<User>;
-  /**
-   * Validation and business errors reported by the mutation. An empty list indicates that no such
-   * errors were reported.
-   */
-  userErrors: Array<GenericUserError>;
-};
 
 export type UserUpdateInput = {
-  email?: InputMaybe<UserUpdateEmailInput>;
-  password?: InputMaybe<UserUpdatePasswordInput>;
-  profile?: InputMaybe<UserUpdateProfileInput>;
-  sessions?: InputMaybe<Array<UserSessionOperationInput>>;
-};
-
-/** Input for updating user password. */
-export type UserUpdatePasswordInput = {
-  /** Current password. */
-  currentPassword: Scalars['String']['input'];
-  /** New password. */
-  newPassword: Scalars['String']['input'];
-};
-
-/** Payload for user password update. */
-export type UserUpdatePasswordPayload = {
-  __typename?: 'UserUpdatePasswordPayload';
-  /** Whether the password was changed successfully. */
-  success: Scalars['Boolean']['output'];
-  /**
-   * Validation and business errors reported by the mutation. An empty list indicates that no such
-   * errors were reported.
-   */
-  userErrors: Array<GenericUserError>;
+  profile: UserUpdateProfileInput;
 };
 
 export type UserUpdatePayload = {
@@ -2004,18 +1709,6 @@ export type UserUpdateProfileInput = {
   lastName?: InputMaybe<Scalars['String']['input']>;
   /** User's locale/language preference. */
   locale?: InputMaybe<LocaleCode>;
-};
-
-/** Payload for user profile update. */
-export type UserUpdateProfilePayload = {
-  __typename?: 'UserUpdateProfilePayload';
-  /** The updated user. */
-  user: Maybe<User>;
-  /**
-   * Validation and business errors reported by the mutation. An empty list indicates that no such
-   * errors were reported.
-   */
-  userErrors: Array<GenericUserError>;
 };
 
 export type WithIndex<TObject> = TObject & Record<string, any>;
@@ -2100,7 +1793,7 @@ export type DirectiveResolverFn<TResult = {}, TParent = {}, TContext = {}, TArgs
 
 /** Mapping of interface types */
 export type ResolversInterfaceTypes<_RefType extends Record<string, unknown>> = ResolversObject<{
-  Node: ( Application ) | ( ApplicationOAuthClient ) | ( ApplicationUser ) | ( ApplicationUserLinkedAccount ) | ( Organization );
+  Node: ( Application ) | ( ApplicationOAuthClient ) | ( ApplicationUser ) | ( ApplicationUserLinkedAccount ) | ( Organization ) | ( Project );
   UserError: ( GenericUserError );
 }>;
 
@@ -2113,9 +1806,6 @@ export type ResolversTypes = ResolversObject<{
   Int: ResolverTypeWrapper<Scalars['Int']['output']>;
   ApplicationArchiveInput: ApplicationArchiveInput;
   ApplicationArchivePayload: ResolverTypeWrapper<ApplicationArchivePayload>;
-  ApplicationAuthBackgroundColor: ApplicationAuthBackgroundColor;
-  ApplicationAuthBranding: ResolverTypeWrapper<ApplicationAuthBranding>;
-  ApplicationAuthBrandingInput: ApplicationAuthBrandingInput;
   ApplicationAuthConfiguration: ResolverTypeWrapper<ApplicationAuthConfiguration>;
   Boolean: ResolverTypeWrapper<Scalars['Boolean']['output']>;
   ApplicationAuthEmailDeliveryConfiguration: ResolverTypeWrapper<ApplicationAuthEmailDeliveryConfiguration>;
@@ -2125,7 +1815,6 @@ export type ResolversTypes = ResolversObject<{
   ApplicationAuthMethodId: ResolverTypeWrapper<Scalars['ApplicationAuthMethodId']['output']>;
   ApplicationAuthMethodPayload: ResolverTypeWrapper<ApplicationAuthMethodPayload>;
   ApplicationAuthMethodUpdateInput: ApplicationAuthMethodUpdateInput;
-  ApplicationAuthPrimaryColor: ApplicationAuthPrimaryColor;
   ApplicationAuthProtocolUrls: ResolverTypeWrapper<ApplicationAuthProtocolUrls>;
   ApplicationAuthProvider: ResolverTypeWrapper<ApplicationAuthProvider>;
   ApplicationAuthProviderCallbackUrl: ResolverTypeWrapper<ApplicationAuthProviderCallbackUrl>;
@@ -2137,16 +1826,11 @@ export type ResolversTypes = ResolversObject<{
   ApplicationAuthProviderOperationInput: ApplicationAuthProviderOperationInput;
   ApplicationAuthProviderPayload: ResolverTypeWrapper<ApplicationAuthProviderPayload>;
   ApplicationAuthProviderUpdateInput: ApplicationAuthProviderUpdateInput;
-  ApplicationAuthProviderValidateInput: ApplicationAuthProviderValidateInput;
-  ApplicationAuthProviderValidation: ResolverTypeWrapper<ApplicationAuthProviderValidation>;
-  ApplicationAuthProviderValidationPayload: ResolverTypeWrapper<ApplicationAuthProviderValidationPayload>;
-  ApplicationAuthProviderValidationStatus: ApplicationAuthProviderValidationStatus;
   ApplicationAuthRealmEnabledSetInput: ApplicationAuthRealmEnabledSetInput;
   ApplicationAuthTrustedOrigin: ResolverTypeWrapper<ApplicationAuthTrustedOrigin>;
   ApplicationAuthUpdateInput: ApplicationAuthUpdateInput;
   ApplicationAuthUpdatePayload: ResolverTypeWrapper<ApplicationAuthUpdatePayload>;
   ApplicationConnection: ResolverTypeWrapper<ApplicationConnection>;
-  ApplicationConsentMode: ApplicationConsentMode;
   ApplicationCreateInput: ApplicationCreateInput;
   ApplicationCreatePayload: ResolverTypeWrapper<ApplicationCreatePayload>;
   ApplicationEdge: ResolverTypeWrapper<ApplicationEdge>;
@@ -2154,11 +1838,8 @@ export type ResolversTypes = ResolversObject<{
   ApplicationLifecycleAction: ApplicationLifecycleAction;
   ApplicationLifecycleOperationInput: ApplicationLifecycleOperationInput;
   ApplicationLifecycleStatus: ApplicationLifecycleStatus;
-  ApplicationMutation: ResolverTypeWrapper<ApplicationMutation>;
   ApplicationOAuthClient: ResolverTypeWrapper<ApplicationOAuthClient>;
   ApplicationOAuthClientConnection: ResolverTypeWrapper<ApplicationOAuthClientConnection>;
-  ApplicationOAuthClientCreateInput: ApplicationOAuthClientCreateInput;
-  ApplicationOAuthClientCreatePayload: ResolverTypeWrapper<ApplicationOAuthClientCreatePayload>;
   ApplicationOAuthClientEdge: ResolverTypeWrapper<ApplicationOAuthClientEdge>;
   ApplicationOAuthClientEnabledSetInput: ApplicationOAuthClientEnabledSetInput;
   ApplicationOAuthClientEnvironment: ApplicationOAuthClientEnvironment;
@@ -2168,7 +1849,6 @@ export type ResolversTypes = ResolversObject<{
   ApplicationOAuthClientOrderField: ApplicationOAuthClientOrderField;
   ApplicationOAuthClientPayload: ResolverTypeWrapper<ApplicationOAuthClientPayload>;
   ApplicationOAuthClientSecretRotatePayload: ResolverTypeWrapper<ApplicationOAuthClientSecretRotatePayload>;
-  ApplicationOAuthClientSkipConsentSetInput: ApplicationOAuthClientSkipConsentSetInput;
   ApplicationOAuthClientType: ApplicationOAuthClientType;
   ApplicationOAuthClientUpdateInput: ApplicationOAuthClientUpdateInput;
   ApplicationOAuthClientWhereInput: ApplicationOAuthClientWhereInput;
@@ -2177,7 +1857,6 @@ export type ResolversTypes = ResolversObject<{
   ApplicationOperationType: ApplicationOperationType;
   ApplicationOrderByInput: ApplicationOrderByInput;
   ApplicationOrderField: ApplicationOrderField;
-  ApplicationQuery: ResolverTypeWrapper<ApplicationQuery>;
   ApplicationRegistrationMode: ApplicationRegistrationMode;
   ApplicationUpdateInput: ApplicationUpdateInput;
   ApplicationUpdatePayload: ResolverTypeWrapper<ApplicationUpdatePayload>;
@@ -2199,8 +1878,6 @@ export type ResolversTypes = ResolversObject<{
   ApplicationUserStatusSetInput: ApplicationUserStatusSetInput;
   ApplicationUserWhereInput: ApplicationUserWhereInput;
   ApplicationWhereInput: ApplicationWhereInput;
-  AuthMutation: ResolverTypeWrapper<AuthMutation>;
-  AuthTokenPayload: ResolverTypeWrapper<AuthTokenPayload>;
   AuthorizeInput: AuthorizeInput;
   AuthorizePayload: ResolverTypeWrapper<AuthorizePayload>;
   BigInt: ResolverTypeWrapper<Scalars['BigInt']['output']>;
@@ -2214,14 +1891,11 @@ export type ResolversTypes = ResolversObject<{
   JSON: ResolverTypeWrapper<Scalars['JSON']['output']>;
   LocaleCode: LocaleCode;
   Member: ResolverTypeWrapper<Member>;
+  MemberAccessGrantInput: MemberAccessGrantInput;
   MemberAccessRemoveInput: MemberAccessRemoveInput;
-  MemberAccessRemovePayload: ResolverTypeWrapper<MemberAccessRemovePayload>;
   MemberInviteInput: MemberInviteInput;
-  MemberInvitePayload: ResolverTypeWrapper<MemberInvitePayload>;
   MemberRemoveInput: MemberRemoveInput;
-  MemberRemovePayload: ResolverTypeWrapper<MemberRemovePayload>;
   MemberRoleChangeInput: MemberRoleChangeInput;
-  MemberRoleChangePayload: ResolverTypeWrapper<MemberRoleChangePayload>;
   Membership: ResolverTypeWrapper<Membership>;
   Mutation: ResolverTypeWrapper<{}>;
   Node: ResolverTypeWrapper<ResolversInterfaceTypes<ResolversTypes>['Node']>;
@@ -2232,21 +1906,39 @@ export type ResolversTypes = ResolversObject<{
   OrganizationDeletePayload: ResolverTypeWrapper<OrganizationDeletePayload>;
   OrganizationEdge: ResolverTypeWrapper<OrganizationEdge>;
   OrganizationFieldsInput: OrganizationFieldsInput;
+  OrganizationLookupInput: OrganizationLookupInput;
+  OrganizationMember: ResolverTypeWrapper<OrganizationMember>;
+  OrganizationMemberConnection: ResolverTypeWrapper<OrganizationMemberConnection>;
+  OrganizationMemberEdge: ResolverTypeWrapper<OrganizationMemberEdge>;
   OrganizationMemberOperationAction: OrganizationMemberOperationAction;
   OrganizationMemberOperationInput: OrganizationMemberOperationInput;
-  OrganizationMutation: ResolverTypeWrapper<OrganizationMutation>;
   OrganizationOperationResult: ResolverTypeWrapper<OrganizationOperationResult>;
   OrganizationOperationType: OrganizationOperationType;
   OrganizationOrderByInput: OrganizationOrderByInput;
   OrganizationOrderField: OrganizationOrderField;
   OrganizationOwnershipOperationInput: OrganizationOwnershipOperationInput;
-  OrganizationQuery: ResolverTypeWrapper<OrganizationQuery>;
+  OrganizationRoleDeleteInput: OrganizationRoleDeleteInput;
+  OrganizationRoleOperationAction: OrganizationRoleOperationAction;
+  OrganizationRoleOperationInput: OrganizationRoleOperationInput;
+  OrganizationRoleUpdateInput: OrganizationRoleUpdateInput;
   OrganizationUpdateInput: OrganizationUpdateInput;
   OrganizationUpdatePayload: ResolverTypeWrapper<OrganizationUpdatePayload>;
   OrganizationWhereInput: OrganizationWhereInput;
-  OwnershipTransferInput: OwnershipTransferInput;
-  OwnershipTransferPayload: ResolverTypeWrapper<OwnershipTransferPayload>;
+  OwnershipOffer: ResolverTypeWrapper<OwnershipOffer>;
+  OwnershipProposalPayload: ResolverTypeWrapper<OwnershipProposalPayload>;
   PageInfo: ResolverTypeWrapper<PageInfo>;
+  Project: ResolverTypeWrapper<Project>;
+  ProjectConnection: ResolverTypeWrapper<ProjectConnection>;
+  ProjectCreateInput: ProjectCreateInput;
+  ProjectCreatePayload: ResolverTypeWrapper<ProjectCreatePayload>;
+  ProjectDeletePayload: ResolverTypeWrapper<ProjectDeletePayload>;
+  ProjectEdge: ResolverTypeWrapper<ProjectEdge>;
+  ProjectIdentityInput: ProjectIdentityInput;
+  ProjectStatus: ProjectStatus;
+  ProjectUpdateInput: ProjectUpdateInput;
+  ProjectUpdateOperationResult: ResolverTypeWrapper<ProjectUpdateOperationResult>;
+  ProjectUpdateOperationType: ProjectUpdateOperationType;
+  ProjectUpdatePayload: ResolverTypeWrapper<ProjectUpdatePayload>;
   Query: ResolverTypeWrapper<{}>;
   ResourceDefinition: ResolverTypeWrapper<ResourceDefinition>;
   ResourceManagement: ResolverTypeWrapper<ResourceManagement>;
@@ -2254,46 +1946,20 @@ export type ResolversTypes = ResolversObject<{
   Role: ResolverTypeWrapper<Role>;
   RoleAssignment: RoleAssignment;
   RoleCreateInput: RoleCreateInput;
-  RoleCreatePayload: ResolverTypeWrapper<RoleCreatePayload>;
-  RoleDeletePayload: ResolverTypeWrapper<RoleDeletePayload>;
-  RoleMutation: ResolverTypeWrapper<RoleMutation>;
-  RoleOperationResult: ResolverTypeWrapper<RoleOperationResult>;
-  RoleOperationType: RoleOperationType;
   RolePermission: ResolverTypeWrapper<RolePermission>;
   RolePermissionInput: RolePermissionInput;
   RoleUpdateInput: RoleUpdateInput;
-  RoleUpdatePayload: ResolverTypeWrapper<RoleUpdatePayload>;
-  Session: ResolverTypeWrapper<Session>;
-  SessionRevokeAllPayload: ResolverTypeWrapper<SessionRevokeAllPayload>;
-  SessionRevokeInput: SessionRevokeInput;
-  SessionRevokePayload: ResolverTypeWrapper<SessionRevokePayload>;
   SortDirection: SortDirection;
   StringFilter: StringFilter;
+  TenantInstance: ResolverTypeWrapper<TenantInstance>;
   URL: ResolverTypeWrapper<Scalars['URL']['output']>;
   User: ResolverTypeWrapper<User>;
   UserError: ResolverTypeWrapper<ResolversInterfaceTypes<ResolversTypes>['UserError']>;
-  UserMutation: ResolverTypeWrapper<UserMutation>;
   UserOperationResult: ResolverTypeWrapper<UserOperationResult>;
   UserOperationType: UserOperationType;
-  UserQuery: ResolverTypeWrapper<UserQuery>;
-  UserSessionOperationAction: UserSessionOperationAction;
-  UserSessionOperationInput: UserSessionOperationInput;
-  UserSignInInput: UserSignInInput;
-  UserSignInPayload: ResolverTypeWrapper<UserSignInPayload>;
-  UserSignOutInput: UserSignOutInput;
-  UserSignOutPayload: ResolverTypeWrapper<UserSignOutPayload>;
-  UserSignUpInput: UserSignUpInput;
-  UserSignUpPayload: ResolverTypeWrapper<UserSignUpPayload>;
-  UserTokenRefreshInput: UserTokenRefreshInput;
-  UserTokenRefreshPayload: ResolverTypeWrapper<UserTokenRefreshPayload>;
-  UserUpdateEmailInput: UserUpdateEmailInput;
-  UserUpdateEmailPayload: ResolverTypeWrapper<UserUpdateEmailPayload>;
   UserUpdateInput: UserUpdateInput;
-  UserUpdatePasswordInput: UserUpdatePasswordInput;
-  UserUpdatePasswordPayload: ResolverTypeWrapper<UserUpdatePasswordPayload>;
   UserUpdatePayload: ResolverTypeWrapper<UserUpdatePayload>;
   UserUpdateProfileInput: UserUpdateProfileInput;
-  UserUpdateProfilePayload: ResolverTypeWrapper<UserUpdateProfilePayload>;
 }>;
 
 /** Mapping between all available schema types and the resolvers parents */
@@ -2304,8 +1970,6 @@ export type ResolversParentTypes = ResolversObject<{
   Int: Scalars['Int']['output'];
   ApplicationArchiveInput: ApplicationArchiveInput;
   ApplicationArchivePayload: ApplicationArchivePayload;
-  ApplicationAuthBranding: ApplicationAuthBranding;
-  ApplicationAuthBrandingInput: ApplicationAuthBrandingInput;
   ApplicationAuthConfiguration: ApplicationAuthConfiguration;
   Boolean: Scalars['Boolean']['output'];
   ApplicationAuthEmailDeliveryConfiguration: ApplicationAuthEmailDeliveryConfiguration;
@@ -2323,9 +1987,6 @@ export type ResolversParentTypes = ResolversObject<{
   ApplicationAuthProviderOperationInput: ApplicationAuthProviderOperationInput;
   ApplicationAuthProviderPayload: ApplicationAuthProviderPayload;
   ApplicationAuthProviderUpdateInput: ApplicationAuthProviderUpdateInput;
-  ApplicationAuthProviderValidateInput: ApplicationAuthProviderValidateInput;
-  ApplicationAuthProviderValidation: ApplicationAuthProviderValidation;
-  ApplicationAuthProviderValidationPayload: ApplicationAuthProviderValidationPayload;
   ApplicationAuthRealmEnabledSetInput: ApplicationAuthRealmEnabledSetInput;
   ApplicationAuthTrustedOrigin: ApplicationAuthTrustedOrigin;
   ApplicationAuthUpdateInput: ApplicationAuthUpdateInput;
@@ -2336,23 +1997,18 @@ export type ResolversParentTypes = ResolversObject<{
   ApplicationEdge: ApplicationEdge;
   ApplicationFieldsInput: ApplicationFieldsInput;
   ApplicationLifecycleOperationInput: ApplicationLifecycleOperationInput;
-  ApplicationMutation: ApplicationMutation;
   ApplicationOAuthClient: ApplicationOAuthClient;
   ApplicationOAuthClientConnection: ApplicationOAuthClientConnection;
-  ApplicationOAuthClientCreateInput: ApplicationOAuthClientCreateInput;
-  ApplicationOAuthClientCreatePayload: ApplicationOAuthClientCreatePayload;
   ApplicationOAuthClientEdge: ApplicationOAuthClientEdge;
   ApplicationOAuthClientEnabledSetInput: ApplicationOAuthClientEnabledSetInput;
   ApplicationOAuthClientOperationInput: ApplicationOAuthClientOperationInput;
   ApplicationOAuthClientOrderByInput: ApplicationOAuthClientOrderByInput;
   ApplicationOAuthClientPayload: ApplicationOAuthClientPayload;
   ApplicationOAuthClientSecretRotatePayload: ApplicationOAuthClientSecretRotatePayload;
-  ApplicationOAuthClientSkipConsentSetInput: ApplicationOAuthClientSkipConsentSetInput;
   ApplicationOAuthClientUpdateInput: ApplicationOAuthClientUpdateInput;
   ApplicationOAuthClientWhereInput: ApplicationOAuthClientWhereInput;
   ApplicationOperationResult: ApplicationOperationResult;
   ApplicationOrderByInput: ApplicationOrderByInput;
-  ApplicationQuery: ApplicationQuery;
   ApplicationUpdateInput: ApplicationUpdateInput;
   ApplicationUpdatePayload: ApplicationUpdatePayload;
   ApplicationUser: ApplicationUser;
@@ -2370,8 +2026,6 @@ export type ResolversParentTypes = ResolversObject<{
   ApplicationUserStatusSetInput: ApplicationUserStatusSetInput;
   ApplicationUserWhereInput: ApplicationUserWhereInput;
   ApplicationWhereInput: ApplicationWhereInput;
-  AuthMutation: AuthMutation;
-  AuthTokenPayload: AuthTokenPayload;
   AuthorizeInput: AuthorizeInput;
   AuthorizePayload: AuthorizePayload;
   BigInt: Scalars['BigInt']['output'];
@@ -2384,14 +2038,11 @@ export type ResolversParentTypes = ResolversObject<{
   IDFilter: IdFilter;
   JSON: Scalars['JSON']['output'];
   Member: Member;
+  MemberAccessGrantInput: MemberAccessGrantInput;
   MemberAccessRemoveInput: MemberAccessRemoveInput;
-  MemberAccessRemovePayload: MemberAccessRemovePayload;
   MemberInviteInput: MemberInviteInput;
-  MemberInvitePayload: MemberInvitePayload;
   MemberRemoveInput: MemberRemoveInput;
-  MemberRemovePayload: MemberRemovePayload;
   MemberRoleChangeInput: MemberRoleChangeInput;
-  MemberRoleChangePayload: MemberRoleChangePayload;
   Membership: Membership;
   Mutation: {};
   Node: ResolversInterfaceTypes<ResolversParentTypes>['Node'];
@@ -2402,60 +2053,51 @@ export type ResolversParentTypes = ResolversObject<{
   OrganizationDeletePayload: OrganizationDeletePayload;
   OrganizationEdge: OrganizationEdge;
   OrganizationFieldsInput: OrganizationFieldsInput;
+  OrganizationLookupInput: OrganizationLookupInput;
+  OrganizationMember: OrganizationMember;
+  OrganizationMemberConnection: OrganizationMemberConnection;
+  OrganizationMemberEdge: OrganizationMemberEdge;
   OrganizationMemberOperationInput: OrganizationMemberOperationInput;
-  OrganizationMutation: OrganizationMutation;
   OrganizationOperationResult: OrganizationOperationResult;
   OrganizationOrderByInput: OrganizationOrderByInput;
   OrganizationOwnershipOperationInput: OrganizationOwnershipOperationInput;
-  OrganizationQuery: OrganizationQuery;
+  OrganizationRoleDeleteInput: OrganizationRoleDeleteInput;
+  OrganizationRoleOperationInput: OrganizationRoleOperationInput;
+  OrganizationRoleUpdateInput: OrganizationRoleUpdateInput;
   OrganizationUpdateInput: OrganizationUpdateInput;
   OrganizationUpdatePayload: OrganizationUpdatePayload;
   OrganizationWhereInput: OrganizationWhereInput;
-  OwnershipTransferInput: OwnershipTransferInput;
-  OwnershipTransferPayload: OwnershipTransferPayload;
+  OwnershipOffer: OwnershipOffer;
+  OwnershipProposalPayload: OwnershipProposalPayload;
   PageInfo: PageInfo;
+  Project: Project;
+  ProjectConnection: ProjectConnection;
+  ProjectCreateInput: ProjectCreateInput;
+  ProjectCreatePayload: ProjectCreatePayload;
+  ProjectDeletePayload: ProjectDeletePayload;
+  ProjectEdge: ProjectEdge;
+  ProjectIdentityInput: ProjectIdentityInput;
+  ProjectUpdateInput: ProjectUpdateInput;
+  ProjectUpdateOperationResult: ProjectUpdateOperationResult;
+  ProjectUpdatePayload: ProjectUpdatePayload;
   Query: {};
   ResourceDefinition: ResourceDefinition;
   ResourceManagement: ResourceManagement;
   Role: Role;
   RoleAssignment: RoleAssignment;
   RoleCreateInput: RoleCreateInput;
-  RoleCreatePayload: RoleCreatePayload;
-  RoleDeletePayload: RoleDeletePayload;
-  RoleMutation: RoleMutation;
-  RoleOperationResult: RoleOperationResult;
   RolePermission: RolePermission;
   RolePermissionInput: RolePermissionInput;
   RoleUpdateInput: RoleUpdateInput;
-  RoleUpdatePayload: RoleUpdatePayload;
-  Session: Session;
-  SessionRevokeAllPayload: SessionRevokeAllPayload;
-  SessionRevokeInput: SessionRevokeInput;
-  SessionRevokePayload: SessionRevokePayload;
   StringFilter: StringFilter;
+  TenantInstance: TenantInstance;
   URL: Scalars['URL']['output'];
   User: User;
   UserError: ResolversInterfaceTypes<ResolversParentTypes>['UserError'];
-  UserMutation: UserMutation;
   UserOperationResult: UserOperationResult;
-  UserQuery: UserQuery;
-  UserSessionOperationInput: UserSessionOperationInput;
-  UserSignInInput: UserSignInInput;
-  UserSignInPayload: UserSignInPayload;
-  UserSignOutInput: UserSignOutInput;
-  UserSignOutPayload: UserSignOutPayload;
-  UserSignUpInput: UserSignUpInput;
-  UserSignUpPayload: UserSignUpPayload;
-  UserTokenRefreshInput: UserTokenRefreshInput;
-  UserTokenRefreshPayload: UserTokenRefreshPayload;
-  UserUpdateEmailInput: UserUpdateEmailInput;
-  UserUpdateEmailPayload: UserUpdateEmailPayload;
   UserUpdateInput: UserUpdateInput;
-  UserUpdatePasswordInput: UserUpdatePasswordInput;
-  UserUpdatePasswordPayload: UserUpdatePasswordPayload;
   UserUpdatePayload: UserUpdatePayload;
   UserUpdateProfileInput: UserUpdateProfileInput;
-  UserUpdateProfilePayload: UserUpdateProfilePayload;
 }>;
 
 export type ApplicationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Application'] = ResolversParentTypes['Application']> = ResolversObject<{
@@ -2487,22 +2129,11 @@ export type ApplicationArchivePayloadResolvers<ContextType = ServiceContext, Par
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
-export type ApplicationAuthBrandingResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['ApplicationAuthBranding'] = ResolversParentTypes['ApplicationAuthBranding']> = ResolversObject<{
-  backgroundColor?: Resolver<Maybe<ResolversTypes['ApplicationAuthBackgroundColor']>, ParentType, ContextType>;
-  displayName?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
-  headline?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
-  logoUrl?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
-  primaryColor?: Resolver<Maybe<ResolversTypes['ApplicationAuthPrimaryColor']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
 export type ApplicationAuthConfigurationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['ApplicationAuthConfiguration'] = ResolversParentTypes['ApplicationAuthConfiguration']> = ResolversObject<{
   accessTokenTtlSeconds?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   applicationId?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
   authMethod?: Resolver<ResolversTypes['ApplicationAuthMethod'], ParentType, ContextType, RequireFields<ApplicationAuthConfigurationAuthMethodArgs, 'id'>>;
   authMethods?: Resolver<Array<ResolversTypes['ApplicationAuthMethod']>, ParentType, ContextType>;
-  branding?: Resolver<ResolversTypes['ApplicationAuthBranding'], ParentType, ContextType>;
-  consentMode?: Resolver<ResolversTypes['ApplicationConsentMode'], ParentType, ContextType>;
   createdAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
   defaultLocale?: Resolver<ResolversTypes['LocaleCode'], ParentType, ContextType>;
   emailDelivery?: Resolver<ResolversTypes['ApplicationAuthEmailDeliveryConfiguration'], ParentType, ContextType>;
@@ -2556,12 +2187,8 @@ export type ApplicationAuthMethodPayloadResolvers<ContextType = ServiceContext, 
 }>;
 
 export type ApplicationAuthProtocolUrlsResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['ApplicationAuthProtocolUrls'] = ResolversParentTypes['ApplicationAuthProtocolUrls']> = ResolversObject<{
-  authorizationUrl?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
-  endSessionUrl?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   issuer?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   jwksUrl?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
-  oauthAuthorizationServerMetadataUrl?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
-  oidcDiscoveryUrl?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   providerCallbackUrls?: Resolver<Array<ResolversTypes['ApplicationAuthProviderCallbackUrl']>, ParentType, ContextType>;
   revocationUrl?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   tokenUrl?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
@@ -2592,21 +2219,6 @@ export type ApplicationAuthProviderCallbackUrlResolvers<ContextType = ServiceCon
 export type ApplicationAuthProviderPayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['ApplicationAuthProviderPayload'] = ResolversParentTypes['ApplicationAuthProviderPayload']> = ResolversObject<{
   provider?: Resolver<Maybe<ResolversTypes['ApplicationAuthProvider']>, ParentType, ContextType>;
   userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type ApplicationAuthProviderValidationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['ApplicationAuthProviderValidation'] = ResolversParentTypes['ApplicationAuthProviderValidation']> = ResolversObject<{
-  checkedAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
-  provider?: Resolver<ResolversTypes['ApplicationAuthProviderName'], ParentType, ContextType>;
-  reasonCode?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
-  revision?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
-  status?: Resolver<ResolversTypes['ApplicationAuthProviderValidationStatus'], ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type ApplicationAuthProviderValidationPayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['ApplicationAuthProviderValidationPayload'] = ResolversParentTypes['ApplicationAuthProviderValidationPayload']> = ResolversObject<{
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  validation?: Resolver<Maybe<ResolversTypes['ApplicationAuthProviderValidation']>, ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
@@ -2641,13 +2253,6 @@ export type ApplicationEdgeResolvers<ContextType = ServiceContext, ParentType ex
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
-export type ApplicationMutationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['ApplicationMutation'] = ResolversParentTypes['ApplicationMutation']> = ResolversObject<{
-  applicationAuthProviderValidate?: Resolver<ResolversTypes['ApplicationAuthProviderValidationPayload'], ParentType, ContextType, RequireFields<ApplicationMutationApplicationAuthProviderValidateArgs, 'applicationId' | 'input' | 'organizationId'>>;
-  applicationCreate?: Resolver<ResolversTypes['ApplicationCreatePayload'], ParentType, ContextType, RequireFields<ApplicationMutationApplicationCreateArgs, 'input'>>;
-  applicationUpdate?: Resolver<ResolversTypes['ApplicationUpdatePayload'], ParentType, ContextType, RequireFields<ApplicationMutationApplicationUpdateArgs, 'applicationId' | 'operations' | 'organizationId'>>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
 export type ApplicationOAuthClientResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['ApplicationOAuthClient'] = ResolversParentTypes['ApplicationOAuthClient']> = ResolversObject<{
   applicationId?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
   archived?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
@@ -2657,21 +2262,17 @@ export type ApplicationOAuthClientResolvers<ContextType = ServiceContext, Parent
   createdAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
   createdBy?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
   disabled?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
-  enableEndSession?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   environment?: Resolver<ResolversTypes['ApplicationOAuthClientEnvironment'], ParentType, ContextType>;
   grantTypes?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
-  headlessEnabled?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
   name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   organizationId?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
-  postLogoutRedirectUris?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
   protocolPolicyVersion?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   redirectUris?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
   requirePkce?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   resources?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
   responseTypes?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
   revision?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
-  skipConsent?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   tokenEndpointAuthMethod?: Resolver<ResolversTypes['ApplicationOAuthTokenEndpointAuthMethod'], ParentType, ContextType>;
   updatedAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
   updatedBy?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
@@ -2682,13 +2283,6 @@ export type ApplicationOAuthClientConnectionResolvers<ContextType = ServiceConte
   edges?: Resolver<Array<ResolversTypes['ApplicationOAuthClientEdge']>, ParentType, ContextType>;
   pageInfo?: Resolver<ResolversTypes['PageInfo'], ParentType, ContextType>;
   totalCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type ApplicationOAuthClientCreatePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['ApplicationOAuthClientCreatePayload'] = ResolversParentTypes['ApplicationOAuthClientCreatePayload']> = ResolversObject<{
-  client?: Resolver<Maybe<ResolversTypes['ApplicationOAuthClient']>, ParentType, ContextType>;
-  clientSecret?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
@@ -2725,12 +2319,6 @@ export type ApplicationOperationResultResolvers<ContextType = ServiceContext, Pa
   unlinkedAccountId?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
   updatedBy?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
   user?: Resolver<Maybe<ResolversTypes['ApplicationUser']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type ApplicationQueryResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['ApplicationQuery'] = ResolversParentTypes['ApplicationQuery']> = ResolversObject<{
-  application?: Resolver<Maybe<ResolversTypes['Application']>, ParentType, ContextType, RequireFields<ApplicationQueryApplicationArgs, 'id' | 'organizationId'>>;
-  applications?: Resolver<ResolversTypes['ApplicationConnection'], ParentType, ContextType, RequireFields<ApplicationQueryApplicationsArgs, 'organizationId'>>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
@@ -2809,21 +2397,6 @@ export type ApplicationUserSessionsRevokeAllPayloadResolvers<ContextType = Servi
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
-export type AuthMutationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['AuthMutation'] = ResolversParentTypes['AuthMutation']> = ResolversObject<{
-  signIn?: Resolver<ResolversTypes['UserSignInPayload'], ParentType, ContextType, RequireFields<AuthMutationSignInArgs, 'input'>>;
-  signOut?: Resolver<ResolversTypes['UserSignOutPayload'], ParentType, ContextType, RequireFields<AuthMutationSignOutArgs, 'input'>>;
-  signUp?: Resolver<ResolversTypes['UserSignUpPayload'], ParentType, ContextType, RequireFields<AuthMutationSignUpArgs, 'input'>>;
-  tokenRefresh?: Resolver<ResolversTypes['UserTokenRefreshPayload'], ParentType, ContextType, RequireFields<AuthMutationTokenRefreshArgs, 'input'>>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type AuthTokenPayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['AuthTokenPayload'] = ResolversParentTypes['AuthTokenPayload']> = ResolversObject<{
-  accessToken?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
-  expiresIn?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
-  refreshToken?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
 export type AuthorizePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['AuthorizePayload'] = ResolversParentTypes['AuthorizePayload']> = ResolversObject<{
   allowed?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   deniedReason?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
@@ -2876,30 +2449,6 @@ export type MemberResolvers<ContextType = ServiceContext, ParentType extends Res
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
-export type MemberAccessRemovePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['MemberAccessRemovePayload'] = ResolversParentTypes['MemberAccessRemovePayload']> = ResolversObject<{
-  success?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type MemberInvitePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['MemberInvitePayload'] = ResolversParentTypes['MemberInvitePayload']> = ResolversObject<{
-  member?: Resolver<Maybe<ResolversTypes['Member']>, ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type MemberRemovePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['MemberRemovePayload'] = ResolversParentTypes['MemberRemovePayload']> = ResolversObject<{
-  removedMemberId?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type MemberRoleChangePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['MemberRoleChangePayload'] = ResolversParentTypes['MemberRoleChangePayload']> = ResolversObject<{
-  member?: Resolver<Maybe<ResolversTypes['Member']>, ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
 export type MembershipResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Membership'] = ResolversParentTypes['Membership']> = ResolversObject<{
   __resolveReference?: ReferenceResolver<Maybe<ResolversTypes['Membership']>, { __typename: 'Membership' } & GraphQLRecursivePick<ParentType, {"domain":true,"organizationId":true}>, ContextType>;
   availableResources?: Resolver<Maybe<Array<ResolversTypes['ResourceDefinition']>>, ParentType, ContextType>;
@@ -2911,25 +2460,32 @@ export type MembershipResolvers<ContextType = ServiceContext, ParentType extends
 }>;
 
 export type MutationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Mutation'] = ResolversParentTypes['Mutation']> = ResolversObject<{
-  applicationMutation?: Resolver<ResolversTypes['ApplicationMutation'], ParentType, ContextType>;
-  authMutation?: Resolver<ResolversTypes['AuthMutation'], ParentType, ContextType>;
-  organizationMutation?: Resolver<ResolversTypes['OrganizationMutation'], ParentType, ContextType>;
-  roleMutation?: Resolver<ResolversTypes['RoleMutation'], ParentType, ContextType>;
-  userMutation?: Resolver<ResolversTypes['UserMutation'], ParentType, ContextType>;
+  applicationCreate?: Resolver<ResolversTypes['ApplicationCreatePayload'], ParentType, ContextType, RequireFields<MutationApplicationCreateArgs, 'input'>>;
+  applicationUpdate?: Resolver<ResolversTypes['ApplicationUpdatePayload'], ParentType, ContextType, RequireFields<MutationApplicationUpdateArgs, 'applicationId' | 'operations' | 'organizationId'>>;
+  organizationCreate?: Resolver<ResolversTypes['OrganizationCreatePayload'], ParentType, ContextType, RequireFields<MutationOrganizationCreateArgs, 'input'>>;
+  organizationDelete?: Resolver<ResolversTypes['OrganizationDeletePayload'], ParentType, ContextType, RequireFields<MutationOrganizationDeleteArgs, 'commandKey' | 'handle' | 'organizationId'>>;
+  organizationUpdate?: Resolver<ResolversTypes['OrganizationUpdatePayload'], ParentType, ContextType, RequireFields<MutationOrganizationUpdateArgs, 'operations' | 'organizationId'>>;
+  projectCreate?: Resolver<ResolversTypes['ProjectCreatePayload'], ParentType, ContextType, RequireFields<MutationProjectCreateArgs, 'input'>>;
+  projectDelete?: Resolver<ResolversTypes['ProjectDeletePayload'], ParentType, ContextType, RequireFields<MutationProjectDeleteArgs, 'commandKey' | 'projectId'>>;
+  projectUpdate?: Resolver<ResolversTypes['ProjectUpdatePayload'], ParentType, ContextType, RequireFields<MutationProjectUpdateArgs, 'operations' | 'projectId'>>;
+  proposeOwnership?: Resolver<ResolversTypes['OwnershipProposalPayload'], ParentType, ContextType, RequireFields<MutationProposeOwnershipArgs, 'commandKey' | 'organizationId' | 'recipientId'>>;
+  userUpdate?: Resolver<ResolversTypes['UserUpdatePayload'], ParentType, ContextType, RequireFields<MutationUserUpdateArgs, 'operations'>>;
 }>;
 
 export type NodeResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Node'] = ResolversParentTypes['Node']> = ResolversObject<{
-  __resolveType: TypeResolveFn<'Application' | 'ApplicationOAuthClient' | 'ApplicationUser' | 'ApplicationUserLinkedAccount' | 'Organization', ParentType, ContextType>;
+  __resolveType: TypeResolveFn<'Application' | 'ApplicationOAuthClient' | 'ApplicationUser' | 'ApplicationUserLinkedAccount' | 'Organization' | 'Project', ParentType, ContextType>;
   id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
 }>;
 
 export type OrganizationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Organization'] = ResolversParentTypes['Organization']> = ResolversObject<{
   __resolveReference?: ReferenceResolver<Maybe<ResolversTypes['Organization']>, { __typename: 'Organization' } & GraphQLRecursivePick<ParentType, {"id":true}>, ContextType>;
+  application?: Resolver<Maybe<ResolversTypes['Application']>, ParentType, ContextType, RequireFields<OrganizationApplicationArgs, 'id'>>;
   applications?: Resolver<ResolversTypes['ApplicationConnection'], ParentType, ContextType, Partial<OrganizationApplicationsArgs>>;
   createdAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
   displayName?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
   logo?: Resolver<Maybe<ResolversTypes['File']>, ParentType, ContextType>;
+  members?: Resolver<ResolversTypes['OrganizationMemberConnection'], ParentType, ContextType, Partial<OrganizationMembersArgs>>;
   membership?: Resolver<ResolversTypes['Membership'], ParentType, ContextType>;
   name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   updatedAt?: Resolver<Maybe<ResolversTypes['DateTime']>, ParentType, ContextType>;
@@ -2950,7 +2506,12 @@ export type OrganizationCreatePayloadResolvers<ContextType = ServiceContext, Par
 }>;
 
 export type OrganizationDeletePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['OrganizationDeletePayload'] = ResolversParentTypes['OrganizationDeletePayload']> = ResolversObject<{
-  deletedOrganizationId?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
+  cutoffAt?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  lifecycleGeneration?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
+  organizationId?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
+  purgeDeadlineAt?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  requestId?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
+  state?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
@@ -2961,10 +2522,23 @@ export type OrganizationEdgeResolvers<ContextType = ServiceContext, ParentType e
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
-export type OrganizationMutationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['OrganizationMutation'] = ResolversParentTypes['OrganizationMutation']> = ResolversObject<{
-  organizationCreate?: Resolver<ResolversTypes['OrganizationCreatePayload'], ParentType, ContextType, RequireFields<OrganizationMutationOrganizationCreateArgs, 'input'>>;
-  organizationDelete?: Resolver<ResolversTypes['OrganizationDeletePayload'], ParentType, ContextType, RequireFields<OrganizationMutationOrganizationDeleteArgs, 'organizationId'>>;
-  organizationUpdate?: Resolver<ResolversTypes['OrganizationUpdatePayload'], ParentType, ContextType, RequireFields<OrganizationMutationOrganizationUpdateArgs, 'operations' | 'organizationId'>>;
+export type OrganizationMemberResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['OrganizationMember'] = ResolversParentTypes['OrganizationMember']> = ResolversObject<{
+  id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
+  isOwner?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  user?: Resolver<ResolversTypes['User'], ParentType, ContextType>;
+  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
+}>;
+
+export type OrganizationMemberConnectionResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['OrganizationMemberConnection'] = ResolversParentTypes['OrganizationMemberConnection']> = ResolversObject<{
+  edges?: Resolver<Array<ResolversTypes['OrganizationMemberEdge']>, ParentType, ContextType>;
+  pageInfo?: Resolver<ResolversTypes['PageInfo'], ParentType, ContextType>;
+  totalCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
+}>;
+
+export type OrganizationMemberEdgeResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['OrganizationMemberEdge'] = ResolversParentTypes['OrganizationMemberEdge']> = ResolversObject<{
+  cursor?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  node?: Resolver<ResolversTypes['OrganizationMember'], ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
@@ -2973,14 +2547,9 @@ export type OrganizationOperationResultResolvers<ContextType = ServiceContext, P
   entityId?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
   errors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
   member?: Resolver<Maybe<ResolversTypes['Member']>, ParentType, ContextType>;
+  position?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  role?: Resolver<Maybe<ResolversTypes['Role']>, ParentType, ContextType>;
   type?: Resolver<ResolversTypes['OrganizationOperationType'], ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type OrganizationQueryResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['OrganizationQuery'] = ResolversParentTypes['OrganizationQuery']> = ResolversObject<{
-  organization?: Resolver<Maybe<ResolversTypes['Organization']>, ParentType, ContextType, RequireFields<OrganizationQueryOrganizationArgs, 'id'>>;
-  organizationByName?: Resolver<Maybe<ResolversTypes['Organization']>, ParentType, ContextType, RequireFields<OrganizationQueryOrganizationByNameArgs, 'name'>>;
-  organizations?: Resolver<ResolversTypes['OrganizationConnection'], ParentType, ContextType, Partial<OrganizationQueryOrganizationsArgs>>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
@@ -2991,8 +2560,16 @@ export type OrganizationUpdatePayloadResolvers<ContextType = ServiceContext, Par
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
-export type OwnershipTransferPayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['OwnershipTransferPayload'] = ResolversParentTypes['OwnershipTransferPayload']> = ResolversObject<{
-  success?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+export type OwnershipOfferResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['OwnershipOffer'] = ResolversParentTypes['OwnershipOffer']> = ResolversObject<{
+  displayName?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  handle?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
+  kind?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
+}>;
+
+export type OwnershipProposalPayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['OwnershipProposalPayload'] = ResolversParentTypes['OwnershipProposalPayload']> = ResolversObject<{
+  proposalId?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
   userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
@@ -3005,10 +2582,73 @@ export type PageInfoResolvers<ContextType = ServiceContext, ParentType extends R
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
+export type ProjectResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Project'] = ResolversParentTypes['Project']> = ResolversObject<{
+  __resolveReference?: ReferenceResolver<Maybe<ResolversTypes['Project']>, { __typename: 'Project' } & GraphQLRecursivePick<ParentType, {"id":true}>, ContextType>;
+  createdAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
+  displayName?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
+  membership?: Resolver<ResolversTypes['Membership'], ParentType, ContextType>;
+  name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  organization?: Resolver<Maybe<ResolversTypes['Organization']>, ParentType, ContextType>;
+  status?: Resolver<ResolversTypes['ProjectStatus'], ParentType, ContextType>;
+  updatedAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
+  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
+}>;
+
+export type ProjectConnectionResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['ProjectConnection'] = ResolversParentTypes['ProjectConnection']> = ResolversObject<{
+  edges?: Resolver<Array<ResolversTypes['ProjectEdge']>, ParentType, ContextType>;
+  pageInfo?: Resolver<ResolversTypes['PageInfo'], ParentType, ContextType>;
+  totalCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
+}>;
+
+export type ProjectCreatePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['ProjectCreatePayload'] = ResolversParentTypes['ProjectCreatePayload']> = ResolversObject<{
+  project?: Resolver<Maybe<ResolversTypes['Project']>, ParentType, ContextType>;
+  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
+  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
+}>;
+
+export type ProjectDeletePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['ProjectDeletePayload'] = ResolversParentTypes['ProjectDeletePayload']> = ResolversObject<{
+  cutoffAt?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  lifecycleGeneration?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
+  projectId?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
+  purgeDeadlineAt?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  requestId?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
+  state?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
+  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
+}>;
+
+export type ProjectEdgeResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['ProjectEdge'] = ResolversParentTypes['ProjectEdge']> = ResolversObject<{
+  cursor?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  node?: Resolver<ResolversTypes['Project'], ParentType, ContextType>;
+  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
+}>;
+
+export type ProjectUpdateOperationResultResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['ProjectUpdateOperationResult'] = ResolversParentTypes['ProjectUpdateOperationResult']> = ResolversObject<{
+  applied?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  entityId?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
+  errors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
+  type?: Resolver<ResolversTypes['ProjectUpdateOperationType'], ParentType, ContextType>;
+  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
+}>;
+
+export type ProjectUpdatePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['ProjectUpdatePayload'] = ResolversParentTypes['ProjectUpdatePayload']> = ResolversObject<{
+  operationResults?: Resolver<Array<ResolversTypes['ProjectUpdateOperationResult']>, ParentType, ContextType>;
+  project?: Resolver<Maybe<ResolversTypes['Project']>, ParentType, ContextType>;
+  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
+  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
+}>;
+
 export type QueryResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Query'] = ResolversParentTypes['Query']> = ResolversObject<{
-  applicationQuery?: Resolver<ResolversTypes['ApplicationQuery'], ParentType, ContextType>;
-  organizationQuery?: Resolver<ResolversTypes['OrganizationQuery'], ParentType, ContextType>;
-  userQuery?: Resolver<ResolversTypes['UserQuery'], ParentType, ContextType>;
+  authorizationCheck?: Resolver<ResolversTypes['AuthorizePayload'], ParentType, ContextType, RequireFields<QueryAuthorizationCheckArgs, 'input'>>;
+  currentProject?: Resolver<Maybe<ResolversTypes['Project']>, ParentType, ContextType>;
+  currentUser?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
+  organization?: Resolver<Maybe<ResolversTypes['Organization']>, ParentType, ContextType, RequireFields<QueryOrganizationArgs, 'by'>>;
+  organizations?: Resolver<ResolversTypes['OrganizationConnection'], ParentType, ContextType, Partial<QueryOrganizationsArgs>>;
+  ownershipOffers?: Resolver<Array<ResolversTypes['OwnershipOffer']>, ParentType, ContextType>;
+  projects?: Resolver<ResolversTypes['ProjectConnection'], ParentType, ContextType, RequireFields<QueryProjectsArgs, 'organizationId'>>;
+  tenantInstance?: Resolver<Maybe<ResolversTypes['TenantInstance']>, ParentType, ContextType>;
 }>;
 
 export type ResourceDefinitionResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['ResourceDefinition'] = ResolversParentTypes['ResourceDefinition']> = ResolversObject<{
@@ -3042,66 +2682,18 @@ export type RoleResolvers<ContextType = ServiceContext, ParentType extends Resol
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
-export type RoleCreatePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['RoleCreatePayload'] = ResolversParentTypes['RoleCreatePayload']> = ResolversObject<{
-  role?: Resolver<Maybe<ResolversTypes['Role']>, ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type RoleDeletePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['RoleDeletePayload'] = ResolversParentTypes['RoleDeletePayload']> = ResolversObject<{
-  deletedRoleId?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type RoleMutationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['RoleMutation'] = ResolversParentTypes['RoleMutation']> = ResolversObject<{
-  roleCreate?: Resolver<ResolversTypes['RoleCreatePayload'], ParentType, ContextType, RequireFields<RoleMutationRoleCreateArgs, 'input'>>;
-  roleDelete?: Resolver<ResolversTypes['RoleDeletePayload'], ParentType, ContextType, RequireFields<RoleMutationRoleDeleteArgs, 'organizationId' | 'roleId'>>;
-  roleUpdate?: Resolver<ResolversTypes['RoleUpdatePayload'], ParentType, ContextType, RequireFields<RoleMutationRoleUpdateArgs, 'operations' | 'organizationId' | 'roleId'>>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type RoleOperationResultResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['RoleOperationResult'] = ResolversParentTypes['RoleOperationResult']> = ResolversObject<{
-  applied?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
-  entityId?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
-  errors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  type?: Resolver<ResolversTypes['RoleOperationType'], ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
 export type RolePermissionResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['RolePermission'] = ResolversParentTypes['RolePermission']> = ResolversObject<{
   actions?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
   resource?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
-export type RoleUpdatePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['RoleUpdatePayload'] = ResolversParentTypes['RoleUpdatePayload']> = ResolversObject<{
-  operationResults?: Resolver<Array<ResolversTypes['RoleOperationResult']>, ParentType, ContextType>;
-  role?: Resolver<Maybe<ResolversTypes['Role']>, ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type SessionResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Session'] = ResolversParentTypes['Session']> = ResolversObject<{
-  createdAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
-  expiresAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
-  id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
-  ipAddress?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
-  isCurrent?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
-  updatedAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
-  userAgent?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type SessionRevokeAllPayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['SessionRevokeAllPayload'] = ResolversParentTypes['SessionRevokeAllPayload']> = ResolversObject<{
-  revokedCount?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type SessionRevokePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['SessionRevokePayload'] = ResolversParentTypes['SessionRevokePayload']> = ResolversObject<{
-  success?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
+export type TenantInstanceResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['TenantInstance'] = ResolversParentTypes['TenantInstance']> = ResolversObject<{
+  banner?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  defaultLocale?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  maintenance?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  registration?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
@@ -3117,7 +2709,6 @@ export type UserResolvers<ContextType = ServiceContext, ParentType extends Resol
   emailVerified?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType>;
   firstName?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
-  isAdmin?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType>;
   isDeleted?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType>;
   isForbidden?: Resolver<Maybe<ResolversTypes['Boolean']>, ParentType, ContextType>;
   isProfileComplete?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
@@ -3134,62 +2725,11 @@ export type UserErrorResolvers<ContextType = ServiceContext, ParentType extends 
   message?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
 }>;
 
-export type UserMutationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['UserMutation'] = ResolversParentTypes['UserMutation']> = ResolversObject<{
-  userUpdate?: Resolver<ResolversTypes['UserUpdatePayload'], ParentType, ContextType, RequireFields<UserMutationUserUpdateArgs, 'operations'>>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
 export type UserOperationResultResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['UserOperationResult'] = ResolversParentTypes['UserOperationResult']> = ResolversObject<{
   applied?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   entityId?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
   errors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  revokedSessionCount?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   type?: Resolver<ResolversTypes['UserOperationType'], ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type UserQueryResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['UserQuery'] = ResolversParentTypes['UserQuery']> = ResolversObject<{
-  authorize?: Resolver<ResolversTypes['AuthorizePayload'], ParentType, ContextType, RequireFields<UserQueryAuthorizeArgs, 'input'>>;
-  current?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
-  mySessions?: Resolver<Array<ResolversTypes['Session']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type UserSignInPayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['UserSignInPayload'] = ResolversParentTypes['UserSignInPayload']> = ResolversObject<{
-  token?: Resolver<Maybe<ResolversTypes['AuthTokenPayload']>, ParentType, ContextType>;
-  user?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type UserSignOutPayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['UserSignOutPayload'] = ResolversParentTypes['UserSignOutPayload']> = ResolversObject<{
-  success?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type UserSignUpPayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['UserSignUpPayload'] = ResolversParentTypes['UserSignUpPayload']> = ResolversObject<{
-  token?: Resolver<Maybe<ResolversTypes['AuthTokenPayload']>, ParentType, ContextType>;
-  user?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type UserTokenRefreshPayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['UserTokenRefreshPayload'] = ResolversParentTypes['UserTokenRefreshPayload']> = ResolversObject<{
-  token?: Resolver<Maybe<ResolversTypes['AuthTokenPayload']>, ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type UserUpdateEmailPayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['UserUpdateEmailPayload'] = ResolversParentTypes['UserUpdateEmailPayload']> = ResolversObject<{
-  user?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type UserUpdatePasswordPayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['UserUpdatePasswordPayload'] = ResolversParentTypes['UserUpdatePasswordPayload']> = ResolversObject<{
-  success?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
@@ -3200,16 +2740,9 @@ export type UserUpdatePayloadResolvers<ContextType = ServiceContext, ParentType 
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
-export type UserUpdateProfilePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['UserUpdateProfilePayload'] = ResolversParentTypes['UserUpdateProfilePayload']> = ResolversObject<{
-  user?: Resolver<Maybe<ResolversTypes['User']>, ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
 export type Resolvers<ContextType = ServiceContext> = ResolversObject<{
   Application?: ApplicationResolvers<ContextType>;
   ApplicationArchivePayload?: ApplicationArchivePayloadResolvers<ContextType>;
-  ApplicationAuthBranding?: ApplicationAuthBrandingResolvers<ContextType>;
   ApplicationAuthConfiguration?: ApplicationAuthConfigurationResolvers<ContextType>;
   ApplicationAuthEmailDeliveryConfiguration?: ApplicationAuthEmailDeliveryConfigurationResolvers<ContextType>;
   ApplicationAuthMethod?: ApplicationAuthMethodResolvers<ContextType>;
@@ -3219,22 +2752,17 @@ export type Resolvers<ContextType = ServiceContext> = ResolversObject<{
   ApplicationAuthProvider?: ApplicationAuthProviderResolvers<ContextType>;
   ApplicationAuthProviderCallbackUrl?: ApplicationAuthProviderCallbackUrlResolvers<ContextType>;
   ApplicationAuthProviderPayload?: ApplicationAuthProviderPayloadResolvers<ContextType>;
-  ApplicationAuthProviderValidation?: ApplicationAuthProviderValidationResolvers<ContextType>;
-  ApplicationAuthProviderValidationPayload?: ApplicationAuthProviderValidationPayloadResolvers<ContextType>;
   ApplicationAuthTrustedOrigin?: ApplicationAuthTrustedOriginResolvers<ContextType>;
   ApplicationAuthUpdatePayload?: ApplicationAuthUpdatePayloadResolvers<ContextType>;
   ApplicationConnection?: ApplicationConnectionResolvers<ContextType>;
   ApplicationCreatePayload?: ApplicationCreatePayloadResolvers<ContextType>;
   ApplicationEdge?: ApplicationEdgeResolvers<ContextType>;
-  ApplicationMutation?: ApplicationMutationResolvers<ContextType>;
   ApplicationOAuthClient?: ApplicationOAuthClientResolvers<ContextType>;
   ApplicationOAuthClientConnection?: ApplicationOAuthClientConnectionResolvers<ContextType>;
-  ApplicationOAuthClientCreatePayload?: ApplicationOAuthClientCreatePayloadResolvers<ContextType>;
   ApplicationOAuthClientEdge?: ApplicationOAuthClientEdgeResolvers<ContextType>;
   ApplicationOAuthClientPayload?: ApplicationOAuthClientPayloadResolvers<ContextType>;
   ApplicationOAuthClientSecretRotatePayload?: ApplicationOAuthClientSecretRotatePayloadResolvers<ContextType>;
   ApplicationOperationResult?: ApplicationOperationResultResolvers<ContextType>;
-  ApplicationQuery?: ApplicationQueryResolvers<ContextType>;
   ApplicationUpdatePayload?: ApplicationUpdatePayloadResolvers<ContextType>;
   ApplicationUser?: ApplicationUserResolvers<ContextType>;
   ApplicationUserAccountUnlinkPayload?: ApplicationUserAccountUnlinkPayloadResolvers<ContextType>;
@@ -3244,8 +2772,6 @@ export type Resolvers<ContextType = ServiceContext> = ResolversObject<{
   ApplicationUserPayload?: ApplicationUserPayloadResolvers<ContextType>;
   ApplicationUserSecurityMetadata?: ApplicationUserSecurityMetadataResolvers<ContextType>;
   ApplicationUserSessionsRevokeAllPayload?: ApplicationUserSessionsRevokeAllPayloadResolvers<ContextType>;
-  AuthMutation?: AuthMutationResolvers<ContextType>;
-  AuthTokenPayload?: AuthTokenPayloadResolvers<ContextType>;
   AuthorizePayload?: AuthorizePayloadResolvers<ContextType>;
   BigInt?: GraphQLScalarType;
   DateTime?: GraphQLScalarType;
@@ -3256,10 +2782,6 @@ export type Resolvers<ContextType = ServiceContext> = ResolversObject<{
   JSON?: GraphQLScalarType;
   LocaleCode?: LocaleCodeResolvers;
   Member?: MemberResolvers<ContextType>;
-  MemberAccessRemovePayload?: MemberAccessRemovePayloadResolvers<ContextType>;
-  MemberInvitePayload?: MemberInvitePayloadResolvers<ContextType>;
-  MemberRemovePayload?: MemberRemovePayloadResolvers<ContextType>;
-  MemberRoleChangePayload?: MemberRoleChangePayloadResolvers<ContextType>;
   Membership?: MembershipResolvers<ContextType>;
   Mutation?: MutationResolvers<ContextType>;
   Node?: NodeResolvers<ContextType>;
@@ -3268,38 +2790,31 @@ export type Resolvers<ContextType = ServiceContext> = ResolversObject<{
   OrganizationCreatePayload?: OrganizationCreatePayloadResolvers<ContextType>;
   OrganizationDeletePayload?: OrganizationDeletePayloadResolvers<ContextType>;
   OrganizationEdge?: OrganizationEdgeResolvers<ContextType>;
-  OrganizationMutation?: OrganizationMutationResolvers<ContextType>;
+  OrganizationMember?: OrganizationMemberResolvers<ContextType>;
+  OrganizationMemberConnection?: OrganizationMemberConnectionResolvers<ContextType>;
+  OrganizationMemberEdge?: OrganizationMemberEdgeResolvers<ContextType>;
   OrganizationOperationResult?: OrganizationOperationResultResolvers<ContextType>;
-  OrganizationQuery?: OrganizationQueryResolvers<ContextType>;
   OrganizationUpdatePayload?: OrganizationUpdatePayloadResolvers<ContextType>;
-  OwnershipTransferPayload?: OwnershipTransferPayloadResolvers<ContextType>;
+  OwnershipOffer?: OwnershipOfferResolvers<ContextType>;
+  OwnershipProposalPayload?: OwnershipProposalPayloadResolvers<ContextType>;
   PageInfo?: PageInfoResolvers<ContextType>;
+  Project?: ProjectResolvers<ContextType>;
+  ProjectConnection?: ProjectConnectionResolvers<ContextType>;
+  ProjectCreatePayload?: ProjectCreatePayloadResolvers<ContextType>;
+  ProjectDeletePayload?: ProjectDeletePayloadResolvers<ContextType>;
+  ProjectEdge?: ProjectEdgeResolvers<ContextType>;
+  ProjectUpdateOperationResult?: ProjectUpdateOperationResultResolvers<ContextType>;
+  ProjectUpdatePayload?: ProjectUpdatePayloadResolvers<ContextType>;
   Query?: QueryResolvers<ContextType>;
   ResourceDefinition?: ResourceDefinitionResolvers<ContextType>;
   ResourceManagement?: ResourceManagementResolvers<ContextType>;
   Role?: RoleResolvers<ContextType>;
-  RoleCreatePayload?: RoleCreatePayloadResolvers<ContextType>;
-  RoleDeletePayload?: RoleDeletePayloadResolvers<ContextType>;
-  RoleMutation?: RoleMutationResolvers<ContextType>;
-  RoleOperationResult?: RoleOperationResultResolvers<ContextType>;
   RolePermission?: RolePermissionResolvers<ContextType>;
-  RoleUpdatePayload?: RoleUpdatePayloadResolvers<ContextType>;
-  Session?: SessionResolvers<ContextType>;
-  SessionRevokeAllPayload?: SessionRevokeAllPayloadResolvers<ContextType>;
-  SessionRevokePayload?: SessionRevokePayloadResolvers<ContextType>;
+  TenantInstance?: TenantInstanceResolvers<ContextType>;
   URL?: GraphQLScalarType;
   User?: UserResolvers<ContextType>;
   UserError?: UserErrorResolvers<ContextType>;
-  UserMutation?: UserMutationResolvers<ContextType>;
   UserOperationResult?: UserOperationResultResolvers<ContextType>;
-  UserQuery?: UserQueryResolvers<ContextType>;
-  UserSignInPayload?: UserSignInPayloadResolvers<ContextType>;
-  UserSignOutPayload?: UserSignOutPayloadResolvers<ContextType>;
-  UserSignUpPayload?: UserSignUpPayloadResolvers<ContextType>;
-  UserTokenRefreshPayload?: UserTokenRefreshPayloadResolvers<ContextType>;
-  UserUpdateEmailPayload?: UserUpdateEmailPayloadResolvers<ContextType>;
-  UserUpdatePasswordPayload?: UserUpdatePasswordPayloadResolvers<ContextType>;
   UserUpdatePayload?: UserUpdatePayloadResolvers<ContextType>;
-  UserUpdateProfilePayload?: UserUpdateProfilePayloadResolvers<ContextType>;
 }>;
 

@@ -17,7 +17,7 @@ export function stackNames(env: Environment) {
 
 /**
  * Overlay network subnets. `edge` is also the trusted proxy CIDR for IAM: Traefik
- * reaches the runtime through it, and the launcher looks for the gateway callback address in `internal`.
+ * reaches the runtime through it.
  */
 export const networkSubnets = { internal: "10.80.0.0/16", edge: "10.81.0.0/16" } as const;
 

@@ -2,32 +2,22 @@
 
 import { FormStack } from "@/ui-kit/form-stack";
 import { useMemo } from "react";
-import { Input, Typography } from "antd";
-import { createStyles } from "antd-style";
 import { FormattedMessage, useIntl } from "react-intl";
 import { ModalFrame, useModalForm, useModalStackContext } from "@/layouts/modals";
 import { FormErrorBanner } from "@/ui-kit/form-error-banner";
-import { InfoNote } from "zaytra/admin";
+import { asAuthError } from "@/domains/auth/client";
+import { describeAuthError } from "@/domains/auth/components/auth-issue";
+import { InfoNote, useToast, Text, Section, Input, PasswordInput } from "zaytra/admin";
 import { RhfField } from "@/ui-kit/rhf-field";
-import { Section } from "zaytra/admin";
 import { useUpdateEmail } from "../../hooks";
 import type { IChangeEmailModalPayload } from "../../modals";
 import { createChangeEmailSchema, type ChangeEmailFormValues } from "./schema";
 
-const useStyles = createStyles(({ token }) => ({
-  currentEmail: {
-    marginBottom: token.marginMD,
-  },
-  info: {
-    marginTop: token.marginMD,
-  },
-}));
-
 export const ChangeEmailModal = () => {
   const intl = useIntl();
-  const { styles } = useStyles();
   const { payload } = useModalStackContext();
-  const { currentEmail } = payload as IChangeEmailModalPayload;
+  const toast = useToast();
+  const { currentEmail, onChange } = payload as IChangeEmailModalPayload;
   const { updateEmail } = useUpdateEmail();
   const schema = useMemo(() => createChangeEmailSchema(currentEmail), [currentEmail]);
 
@@ -35,12 +25,17 @@ export const ChangeEmailModal = () => {
     schema,
     defaultValues: { newEmail: "", currentPassword: "" },
     onSubmit: async (values) => {
-      const { userErrors } = await updateEmail(values.newEmail, values.currentPassword);
-      return { userErrors };
-    },
-    successMessage: {
-      id: "admin.profile.changeEmailModal.emailChanged",
-      values: (values) => ({ email: values.newEmail }),
+      try {
+        const result = await updateEmail(values.newEmail, values.currentPassword);
+        if (result.status === "verification_required") {
+          toast.info("admin.auth.session.emailPending");
+        } else {
+          toast.success("admin.auth.session.emailChanged");
+        }
+        onChange?.();
+      } catch (error) {
+        return { userErrors: [{ message: describeAuthError(intl, asAuthError(error)) }] };
+      }
     },
   });
 
@@ -50,13 +45,13 @@ export const ChangeEmailModal = () => {
       {...frameProps}
     >
       <FormErrorBanner transport={errors.transport} global={errors.global} />
-      <Section title={intl.formatMessage({ id: "admin.profile.changeEmailModal.emailAddress" })}>
+      <Section>
         <FormStack>
-          <div className={styles.currentEmail}>
-            <Typography.Text type="secondary">
+          <div>
+            <Text tone="secondary">
               <FormattedMessage id="admin.profile.changeEmailModal.currentEmail" />{" "}
-            </Typography.Text>
-            <Typography.Text strong>{currentEmail}</Typography.Text>
+            </Text>
+            <Text strong>{currentEmail}</Text>
           </div>
 
           <RhfField
@@ -67,9 +62,9 @@ export const ChangeEmailModal = () => {
           >
             {({ field, status }) => (
               <Input
+                aria-invalid={status === "error" || undefined}
                 {...field}
                 autoFocus
-                status={status}
                 placeholder={intl.formatMessage({
                   id: "admin.profile.changeEmailModal.enterNewEmailAddress",
                 })}
@@ -84,11 +79,18 @@ export const ChangeEmailModal = () => {
             label={intl.formatMessage({ id: "admin.profile.changePasswordModal.currentPassword" })}
           >
             {({ field, status }) => (
-              <Input.Password {...field} status={status} autoComplete="current-password" />
+              <PasswordInput
+                aria-invalid={status === "error" || undefined}
+                {...field}
+                autoComplete="current-password"
+                placeholder={intl.formatMessage({
+                  id: "admin.profile.changePasswordModal.enterCurrentPassword",
+                })}
+              />
             )}
           </RhfField>
 
-          <InfoNote className={styles.info}>
+          <InfoNote>
             <FormattedMessage id="admin.profile.changeEmailModal.passwordConfirmationNotice" />
           </InfoNote>
         </FormStack>

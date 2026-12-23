@@ -1,14 +1,17 @@
 ---
 id: "urzr"
 type: feature
-title: "`bucketCreate` workflow"
-status: draft
+title: "Internal `bucketCreate` workflow"
 service: media
 owners:
   - media
 parent: "[[specs/canonical/services/media/index]]"
 implementation:
   - services/media/src/workflows/bucket-create/BucketCreateWorkflow.ts
+  - services/media/src/workflows/bucket-create/dto/BucketCreateDto.ts
+  - services/media/src/workflows/bucket-create/scripts/BucketCreateScript.ts
+  - services/media/src/repositories/BucketRepository.ts
+  - services/media/src/infrastructure/media/urlFetchPolicy.ts
 includes:
   - spec: "5085"
     ref: "[[specs/canonical/shared/durable-workflow]]"
@@ -99,13 +102,14 @@ and contains the canonical default region, status, priority, and nullable endpoi
 
 A canonical `bucketName` must identify at most one non-deleted bucket in the whole service, since
 the name addresses object storage regardless of tenant. Repeated or concurrent creation of a taken
-name must return a safe duplicate error without revealing the owning project; at most one command
-may commit the record.
+name must return `ALREADY_EXISTS` for `bucketName` without revealing the owning project; at most one
+command may commit the record.
 
 #### SC-bk4f — The name is already taken
 
-An active bucket with the same normalized name already exists. The new command gets a duplicate
-error, `bucket` is `null`, the existing bucket is not changed, and no new event is published.
+An active bucket with the same normalized name already exists. The new command gets
+`ALREADY_EXISTS`, `bucket` is `null`, the existing bucket is not changed, and no new event is
+published.
 
 #### SC-bk4g — Concurrent creation of the same name
 

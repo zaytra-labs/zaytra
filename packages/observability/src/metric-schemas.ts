@@ -1,5 +1,8 @@
 /** Exact label schema for each supported application metric. */
 export const metricLabelSchemas: Readonly<Record<string, readonly string[]>> = {
+  zaytra_authorization_duration_seconds: ["phase", "outcome"],
+  zaytra_admin_context_bytes: [],
+  zaytra_admin_context_permissions: [],
   zaytra_cache_requests_total: ["service", "query", "level", "result", "reason"],
   zaytra_cache_flight_rejoin_total: ["service", "query"],
   zaytra_cache_fill_duration_seconds: ["service", "query"],
@@ -79,6 +82,14 @@ export const metricLabelSchemas: Readonly<Record<string, readonly string[]>> = {
   zaytra_workflow_queue_oldest_age_seconds: ["queue"],
   zaytra_workflow_step_attempts_total: ["service", "workflow", "step", "outcome"],
   zaytra_workflow_step_duration_seconds: ["service", "workflow", "step", "outcome"],
+  zaytra_iam_audit_append_total: ["phase", "outcome"],
+  zaytra_iam_unrecorded_revocations_total: [],
+  zaytra_events_health_timestamp_seconds: [],
+  zaytra_events_oldest_unfinished_seconds: ["kind"],
+  zaytra_events_stale: ["state"],
+  zaytra_events_full_windows: [],
+  zaytra_events_audit_failed: [],
+  zaytra_events_unknown_outcomes: [],
   zaytra_observability_collector_last_success_timestamp_seconds: ["service", "operation"],
   zaytra_observability_collector_errors_total: ["service", "operation", "error_code"],
 };

@@ -1,5 +1,12 @@
+import { loadAdminExtensionCatalog } from "../admin-extensions/loadAdminExtensionCatalog.js";
+import { resolveAdminExtensions } from "../admin-extensions/AdminExtensionCatalog.js";
+import {
+  isProtectedNotification,
+  withProtectedNotification,
+} from "../runtime/ProtectedNotification.js";
 import { AppCapabilityReadinessSchema } from "@zaytra/app-sdk";
-import { KernelError } from "@zaytra/service-runtime";
+import { z } from "zod";
+import { KernelError, ZodSchema } from "@zaytra/service-runtime";
 import { Inject, Injectable } from "@nestjs/common";
 import { AppsCapabilityErrorCodes, type Apps } from "@zaytra/broker-contracts";
 import {
@@ -12,7 +19,11 @@ import {
 import { AppInstallationStore } from "./AppInstallationStore.js";
 import { AppsRuntimeRouter } from "../runtime/AppsRuntimeRouter.js";
 import { AppCapabilityContracts } from "../runtime/AppCapabilityContracts.js";
-import { capabilityFailure, structuredAppFailure } from "./capability-error-classification.js";
+import {
+  capabilityFailure,
+  passthroughAppFailure,
+  structuredAppFailure,
+} from "./capability-error-classification.js";
 import type { ResolvedCapabilityRoute } from "./types.js";
 import type {
   AppInstallationUpdateOperation,
@@ -22,6 +33,16 @@ import {
   APPS_AGGREGATE_MUTATIONS_QUEUE,
   buildAppInstallationQueuePartitionKey,
 } from "../workflows/appInstallationWorkflowQueue.js";
+
+function opsDiscovery(ctx: BrokerCallContext) {
+  return (
+    !ctx.app &&
+    !ctx.eventHandler &&
+    !ctx.adminContext &&
+    ctx.caller.kind === "action" &&
+    ctx.caller.service === "iam"
+  );
+}
 
 @Injectable()
 export class AppsPlatformActions extends BrokerActions {
@@ -37,14 +58,49 @@ export class AppsPlatformActions extends BrokerActions {
     super(broker);
   }
 
+  @Action("operatorExtensions", { readOnly: true, allowCaller: opsDiscovery })
+  @ZodSchema(z.strictObject({ capabilities: z.array(z.string().min(1)) }))
+  async operatorExtensions(input: { capabilities: string[] }, ctx: BrokerCallContext) {
+    if (!opsDiscovery(ctx)) {
+      throw Error("FORBIDDEN");
+    }
+    const modules = await resolveAdminExtensions(await loadAdminExtensionCatalog(), {
+      scope: "operator",
+      capabilities: input.capabilities,
+      authorize: async () => false,
+      installation: async () => null,
+    });
+    return modules.map(({ owner, ...descriptor }) => ({ ...descriptor, service: owner.code }));
+  }
+
+  @Action("auditCommentTarget", { readOnly: true })
+  @ZodSchema(z.strictObject({ id: z.uuid(), projectId: z.uuid(), organizationId: z.uuid() }))
+  async auditCommentTarget(
+    input: { id: string; projectId: string; organizationId: string },
+    context: BrokerCallContext,
+  ) {
+    if (context.app || context.caller.kind !== "action" || context.caller.service !== "audit") {
+      throw new KernelError("FORBIDDEN", "FORBIDDEN");
+    }
+    const app = await this.installations.findById(input.id);
+    return {
+      valid:
+        !!app &&
+        app.projectId === input.projectId &&
+        app.organizationId === input.organizationId &&
+        app.status !== "UNINSTALLED",
+    };
+  }
+
   @Action("getCapabilityReadiness")
   async getCapabilityReadiness(
     input: Apps.GetCapabilityReadinessParams,
     context: BrokerCallContext,
   ): Promise<Apps.CapabilityReadiness> {
     // Platform services ask about installations of the tenant they serve; Apps never ask.
-    if (context.app || context.caller.kind !== "action")
+    if (context.app || context.caller.kind !== "action") {
       throw new KernelError("FORBIDDEN", "FORBIDDEN");
+    }
     return this.capabilityReadiness(input, false);
   }
 
@@ -59,8 +115,9 @@ export class AppsPlatformActions extends BrokerActions {
       !context.adminContext ||
       context.adminContext.organizationId !== input.organizationId ||
       context.adminContext.project?.id !== input.projectId
-    )
+    ) {
       throw new KernelError("FORBIDDEN", "FORBIDDEN");
+    }
     return this.capabilityReadiness(input, true, context.adminContext!.user.id);
   }
 
@@ -74,8 +131,9 @@ export class AppsPlatformActions extends BrokerActions {
       !installation ||
       installation.projectId !== input.projectId ||
       installation.organizationId !== input.organizationId
-    )
+    ) {
       throw new KernelError("FORBIDDEN", "FORBIDDEN");
+    }
     const unavailable = (reasonCode: string): Apps.CapabilityReadiness => ({
       capability: input.capability,
       status: "UNAVAILABLE",
@@ -84,7 +142,9 @@ export class AppsPlatformActions extends BrokerActions {
       configurationRevision: installation.manifestHash ?? installation.updatedAt,
       checkedAt: null,
     });
-    if (installation.status !== "ACTIVE") return unavailable("APP_INSTALLATION_NOT_ACTIVE");
+    if (installation.status !== "ACTIVE") {
+      return unavailable("APP_INSTALLATION_NOT_ACTIVE");
+    }
     const snapshots = await this.installations.listManifestSnapshots(installation.id);
     const accepted = snapshots.find(
       (snapshot) => snapshot.manifestHash === installation.manifestHash,
@@ -93,18 +153,22 @@ export class AppsPlatformActions extends BrokerActions {
       !accepted ||
       (input.capability !== null &&
         !accepted.manifest.capabilities.some((capability) => capability.key === input.capability))
-    )
+    ) {
       return unavailable("APP_CAPABILITY_NOT_DECLARED");
+    }
     const action = check
       ? accepted.manifest.lifecycle.checkReadinessAction
       : accepted.manifest.lifecycle.readinessAction;
-    if (!action) return unavailable("APP_READINESS_NOT_DECLARED");
+    if (!action) {
+      return unavailable("APP_READINESS_NOT_DECLARED");
+    }
     try {
       if (
         !check &&
         this.broker.getActionMetadata(`apps.${installation.appCode}.${action}`)?.readOnly !== true
-      )
+      ) {
         return unavailable("APP_READINESS_NOT_READ_ONLY");
+      }
       const result = AppCapabilityReadinessSchema.parse(
         await this.router.invoke(
           installation.appCode,
@@ -116,15 +180,18 @@ export class AppsPlatformActions extends BrokerActions {
           },
         ),
       );
-      if (result.capability !== input.capability) return unavailable("APP_READINESS_INVALID");
+      if (result.capability !== input.capability) {
+        return unavailable("APP_READINESS_INVALID");
+      }
       // Do not expose readiness observed across an installation update or deactivation.
       const current = await this.installations.findById(installation.id);
       if (
         current?.status !== "ACTIVE" ||
         current.manifestHash !== installation.manifestHash ||
         current.updatedAt !== installation.updatedAt
-      )
+      ) {
         return unavailable("APP_READINESS_CHANGED");
+      }
       return result;
     } catch {
       return unavailable("APP_READINESS_UNAVAILABLE");
@@ -157,28 +224,29 @@ export class AppsPlatformActions extends BrokerActions {
     }
     let route: ResolvedCapabilityRoute | null;
     try {
-      route =
-        params.installationId && purpose !== "ADMISSION"
-          ? await this.installations.resolveProjectCapabilityRouteForInstallation(
-              params.projectId,
-              params.capability,
-              params.operation,
-              params.installationId,
-              purpose,
-            )
-          : params.installationId
-            ? await this.installations.resolveActiveProjectCapabilityRouteForInstallation(
-                params.projectId,
-                params.capability,
-                params.operation,
-                params.installationId,
-              )
-            : await this.installations.resolveCapabilityRoute(
-                params.projectId,
-                params.capability,
-                params.operation,
-                params.target ? normalizeTarget(params.target) : undefined,
-              );
+      if (!params.installationId) {
+        route = await this.installations.resolveCapabilityRoute(
+          params.projectId,
+          params.capability,
+          params.operation,
+          params.target ? normalizeTarget(params.target) : undefined,
+        );
+      } else if (purpose === "ADMISSION") {
+        route = await this.installations.resolveActiveProjectCapabilityRouteForInstallation(
+          params.projectId,
+          params.capability,
+          params.operation,
+          params.installationId,
+        );
+      } else {
+        route = await this.installations.resolveProjectCapabilityRouteForInstallation(
+          params.projectId,
+          params.capability,
+          params.operation,
+          params.installationId,
+          purpose,
+        );
+      }
     } catch (error) {
       throw capabilityFailure(
         AppsCapabilityErrorCodes.routeResolutionFailed,
@@ -196,17 +264,33 @@ export class AppsPlatformActions extends BrokerActions {
     }
     let data: unknown;
     try {
-      data = await this.router.invoke(route.appCode, route.targetAction, params.input, {
-        installationId: route.installationId,
-        servingPurpose: purpose,
-        correlationId: params.correlationId,
-      });
+      const invoke = () =>
+        this.router.invoke(route.appCode, route.targetAction, params.input, {
+          installationId: route.installationId,
+          servingPurpose: purpose,
+          correlationId: params.correlationId,
+        });
+      if (isProtectedNotification(params.input)) {
+        if (
+          context.caller.service !== "notifications" ||
+          params.capability !== "notifications" ||
+          params.operation !== "deliver" ||
+          purpose !== "ADMISSION" ||
+          params.projectId !== params.input.projectId ||
+          route.installationId !== params.installationId
+        ) {
+          throw new Error("Protected notification admission denied");
+        }
+        data = await withProtectedNotification(route.installationId, params.input, invoke);
+      } else {
+        data = await invoke();
+      }
     } catch (error) {
       // The capability owner decides whether App errors reach it unchanged or only as a code.
       if (this.contracts.structuredFailures(params.capability)) {
         throw structuredAppFailure(error, route);
       }
-      throw error;
+      throw passthroughAppFailure(error);
     }
     return {
       capabilityRouteId: route.capabilityRouteId,

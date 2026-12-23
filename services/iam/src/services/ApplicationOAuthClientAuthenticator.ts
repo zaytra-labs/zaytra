@@ -1,3 +1,4 @@
+import type { AuthRealm } from "../auth/AuthScope.js";
 import type {
   ApplicationOAuthClientCredentials,
   ApplicationOAuthClientRepository,
@@ -9,83 +10,89 @@ export interface ApplicationOAuthBasicCredentials {
   clientSecret: string;
 }
 
+export interface ProtocolClient {
+  clientId: string;
+  // Only public application clients can use an endpoint without a secret.
+  authentication: AuthenticatedApplicationOAuthClient | null;
+}
+
 export interface AuthenticatedApplicationOAuthClient {
   credentials: ApplicationOAuthClientCredentials;
   /** `previous` means the secret replaced by the latest rotation, still inside its window. */
   secretMatch: "current" | "previous";
-  /** Hash that matched the presented secret. */
-  matchedSecretHash: string;
 }
 
 /**
- * IAM-side `client_secret_basic` authentication for confidential clients.
- *
- * Used where IAM must trust the caller before Better Auth runs: the headless
- * sign-in API and the end-user IP header on the token endpoint. Hashes are
- * compared through `OAuthClientSecretCodec`, the same contract OAuth Provider
- * 1.7.30 uses, and every rejection reason collapses to `null`.
+ * Authenticate headless callers and OAuth protocol requests before invoking the provider.
+ * The same registered method and client identity govern rate limits, resource checks and grants.
+ * Hashes use the provider's secret codec. All rejected credentials return `null`.
  */
 export class ApplicationOAuthClientAuthenticator {
   constructor(
     private readonly clients: Pick<ApplicationOAuthClientRepository, "findCredentials">,
     private readonly codec: OAuthClientSecretCodec = new OAuthClientSecretCodec(),
-    private readonly now: () => Date = () => new Date(),
   ) {}
 
   async authenticateConfidential(
-    applicationId: string,
+    realm: AuthRealm,
     authorizationHeader: string | undefined,
   ): Promise<AuthenticatedApplicationOAuthClient | null> {
     const basic = parseBasicClientCredentials(authorizationHeader);
     if (!basic) {
       return null;
     }
-    const credentials = await this.clients.findCredentials(applicationId, basic.clientId);
-    if (
-      !credentials ||
-      credentials.public ||
-      credentials.tokenEndpointAuthMethod !== "client_secret_basic" ||
-      credentials.clientId !== basic.clientId ||
-      credentials.applicationId !== applicationId
-    ) {
+    return this.authenticateSecret(realm, basic, "client_secret_basic");
+  }
+
+  /** Select the client's registered method before any token or grant lookup. */
+  async authenticateProtocol(
+    realm: AuthRealm,
+    header: string | undefined,
+    form: URLSearchParams,
+  ): Promise<ProtocolClient | null> {
+    const ids = form.getAll("client_id");
+    const secrets = form.getAll("client_secret");
+    if (ids.length > 1 || secrets.length > 1) {
       return null;
     }
-    if (
-      credentials.clientSecretHash &&
-      this.codec.verify(basic.clientSecret, credentials.clientSecretHash)
-    ) {
-      return {
-        credentials,
-        secretMatch: "current",
-        matchedSecretHash: credentials.clientSecretHash,
-      };
-    }
-    if (
-      credentials.previousClientSecretHash &&
-      credentials.previousClientSecretExpiresAt &&
-      credentials.previousClientSecretExpiresAt.getTime() > this.now().getTime() &&
-      this.codec.verify(basic.clientSecret, credentials.previousClientSecretHash)
-    ) {
-      return {
-        credentials,
-        secretMatch: "previous",
-        matchedSecretHash: credentials.previousClientSecretHash,
-      };
+    const [clientId] = ids;
+    if (header !== undefined) {
+      const basic = parseBasicClientCredentials(header);
+      if (!basic || secrets.length || (clientId !== undefined && clientId !== basic.clientId)) {
+        return null;
+      }
+      const authentication = await this.authenticateSecret(realm, basic, "client_secret_basic");
+      return authentication ? { clientId: basic.clientId, authentication } : null;
     }
     return null;
   }
 
+  private async authenticateSecret(
+    realm: AuthRealm,
+    basic: ApplicationOAuthBasicCredentials,
+    method: "client_secret_basic",
+  ): Promise<AuthenticatedApplicationOAuthClient | null> {
+    const credentials = await this.clients.findCredentials(realm, basic.clientId);
+    if (
+      !credentials ||
+      credentials.public ||
+      credentials.tokenEndpointAuthMethod !== method ||
+      credentials.clientId !== basic.clientId ||
+      credentials.realmId !== realm.id
+    ) {
+      return null;
+    }
+    const secretMatch = this.codec.match(basic.clientSecret, credentials);
+    return secretMatch ? { credentials, secretMatch } : null;
+  }
+
   /** Confidential first-party client explicitly allowed to use the headless API. */
   async authenticateHeadless(
-    applicationId: string,
+    realm: AuthRealm,
     authorizationHeader: string | undefined,
   ): Promise<AuthenticatedApplicationOAuthClient | null> {
-    const authenticated = await this.authenticateConfidential(applicationId, authorizationHeader);
-    if (
-      !authenticated ||
-      !authenticated.credentials.headlessEnabled ||
-      !authenticated.credentials.skipConsent
-    ) {
+    const authenticated = await this.authenticateConfidential(realm, authorizationHeader);
+    if (!authenticated || !authenticated.credentials.skipConsent) {
       return null;
     }
     return authenticated;
@@ -102,11 +109,21 @@ export function parseBasicClientCredentials(
   if (!header) {
     return null;
   }
-  const match = /^Basic +([A-Za-z0-9+/]+=*)$/iu.exec(header);
+  const match = /^Basic +([A-Za-z0-9+/]+={0,2})$/iu.exec(header);
   if (!match) {
     return null;
   }
-  const decoded = Buffer.from(match[1]!, "base64").toString("utf8");
+  const encoded = match[1]!;
+  const bytes = Buffer.from(encoded, "base64");
+  if (bytes.toString("base64").replace(/=+$/u, "") !== encoded.replace(/=+$/u, "")) {
+    return null;
+  }
+  let decoded: string;
+  try {
+    decoded = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+  } catch {
+    return null;
+  }
   const separator = decoded.indexOf(":");
   if (separator < 1) {
     return null;
@@ -127,5 +144,9 @@ export function parseBasicClientCredentials(
 }
 
 function formUrlDecode(value: string): string {
-  return new URLSearchParams(`v=${value}`).get("v") ?? "";
+  try {
+    return decodeURIComponent(value.replaceAll("+", " "));
+  } catch {
+    return "";
+  }
 }

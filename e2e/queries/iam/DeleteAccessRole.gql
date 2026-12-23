@@ -1,0 +1,23 @@
+mutation DeleteAccessRole($id: ID!, $roleId: ID!) {
+  organizationUpdate(
+    organizationId: $id
+    operations: { roles: [{ action: DELETE, delete: { roleId: $roleId } }] }
+  ) {
+    operationResults {
+      position
+      type
+      applied
+      entityId
+      errors {
+        code
+        field
+        message
+      }
+    }
+    userErrors {
+      code
+      field
+      message
+    }
+  }
+}

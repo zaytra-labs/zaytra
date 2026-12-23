@@ -14,6 +14,7 @@ export interface FileRestoreResult {
   error?:
     | "FILE_NOT_FOUND"
     | "FILE_BEING_DELETED"
+    | "RESTORE_CONFLICT"
     | "INVALID_STATE"
     | "VALIDATION_ERROR"
     | "INTERNAL_ERROR";

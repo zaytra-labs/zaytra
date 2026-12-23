@@ -282,16 +282,13 @@ export class RelayQueryBuilder<
 
     // Merge order with default order from fluent builder
     let order = input.orderBy;
-    if (!order && snapshot.config.defaultOrder) {
+    if (!order?.length && snapshot.config.defaultOrder) {
       order = [snapshot.config.defaultOrder];
     }
 
     // Resolve select with include/exclude from fluent builder
-    let select: string[] | undefined = input.select
-      ? (input.select as string[])
-      : snapshot.config.defaultSelect
-        ? (snapshot.config.defaultSelect as string[])
-        : undefined;
+    let select: string[] | undefined = (input.select ?? snapshot.config.defaultSelect) as
+      string[] | undefined;
 
     if (select) {
       if (snapshot.config.include) {
@@ -603,11 +600,8 @@ export class CursorQueryBuilder<
       order = [snapshot.config.defaultOrder];
     }
 
-    let select: string[] | undefined = input.select
-      ? (input.select as string[])
-      : snapshot.config.defaultSelect
-        ? (snapshot.config.defaultSelect as string[])
-        : undefined;
+    let select: string[] | undefined = (input.select ?? snapshot.config.defaultSelect) as
+      string[] | undefined;
 
     if (select) {
       if (snapshot.config.include) {
@@ -669,11 +663,8 @@ export class CursorQueryBuilder<
       order = [snapshot.config.defaultOrder];
     }
 
-    let select: string[] | undefined = input.select
-      ? (input.select as string[])
-      : snapshot.config.defaultSelect
-        ? (snapshot.config.defaultSelect as string[])
-        : undefined;
+    let select: string[] | undefined = (input.select ?? snapshot.config.defaultSelect) as
+      string[] | undefined;
 
     if (select) {
       if (snapshot.config.include) {

@@ -32,7 +32,9 @@ export class AuthenticatedCipher {
       (environment !== undefined && isSandbox({ environment })
         ? `zaytra-development-${domain}-secret-key`
         : "");
-    if (!master) throw new Error(`${variable}_REQUIRED`);
+    if (!master) {
+      throw new Error(`${variable}_REQUIRED`);
+    }
     return new AuthenticatedCipher(Buffer.from(master, "utf8"), domain);
   }
 
@@ -52,7 +54,9 @@ export class AuthenticatedCipher {
   /** Opens only the current format; there is no fallback for earlier ciphertexts. */
   open(purpose: string, sealed: string, binding: readonly string[]): string {
     const [format, iv, tag, data] = sealed.split(".");
-    if (format !== FORMAT || !iv || !tag || !data) throw new Error("CIPHERTEXT_INVALID");
+    if (format !== FORMAT || !iv || !tag || !data) {
+      throw new Error("CIPHERTEXT_INVALID");
+    }
     const decipher = createDecipheriv(
       "aes-256-gcm",
       this.key(purpose),

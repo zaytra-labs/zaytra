@@ -1,40 +1,40 @@
 "use client";
 
-import { Tag } from "antd";
 import type { CustomCellRendererProps } from "ag-grid-react";
 import type { IPickableEntity, StatusMap } from "../types";
 import { FormattedMessage } from "react-intl";
+import { Badge } from "zaytra/admin";
 
 const DEFAULT_STATUS_MAP: StatusMap = {
   published: {
     label: (
       <FormattedMessage id="admin.core.entityPickerModal.cellRenderers.statusCellRenderer.published" />
     ),
-    color: "success",
+    variant: "success",
   },
   draft: {
     label: (
       <FormattedMessage id="admin.core.entityPickerModal.cellRenderers.statusCellRenderer.draft" />
     ),
-    color: "default",
+    variant: "muted",
   },
   active: {
     label: (
       <FormattedMessage id="admin.core.entityPickerModal.cellRenderers.statusCellRenderer.active" />
     ),
-    color: "success",
+    variant: "success",
   },
   inactive: {
     label: (
       <FormattedMessage id="admin.core.entityPickerModal.cellRenderers.statusCellRenderer.inactive" />
     ),
-    color: "default",
+    variant: "muted",
   },
   archived: {
     label: (
       <FormattedMessage id="admin.core.entityPickerModal.cellRenderers.statusCellRenderer.archived" />
     ),
-    color: "warning",
+    variant: "warning",
   },
 };
 
@@ -51,11 +51,7 @@ export function StatusCellRenderer<T extends IPickableEntity>({
   }
 
   const status = String(value).toLowerCase();
-  const config = statusMap[status] ?? { label: String(value), color: "default" };
+  const config = statusMap[status] ?? { label: String(value), variant: "muted" };
 
-  return (
-    <Tag variant="outlined" color={config.color}>
-      {config.label}
-    </Tag>
-  );
+  return <Badge variant={config.variant}>{config.label}</Badge>;
 }

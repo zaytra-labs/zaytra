@@ -1,30 +1,75 @@
 ---
 id: "31nn"
 type: feature
-title: "`roleUpdate` workflow"
-status: draft
+title: "Update a custom role in `organizationUpdate`"
 service: iam
 owners:
   - iam
 parent: "[[specs/canonical/services/iam/index]]"
+related:
+  - "[[specs/canonical/services/iam/contract-tenant-lifecycle]]"
+  - "[[specs/canonical/shared/command-application-recovery]]"
+  - "[[specs/canonical/services/iam/workflow-organization-delete]]"
+  - "[[specs/canonical/services/iam/contract-auth-realms]]"
+  - "[[specs/canonical/services/iam/contract-organization-members]]"
+api:
+  - Mutation.organizationUpdate
 implementation:
-  - services/iam/src/workflows/OrganizationAccessWorkflows.ts
+  - services/iam/src/workflows/organization-update/scripts/OrganizationUpdateScenario.ts
+  - services/iam/src/workflows/organization-update/OrganizationUpdateRecovery.ts
+  - services/iam/src/workflows/organization-update/organizationUpdateOutcome.ts
+  - services/iam/src/workflows/organization-update/organizationUpdateAudit.ts
+  - services/iam/src/workflows/organization-update/organizationUpdateTransaction.ts
+  - services/iam/src/api/graphql-admin/schema/organization.graphql
+  - services/iam/src/authorization/organizationUpdateOutcome.ts
+  - services/iam/src/resolvers/admin/OrganizationMutationResolver.ts
+  - services/iam/src/authorization/organizationRole.ts
+  - services/iam/src/services/organizationCommand.ts
+  - services/iam/src/authorization/organizationTransitions.ts
+  - services/iam/src/workflows/organization-update/OrganizationUpdateWorkflow.ts
+  - services/iam/src/services/emitIamEvent.ts
+  - services/iam/src/repositories/organization/MembershipRepository.ts
+  - services/iam/src/repositories/organization/RoleRepository.ts
+  - services/iam/src/resolvers/admin/organizationContext.ts
+  - services/iam/src/repositories/project/ProjectRepository.ts
+  - services/iam/src/repositories/organization/OrganizationRepository.ts
+  - services/iam/src/authorization/accessScope.ts
+  - services/iam/src/services/RolePermissionPolicy.ts
+  - services/iam/src/authorization/operationAccess.ts
+  - services/iam/src/loaders/RoleLoader.ts
+  - services/iam/src/repositories/authorization/AuthorizationStateReader.ts
+  - services/iam/src/repositories/authorization/lockAuthorizationFacts.ts
+  - services/iam/src/repositories/organization/roleViews.ts
+  - services/iam/src/resolvers/admin/RoleResolver.ts
+  - services/iam/src/services/commandAuthorization.ts
 includes:
+  - spec: "rbac"
+    ref: "[[specs/canonical/services/iam/contract-rbac]]"
   - spec: "5085"
     ref: "[[specs/canonical/shared/durable-workflow]]"
 tags:
-  - workflow
-  - dbos
+  - organization
+  - roles
+  - aggregate
 ---
 
 ## Requirements
 
 ### BR-ru01 — Changing a role requires a permission and a matching tenant
 
-`roleUpdate` must require a verified subject with `org.roles:write` in the command's
-`organizationId`. `id` must denote a role of the same organization; a role of another tenant must be
-indistinguishable from a missing one. An access denial or `NOT_FOUND` must occur before metadata and
-policies are changed.
+An update waiting for organization closure must recheck the parent before changing the role or its
+permissions.
+
+The `UPDATE` role position must require a verified subject with `org.roles:write` in the command's
+`organizationId`. `roleId` must denote a role in a ready domain of the same organization. A role of
+another tenant must be indistinguishable from a missing one. An access denial or `NOT_FOUND` must
+occur before metadata and policies are changed.
+
+An ownership record retained after project closure must not make that project a valid domain for
+changing permissions.
+
+A recipient accepting ownership earlier in the group must already have permission to change a custom
+role. Acceptance cannot supply missing authority for this position.
 
 #### SC-ru11 — Updating a role of one's own organization
 
@@ -34,13 +79,13 @@ check pass, after which the changes are applied.
 #### SC-ru12 — Role ID of another tenant
 
 A user passes the role ID of another organization together with their own `organizationId`. The
-payload contains `role: null` and a safe not-found or access error; the other organization's role is
-not changed.
+position result contains `role: null` and a safe not-found or access error; the other organization's
+role is not changed.
 
 ### BR-ru02 — System roles are immutable
 
 A role with `isSystem: true` must not change its `displayName`, `description` or permissions through
-any public command. The attempt must return `SYSTEM_ROLE` for `id` and leave the catalog,
+any public command. The attempt must return `SYSTEM_ROLE` for `roleId` and leave the catalog,
 assignments and access rules unchanged.
 
 #### SC-ru13 — Changing the system admin role
@@ -64,8 +109,8 @@ permissions.
 
 #### SC-ru15 — Empty change
 
-The command sets no new values. The current role is returned without an error; its metadata and
-policies are not rewritten.
+The command supplies values equal to the current ones. The current role is returned without an
+error; its metadata and policies are not rewritten.
 
 #### SC-b3aq — A nullable description does not remove the value
 
@@ -96,11 +141,22 @@ is rejected, including the displayName change passed at the same time.
 An update of a project role passes a registered org-only resource. The whole update returns
 `INVALID_INPUT` for `permissions`; the metadata and the previous policies are kept.
 
+#### SC-ru21 — Omitting and clearing permissions differ
+
+A custom role grants two permissions. Updating only its display name keeps both. Sending an empty
+permission list clears both while preserving the role ID and all assignment IDs.
+
 ### BR-ru05 — Metadata and policies are updated atomically
+
+For a verified repeat of the same role update, the broker must preserve the original outcome under
+BR-rb06 even if the initiator has since lost write permission. A fresh command requires current
+authority.
 
 Checking the role, changing the metadata, removing the previous policies and adding the new set must
 be performed in a single atomic operation. After the commit, the new permissions must apply to
 existing assignments without a window with the old access. A write error must not leave a mixed set.
+Concurrent updates in which two callers change each other's roles in the same domain must produce a
+result consistent with a serial execution, including the second delegation check.
 
 #### SC-ru18 — Failure after removing the old policies
 
@@ -115,15 +171,15 @@ removed permissions, without the role being reassigned.
 
 ### BR-ru06 — The result reflects the fully stored role
 
-On success, the payload must return the same role in its organization and domain without
+On success, the position must return the same role in its organization and domain without
 `userErrors`. Validation errors must have `INVALID_INPUT` and the field path, a missing role
 `NOT_FOUND`, a system role `SYSTEM_ROLE`, and an access denial `FORBIDDEN`. An unexpected database
 error must not be recorded as a successful domain result.
 
 #### SC-ru20 — Successful result
 
-A valid update is fully committed. The payload contains the updated role and an empty `userErrors`
-list; a repeat with the same idempotency identity returns the same result.
+A valid update is fully committed. The position result contains the updated role and an empty
+`errors` list; a repeat with the same idempotency identity returns the same result.
 
 #### SC-n7em — Update competes with role deletion
 

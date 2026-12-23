@@ -1,115 +1,32 @@
 "use client";
 
-import { useContext, useEffect, useRef, type ReactNode } from "react";
-import { Avatar, ConfigProvider, Flex, Radio, Segmented, Typography } from "antd";
-import { createStyles } from "antd-style";
+import { useEffect, useRef, type ReactNode } from "react";
+import { RadioGroup as RadioGroupPrimitive } from "radix-ui";
 import { ConsequencePanel } from "./consequence-panel";
+import { cn, RadioGroup, RadioGroupItem, SegmentedControl, Text } from "zaytra/admin";
 
-/** antd class prefixes are taken from `ConfigProvider` so that styles do not break when `prefixCls` changes. */
-interface StyleProps {
-  avatarCls: string;
-  radioButtonCls: string;
-}
-
-const useStyles = createStyles(({ token }, { avatarCls, radioButtonCls }: StyleProps) => ({
-  cards: {
-    display: "grid",
-    gridTemplateColumns: "minmax(0, 1fr)",
-    gap: token.marginSM,
-  },
-  twoColumns: {
-    gridTemplateColumns: "repeat(2, minmax(0, 1fr))",
-    [`@media (max-width: ${token.screenSMMax}px)`]: {
-      gridTemplateColumns: "minmax(0, 1fr)",
-    },
-  },
-  option: {
-    width: "100%",
-    height: "auto",
-    minHeight: token.controlHeightLG,
-    padding: token.paddingSM,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "flex-start",
-    textAlign: "left",
-    whiteSpace: "normal",
-    borderRadius: token.borderRadius,
-    "&::before": {
-      display: "none",
-    },
-    [`&:hover .${avatarCls}`]: {
-      background: token.colorPrimaryBg,
-      color: token.colorPrimaryHover,
-    },
-    [`&.${radioButtonCls}-wrapper-checked .${avatarCls}`]: {
-      background: token.colorPrimaryBg,
-      color: token.colorPrimary,
-    },
-    [`&.${radioButtonCls}-wrapper-checked:hover .${avatarCls}`]: {
-      background: token.colorPrimaryBg,
-      color: token.colorPrimaryHover,
-    },
-  },
-  content: {
-    minWidth: 0,
-    display: "flex",
-    alignItems: "center",
-    gap: token.marginSM,
-  },
-  copy: {
-    minWidth: 0,
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "flex-start",
-  },
-  title: {
-    color: "inherit",
-    fontSize: token.fontSize,
-    fontWeight: token.fontWeightStrong,
-    lineHeight: token.lineHeight,
-  },
-  description: {
-    color: "inherit",
-    fontSize: token.fontSizeSM,
-    lineHeight: token.lineHeightSM,
-    opacity: 0.75,
-  },
-  avatar: {
-    flex: `0 0 ${token.controlHeightLG}px`,
-    background: token.colorFillQuaternary,
-    color: token.colorText,
-    transition: `background ${token.motionDurationMid}, color ${token.motionDurationMid}`,
-  },
-  consequence: {
-    marginTop: token.marginXS,
-  },
-  list: {
-    display: "flex",
-    flexDirection: "column",
-    gap: token.marginXS,
-    width: "100%",
-  },
-  listItem: {
-    width: "100%",
-    padding: `${token.paddingXS}px ${token.paddingSM}px`,
-    border: `1px solid ${token.colorBorderSecondary}`,
-    borderRadius: token.borderRadius,
-  },
-  listItemChecked: {
-    borderColor: token.colorPrimary,
-    background: token.colorPrimaryBg,
-  },
-  listRadio: {
-    display: "flex",
-    alignItems: "flex-start",
-    width: "100%",
-    margin: 0,
-  },
-  listContent: {
-    marginTop: token.marginSM,
-    paddingInlineStart: token.controlInteractiveSize + token.marginXS,
-  },
-}));
+const styles = {
+  cards: "grid grid-cols-1 gap-3",
+  twoColumns: "md:grid-cols-2",
+  threeColumns: "md:grid-cols-3",
+  option: [
+    "flex h-auto min-h-10 w-full items-center justify-start rounded-lg border border-border bg-background p-3 text-left whitespace-normal transition-colors duration-200 outline-none",
+    "hover:border-primary/50 hover:text-foreground focus-visible:ring-[3px] focus-visible:ring-ring/50",
+    "data-[state=checked]:border-primary",
+    "disabled:cursor-not-allowed disabled:opacity-50",
+  ].join(" "),
+  content: "flex min-w-0 items-center gap-3",
+  copy: "flex min-w-0 flex-col items-start",
+  title: "text-sm leading-[1.5714] font-medium text-inherit",
+  description: "text-xs leading-[1.6667] text-muted-foreground",
+  icon: "flex shrink-0 items-center justify-center text-base text-foreground",
+  consequence: "mt-2",
+  list: "flex w-full flex-col gap-2",
+  listItem: "w-full rounded-md border border-border px-3 py-2",
+  listItemChecked: "border-primary",
+  listRadio: "flex w-full items-start gap-2",
+  listContent: "mt-3 ps-6",
+};
 
 export type ChoiceVariant = "segmented" | "cards" | "list";
 
@@ -137,7 +54,7 @@ export interface ChoiceFieldProps<T extends string> {
   variant?: ChoiceVariant;
   ariaLabel: string;
   /** Number of columns for `cards` */
-  columns?: 1 | 2;
+  columns?: 1 | 2 | 3;
   /** Shows the `consequence` of the selected option below the field */
   showConsequence?: boolean;
   disabled?: boolean;
@@ -166,21 +83,22 @@ export function ChoiceField<T extends string>({
     if (!autoFocus) {
       return;
     }
-    const inputs = rootRef.current?.querySelectorAll<HTMLInputElement>("input:not(:disabled)");
-    const target = Array.from(inputs ?? []).find((input) => input.checked) ?? inputs?.[0];
+    const items = rootRef.current?.querySelectorAll<HTMLElement>(
+      '[role="radio"]:not([disabled]), [role="radio"]:not([data-disabled])',
+    );
+    const target =
+      Array.from(items ?? []).find(
+        (item) =>
+          item.getAttribute("data-state") === "checked" || item.getAttribute("data-state") === "on",
+      ) ?? items?.[0];
     target?.focus();
   }, [autoFocus]);
-  const { getPrefixCls } = useContext(ConfigProvider.ConfigContext);
-  const { styles, cx } = useStyles({
-    avatarCls: getPrefixCls("avatar"),
-    radioButtonCls: getPrefixCls("radio-button"),
-  });
   const selected = options.find((option) => option.value === value);
 
   const control = (() => {
     if (variant === "segmented") {
       return (
-        <Segmented<T>
+        <SegmentedControl<T>
           block
           aria-label={ariaLabel}
           value={value}
@@ -198,54 +116,59 @@ export function ChoiceField<T extends string>({
     }
     if (variant === "list") {
       return (
-        <Radio.Group
+        <RadioGroup
           className={styles.list}
           aria-label={ariaLabel}
-          value={value}
+          value={value ?? ""}
           disabled={disabled}
           data-testid={testId}
-          onChange={(event) => onChange(event.target.value as T)}
+          onValueChange={(next) => onChange(next as T)}
         >
           {options.map((option) => {
             const checked = option.value === value;
+            const id = `${testId ?? "choice"}-${option.value}`;
             return (
               <div
                 key={option.value}
-                className={cx(styles.listItem, checked && styles.listItemChecked)}
+                className={cn(styles.listItem, checked && styles.listItemChecked)}
               >
-                <Radio
-                  value={option.value}
-                  disabled={option.disabled}
-                  className={styles.listRadio}
-                  data-testid={getOptionTestId?.(option.value)}
-                >
-                  <Flex vertical>
-                    <Typography.Text strong>{option.label}</Typography.Text>
-                    {option.description ? (
-                      <Typography.Text type="secondary">{option.description}</Typography.Text>
-                    ) : null}
-                  </Flex>
-                </Radio>
+                <label htmlFor={id} className={styles.listRadio}>
+                  <RadioGroupItem
+                    id={id}
+                    value={option.value}
+                    disabled={option.disabled}
+                    className="mt-[3px]"
+                    data-testid={getOptionTestId?.(option.value)}
+                  />
+                  <div className="flex flex-col">
+                    <Text strong>{option.label}</Text>
+                    {option.description ? <Text tone="secondary">{option.description}</Text> : null}
+                  </div>
+                </label>
                 {checked && option.content ? (
                   <div className={styles.listContent}>{option.content}</div>
                 ) : null}
               </div>
             );
           })}
-        </Radio.Group>
+        </RadioGroup>
       );
     }
     return (
-      <Radio.Group
-        className={cx(styles.cards, columns === 2 && styles.twoColumns)}
+      <RadioGroupPrimitive.Root
+        className={cn(
+          styles.cards,
+          columns === 2 && styles.twoColumns,
+          columns === 3 && styles.threeColumns,
+        )}
         aria-label={ariaLabel}
-        value={value}
+        value={value ?? ""}
         disabled={disabled}
         data-testid={testId}
-        onChange={(event) => onChange(event.target.value as T)}
+        onValueChange={(next) => onChange(next as T)}
       >
         {options.map((option) => (
-          <Radio.Button
+          <RadioGroupPrimitive.Item
             key={option.value}
             value={option.value}
             className={styles.option}
@@ -254,25 +177,25 @@ export function ChoiceField<T extends string>({
           >
             <span className={styles.content}>
               {option.icon ? (
-                <Avatar shape="square" size="large" icon={option.icon} className={styles.avatar} />
+                <span className={styles.icon} aria-hidden>
+                  {option.icon}
+                </span>
               ) : null}
               <span className={styles.copy}>
-                <Typography.Text className={styles.title}>{option.label}</Typography.Text>
+                <Text className={styles.title}>{option.label}</Text>
                 {option.description ? (
-                  <Typography.Text className={styles.description}>
-                    {option.description}
-                  </Typography.Text>
+                  <Text className={styles.description}>{option.description}</Text>
                 ) : null}
               </span>
             </span>
-          </Radio.Button>
+          </RadioGroupPrimitive.Item>
         ))}
-      </Radio.Group>
+      </RadioGroupPrimitive.Root>
     );
   })();
 
   return (
-    <Flex vertical ref={rootRef}>
+    <div className="flex flex-col" ref={rootRef}>
       {control}
       {showConsequence ? (
         <ConsequencePanel
@@ -283,6 +206,6 @@ export function ChoiceField<T extends string>({
           {selected?.consequence}
         </ConsequencePanel>
       ) : null}
-    </Flex>
+    </div>
   );
 }

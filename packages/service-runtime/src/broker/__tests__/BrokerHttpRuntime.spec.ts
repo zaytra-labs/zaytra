@@ -46,7 +46,7 @@ describe("HTTP broker runtime", () => {
     expect(router.hasWorkflow("media.process")).toBe(true);
   });
 
-  it("bounds shutdown while an HTTP handler remains active", async () => {
+  it("SC-m3q8: bounds shutdown while an HTTP handler remains active", async () => {
     const config = createConfig();
     const registry = new ActionRegistry();
     const directory = new BrokerDirectory();
@@ -86,7 +86,7 @@ describe("HTTP broker runtime", () => {
     }
   });
 
-  it("routes an action to its owner and preserves caller identity", async () => {
+  it("SC-b7dl routes an action to its owner and preserves caller identity and deadline", async () => {
     const config = createConfig();
     const registry = new ActionRegistry();
     const directory = new BrokerDirectory();
@@ -100,14 +100,40 @@ describe("HTTP broker runtime", () => {
     const router = createRouter(config);
     const documents = new ServiceBroker(registry, { serviceName: "documents" }, null, router);
 
+    const deadline = Date.now() + 2_000;
     await expect(
       documents.call("media.inspect", undefined, {
+        deadline,
         meta: { correlationId: "request-correlation-id" },
       }),
     ).resolves.toMatchObject({
       caller: { kind: "action", service: "documents" },
       correlationId: "request-correlation-id",
+      deadline,
     });
+  });
+
+  it("SC-b7dl bounds local action waits and never dispatches an expired call", async () => {
+    const registry = new ActionRegistry();
+    const media = new ServiceBroker(registry, { serviceName: "media" }, null);
+    let release!: () => void;
+    const pending = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const handler = jest.fn(async () => pending);
+    media.register("slow", handler);
+    try {
+      await expect(
+        media.call("media.slow", undefined, { deadline: Date.now() - 1 }),
+      ).rejects.toMatchObject({ code: "BROKER_DEADLINE_EXCEEDED" });
+      expect(handler).not.toHaveBeenCalled();
+      await expect(
+        media.call("media.slow", undefined, { deadline: Date.now() + 50 }),
+      ).rejects.toMatchObject({ code: "BROKER_DEADLINE_EXCEEDED" });
+      expect(handler).toHaveBeenCalledTimes(1);
+    } finally {
+      release();
+    }
   });
 
   it("rejects non-JSON parameters before invoking a remote handler", async () => {
@@ -258,18 +284,28 @@ describe("HTTP broker runtime", () => {
     router.onModuleDestroy();
   });
 
-  it("starts a workflow remotely and obtains its result separately", async () => {
+  it("SC-u3x7 binds the verified caller across remote start and separate result retrieval", async () => {
     const config = createConfig();
     const registry = new ActionRegistry();
     const directory = new BrokerDirectory();
     const workflowRegistry = {
-      getDescriptor: jest.fn(() => ({ instance: {}, metadata: { name: "process" } })),
+      instanceId: "test",
+      getDescriptor: jest.fn(() => ({
+        instance: {},
+        metadata: { name: "process" },
+        declaration: { policies: [], serviceAccess: { callers: ["documents"], scope: "instance" } },
+      })),
       start: jest.fn(async () => ({
         workflowId: "media-workflow-id",
         getResult: async () => ({ fileId: "file-id" }),
         getStatus: async () => ({
           status: "SUCCESS",
-          attributes: { zaytraOperation: "media.process", zaytraSourceService: "documents" },
+          attributes: {
+            zaytraOperation: "media.process",
+            zaytraSourceService: "documents",
+            zaytraScope: "instance",
+            zaytraInstanceId: "test",
+          },
         }),
       })),
       retrieve: jest.fn(() => ({
@@ -277,7 +313,12 @@ describe("HTTP broker runtime", () => {
         getResult: async () => ({ fileId: "file-id" }),
         getStatus: async () => ({
           status: "SUCCESS",
-          attributes: { zaytraOperation: "media.process", zaytraSourceService: "documents" },
+          attributes: {
+            zaytraOperation: "media.process",
+            zaytraSourceService: "documents",
+            zaytraScope: "instance",
+            zaytraInstanceId: "test",
+          },
         }),
       })),
       list: jest.fn(() => ["media.process"]),
@@ -291,12 +332,17 @@ describe("HTTP broker runtime", () => {
     const documents = new ServiceBroker(
       registry,
       { serviceName: "documents" },
-      null,
+      workflowRegistry,
       createRouter(config),
     );
     const started = await documents.startWorkflow(
       "media.process",
-      { fileId: "file-id" },
+      {
+        fileId: "file-id",
+        sourceService: "media",
+        callerService: "media",
+        authorization: { subject: "other" },
+      },
       { source: "content", resourceId: "file-id", operation: "process" },
     );
 
@@ -310,6 +356,30 @@ describe("HTTP broker runtime", () => {
         result: { fileId: "file-id" },
       },
     );
+    expect(workflowRegistry.start).toHaveBeenCalledWith(
+      "media.process",
+      expect.objectContaining({ fileId: "file-id", sourceService: "media" }),
+      expect.any(Object),
+      expect.anything(),
+      { callerService: "documents", scope: { kind: "instance", instanceId: "test" } },
+    );
+    const foreign = new ServiceBroker(
+      registry,
+      { serviceName: "documents" },
+      { ...workflowRegistry, instanceId: "other" } as unknown as WorkflowRegistry,
+      createRouter(config),
+    );
+    await expect(
+      foreign.startWorkflow(
+        "media.process",
+        {},
+        {
+          source: "content",
+          resourceId: "file-id",
+          operation: "process",
+        },
+      ),
+    ).rejects.toThrow();
     expect(workflowRegistry.start).toHaveBeenCalledTimes(1);
     expect(workflowRegistry.retrieve).toHaveBeenCalledWith("media-workflow-id");
   });

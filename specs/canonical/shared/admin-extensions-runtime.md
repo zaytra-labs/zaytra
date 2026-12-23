@@ -2,21 +2,40 @@
 id: "axrt"
 type: shared
 title: Loading admin extensions in the admin shell
-status: draft
 owners:
   - admin
 related:
-  - "[[specs/canonical/services/apps/query-query-admin-extensions]]"
+  - "[[specs/canonical/services/apps/query-admin-extensions]]"
 related_adrs:
   - "[[specs/docs/adrs/framework-distribution]]"
 tags:
   - admin
   - extensions
+implementation:
+  - admin/src/domains/apps/management/hooks/use-apps-management.ts
+  - admin/src/domains/apps/runtime/descriptors.ts
+  - admin/src/domains/apps/runtime/extension-page.tsx
+  - admin/src/domains/apps/runtime/service-slots.tsx
+  - admin/src/domains/apps/runtime/workspace-extensions.tsx
+  - admin/src/sdk/context.tsx
+  - admin/src/sdk/contracts.ts
+  - admin/src/sdk/index.ts
+  - packages/admin-contract/src/descriptor.ts
+  - packages/service-config/src/admin-assets.ts
+  - admin/src/proxy.ts
+  - admin/src/domains/ops/shared/extensions/operator-extensions.tsx
 ---
 
 ## Requirements
 
 ### BR-axr1 — The admin shell accepts only compatible descriptors
+
+Each descriptor must identify exactly one surface. The shell must reject a descriptor or placement
+from any other surface, including project pages, modals, installation IDs or App extensions offered
+in the workspace. The Admin host must reject operator placements. The Ops host must accept only
+operator descriptors, mount only modules built into the shell, and give each module the operator
+context: the operator's capabilities and, in an organization slot, the organization that the Ops API
+calls of the module target.
 
 The admin shell must accept an extension descriptor from `Query.adminExtensions` only if the
 `zaytra/admin` version in the admin shell satisfies its `sdkVersionRange`, the extension key is not
@@ -30,18 +49,35 @@ The backend returns three extensions: a compatible one, one with `sdkVersionRang
 with the slot `order.details.tabs`, which the admin shell does not have. The admin shell activates
 only the first one, and two entries with rejection reasons appear in the browser console.
 
+#### SC-x4sh — Surface mismatch
+
+Two descriptors refer to the same module. Only the one whose scope and slots match the current
+surface is activated. Switching organizations disposes the previous SDK before the replacement can
+issue a request.
+
+#### SC-axo1 — Billing in the operator console
+
+IAM returns the Billing operator extension with a slot `platform.organization.tabs` to an Owner. On
+the Ops host the organization page shows a Billing tab that mounts the module built into the shell;
+its billing account query names that organization as the target, and an operator without
+`billing.accounts:read` receives no Billing descriptor and sees no tab. An operator extension whose
+module is served from a remote is not mounted on the Ops host.
+
 ### BR-axr2 — A remote is loaded only from an allowed origin
 
 The admin shell must load the `mf-manifest.json` of an external remote only from the shell's own
 origin or from an origin listed in `admin.asset_origins` of the runtime configuration. A remote with
 any other origin is not registered, and its pages and slot contributions show the extension error
-state.
+state. The Ops host of the same server must not serve extension modules or load remotes: it answers
+404 to a module path before rendering anything, and it rejects an operator descriptor that names a
+remote instead of a module built into the shell.
 
 #### SC-axr2 — A foreign origin is rejected
 
 A descriptor points `manifestUrl` to `https://cdn.example.com`, which is not in
 `admin.asset_origins`. When the extension page is opened, the shell does not request the manifest
-and shows an extension error; the rest of the admin keeps working.
+and shows an extension error; the rest of the admin keeps working. A request for an extension module
+on the Ops host gets 404, and Ops pages allow scripts only from their own origin.
 
 ### BR-axr3 — A load failure is isolated and retried once
 
@@ -58,10 +94,15 @@ recovers, reopening the tab loads the module.
 
 ### BR-axr4 — Slot contributions are filtered by scopes and ordered
 
+The shell must order visible organization sections and tabs independently. Workspace hooks must
+expose the organization scope without inventing a project. A module must issue requests on the
+selected surface only. Visibility must not grant backend access.
+
 The admin shell must show a slot contribution only if all of its `requiredScopes` are granted to the
 extension installation, and must order contributions by `order`. `project.settings.tabs` tabs are
 shown after the "General" tab with the caption from `label`, and `project.settings.sections`
-sections after the main project settings cards.
+sections after the main project settings sections. The shell must render the title, description and
+actions that an extension page passes to `sdk.ui.Page` in the header of its own pages.
 
 #### SC-axr4 — A tab without a granted scope
 
@@ -81,13 +122,19 @@ A service module is rebuilt with a corrected translation, and its `contentHash` 
 the extension list is refreshed, the module page shows the new translation without reloading the
 shell.
 
-### BR-axr6 — Descriptors are requested for the current project
+### BR-axr6 — Descriptors follow the current selection
 
-The admin shell must request `Query.adminExtensions` only on project pages and, when the project
-changes, request descriptors again from the network. The previous project's descriptors must be
-removed immediately when the project changes or the user leaves project pages: their pages, sidebar
-items, and slot contributions are not shown until the new project's descriptors are received. On
-organization, profile, and onboarding pages, the request is not made.
+The shell must request `Query.adminExtensions` for the selected project or the selected workspace
+organization. An account profile or onboarding page must not request tenant descriptors. A change of
+selection must dispose the previous SDK and fetch the new descriptors from the network. The shell
+must remove the previous pages, sidebar entries and slot contributions while that request is
+pending. The organization page must be the first tab next to the contributed tabs and must keep its
+state while they load. An address with a parameter named after a service must open the tab of that
+service. A single contributed tab of an Ops page must be shown without a tab list.
+
+When a running lifecycle operation of an App ends, the shell must request the descriptors again
+without a reload. The page of an App that is still being installed, resumed or updated must show
+loading until the operation ends.
 
 #### SC-axr6 — Switching projects
 
@@ -96,10 +143,18 @@ the project `blog`, where this App is not installed. The App item disappears fro
 the server responds, and the App page in the project `blog` shows loading and then a message that
 the extension is inactive.
 
+#### SC-axr9 — An App page is opened during the installation
+
+A user installs an App and opens its page before the installation has finished. The page shows
+loading, and the App page and its sidebar item appear on their own when the App becomes active.
+
 #### SC-axr7 — Organization page
 
-A user opens the organization page `/workspace/acme`. The shell does not make the `adminExtensions`
-request, and there are no GraphQL errors in the browser console.
+A user opens `/workspace/acme` with no project selected. The shell requests only organization
+descriptors and displays the authorized sections and tabs. An empty catalog leaves the workspace
+usable and adds no financial controls. When the built-in Billing service contributes its owner tab,
+the shell loads the embedded view without downloading a project remote. A return from the payment
+provider with `?billing=success` opens the Billing tab.
 
 ### BR-axr7 — A remote build is identified by its contentHash
 

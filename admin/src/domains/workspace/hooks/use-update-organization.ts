@@ -1,5 +1,6 @@
 "use client";
 
+import { organizationOutcome, refreshRoster } from "./organization-outcome";
 import { useMutation } from "@apollo/client/react";
 import { useCallback } from "react";
 import { UPDATE_ORGANIZATION_MUTATION } from "../graphql";
@@ -12,6 +13,8 @@ import type {
 
 interface UpdateOrganizationResult {
   organization: ApiOrganization | null;
+  success: boolean;
+  changed: boolean;
   userErrors: ApiGenericUserError[];
 }
 
@@ -31,7 +34,7 @@ interface UseUpdateOrganizationReturn {
  */
 export function useUpdateOrganization(): UseUpdateOrganizationReturn {
   const [mutate, { loading, error }] = useMutation<
-    { organizationMutation: { organizationUpdate: ApiOrganizationUpdatePayload } },
+    { organizationUpdate: ApiOrganizationUpdatePayload },
     { organizationId: string; operations: ApiOrganizationUpdateInput }
   >(UPDATE_ORGANIZATION_MUTATION);
 
@@ -41,14 +44,11 @@ export function useUpdateOrganization(): UseUpdateOrganizationReturn {
       operations: ApiOrganizationUpdateInput,
     ): Promise<UpdateOrganizationResult> => {
       const result = await mutate({
+        ...refreshRoster(organizationId),
         variables: { organizationId, operations },
       });
-      const payload = result.data?.organizationMutation.organizationUpdate;
-
-      return {
-        organization: payload?.organization ?? null,
-        userErrors: payload?.userErrors ?? [],
-      };
+      const payload = result.data?.organizationUpdate;
+      return { ...organizationOutcome(payload), organization: payload?.organization ?? null };
     },
     [mutate],
   );

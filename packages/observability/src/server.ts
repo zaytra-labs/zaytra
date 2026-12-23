@@ -31,7 +31,9 @@ export function createHealthHandler(
           "cache-control": "no-store",
         });
         response.end(request.method === "HEAD" ? undefined : exposition.body);
-      } else response.writeHead(404).end();
+      } else {
+        response.writeHead(404).end();
+      }
     } catch {
       response.writeHead(503).end();
     }

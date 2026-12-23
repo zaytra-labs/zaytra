@@ -1,23 +1,9 @@
-import { ApolloMutation } from "@zaytra/graphql-resolver";
 import { MediaType } from "./MediaType.js";
-import { MediaMutationResolver } from "./MediaMutationResolver.js";
 import { FileUploadScript } from "../../scripts/file/index.js";
 import type { MutationProfileAvatarUploadArgs } from "../../api/graphql-admin/generated/types.js";
 
-/**
- * Root Mutation resolver.
- * Decorated with @ApolloMutation to create Apollo-compatible resolver proxy.
- */
-@ApolloMutation
+/** Avatars belong to the authenticated user, independent of the selected project. */
 export class MutationResolver extends MediaType<Record<string, never>> {
-  /**
-   * Entry point for media-related mutations.
-   * Returns namespace resolver that handles all media mutations.
-   */
-  mediaMutation() {
-    return this.resolvers.mediaMutation({});
-  }
-
   async profileAvatarUpload({ input }: MutationProfileAvatarUploadArgs) {
     if (!this.$ctx.hasUser) {
       return {

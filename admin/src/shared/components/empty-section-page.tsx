@@ -2,6 +2,7 @@
 
 import { DataLayout } from "@/layouts/data";
 import { EmptyState } from "zaytra/admin";
+import { LuInbox } from "react-icons/lu";
 import { FormattedMessage } from "react-intl";
 
 interface EmptySectionPageProps {
@@ -20,7 +21,10 @@ export const EmptySectionPage = ({ name, title }: EmptySectionPageProps) => (
       }}
     >
       <EmptyState
-        title={
+        className="w-full max-w-md py-10"
+        icon={<LuInbox className="size-10" />}
+        title={title}
+        description={
           <>
             {title} <FormattedMessage id="admin.core.emptySectionPage.isComingSoon" />
           </>

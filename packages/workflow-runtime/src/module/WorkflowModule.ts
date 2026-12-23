@@ -31,7 +31,9 @@ function createDbosLogger(): DLogger {
     warn: (entry) => logger.warn(text(entry)),
     error: (entry, metadata) => {
       const error = entry instanceof Error ? entry : new Error(text(entry));
-      if (!(entry instanceof Error) && metadata?.stack) error.stack = metadata.stack;
+      if (!(entry instanceof Error) && metadata?.stack) {
+        error.stack = metadata.stack;
+      }
       logger.error({ error, operation: "dbos" }, error.message);
     },
   };
@@ -62,7 +64,9 @@ export class WorkflowModule implements OnApplicationBootstrap, OnModuleDestroy {
   async onApplicationBootstrap(): Promise<void> {
     await initializeWorkflowDatabase(this.config);
     await this.registry.initializeQueues();
-    if (!this.hasExecutors()) return;
+    if (!this.hasExecutors()) {
+      return;
+    }
     DBOS.setConfig({
       systemDatabaseUrl: this.config.dbosPooledDatabaseUrl ?? this.config.dbosDatabaseUrl,
       systemDatabaseListenerUrl: this.config.dbosPooledDatabaseUrl
@@ -87,47 +91,15 @@ export class WorkflowModule implements OnApplicationBootstrap, OnModuleDestroy {
         ? {
             conductorKey: this.config.conductor.key,
             conductorURL: this.config.conductor.url,
-            conductorExecutorMetadata: {
-              queues: this.config.listenQueues,
-              executionVersion: this.config.applicationVersion ?? this.config.executionVersion,
-              workflowDefinitions: this.config.declarations.flatMap((service) =>
-                service.workflows
-                  .filter((workflow) =>
-                    workflow.execution === "direct"
-                      ? this.config.apiServices.includes(service.service) ||
-                        (this.config.worker &&
-                          Object.entries(
-                            this.config.workflowQueueApplications[workflow.name] ?? {},
-                          ).some(
-                            ([queue, application]) =>
-                              application === this.config.name &&
-                              this.config.listenQueues.includes(queue),
-                          ))
-                      : this.config.worker &&
-                        this.config.listenQueues.includes(workflow.queue) &&
-                        this.config.workflowQueueApplications[workflow.name]?.[workflow.queue] ===
-                          this.config.name,
-                  )
-                  .map((workflow) => ({
-                    service: service.service,
-                    workflowName: "run",
-                    workflowClassName: workflow.className,
-                    configName: workflow.configName ?? workflow.className,
-                    workerGroup: workflow.group,
-                    queueName: workflow.queue,
-                    execution: workflow.execution,
-                    queueRoutes: this.config.workflowQueueApplications[workflow.name] ?? {},
-                    operation: workflow.name,
-                  })),
-              ),
-            },
           }
         : undefined,
     );
   }
   async onModuleDestroy(): Promise<void> {
     try {
-      if (!this.hasExecutors() || !DBOS.isInitialized()) return;
+      if (!this.hasExecutors() || !DBOS.isInitialized()) {
+        return;
+      }
       await DBOS.shutdown({ workflowCompletionTimeoutMS: this.config.drainTimeoutMs });
     } finally {
       this.detachObservers();

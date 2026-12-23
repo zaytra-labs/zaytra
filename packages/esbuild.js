@@ -1,5 +1,5 @@
 import { build } from "esbuild";
-import { readFileSync, existsSync, readdirSync, statSync, rmSync } from "fs";
+import { readFileSync, existsSync, readdirSync, statSync, rmSync, writeFileSync } from "fs";
 import { join, dirname, basename, relative } from "path";
 import { fileURLToPath } from "url";
 import { exec } from "child_process";
@@ -306,6 +306,30 @@ async function generateDeclarations(packageDir, entryPoints) {
 }
 
 /**
+ * React Server Components need the "use client" directive at the top of a client entry. esbuild
+ * drops module directives while bundling, so entries listed in `zaytra.clientEntries` get it back.
+ */
+function markClientEntries(packageDir, packageJson) {
+  for (const entryName of packageJson.zaytra?.clientEntries ?? []) {
+    const file = join(packageDir, "dist", `${entryName}.js`);
+    if (!existsSync(file)) {
+      throw new Error(`Client entry ${entryName} was not built`);
+    }
+    const code = readFileSync(file, "utf-8");
+    if (!code.startsWith('"use client";')) {
+      writeFileSync(file, '"use client";\n' + code);
+      // The directive adds a first line: the source map starts one generated line later.
+      const map = file + ".map";
+      if (existsSync(map)) {
+        const sourceMap = JSON.parse(readFileSync(map, "utf-8"));
+        sourceMap.mappings = ";" + sourceMap.mappings;
+        writeFileSync(map, JSON.stringify(sourceMap));
+      }
+    }
+  }
+}
+
+/**
  * Build a single package
  */
 async function buildPackage(packageDir, addJsExtensionPlugin, detectCircularImportsPlugin) {
@@ -340,6 +364,7 @@ async function buildPackage(packageDir, addJsExtensionPlugin, detectCircularImpo
 
   try {
     await build(buildOptions);
+    markClientEntries(packageDir, packageJson);
     console.log(`  ✅ JavaScript build completed`);
 
     // Generate TypeScript declarations

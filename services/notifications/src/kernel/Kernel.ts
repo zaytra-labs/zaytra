@@ -105,10 +105,6 @@ export class Kernel extends BaseKernel<NotificationKernelServices> {
           name: context.projectId,
           displayName: context.displayName ?? context.projectId,
           organizationId: context.organizationId,
-          timezone: context.timezone ?? "UTC",
-          email: context.email ?? null,
-          defaultLocale: context.defaultLocale ?? context.locale ?? "en",
-          locales: [context.defaultLocale ?? context.locale ?? "en"],
         },
         user: context.userId
           ? { id: context.userId, name: "notification-workflow-user" }

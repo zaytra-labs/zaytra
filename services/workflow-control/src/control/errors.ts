@@ -1,11 +1,9 @@
-import { GraphQLError } from "graphql";
-export class ControlError extends GraphQLError {
+export class ControlError extends Error {
   constructor(
     readonly code: string,
-    readonly statusCode = 400,
     message = code,
   ) {
-    super(message, { extensions: { code, http: { status: statusCode } } });
+    super(message);
   }
 }
 /** The command was rejected before an attempt to send it to the executor. */

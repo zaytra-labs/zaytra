@@ -36,7 +36,7 @@ export const CasdoorConfigSchema = z.object({
 
 export const WorkflowsConfigSchema = z
   .object({
-    /** Dedicated PostgreSQL database containing DBOS and workflow-control system state. */
+    /** Resolved direct PostgreSQL connection for DBOS and Workflow Control. */
     dbos_database_url: z.string(),
     /**
      * Optional PgBouncer URL (transaction mode) for DBOS system queries; LISTEN, schema
@@ -44,8 +44,16 @@ export const WorkflowsConfigSchema = z
      */
     dbos_pooled_database_url: z.string().min(1).optional(),
     app_name: z.string().min(1),
+    /** Deployment identity shared by API, workers and schedulers, independent of replica names. */
+    instance_id: z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/),
     execution_version: z.string().min(1),
-    admission_secret: z.string().min(32),
+    // A process that does not use the secret keeps its placeholder; bootstrap checks the value itself.
+    admission_secret: z
+      .string()
+      .refine(
+        (value) => value.length >= 32 || /^\$\{[^}]+\}$/.test(value),
+        "Workflow admission secret must contain at least 32 characters",
+      ),
     drain_timeout_ms: z.number().int().positive().default(30000),
     schema: z.string().optional(), // PostgreSQL schema for DBOS system tables (default: "dbos")
     system_database_pool_size: z.number().int().min(5).default(24),
@@ -56,6 +64,8 @@ export const WorkflowsConfigSchema = z
     client_database_pool_size: z.number().int().min(5).default(16),
     client_database_polling_concurrency: z.number().int().positive().default(4),
     advisory_lock_pool_size: z.number().int().positive().default(8),
+    history_retention_seconds: z.number().int().positive().optional(),
+    history_retention_batch_size: z.number().int().min(1).max(10000).optional(),
     workflow_control_database_pool_size: z.number().int().positive().default(10),
     queue_polling_interval_ms: z.record(z.string(), z.number().int().positive()).default({
       aggregate_mutations: 1000,
@@ -107,6 +117,16 @@ export const DatabasePoolsConfigSchema = z
 
 export const PortsConfigSchema = z.record(z.string(), z.number().int().positive());
 
+/** Admin and Ops share the IAM HTTP listener. */
+export function resolveIamHttpPort(ports?: { iam_http?: number; admin_graphql?: number }) {
+  const common = ports?.iam_http;
+  const alias = ports?.admin_graphql;
+  if (common !== undefined && alias !== undefined && common !== alias) {
+    throw new Error("IAM ports.iam_http conflicts with deprecated ports.admin_graphql");
+  }
+  return common ?? alias;
+}
+
 export const SecretsConfigSchema = z.record(z.string(), z.string());
 
 const HttpUrlSchema = z
@@ -137,7 +157,7 @@ const BrandAssetUrlSchema = z.union([
 ]);
 
 /**
- * Admin shell branding. The shell is built once, so the name, logo and antd theme tokens
+ * Admin shell branding. The shell is built once, so the name, logo and theme tokens
  * are set here; without values the shell looks like the default Zaytra admin panel.
  */
 export const AdminBrandingSchema = z
@@ -148,7 +168,10 @@ export const AdminBrandingSchema = z
     /** Mark for the collapsed sidebar; without it `logo_url` is used. */
     logo_mark_url: BrandAssetUrlSchema.optional(),
     favicon_url: BrandAssetUrlSchema.optional(),
-    /** Explicit subset of antd seed tokens: `colorPrimary`, `borderRadius`, `fontFamily`. */
+    /**
+     * Theme overrides on top of the shadcn/ui neutral theme: `color_primary` (`--primary`), `border_radius`
+     * (radius of regular controls in px) and `font_family`.
+     */
     theme: z
       .object({
         color_primary: z
@@ -184,6 +207,30 @@ export const AdminConfigSchema = z
       })
       .strict(),
     public_base_url: HttpUrlSchema.optional(),
+    // Credentials are read only by the server-side admin-shell entry point.
+    auth: z
+      .object({
+        internal_url: OriginSchema,
+        issuer: HttpUrlSchema,
+        client_id: z.literal("zaytra-admin"),
+        resource: z.literal("urn:zaytra:admin"),
+        client_ip_header: z.enum(["x-zaytra-client-ip", "x-forwarded-for"]).optional(),
+      })
+      .strict()
+      .optional(),
+    /**
+     * The operator console. The same server serves it on its own public origin, whose hostname must
+     * differ from the Admin hostname, with the `zaytra-ops` client of the `/auth/ops` issuer.
+     */
+    ops: z
+      .object({
+        public_base_url: HttpUrlSchema,
+        issuer: HttpUrlSchema,
+        client_id: z.literal("zaytra-ops").default("zaytra-ops"),
+        resource: z.literal("urn:zaytra:ops").default("urn:zaytra:ops"),
+      })
+      .strict()
+      .optional(),
     /**
      * Additional origins from which the shell loads extension remote modules (CDN). The admin panel's
      * own origin is always allowed.
@@ -355,6 +402,11 @@ export function deploymentMode(environment: string): DeploymentMode {
 export const ConfigSchema = z
   .object({
     cache: CacheConfigSchema.optional(),
+    integrationAdmission: z
+      .strictObject({
+        maxConcurrentMutations: z.number().int().min(1).max(31),
+      })
+      .optional(),
     observability: ObservabilityConfigSchema,
     admin: AdminConfigSchema.optional(),
     gateway: GatewayConfigSchema.optional(),

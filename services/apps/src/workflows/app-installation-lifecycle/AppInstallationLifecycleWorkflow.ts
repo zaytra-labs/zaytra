@@ -77,17 +77,20 @@ export class AppInstallationLifecycleWorkflow extends BrokerWorkflows<
             throw new AppLifecycleGuardUnavailableError(error);
           },
         );
-        if (closed.closedByRequest) owned.push(gate);
+        if (closed.closedByRequest) {
+          owned.push(gate);
+        }
         const blocking =
           input.operationType === "UPDATE"
             ? closed.requiredOperations.filter((operation) =>
                 gate.removedOperations.includes(operation),
               )
             : closed.blockers.map((blocker) => `${blocker.reason}=${blocker.count}`);
-        if (blocking.length)
+        if (blocking.length) {
           throw new AppLifecycleObligationsError(
             blocking.map((reason) => `${gate.capability}:${reason}`),
           );
+        }
       }
       const invocation = await this.prepare(input);
       if (invocation.kind === "WORKFLOW") {
@@ -103,20 +106,29 @@ export class AppInstallationLifecycleWorkflow extends BrokerWorkflows<
       // installation status keeps new work closed wherever it is not ACTIVE.
       // Reopen is a no-op unless this request holds the gate, so it also covers a close whose
       // answer was lost.
-      for (const gate of scope.closing) await this.reopenAdmission(input, gate, input.operationId);
+      for (const gate of scope.closing) {
+        await this.reopenAdmission(input, gate, input.operationId);
+      }
       throw error;
     }
     if (input.operationType === "UPDATE") {
-      for (const gate of owned) await this.reopenAdmission(input, gate, input.operationId);
+      for (const gate of owned) {
+        await this.reopenAdmission(input, gate, input.operationId);
+      }
     }
     if (input.operationType === "RESUME" && scope.gated.length) {
       const suspension = await this.suspensionRequest(input);
-      if (suspension)
-        for (const gate of scope.gated) await this.reopenAdmission(input, gate, suspension);
+      if (suspension) {
+        for (const gate of scope.gated) {
+          await this.reopenAdmission(input, gate, suspension);
+        }
+      }
     }
     if (result.status === "ACTIVE") {
       await this.notifyEndpoint(input);
-      if (input.operationType === "INSTALL") await this.emitInitialSecrets(input);
+      if (input.operationType === "INSTALL") {
+        await this.emitInitialSecrets(input);
+      }
     }
     return result;
   }
@@ -137,7 +149,9 @@ export class AppInstallationLifecycleWorkflow extends BrokerWorkflows<
   }
   private async emitInitialSecrets(input: AppInstallationLifecycleWorkflowInput) {
     const payload = await this.initialSecrets(input);
-    if (!payload) return;
+    if (!payload) {
+      return;
+    }
     await emitPlatformEvent(
       this.broker,
       {
@@ -155,14 +169,18 @@ export class AppInstallationLifecycleWorkflow extends BrokerWorkflows<
         stepId: "emitInitialSecrets",
         callId: input.operationId,
       },
-      { workflowContext: eventWorkflowContext(input.organizationId) },
+      { workflowContext: eventWorkflowContext(input.organizationId, this.workflowExecution) },
     );
   }
   @WorkflowStep() private async endpointInput(input: AppInstallationLifecycleWorkflowInput) {
     const installation = await this.kernel.repository.installation.findById(input.installationId);
-    if (!installation) return null;
+    if (!installation) {
+      return null;
+    }
     const token = await this.tokens.current(input.installationId);
-    if (!token.tokenId) return null;
+    if (!token.tokenId) {
+      return null;
+    }
     return {
       installationId: input.installationId,
       tokenId: token.tokenId,
@@ -174,7 +192,9 @@ export class AppInstallationLifecycleWorkflow extends BrokerWorkflows<
   }
   private async notifyEndpoint(input: AppInstallationLifecycleWorkflowInput) {
     const endpoint = await this.endpointInput(input);
-    if (!endpoint) return;
+    if (!endpoint) {
+      return;
+    }
     const result = await this.broker.runWorkflow<{ endpointConfirmed: boolean }>(
       "apps.appEndpointChanged",
       endpoint,
@@ -185,9 +205,9 @@ export class AppInstallationLifecycleWorkflow extends BrokerWorkflows<
         stepId: "endpointChanged",
         callId: endpoint.tokenId,
       },
-      { workflowContext: eventWorkflowContext(input.organizationId) },
+      { workflowContext: eventWorkflowContext(input.organizationId, this.workflowExecution) },
     );
-    if (!result.endpointConfirmed)
+    if (!result.endpointConfirmed) {
       await this.broker.startWorkflow(
         "apps.appEndpointRepair",
         endpoint,
@@ -198,8 +218,9 @@ export class AppInstallationLifecycleWorkflow extends BrokerWorkflows<
           stepId: "endpointRepair",
           callId: endpoint.tokenId,
         },
-        { workflowContext: eventWorkflowContext(input.organizationId) },
+        { workflowContext: eventWorkflowContext(input.organizationId, this.workflowExecution) },
       );
+    }
   }
 
   /**
@@ -225,7 +246,9 @@ export class AppInstallationLifecycleWorkflow extends BrokerWorkflows<
     const gated: AdmissionGate[] = [];
     for (const capability of new Set(bindings.map((binding) => binding.capability))) {
       const admission = contracts.admission(capability);
-      if (!admission) continue;
+      if (!admission) {
+        continue;
+      }
       const bound = bindings
         .filter((binding) => binding.capability === capability)
         .map((binding) => binding.operation);
@@ -253,11 +276,9 @@ export class AppInstallationLifecycleWorkflow extends BrokerWorkflows<
       gated,
       closing,
       reason:
-        input.operationType === "UNINSTALL"
-          ? "UNINSTALL"
-          : input.operationType === "UPDATE"
-            ? "UPDATE"
-            : "SUSPEND",
+        input.operationType === "UNINSTALL" || input.operationType === "UPDATE"
+          ? input.operationType
+          : "SUSPEND",
     };
   }
 
@@ -335,7 +356,10 @@ export class AppInstallationLifecycleWorkflow extends BrokerWorkflows<
   private runPreparedWorkflow(
     invocation: Extract<PreparedAppLifecycleInvocation, { kind: "WORKFLOW" }>,
   ) {
-    return this.kernel.services.router.runPreparedWorkflow(invocation.invocation);
+    return this.kernel.services.router.runPreparedWorkflow(
+      invocation.invocation,
+      this.workflowExecution,
+    );
   }
 
   @SideEffectStep()
@@ -370,6 +394,7 @@ export class AppInstallationLifecycleWorkflow extends BrokerWorkflows<
     return {
       installationId: result.installationId,
       status: result.status,
+      application: result.application,
       deleteAuditOperation: result.deleteAuditOperation,
     };
   }

@@ -1,18 +1,13 @@
 "use client";
 
-import { createStyles } from "antd-style";
 import { LuStar as StarFilled } from "react-icons/lu";
-import { Tag } from "antd";
 import { FormattedMessage } from "react-intl";
 
-const useStyles = createStyles(() => ({
-  featuredBadge: {
-    position: "absolute",
-    top: 8,
-    left: 8,
-    zIndex: 1,
-  },
-}));
+import { cn, Badge } from "zaytra/admin";
+
+const styles = {
+  featuredBadge: "absolute top-2 left-2 z-[1]",
+};
 
 interface IFeaturedBadgeProps {
   showIcon?: boolean;
@@ -20,16 +15,10 @@ interface IFeaturedBadgeProps {
 }
 
 export const FeaturedBadge = ({ showIcon = true, className }: IFeaturedBadgeProps) => {
-  const { styles, cx } = useStyles();
-
   return (
-    <Tag
-      variant="outlined"
-      icon={showIcon ? <StarFilled /> : null}
-      className={cx(styles.featuredBadge, className)}
-      color="green"
-    >
+    <Badge className={cn(styles.featuredBadge, className)}>
+      {showIcon ? <StarFilled /> : null}
       <FormattedMessage id="admin.core.featuredBadge.featured" />
-    </Tag>
+    </Badge>
   );
 };

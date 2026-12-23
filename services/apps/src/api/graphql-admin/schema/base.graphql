@@ -14,25 +14,6 @@ extend schema
 
 extend type Query {
   """
-  Apps control-plane queries for the current project.
-  """
-  appsQuery: AppsQuery!
-}
-
-extend type Mutation {
-  """
-  Apps control-plane mutations for the current project.
-  """
-  appsMutation: AppsMutation!
-}
-
-type AppsQuery {
-  """
-  Returns a bundled App definition by its stable code.
-  """
-  appDefinition(code: String!): AppDefinition
-
-  """
   List bundled Apps and their installation state for the current project.
   """
   apps(
@@ -48,14 +29,9 @@ type AppsQuery {
   Returns an App installation by its global ID.
   """
   appInstallation(id: ID!): AppInstallation
-
-  """
-  Returns a lifecycle operation by its global ID.
-  """
-  appLifecycleOperation(id: ID!): AppLifecycleOperation
 }
 
-type AppsMutation {
+extend type Mutation {
   """
   Re-checks the current application configuration without creating a domain account.
   """

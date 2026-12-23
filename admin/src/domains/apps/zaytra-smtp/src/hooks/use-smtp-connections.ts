@@ -20,8 +20,8 @@ export function useSmtpConnections(sdk: AdminSdk) {
     setError(null);
     try {
       const data = await sdk.graphql.query(SMTP_CONNECTIONS_QUERY, {});
-      setConnections(data.smtpAppQuery.smtpConfigurations.edges.map(({ node }) => node));
-      setPresets(data.smtpAppQuery.smtpProviderPresets);
+      setConnections(data.smtpConfigurations.edges.map(({ node }) => node));
+      setPresets(data.smtpProviderPresets);
     } catch (cause) {
       setError(cause instanceof Error ? cause : new Error(loadErrorMessage));
     } finally {

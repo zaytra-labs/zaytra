@@ -5,7 +5,7 @@ import {
   satisfiesSdkVersion,
   type AdminRemote,
 } from "@zaytra/admin-contract/descriptor";
-import type { AdminExtensionDescriptor } from "zaytra/admin";
+import type { AdminExtensionScope, AdminExtensionDescriptor, AdminSlotName } from "zaytra/admin";
 
 export function isLocalRemote(remote: Pick<AdminRemote, "manifestUrl">): boolean {
   return remote.manifestUrl.startsWith(LOCAL_REMOTE_PREFIX);
@@ -35,7 +35,10 @@ export interface RejectedDescriptor {
  * discards what depends on the shell itself: an incompatible `sdkVersionRange`, an unknown slot
  * (shell older than the module), an invalid `contentHash` format on an external remote, a duplicate key.
  */
-export function acceptDescriptors(descriptors: readonly AdminExtensionDescriptor[]): {
+export function acceptDescriptors(
+  descriptors: readonly AdminExtensionDescriptor[],
+  scope: AdminExtensionScope = "project",
+): {
   accepted: AdminExtensionDescriptor[];
   rejected: RejectedDescriptor[];
 } {
@@ -59,13 +62,42 @@ export function acceptDescriptors(descriptors: readonly AdminExtensionDescriptor
       reject("contentHash is not a SHA-256 hex digest");
       continue;
     }
+    // The Ops host serves and loads no remote code: operator modules are built into the shell.
+    if (scope === "operator" && !isLocalRemote(descriptor.remote)) {
+      reject("operator modules must be built into the shell");
+      continue;
+    }
     const unknownSlot = descriptor.slots.find(({ slot }) => !Object.hasOwn(ADMIN_SLOTS, slot));
     if (unknownSlot) {
       reject(`slot ${unknownSlot.slot} is not declared by the shell`);
+      continue;
+    }
+    if (
+      descriptor.scope !== scope ||
+      (scope !== "project" &&
+        (descriptor.owner.kind !== "service" ||
+          descriptor.installationId ||
+          descriptor.page ||
+          descriptor.navigation.length ||
+          descriptor.modals.length)) ||
+      descriptor.slots.some(({ slot }) => ADMIN_SLOTS[slot as AdminSlotName].scope !== scope)
+    ) {
+      reject("wrong extension scope");
       continue;
     }
     keys.add(descriptor.key);
     accepted.push(descriptor);
   }
   return { accepted, rejected };
+}
+
+export function scopedDescriptors(
+  descriptors: readonly AdminExtensionDescriptor[],
+  scope: AdminExtensionScope,
+) {
+  const { accepted, rejected } = acceptDescriptors(descriptors, scope);
+  for (const { key, reason } of rejected) {
+    console.error("[AdminExtensions] Descriptor rejected", { extension: key, reason });
+  }
+  return accepted;
 }

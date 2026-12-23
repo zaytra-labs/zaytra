@@ -1,30 +1,39 @@
-import { ProjectProfileActions, type Project } from "@zaytra/broker-contracts";
+import type { IAM } from "@zaytra/broker-contracts";
 import type { ServiceBroker } from "@zaytra/service-runtime";
-import {
-  NotificationProjectUnavailableError,
-  toProjectEnvelope,
-  type ProjectEnvelope,
-} from "./ProjectEnvelope.js";
+import { NotificationProjectUnavailableError, toProjectEnvelope } from "./ProjectEnvelope.js";
 
-/**
- * The `project` envelope of the project's notifications, from its current profile. A project that
- * cannot send notifications fails with `NotificationProjectUnavailableError`, which a retry does not
- * change; only the broker call itself fails transiently.
- */
+/** Transport failures propagate for retry. An unavailable tenant is terminal. */
+export async function readNotificationProject(
+  broker: ServiceBroker,
+  projectId: string,
+  organizationId: string,
+  options: Pick<IAM.GetProjectByIdParams, "activeOnly"> & {
+    notificationPurpose?: "realmSender" | "continuation";
+  } = {},
+) {
+  const { project } = await broker.call<IAM.ProjectLookupResult, IAM.GetProjectByIdParams>(
+    "iam.getProjectById",
+    { ...options, id: projectId, organizationId },
+  );
+  if (!project || project.id !== projectId) {
+    throw new NotificationProjectUnavailableError("NOTIFICATION_PROJECT_NOT_FOUND");
+  }
+  if (project.organizationId !== organizationId) {
+    throw new NotificationProjectUnavailableError("NOTIFICATION_PROJECT_OUTSIDE_ORGANIZATION");
+  }
+  return project;
+}
+
 export async function loadNotificationProject(
   broker: ServiceBroker,
   projectId: string,
   organizationId: string,
-): Promise<ProjectEnvelope> {
-  const { profile } = await broker.call<
-    Project.GetProjectProfileResult,
-    Project.GetProjectProfileParams
-  >(ProjectProfileActions.getProjectProfile, { projectId });
-  if (!profile) {
-    throw new NotificationProjectUnavailableError("NOTIFICATION_PROJECT_NOT_FOUND");
-  }
-  if (profile.organizationId !== organizationId) {
-    throw new NotificationProjectUnavailableError("NOTIFICATION_PROJECT_OUTSIDE_ORGANIZATION");
-  }
-  return toProjectEnvelope(profile);
+  admitted = false,
+) {
+  return toProjectEnvelope(
+    await readNotificationProject(broker, projectId, organizationId, {
+      activeOnly: true,
+      ...(admitted ? { notificationPurpose: "continuation" as const } : {}),
+    }),
+  );
 }

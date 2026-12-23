@@ -2,6 +2,7 @@
 const config = {
   preset: "ts-jest/presets/default-esm",
   testEnvironment: "node",
+  reporters: ["default", "<rootDir>/../../scripts/test-results/jest.mjs"],
   roots: ["<rootDir>/src"],
   extensionsToTreatAsEsm: [".ts", ".tsx"],
   collectCoverageFrom: ["<rootDir>/src/**/*.ts", "!<rootDir>/src/**/__tests__/*"],

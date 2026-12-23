@@ -10,12 +10,12 @@ import { Logger } from "@nestjs/common";
 import { type RetryPolicy, DEFAULT_RETRY_POLICY } from "../core/types.js";
 import {
   StepTimeoutError,
-  isRetryableError,
   toOperationError,
   withTimeout,
   DEFAULT_STEP_TIMEOUT_MS,
 } from "../core/errors.js";
 import type { OperationError } from "../core/types.js";
+import { isTransientOperationFailure } from "./retryOperation.js";
 import { stepContextStorage } from "./StepExecutionContext.js";
 
 const logger = new Logger("WorkflowStep");
@@ -110,10 +110,10 @@ export async function runStep<T>(
             return { kind: "timeout", error: toOperationError(error) };
           }
 
-          if (!isRetryableError(error)) {
+          if (!isTransientOperationFailure(error)) {
             return {
               kind: "nonRetryableFailure",
-              error: toOperationError(error),
+              error: { ...toOperationError(error), retryable: false },
             };
           }
 

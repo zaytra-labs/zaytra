@@ -2,13 +2,20 @@
 id: "wo59"
 type: feature
 title: "`fileDelete` workflow"
-status: draft
 service: media
 owners:
   - media
 parent: "[[specs/canonical/services/media/index]]"
+api:
+  - Mutation.fileDelete
 implementation:
+  - services/media/src/resolvers/admin/MediaMutationResolver.ts
+  - services/media/src/lifecycle/FileLifecycle.ts
+  - services/media/src/repositories/FileBackRefRepository.ts
+  - services/media/src/workflows/file-delete/scripts/FileDeleteScript.ts
   - services/media/src/workflows/file-delete/FileDeleteWorkflow.ts
+  - admin/src/domains/media/page/page.tsx
+  - admin/src/domains/media/hooks/use-delete-files.ts
 includes:
   - spec: "5085"
     ref: "[[specs/canonical/shared/durable-workflow]]"
@@ -40,10 +47,10 @@ A user passes a valid global ID of a File of another project. The result contain
 ### BR-fd2v — The command accepts only an existing file not under an active hard delete
 
 `fileId` must be a valid global ID of type File and resolve within the current project media. If the
-File is missing, the result must contain `FILE_NOT_FOUND` for `fileId` and `deletedFileId: null`. If
-the lifecycle is already `DELETING`, the result must contain `FILE_BEING_DELETED`, not change the
-file, and not start a second hard delete. A wrong type or format of the global ID must return
-`INVALID_ID` before the workflow starts.
+File is missing, the result must contain `FILE_NOT_FOUND` for `id` and `deletedFileId: null`. If the
+lifecycle is already `DELETING`, the result must contain `FILE_BEING_DELETED`, not change the file,
+and not start a second hard delete. A wrong type or format of the global ID must return `INVALID_ID`
+for `fileId` before the workflow starts.
 
 #### SC-fd2w — The file is missing
 
@@ -57,12 +64,14 @@ The File is in `DELETING`. A repeated command gets `FILE_BEING_DELETED`, does no
 
 ### BR-fd3n — Soft deletion atomically moves the File to the trash
 
+Trash must retain the full size charged to the organization. Restoring it must not allocate again.
+
 The first deletion of an active File must, in one local transaction, set an immutable `deletedAt`
 and move the lifecycle from `ACTIVE` to `SOFT_DELETED`. The S3 object, external metadata, prepared
 sources, and back-references must be kept at this stage until restoration or hard delete. The result
 must contain the ID of the accepted File. Repeating the soft deletion of an already `SOFT_DELETED`
-File must be a successful no-op: keep the original `deletedAt`, return the same ID, and not publish
-a second event.
+File must be a successful no-op even if the File has active references: keep the original
+`deletedAt`, return the same ID, and not publish a second event.
 
 #### SC-fd3p — First soft deletion
 
@@ -89,7 +98,8 @@ references from other bounded contexts registered in the media usage index. The 
 one active reference must return `FILE_IN_USE`, a safe `usage.totalCount`, and a breakdown by entity
 type without entity IDs; the lifecycle, File, and event do not change. Historical, soft-deleted, or
 already invalid references do not block deletion. The check and the transition must be protected
-against concurrent addition of a new reference.
+against concurrent addition of a new reference. Releasing one attachment must leave the file in use
+while another attachment of the same entity remains active.
 
 #### SC-fd0j — The File is used by an active entity
 
@@ -156,8 +166,10 @@ contract and does not replace `fileDeleted`.
 
 #### SC-fd6s — Event of the first deletion
 
-An active File is moved to the trash. Events receives one `fileDeleted` with the correct tenant,
-actor, and audit after the local commit.
+An active File is moved to the trash. Events receives one `fileDeleted` with the correct tenant, and
+actor after the local commit. The private audit uses the application time and sequence saved with
+the transition. A replay uses the same command identity and application even if permanent deletion
+has already started.
 
 #### SC-fd6t — Retry for a file in the trash
 
@@ -203,3 +215,50 @@ deleted File to exist.
 The File is physically and locally deleted, but Events is temporarily unavailable. The public call
 does not get full success; replay repeats only the cleanup and, after the event is accepted, returns
 the deleted ID.
+
+### BR-lg01 — Active organization logos prevent deletion
+
+A delayed preparation fenced by an earlier explicit cancellation must not block file deletion. A
+release for an unknown attachment without that intent must fail.
+
+Media must preserve files while a prepared or committed logo attachment is active.
+
+#### SC-lg01 — A pending attachment protects its file
+
+An organization prepares a logo and IAM has not returned a decision. A deletion attempt leaves the
+file and its physical reference intact.
+
+### BR-mfd4 — A committed move to trash has its own effect
+
+The first committed soft transition must publish `fileDeleted` before a permanent child is awaited.
+The command result must retain its generation across recovery. Restoring a File creates a fresh
+generation which a prior command cannot remove.
+
+#### SC-mfd4 — Hard deletion fails after a soft transition
+
+Storage rejects removal. The caller receives a failure and the accepted soft event is retained.
+Replaying the command cannot publish a second soft event or remove a later restored generation.
+
+### BR-du47 — Report blocking references
+
+When references block deletion, the payload must include the usage total and counts by entity type
+in `usage` alongside the user error.
+
+#### SC-du47 — An attached file stays active
+
+Deletion returns `FILE_IN_USE` and usage counts. The file remains active and visible.
+
+### BR-fd8b — Deleting selected files in Admin is confirmed and reported per file
+
+The Files page must ask for confirmation, with the number of selected files, before it deletes them.
+It must send one `fileDelete` per file and must not present a refused file as deleted: files that
+were not deleted stay selected, and the page reports their count and the first reason. After the
+last file is deleted, the page must say that the project has no files and offer an upload; when a
+filter matches nothing, it must say so instead.
+
+#### SC-fd8c — One of the selected files is in use
+
+A user selects three files and confirms the deletion. The service refuses one of them with
+`FILE_IN_USE`. The other two leave the list, the refused file stays in the list and in the
+selection, and the page says that one file was not deleted and why. Canceling the confirmation sends
+no command. A filter without matches does not claim that the project has no files.

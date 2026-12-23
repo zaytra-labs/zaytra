@@ -10,15 +10,6 @@ import type { IModalStackDefinition } from "@/layouts/modals/types";
  */
 export function getModalStackDefinitions(): IModalStackDefinition[] {
   return [
-    {
-      type: "system-workflow",
-      localization: { scopes: ["system"] },
-      component: dynamic(() =>
-        import("@/domains/system/workflow-control/modals/workflow-modal").then(
-          (m) => m.WorkflowModal,
-        ),
-      ),
-    },
     // ========================================
     // Audit log modal
     // ========================================
@@ -85,24 +76,6 @@ export function getModalStackDefinitions(): IModalStackDefinition[] {
       component: dynamic(() =>
         import("@/domains/system/general-settings/modals/project-settings-modal").then(
           (m) => m.ProjectSettingsModal,
-        ),
-      ),
-    },
-    {
-      type: "general-settings-edit-project-defaults",
-      localization: { scopes: [...MODAL_SCOPE_PRESETS.system] },
-      component: dynamic(() =>
-        import("@/domains/system/general-settings/modals/project-defaults-modal").then(
-          (m) => m.ProjectDefaultsModal,
-        ),
-      ),
-    },
-    {
-      type: "general-settings-add-project-language",
-      localization: { scopes: [...MODAL_SCOPE_PRESETS.system] },
-      component: dynamic(() =>
-        import("@/domains/system/general-settings/modals/project-language-modal").then(
-          (m) => m.ProjectLanguageModal,
         ),
       ),
     },
@@ -183,6 +156,73 @@ export function getModalStackDefinitions(): IModalStackDefinition[] {
       localization: { scopes: ["media"] },
       component: dynamic(() =>
         import("@/domains/media/modals/upload-media-modal").then((m) => m.UploadMediaModal),
+      ),
+    },
+    // ========================================
+    // Operator console modals (Ops surface)
+    // ========================================
+    {
+      type: "ops-invite-owner",
+      surface: "ops",
+      presentation: "dialog",
+      localization: { scopes: [...MODAL_SCOPE_PRESETS.ops] },
+      component: dynamic(() =>
+        import("@/domains/ops/organizations/modals/invite-owner-modal").then(
+          (m) => m.InviteOwnerModal,
+        ),
+      ),
+    },
+    {
+      type: "ops-hold",
+      surface: "ops",
+      presentation: "dialog",
+      localization: { scopes: [...MODAL_SCOPE_PRESETS.ops] },
+      component: dynamic(() =>
+        import("@/domains/ops/organization/modals/hold-modal").then((m) => m.HoldModal),
+      ),
+    },
+    {
+      type: "ops-propose-owner",
+      surface: "ops",
+      presentation: "dialog",
+      localization: { scopes: [...MODAL_SCOPE_PRESETS.ops] },
+      component: dynamic(() =>
+        import("@/domains/ops/organization/modals/propose-owner-modal").then(
+          (m) => m.ProposeOwnerModal,
+        ),
+      ),
+    },
+    {
+      type: "ops-create-profile",
+      surface: "ops",
+      presentation: "dialog",
+      localization: { scopes: [...MODAL_SCOPE_PRESETS.ops] },
+      component: dynamic(() =>
+        import("@/domains/ops/profiles/modals/create-profile-modal").then(
+          (m) => m.CreateProfileModal,
+        ),
+      ),
+    },
+    {
+      type: "ops-invite-operator",
+      surface: "ops",
+      presentation: "dialog",
+      localization: { scopes: [...MODAL_SCOPE_PRESETS.ops] },
+      component: dynamic(() =>
+        import("@/domains/ops/operators/modals/invite-operator-modal").then(
+          (m) => m.InviteOperatorModal,
+        ),
+      ),
+    },
+    {
+      type: "ops-disclose-payload",
+      surface: "ops",
+      presentation: "dialog",
+      localization: { scopes: [...MODAL_SCOPE_PRESETS.ops] },
+      component: dynamic(() =>
+        import("@/domains/ops/runs/modals/disclose-payload-modal").then(
+          (m) => m.DisclosePayloadModal,
+        ),
       ),
     },
   ];

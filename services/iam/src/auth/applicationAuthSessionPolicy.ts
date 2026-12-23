@@ -1,8 +1,9 @@
-/**
- * Session timings shared by the application Better Auth realm, the hosted UI
- * and the headless API.
- */
-
+/** Each step gets ten minutes, subject to the original headless deadline. */
+export const AUTHORIZATION_CONTEXT_TTL_SECONDS = 10 * 60;
+export const HEADLESS_TRANSACTION_MAX_LIFETIME_SECONDS = 30 * 60;
+/** Better Auth expires a signing key at rotation. Validators accept its public part during grace. */
+export const SIGNING_KEY_ROTATION_SECONDS = 30 * 24 * 60 * 60;
+export const SIGNING_KEY_GRACE_SECONDS = 7 * 24 * 60 * 60;
 /** Account connections need a session this recent; Better Auth `freshAge`. */
 export const APPLICATION_SESSION_FRESH_AGE_SECONDS = 10 * 60;
 

@@ -1,6 +1,6 @@
 import { BaseScript } from "../../../kernel/BaseScript.js";
 import type { UserError } from "../../../kernel/BaseScript.js";
-import { CdnDeliveryService } from "../../../infrastructure/cdn/index.js";
+import { CdnDeliveryService, normalizeConfiguration } from "../../../infrastructure/cdn/index.js";
 import type { CdnConfigurationInput } from "../../../repositories/CdnConfigurationRepository.js";
 
 export class CdnConfigurationCreateScript extends BaseScript<
@@ -11,9 +11,13 @@ export class CdnConfigurationCreateScript extends BaseScript<
   }
 > {
   protected async execute(params: CdnConfigurationInput) {
-    const input = normalize(params);
-    const userErrors = new CdnDeliveryService(this.repository).validateConfiguration({
+    const { values: input, userErrors: fieldErrors } = normalizeConfiguration(params);
+    if (fieldErrors.length) {
+      return { configuration: null, userErrors: fieldErrors };
+    }
+    const userErrors = new CdnDeliveryService().validateConfiguration({
       baseUrl: input.baseUrl,
+      transformConfig: input.transformConfig ?? {},
       signingMode: input.signingMode ?? "NONE",
       secretRef: input.secretRef ?? null,
       transformStrategy: input.transformStrategy ?? "NONE",
@@ -24,23 +28,21 @@ export class CdnConfigurationCreateScript extends BaseScript<
     }
     const assetGroup = await this.getOrCreateProjectAssetGroup();
     const configuration = await this.repository.cdnConfiguration.create(assetGroup.id, input);
+    if (!configuration) {
+      return {
+        configuration: null,
+        userErrors: [
+          {
+            field: ["name"],
+            code: "ALREADY_EXISTS",
+            message: "A CDN configuration with this name already exists",
+          },
+        ],
+      };
+    }
     return { configuration: { id: configuration.id }, userErrors: [] };
   }
   protected handleError(error: unknown): never {
     throw error;
   }
-}
-
-function normalize(input: CdnConfigurationInput): CdnConfigurationInput {
-  return {
-    ...input,
-    name: input.name.trim(),
-    provider: input.provider.trim(),
-    baseUrl: input.baseUrl.trim().replace(/\/$/, ""),
-    pathPrefix: input.pathPrefix?.trim().replace(/^\/+|\/+$/g, ""),
-    signingMode: input.signingMode?.trim(),
-    secretRef: input.secretRef?.trim() || null,
-    transformStrategy: input.transformStrategy?.trim(),
-    urlTemplate: input.urlTemplate?.trim() || null,
-  };
 }

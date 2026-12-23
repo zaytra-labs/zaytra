@@ -35,12 +35,15 @@ http: {
   public: { port: { config: "public_http.port" }, roles: ["api"], surface: "public",
             plugins: [publicStatusPlugin] },
 },
+```
+
+```yaml
 # zaytra.yml
 services:
   status-pages:
     public_http:
-      port: 10110                                   # free port above the one add service gave
-      public_base_url: http://localhost:10110       # used to build links in emails
+      port: 10110 # free port above the one add service gave
+      public_base_url: http://localhost:10110 # used to build links in emails
       rate_limit_secret: local-development-rate-limit-secret
 ```
 
@@ -51,8 +54,8 @@ automatically. Never mount Admin GraphQL here.
 
 Give the public aggregate a unique `slug` column (`UNIQUE (slug)`, lowercase `[a-z0-9-]`, 3 to 64
 chars) and resolve the tenant from it. Raw project or organization ids never appear in URLs or
-responses. Create the slug in a `projectCreated` handler (pick a free one) and let admins change it
-in the admin UI.
+responses. Have the `projectCreated` handler launch an idempotent workflow to create the slug. Let
+admins change it in the admin UI.
 
 ## 3. Context: there is no admin user
 
@@ -84,7 +87,9 @@ limit, token, double opt-in).
 app.post("/status/:slug/subscribe", async (request, reply) => {
   if (await limited(request, reply, "subscribe", 10)) return;
   const params = slugParams.safeParse(request.params);
-  const page = params.success ? await runtime.repos.page.findBySlug(params.data.slug) : null;
+  // `runtime.repos` is untyped in a plugin: narrow it with `Repositories` from "#service".
+  const repos = runtime.repos as Repositories;
+  const page = params.success ? await repos.page.findBySlug(params.data.slug) : null;
   if (!page) return reply.code(404).send({ error: "NOT_FOUND" });
   const body = subscribeBody.safeParse(request.body);
   if (!body.success) return reply.code(400).send({ error: "INVALID_EMAIL" });
@@ -117,6 +122,8 @@ export class StartSubscribe extends UseCase<{ email: string; requestTimestamp: n
 }
 ```
 
+- Keep an application-level unique key per project and normalized email. Deduplicate deliveries
+  independently of workflow history and schedule confirmation mail after commit.
 - Answer the same way whether or not the email already exists (no account enumeration).
 - Links from email carry a random token (`randomBytes(24).toString("base64url")` inside a
   `@WorkflowStep`, unique column), never an id. The token use case looks the row up, then starts the

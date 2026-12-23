@@ -9,6 +9,7 @@
     "core",
     "media",
     "navigation",
+    "ops",
     "profile",
     "system",
     "workspace"

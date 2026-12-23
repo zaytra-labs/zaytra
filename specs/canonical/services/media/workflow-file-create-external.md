@@ -1,14 +1,21 @@
 ---
 id: "5whb"
 type: feature
-title: "`fileCreateExternal` workflow"
-status: draft
+title: "External metadata branch of file creation"
 service: media
 owners:
   - media
 parent: "[[specs/canonical/services/media/index]]"
+api:
+  - Mutation.fileCreate
 implementation:
+  - services/media/src/api/graphql-admin/schema/base.graphql
+  - services/media/src/resolvers/admin/MediaMutationResolver.ts
   - services/media/src/workflows/file-create-external/FileCreateExternalWorkflow.ts
+  - services/media/src/workflows/file-create-external/scripts/FileCreateExternalScript.ts
+  - services/media/src/workflows/file-create-external/validateExternalFile.ts
+  - services/media/src/kernel/userMetadata.ts
+  - services/media/src/repositories/ExternalMediaRepository.ts
 includes:
   - spec: "5085"
     ref: "[[specs/canonical/shared/durable-workflow]]"
@@ -21,12 +28,12 @@ tags:
 
 ### BR-fx1a — An external file is created only in the media library of the current project
 
-`fileCreateExternal` must require the `write` permission on the `project.data` resource in the
-domain `project:<projectId>` of the organization from the workflow context. The file and its
-external metadata must belong to the project-owned asset group of the selected project; if the group
-does not exist yet, it may be created only for the pair `ownerType: project`, `ownerId: projectId`.
-The input must not allow substituting the owner. An access error must occur before the group, the
-file, or the event is created.
+`fileCreate(input: { external: ... })` must require the `write` permission on the `project.data`
+resource in the domain `project:<projectId>` of the organization from the workflow context. The file
+and its external metadata must belong to the project-owned asset group of the selected project; if
+the group does not exist yet, it may be created only for the pair `ownerType: project`,
+`ownerId: projectId`. The input must not allow substituting the owner. An access error must occur
+before the group, the file, or the event is created.
 
 #### SC-fx1b — Creation in a newly opened media library
 
@@ -39,19 +46,26 @@ The authorization context does not allow writing to the selected project domain.
 rejected, the asset group and the file are not created, and information about the media library of
 another tenant is not revealed.
 
+#### SC-fe47 — External registration uses the verified project binding
+
+A project group already exists. External registration cannot reuse it with a missing or different
+organization ID. The original source and its ownership remain unchanged.
+
 ### BR-fx2v — The contract accepts only supported external media
 
 `provider` must be one of `YOUTUBE`, `VIMEO`, or `URL`. `externalId` and `url` must be non-empty
 after trimming and at most 255 and 2048 characters long respectively. `url` and `thumbnailUrl` must
-be absolute HTTP(S) URLs without userinfo and control characters; for `YOUTUBE` the host must belong
-to the canonical YouTube allowlist, for `VIMEO` to Vimeo, and `externalId` must match the ID
-extracted from the URL. Redirects, DNS, and resource availability are not checked by this command.
-The optional `thumbnailUrl`, `originalName`, and `altText` must be at most 2048, 255, and 255
-characters long; `width` and `height` must either both be absent or both be positive integers;
-`durationMs` must be a positive integer. An optional client idempotency key comes from the verified
-transport context, not from `FileCreateExternalInput`, and after trimming must be from 1 to 255
-characters long. A violation must return a user error with the exact field path and create no
-records.
+be absolute HTTP(S) URLs without userinfo and control characters; for `YOUTUBE` the host of `url`
+must belong to the canonical YouTube allowlist, for `VIMEO` to Vimeo, and the URL must address one
+media item. A violation of these URL rules must return `INVALID_URL` for the URL field. `externalId`
+must match the ID extracted from the URL; otherwise the command must return `EXTERNAL_ID_MISMATCH`
+for `externalId`. Redirects, DNS, and resource availability are not checked by this command. The
+optional `thumbnailUrl`, `originalName`, and `altText` must be at most 2048, 255, and 255 characters
+long; `width` and `height` must either both be absent or both be positive integers; `durationMs`
+must be a positive integer. An optional client idempotency key comes from the verified transport
+context, not from `FileCreateExternalInput`, and after trimming must be from 1 to 255 characters
+long. A violation must return a user error with the exact field path and create no records,
+including the asset group of the project.
 
 #### SC-fx2w — Creating YouTube media with metadata
 
@@ -72,7 +86,7 @@ the corresponding field and creates neither a File nor external metadata.
 #### SC-fx2z — Dimensions passed partially
 
 The command passes only width or only height. The result contains `INCOMPLETE_DIMENSIONS` for the
-missing pair and does not create a File that the read model would later present without dimensions.
+missing field and does not create a File that the read model would later present without dimensions.
 
 ### BR-fx7h — Provider metadata has a safe bounded shape
 
@@ -80,8 +94,9 @@ missing pair and does not create a File that the read model would later present 
 most 64 KiB in canonical UTF-8 serialization. A root scalar/array, a non-finite number,
 prototype-pollution keys, credentials, access tokens, cookies, and arbitrary HTML are not allowed.
 Metadata must not override the canonical `provider`, `externalId`, `url`, dimensions, or tenant;
-duplicated known fields must either match after normalization or return
-`CONFLICTING_PROVIDER_METADATA`.
+duplicated known fields must either match after trimming or return `CONFLICTING_PROVIDER_METADATA`
+with the path of the field inside `providerMeta`. Any other violation must return
+`INVALID_PROVIDER_META` for `providerMeta`.
 
 #### SC-fx7j — Valid provider metadata
 

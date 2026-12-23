@@ -1,6 +1,6 @@
 # DataLayout
 
-Universal layout component for data pages (tables, cards, lists).
+Layout of every console page: lists, records and settings.
 
 ## Features
 
@@ -16,6 +16,7 @@ Universal layout component for data pages (tables, cards, lists).
 ┌─────────────────────────────────────────────────────────┐
 │  HEADER                                                 │
 │  [Title + Badge]                  [Extra] [...] [New]  │
+│  [Description]                                          │
 ├─────────────────────────────────────────────────────────┤
 │  TOOLBAR (sticky)                                       │
 │  [Left slot]              [Center slot]    [Right slot] │
@@ -108,13 +109,16 @@ import { DataLayout } from "@/layouts/data";
 ```tsx
 <DataLayout toolbar={<Toolbar />} footer={<Pagination />}>
   <DataLayout.Header>
-    <Flex justify="space-between" align="center">
-      <Flex vertical>
-        <Typography.Title level={4}>Roles</Typography.Title>
-        <Typography.Text type="secondary">Manage access roles</Typography.Text>
-      </Flex>
-      <Button icon={<DownloadOutlined />}>Export</Button>
-    </Flex>
+    <div className="flex items-center justify-between">
+      <div className="flex flex-col">
+        <Title level={4}>Roles</Title>
+        <Text tone="secondary">Manage access roles</Text>
+      </div>
+      <Button variant="outline">
+        <LuDownload />
+        Export
+      </Button>
+    </div>
   </DataLayout.Header>
 
   <RoleTable />
@@ -126,6 +130,17 @@ import { DataLayout } from "@/layouts/data";
 ```tsx
 <DataLayout title="Roles" loading={isLoading}>
   <RoleTable data={roles} />
+</DataLayout>
+```
+
+### Page Width
+
+The content of a page has one maximum width. A page whose content is a grid or a log takes the whole
+screen with `fullWidth`; pages do not set a width of their own.
+
+```tsx
+<DataLayout title="Files" description="Images and documents of the project" fullWidth>
+  <FilesGrid />
 </DataLayout>
 ```
 
@@ -143,15 +158,18 @@ the `extra` slot; it is shown before the standard buttons.
 | --------------- | -------------------- | ------------ | ----------------------------------------------- |
 | `children`      | `ReactNode`          | **required** | Content (table, cards, etc.)                    |
 | `title`         | `ReactNode`          | -            | Page title                                      |
+| `description`   | `ReactNode`          | -            | Explanation of the page under the title         |
 | `count`         | `number`             | -            | Badge count next to title                       |
 | `actions`       | `DataLayoutAction[]` | -            | Items of the standard actions dropdown menu     |
 | `extra`         | `ReactNode`          | -            | Arbitrary components on the right of the header |
+| `onBack`        | `() => void`         | -            | Shows the back button before the title          |
 | `onCreate`      | `() => void \| null` | -            | Shows the standard `New` button                 |
 | `toolbar`       | `ReactNode`          | -            | Toolbar content                                 |
 | `footer`        | `ReactNode`          | -            | Footer content                                  |
 | `loading`       | `boolean`            | `false`      | Show loading state                              |
 | `stickyToolbar` | `boolean`            | `true`       | Make toolbar sticky                             |
 | `stickyFooter`  | `boolean`            | `true`       | Make footer sticky                              |
+| `fullWidth`     | `boolean`            | `false`      | Content takes the whole width of the screen     |
 | `name`          | `string`             | -            | Test ID prefix                                  |
 | `className`     | `string`             | -            | Additional CSS class                            |
 
@@ -185,7 +203,7 @@ Container for header action buttons.
 ```tsx
 <DataLayout.HeaderActions>
   <Button>Export</Button>
-  <Button type="primary">Create</Button>
+  <Button variant="outline">Import</Button>
 </DataLayout.HeaderActions>
 ```
 

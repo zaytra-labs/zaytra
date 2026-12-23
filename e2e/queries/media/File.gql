@@ -1,11 +1,37 @@
 query MigrationFile($id: ID!) {
-  mediaQuery {
-    file(id: $id) {
-      id
-      mimeType
-      sizeBytes
-      originalName
-      originUrl
+  file(id: $id) {
+    id
+    mimeType
+    sizeBytes
+    originalName
+    originUrl
+  }
+}
+
+query MigrationFileSources($id: ID!) {
+  file(id: $id) {
+    sources {
+      sourceFile {
+        id
+        originUrl
+      }
+    }
+  }
+}
+
+mutation MigrationDeleteAttached($id: ID!) {
+  fileDelete(fileId: $id) {
+    deletedFileId
+    usage {
+      totalCount
+      fileActive
+      byEntity {
+        entityType
+        count
+      }
+    }
+    userErrors {
+      code
     }
   }
 }

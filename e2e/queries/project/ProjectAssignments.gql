@@ -1,0 +1,17 @@
+query ProjectAssignments {
+  currentProject {
+    membership {
+      domain
+      roles {
+        name
+      }
+      members {
+        id
+        user {
+          id
+        }
+        role
+      }
+    }
+  }
+}

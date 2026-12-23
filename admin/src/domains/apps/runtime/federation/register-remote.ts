@@ -14,7 +14,10 @@ function allowedAssetOrigins(): readonly string[] {
 
 function assertAllowedManifestUrl(manifestUrl: string): void {
   const url = new URL(manifestUrl, window.location.origin);
-  const allowedOrigins = new Set([window.location.origin, ...allowedAssetOrigins()]);
+  if (url.origin === window.location.origin) {
+    return;
+  }
+  const allowedOrigins = new Set(allowedAssetOrigins());
 
   if (!allowedOrigins.has(url.origin)) {
     throw new Error(`Admin extension asset origin "${url.origin}" is not allowed`);

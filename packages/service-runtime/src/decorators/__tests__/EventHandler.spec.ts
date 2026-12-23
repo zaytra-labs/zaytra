@@ -48,7 +48,7 @@ describe("EventHandler decorators", () => {
   });
 
   // The checks below are compile-time: `tsc` fails if an expected error disappears.
-  it("types the handler input by the contract of the subscribed types", () => {
+  it("SC-c8q4: types the handler input by the contract of the subscribed types", () => {
     class Handlers {
       @EventHandler("projectUpdated")
       async typed(params: EventHandlerParams<ProjectUpdatedEvent>): Promise<EventHandlerResponse> {

@@ -52,6 +52,9 @@ async function manifestUnits(
               },
             }
           : {}),
+        ...(unit.kind === "service" && existsSync(join(unit.path, "src/api/graphql-ops/schema"))
+          ? { opsSubgraph: { name: unit.name + "-ops", schema: path(join(assets, "schema-ops")) } }
+          : {}),
         ...(hasAdminSubgraph(unit.path)
           ? {
               subgraph: {

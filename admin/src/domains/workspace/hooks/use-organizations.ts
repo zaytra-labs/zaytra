@@ -2,7 +2,7 @@
 
 import { useQuery } from "@apollo/client/react";
 import { ORGANIZATIONS_QUERY } from "../graphql";
-import type { ApiOrganization, ApiOrganizationQuery } from "@/graphql/types";
+import type { ApiOrganization, ApiOrganizationConnection } from "@/graphql/types";
 
 interface UseOrganizationsOptions {
   /**
@@ -43,14 +43,14 @@ export function useOrganizations(options: UseOrganizationsOptions = {}): UseOrga
   const { skip = false } = options;
 
   const { data, loading, error, refetch } = useQuery<{
-    organizationQuery: ApiOrganizationQuery;
+    organizations: ApiOrganizationConnection;
   }>(ORGANIZATIONS_QUERY, {
     skip,
     fetchPolicy: "cache-and-network",
   });
 
   return {
-    organizations: data?.organizationQuery.organizations.edges.map((e) => e.node) ?? [],
+    organizations: data?.organizations.edges.map((e) => e.node) ?? [],
     loading,
     error: error ?? null,
     refetch: () => void refetch(),

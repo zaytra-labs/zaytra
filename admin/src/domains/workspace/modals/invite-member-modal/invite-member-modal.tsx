@@ -1,13 +1,16 @@
+/**
+ * @e2eScope Members
+ * @e2e UI-mbad — Explain who cannot be added to the organization
+ */
 "use client";
 
 import { FormStack } from "@/ui-kit/form-stack";
-import { Input } from "antd";
 import { useIntl } from "react-intl";
 import { ModalFrame, useModalForm, useModalStackContext } from "@/layouts/modals";
 import { ChoiceField } from "@/ui-kit/choice-field";
 import { FormErrorBanner } from "@/ui-kit/form-error-banner";
 import { RhfField } from "@/ui-kit/rhf-field";
-import { Section } from "zaytra/admin";
+import { Section, Input } from "zaytra/admin";
 import { useInviteMember } from "../../hooks";
 import type { IInviteMemberModalPayload } from "../../modals";
 import { inviteMemberSchema, type InviteMemberFormValues } from "./schema";
@@ -59,6 +62,9 @@ export const InviteMemberModal = () => {
       <FormErrorBanner transport={errors.transport} global={errors.global} />
       <Section
         title={intl.formatMessage({ id: "admin.workspace.inviteMemberModal.memberDetails" })}
+        description={intl.formatMessage({
+          id: "admin.workspace.inviteMemberModal.verifiedEmailRequired",
+        })}
       >
         <FormStack>
           <RhfField
@@ -69,9 +75,9 @@ export const InviteMemberModal = () => {
           >
             {({ field, status }) => (
               <Input
+                aria-invalid={status === "error" || undefined}
                 {...field}
                 autoFocus
-                status={status}
                 placeholder={intl.formatMessage({
                   id: "admin.workspace.inviteMemberModal.emailExampleCom",
                 })}

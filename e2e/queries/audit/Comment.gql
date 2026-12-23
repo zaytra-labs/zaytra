@@ -1,0 +1,12 @@
+mutation Comment($input: AuditCommentCreateInput!) {
+  auditCommentCreate(input: $input) {
+    comment {
+      id
+      message
+    }
+    userErrors {
+      code
+      field
+    }
+  }
+}

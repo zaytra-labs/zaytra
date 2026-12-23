@@ -1,10 +1,10 @@
 "use client";
 
-import { Typography } from "antd";
 import { useIntl } from "react-intl";
 import type { IFilterOptionMatch } from "../../core/filter-options";
 import { FilterTypeLabel } from "./filter-type-label";
-import { useStyles } from "./styles";
+import { filterStyles as styles } from "./styles";
+import { Text } from "zaytra/admin";
 
 export type AutocompleteItem =
   | { kind: "search"; text: string; disabled: boolean }
@@ -29,7 +29,6 @@ export function FilterAutocomplete({
   onSelect,
 }: IFilterAutocompleteProps) {
   const intl = useIntl();
-  const { styles } = useStyles();
 
   return (
     <div
@@ -55,12 +54,12 @@ export function FilterAutocomplete({
         if (item.kind === "search") {
           return (
             <div key="raw-search" {...optionProps} data-testid="filter-raw-search">
-              <Typography.Text ellipsis className={styles.rowLabel}>
+              <Text truncate className={styles.rowLabel}>
                 {`"${item.text}"`}
-              </Typography.Text>
-              <Typography.Text type="secondary" className={styles.rowType}>
+              </Text>
+              <Text tone="secondary" className={styles.rowType}>
                 {intl.formatMessage({ id: "admin.core.filters.filterWidget.rawSearch" })}
-              </Typography.Text>
+              </Text>
             </div>
           );
         }
@@ -72,9 +71,9 @@ export function FilterAutocomplete({
             {...optionProps}
             data-testid={`filter-autocomplete-option-${match.schema.payloadKey || match.schema.key}`}
           >
-            <Typography.Text ellipsis className={styles.rowLabel}>
+            <Text truncate className={styles.rowLabel}>
               {match.label}
-            </Typography.Text>
+            </Text>
             <FilterTypeLabel type={match.schema.type} />
           </div>
         );

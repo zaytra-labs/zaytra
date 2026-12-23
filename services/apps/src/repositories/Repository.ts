@@ -1,3 +1,4 @@
+import { CommandResults } from "@zaytra/service-runtime";
 import { TransactionManager, type DrizzleDataSource } from "@zaytra/service-runtime";
 import type { Database } from "../infrastructure/db/database.js";
 import { AppRepository } from "./app/AppRepository.js";
@@ -16,6 +17,7 @@ export interface RepositoryConfig {
 export type { Database };
 
 export class Repository {
+  readonly commandResults: CommandResults;
   public readonly app: AppRepository;
   public readonly installation: AppInstallationRepository;
   public readonly lifecycleOperation: AppLifecycleOperationRepository;
@@ -49,6 +51,7 @@ export class Repository {
     this.secret = secret;
     this.capability = capability;
     this.txManager = txManager;
+    this.commandResults = new CommandResults("apps", txManager);
     this.dbosDataSource = dbosDataSource;
   }
 

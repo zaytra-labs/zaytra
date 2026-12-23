@@ -1,17 +1,10 @@
-import { createStyles } from "antd-style";
 import type { HTMLAttributes, ReactNode } from "react";
 
-const useStyles = createStyles(({ token }) => ({
-  paper: {
-    padding: token.padding,
-    boxSizing: "border-box",
-    borderRadius: token.borderRadiusLG,
-    backgroundColor: token.colorBgContainer,
-    boxShadow: token.boxShadowTertiary,
-    border: `1px solid ${token.colorBorderSecondary}`,
-    width: "100%",
-  },
-}));
+import { cn } from "zaytra/admin";
+
+const styles = {
+  paper: "p-4 box-border rounded-lg bg-card shadow-xs border border-border w-full",
+};
 
 interface IPaperProps extends HTMLAttributes<HTMLDivElement> {
   children: ReactNode;
@@ -19,10 +12,8 @@ interface IPaperProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 export const Paper = ({ children, className, ...rest }: IPaperProps) => {
-  const { styles, cx } = useStyles();
-
   return (
-    <div className={cx(styles.paper, className)} {...rest}>
+    <div className={cn(styles.paper, className)} {...rest}>
       {children}
     </div>
   );

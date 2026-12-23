@@ -17,6 +17,10 @@ two-service status page product). Write it as one Python script with no dependen
 `e2e/` suites unless the user asked. When a detail here disagrees with the installed version, follow
 `zaytra-saas-app/references/versioning.md`.
 
+A smoke report does not set spec status. Review test results manually under `specs/AGENTS.md`. If
+the user requests Playwright tests, put them in `e2e/**/*.spec.ts` and include the exact scenario ID
+in the test title. Only `verified` requires a test link per own scenario.
+
 ## Scope: customer projects only
 
 These skills are for projects built on Zaytra, never for the Zaytra framework itself. Before any
@@ -31,7 +35,8 @@ other step, check where you are:
 ## 1. Client and tenant
 
 ```python
-import json, time, urllib.request
+import http.cookiejar, json, secrets, time, urllib.request
+ADMIN = "http://localhost:8080"
 G = "http://localhost:4001/graphql"
 
 def gql(query, variables=None, token=None, org=None, project=None):
@@ -44,39 +49,52 @@ def gql(query, variables=None, token=None, org=None, project=None):
         with urllib.request.urlopen(req) as r: return json.load(r)
     except urllib.error.HTTPError as e: return json.loads(e.read() or b"{}")
 
-def signup(prefix, domain):
-    s = str(time.time_ns()); email = f"{prefix}-{s}@{domain}"
-    r = gql("mutation($i: UserSignUpInput!){ authMutation { signUp(input:$i){ token { accessToken } } } }",
-            {"i": {"email": email, "password": f"Smoke!{s}"}})
-    return email, r["data"]["authMutation"]["signUp"]["token"]["accessToken"]
+def signup(prefix):
+    email = f"{prefix}-{time.time_ns()}@example.test"
+    browser = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+    def post(path, body):
+        req = urllib.request.Request(ADMIN + "/api/auth/" + path, json.dumps(body).encode(),
+            {"Content-Type": "application/json", "Origin": ADMIN, "X-Zaytra-Auth": "1"})
+        with browser.open(req) as response: return json.load(response)
+    attempt = post("start", {"channel": "headless", "consent": True})
+    login = post("step", {"attemptId": attempt["attemptId"], "step": {
+        "kind": "password/sign-up", "email": email, "password": secrets.token_urlsafe(24)}})
+    assert login["status"] == "completed"
+    token = login["accessToken"]
+    profile = gql("query SmokeProfile { currentUser { id } }", token=token)
+    assert profile["data"]["currentUser"]["id"]
+    return email, token, lambda: post("logout", {"loginId": login["loginId"]})
 
-def tenant(prefix, domain="example.com"):
-    email, token = signup(prefix, domain)
-    org = gql("mutation($i: OrganizationCreateInput!){ organizationMutation { organizationCreate(input:$i){ organization { id } } } }",
+def tenant(prefix):
+    email, token, logout = signup(prefix)
+    org = gql("mutation SmokeOrganizationCreate($i: OrganizationCreateInput!){ organizationCreate(input:$i){ organization { id } } }",
               {"i": {"name": f"{prefix}-{time.time_ns()}", "displayName": prefix.title()}}, token
-             )["data"]["organizationMutation"]["organizationCreate"]["organization"]["id"]
+             )["data"]["organizationCreate"]["organization"]["id"]
     name = f"{prefix}-{time.time_ns()}"
-    gql("mutation($i: ProjectCreateInput!){ projectMutation { projectCreate(input:$i){ userErrors { code } } } }",
-        {"i": {"organizationId": org, "name": name, "displayName": prefix.title(), "locales": ["en"]}}, token, org)
-    return {"token": token, "org": org, "project": name, "email": email}
+    result = gql("mutation SmokeProjectCreate($i: ProjectCreateInput!){ projectCreate(input:$i){ userErrors { code } } }",
+        {"i": {"organizationId": org, "name": name, "displayName": prefix.title()}}, token, org)
+    assert not result.get("errors") and not result["data"]["projectCreate"]["userErrors"]
+    return {"token": token, "org": org, "project": name, "email": email, "logout": logout}
 
 def call(t, query, variables=None):
     return gql(query, variables, t["token"], t["org"], t["project"])
 ```
 
-Locale codes are lowercase. Give `projectCreated` handlers a moment (poll your seeded row) before
-the first check.
+Use the configured Admin origin and an isolated local realm with immediate registration. The Next.js
+server handles the authorization code exchange with PKCE. Keep credentials in memory. For a realm
+requiring verification, complete the email step through the real Admin form. Poll for the row seeded
+by your `projectCreated` handler before the first check. Call `a["logout"]()` for each created
+tenant in cleanup.
 
-## 2. Roles: members on a non-admin domain
+## 2. Roles for an invited member
 
-The dev config gives every user on `iam.super_admin_domains` (`example.com` in the template
-`zaytra.yml`) the super admin role. A tenant owner on `example.com` is fine, but **a role check with
-such a user always passes and proves nothing.** Sign members up on another domain
-(`@<product>.test`) and invite them with a project role:
+A tenant owner can create a project without operator access. For a meaningful permission check,
+invite a separate active platform account that has verified its current email and has no site
+privileges. Email domains confer no privileges. When SMTP is unavailable, supply `viewer_email` and
+`viewer_token` from an isolated verified test fixture.
 
 ```python
-viewer_email, viewer_token = signup("viewer", "product.test")
-gql("mutation($o: ID!, $ops: OrganizationUpdateInput!){ organizationMutation { organizationUpdate(organizationId:$o, operations:$ops){ userErrors { code message } } } }",
+gql("mutation SmokeOrganizationUpdate($o: ID!, $ops: OrganizationUpdateInput!){ organizationUpdate(organizationId:$o, operations:$ops){ userErrors { code message } } }",
     {"o": a["org"], "ops": {"members": [{"action": "INVITE", "invite": {"email": viewer_email, "roles": [
         {"domain": "org", "role": "member"},
         {"domain": f"project:{project_uuid}", "role": "viewer"}]}}]}},
@@ -87,8 +105,15 @@ viewer = {"token": viewer_token, "org": a["org"], "project": a["project"]}
 - `project_uuid` is the raw project UUID, not the project name or a global id: read it from any of
   your own rows (`select project_id from <schema>.<table> ...`).
 - The invited user's existing token works right away.
-- Check per resource: viewer reads but cannot write (the mutation returns no entity and the list is
-  unchanged), manager writes what the grants allow and nothing more, admin can do everything.
+- Check per resource: viewer reads but cannot write (the mutation answers
+  `errors[0].extensions.code == "FORBIDDEN"` for a workflow policy denial and the list is
+  unchanged), manager writes what the grants allow and nothing more, admin can do everything. A
+  refused write that comes back as `INTERNAL_SERVER_ERROR` is a defect.
+- Create a second project in the same organization. Use a non-admin member with a viewer grant only
+  in the first project and no organization-wide grant for the resource. Seed distinct rows. Verify
+  the first project's list succeeds. Select the second project with the same token and check that
+  neither list nor by-id queries expose its rows. Assert the denial or empty result defined by the
+  spec. Project selection itself can succeed.
 
 ## 3. What to check
 
@@ -98,7 +123,7 @@ For every scenario in the specs, at least:
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | Happy path       | every command and query returns the expected data                                                                                                                                                                                    |
 | User errors      | one invalid input per command returns the documented `code` and `field`                                                                                                                                                              |
-| Tenant isolation | tenant B reading tenant A's id gets `null`; tenant B with A's `x-project-name` gets `errors`                                                                                                                                         |
+| Tenant isolation | Tenant B's owner reads tenant A's ID and receives `null`. A non-member using A's `x-project-name` receives `ADMIN_CONTEXT_SCOPE_INVALID`. Use accounts without operator access privileges regardless of email domain.                |
 | RBAC             | viewer and manager as above                                                                                                                                                                                                          |
 | Public routes    | JSON fields exactly as the spec allows (assert absence of ids, private URLs, emails); 404 on unknown slug; 429 after the limit; `<b>xss</b>` in a title comes back escaped in HTML                                                   |
 | Lists            | page with `first: 2`, follow `pageInfo.endCursor`, check `totalCount`; a garbage `after` and `first` above `maxLimit` return `errors[0].extensions.code == "BAD_USER_INPUT"`, not an internal error; DateTime fields are ISO strings |
@@ -124,7 +149,9 @@ const browser = await chromium.launch({
 const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
 page.on("console", (m) => m.type() === "error" && console.log("console error:", m.text()));
 await page.goto("http://localhost:8080", { waitUntil: "networkidle" });
-// sign in with the tenant owner, pick the organization and project, open the module's page
+// sign in with the tenant owner, pick the organization and project, open the module's page.
+// A user created through the API sees a "Complete your profile" step (first and last name)
+// after the first sign-in: fill it in before looking for the organization.
 await page.screenshot({ path: "admin-page.png", fullPage: true });
 await browser.close();
 ```

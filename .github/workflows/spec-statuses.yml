@@ -1,0 +1,89 @@
+name: Spec statuses
+
+# Only in the public repository. After CI and Specs of a push to main have finished, sets the status of every spec from their test
+# results and opens or updates one pull request with the changes. Nobody edits these statuses by
+# hand: the results come from the runs that the commit names.
+on:
+  workflow_run:
+    workflows: [CI, Specs]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: spec-statuses
+  cancel-in-progress: false
+
+jobs:
+  record:
+    name: Record test results in the specs
+    if: github.repository == 'zaytra-labs/zaytra' && github.event.workflow_run.event == 'push'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      contents: write
+      pull-requests: write
+    env:
+      # A pull request opened with the default token does not start its checks.
+      GH_TOKEN: ${{ secrets.CHANGESETS_TOKEN || github.token }}
+      ZAYTRA_TEST_RESULTS: ${{ github.workspace }}/.zaytra/spec-results
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          ref: ${{ github.event.workflow_run.head_sha }}
+          token: ${{ secrets.CHANGESETS_TOKEN || github.token }}
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Download the results when both workflows have finished
+        id: results
+        run: node scripts/spec-results.mjs commit "$(git rev-parse HEAD)" "$ZAYTRA_TEST_RESULTS"
+
+      - name: Install
+        if: steps.results.outputs.runs
+        run: |
+          corepack enable
+          yarn install --immutable
+
+      - name: Set the statuses
+        if: steps.results.outputs.runs
+        run: yarn zaytra specs record-results "$ZAYTRA_TEST_RESULTS"
+
+      - name: Open or update the pull request
+        if: steps.results.outputs.runs
+        env:
+          RUNS: ${{ steps.results.outputs.runs }}
+          BRANCH: automation/spec-statuses
+        run: |
+          commit="$(git rev-parse HEAD)"
+          if [ "$(git ls-remote origin refs/heads/main | cut -f1)" != "$commit" ]; then
+            echo "main has moved on; its own run records the statuses"
+            exit 0
+          fi
+          open="$(gh pr list --head "$BRANCH" --base main --state open --json number --jq '.[0].number // empty')"
+          if git diff --quiet -- specs/canonical; then
+            echo "The statuses are up to date"
+            if [ -n "$open" ]; then
+              gh pr close "$open" --comment "The statuses on main match the results of $commit."
+            fi
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -C "$BRANCH"
+          # The statuses are delivered with the platform specs of the package.
+          printf '%s\n' '---' '"zaytra": patch' '---' '' '### Changed' '' \
+            'The statuses of the platform specs follow the latest test results. No action is needed.' \
+            > ".changeset/spec-statuses-${commit:0:9}.md"
+          git add specs/canonical .changeset
+          git commit -m "Record test results in the specs" -m "Spec-Results: $RUNS"
+          git push --force origin "$BRANCH"
+          if [ -z "$open" ]; then
+            gh pr create --head "$BRANCH" --base main --title "Record test results in the specs" \
+              --body "Statuses of the specs after the CI and Specs runs of main ($RUNS). The linked runs supply the results for this update."
+          fi

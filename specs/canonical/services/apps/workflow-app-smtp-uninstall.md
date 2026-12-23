@@ -2,7 +2,6 @@
 id: "48lu"
 type: feature
 title: "App `smtp` workflow: `uninstall`"
-status: draft
 service: apps
 owners:
   - apps

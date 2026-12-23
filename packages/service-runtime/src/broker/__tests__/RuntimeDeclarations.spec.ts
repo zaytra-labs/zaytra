@@ -9,11 +9,12 @@ import {
   validateRuntimeTopology,
   validateServiceDeclarations,
   resolveRuntimeQueues,
-  resolveWorkflowQueue,
   sharedWorkflowQueues,
   resolveWorkflowQueueApplications,
   resolveQueueApplications,
   AGGREGATE_MUTATIONS_QUEUE,
+  aggregateMutationQueue,
+  backgroundOperationsQueue,
   BACKGROUND_OPERATIONS_QUEUE,
   BACKGROUND_MAINTENANCE_QUEUE,
   RuntimeConfigSchema,
@@ -35,18 +36,24 @@ function loadPureModule(file: string): Record<string, unknown> {
     compilerOptions: { module: ts.ModuleKind.CommonJS },
   }).outputText;
   const require = (specifier: string) => {
-    if (!specifier.startsWith("./") && !specifier.startsWith("../"))
+    if (!specifier.startsWith("./") && !specifier.startsWith("../")) {
       throw new Error(
         `${file} imports "${specifier}"; pure catalogs may import only relative modules`,
       );
+    }
     return loadPureModule(resolve(dirname(file), specifier.replace(/\.js$/, ".ts")));
   };
   runInNewContext(compiled, { exports, require });
   return exports;
 }
 function declaration(service: string): ServiceDeclaration {
-  return loadPureModule(resolve(root, "services", service, "src/runtime-declaration.ts"))
-    .runtimeDeclaration as ServiceDeclaration;
+  const source = resolve(root, "services", service, "src/runtime-declaration.ts");
+  if (existsSync(source)) {
+    return loadPureModule(source).runtimeDeclaration as ServiceDeclaration;
+  }
+  // The build writes the declaration of a `defineService` service.
+  const generated = resolve(root, ".zaytra/build/services", service, "declaration.json");
+  return JSON.parse(readFileSync(generated, "utf8"));
 }
 it.each(["zaytra.yml", "zaytra.e2e.yml"])(
   "validates every workflow and worker group in %s",
@@ -55,25 +62,82 @@ it.each(["zaytra.yml", "zaytra.e2e.yml"])(
     process.env.CONFIG_FILE = file;
     clearConfigCache();
     const config = getConfig();
-    if (previous === undefined) delete process.env.CONFIG_FILE;
-    else process.env.CONFIG_FILE = previous;
+    if (previous === undefined) {
+      delete process.env.CONFIG_FILE;
+    } else {
+      process.env.CONFIG_FILE = previous;
+    }
     clearConfigCache();
     const declarations = Object.keys(config.services).map((service) =>
       declaration(service === "test" ? "bootstrap" : service),
     );
     expect(() => validateRuntimeTopology(config)).not.toThrow();
     expect(() => validateServiceDeclarations(config, declarations)).not.toThrow();
+    const iam = declarations.find((service) => service.service === "iam")!;
+    const invalid = declarations.map((service) =>
+      service !== iam
+        ? service
+        : {
+            ...service,
+            workflows: service.workflows.map((workflow) =>
+              workflow.commandAdmission
+                ? { ...workflow, commandAdmission: { ...workflow.commandAdmission, windowMs: 0 } }
+                : workflow,
+            ),
+          },
+    );
+    expect(() => validateServiceDeclarations(config, invalid)).toThrow(/Invalid command admission/);
+    const foreignEvent = declarations.map((service) =>
+      service !== iam
+        ? service
+        : {
+            ...service,
+            contributions: {
+              ...service.contributions,
+              instanceEvents: ["operations.policyChanged"],
+            },
+          },
+    );
+    expect(() => validateServiceDeclarations(config, foreignEvent)).toThrow(
+      /Invalid instance event owner/,
+    );
+    const provision = declarations
+      .flatMap((d) => d.workflows)
+      .find((w) => w.name === "iam.organizationCreate")!;
+    expect(provision).toMatchObject({
+      execution: "direct",
+      group: "api",
+      waitsFor: expect.arrayContaining(["operations.applyEntitlements"]),
+    });
+    const queued = declarations.map((d) => ({
+      ...d,
+      workflows: d.workflows.map((w) =>
+        w === provision
+          ? {
+              ...w,
+              execution: "queued" as const,
+              group: "mutations" as const,
+              queue: AGGREGATE_MUTATIONS_QUEUE,
+            }
+          : w,
+      ),
+    }));
+    expect(() => validateServiceDeclarations(config, queued)).toThrow(/Workflow wait shares queue/);
   },
 );
 it("ships a pure catalog for every service module", () => {
   for (const service of readdirSync(resolve(root, "services"))) {
-    if (!existsSync(resolve(root, "services", service, "src", `${service}.module.ts`))) continue;
+    if (!existsSync(resolve(root, "services", service, "src", `${service}.module.ts`))) {
+      continue;
+    }
     expect(declaration(service).service).toBe(service === "bootstrap" ? "test" : service);
   }
 });
-it("ordinary creates run directly while background workflows retain explicit queues", () => {
+it("SC-v5r8: ordinary creates run directly while background workflows retain explicit queues", () => {
   for (const service of readdirSync(resolve(root, "services"))) {
-    if (!existsSync(resolve(root, "services", service, "src/runtime-declaration.ts"))) continue;
+    if (!existsSync(resolve(root, "services", service, "src/runtime-declaration.ts"))) {
+      continue;
+    }
     const current = declaration(service);
     expect(current.queues.filter((queue) => queue.name.endsWith("_commands"))).toEqual([]);
     for (const workflow of current.workflows) {
@@ -86,13 +150,56 @@ it("ordinary creates run directly while background workflows retain explicit que
       }
     }
   }
-  expect(declaration("iam").workflows.find((w) => w.name === "iam.sessionRevoke")?.execution).toBe(
-    "direct",
-  );
+  for (const name of ["iam.fileReferencesCleanup"]) {
+    expect(declaration("iam").workflows.find((workflow) => workflow.name === name)?.execution).toBe(
+      "direct",
+    );
+  }
   expect(
     declaration("iam").workflows.find((w) => w.name === "iam.applicationUserCreatedEvent")
       ?.execution,
   ).toBe("queued");
+  const byName = new Map(
+    ["iam", "media", "notifications"]
+      .flatMap((service) => declaration(service).workflows)
+      .map((workflow) => [workflow.name, workflow]),
+  );
+  expect(byName.get("iam.organizationCreate")).toMatchObject({ execution: "direct" });
+  for (const name of ["iam.organizationUpdate", "iam.organizationDelete"]) {
+    // The caller names the aggregate: the workflow has no partition of its own.
+    expect(byName.get(name)).toMatchObject({
+      execution: "queued",
+      queue: AGGREGATE_MUTATIONS_QUEUE,
+    });
+    expect(byName.get(name)).not.toHaveProperty("partition");
+  }
+  expect(aggregateMutationQueue).toMatchObject({ partitionConcurrency: 1 });
+});
+
+it("SC-c9k6 SC-r2v8: long operations declare the entity that keeps their order", () => {
+  const partition = (name: string) => {
+    const workflow = declaration(name.split(".")[0]!).workflows.find((w) => w.name === name)!;
+    const discriminator =
+      "partitionDiscriminatorPath" in workflow ? workflow.partitionDiscriminatorPath : undefined;
+    return [workflow.queue, workflow.partition, discriminator];
+  };
+  expect(partition("media.fileHardDelete")).toEqual([
+    BACKGROUND_OPERATIONS_QUEUE,
+    "organization",
+    "fileId",
+  ]);
+  expect(partition("notifications.deliver")).toEqual([
+    BACKGROUND_OPERATIONS_QUEUE,
+    "project",
+    "deliveryId",
+  ]);
+  // The ordering key joins the delivery and the provider installation.
+  expect(partition("notifications.deliverProvider")).toEqual([
+    BACKGROUND_OPERATIONS_QUEUE,
+    "project",
+    "orderingKey",
+  ]);
+  expect(backgroundOperationsQueue).toMatchObject({ partitionConcurrency: 1 });
 });
 
 it("registers and listens to bootstrap-owned shared queues once", () => {
@@ -150,15 +257,16 @@ it("registers and listens to bootstrap-owned shared queues once", () => {
     ).toMatchObject({
       "events.dispatch": { queue: "event_dispatch" },
       "events.dispatchPage": { execution: "direct" },
+      "events.dispatchFollowUp": { execution: "direct" },
       "events.settlePage": { execution: "direct" },
       "events.deliver": {
         queue: "event_delivery",
-        partition: "organization",
+        partition: "event",
         partitionDiscriminatorPath: "orderingKey",
       },
       "events.deliverAttempt": {
         queue: "event_handler_attempts",
-        partition: "organization",
+        partition: "event",
         partitionDiscriminatorPath: "orderingKey",
       },
     });
@@ -252,8 +360,11 @@ it("registers and listens to bootstrap-owned shared queues once", () => {
       resolveRuntimeQueues(declarations, deployed.runtimes.monolith!).listenQueues,
     ).not.toContain(BACKGROUND_MAINTENANCE_QUEUE);
   } finally {
-    if (previous === undefined) delete process.env.CONFIG_FILE;
-    else process.env.CONFIG_FILE = previous;
+    if (previous === undefined) {
+      delete process.env.CONFIG_FILE;
+    } else {
+      process.env.CONFIG_FILE = previous;
+    }
     clearConfigCache();
   }
 });
@@ -265,8 +376,11 @@ it("retained executors preserve API execution but do not start old schedules", (
     expect(serviceHasRole("iam", "api")).toBe(true);
     expect(serviceHasRole("iam", "scheduler")).toBe(false);
   } finally {
-    if (previous === undefined) delete process.env.ZAYTRA_RETAINED_EXECUTOR;
-    else process.env.ZAYTRA_RETAINED_EXECUTOR = previous;
+    if (previous === undefined) {
+      delete process.env.ZAYTRA_RETAINED_EXECUTOR;
+    } else {
+      process.env.ZAYTRA_RETAINED_EXECUTOR = previous;
+    }
   }
 });
 

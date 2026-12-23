@@ -2,6 +2,7 @@ import type { Notifications } from "@zaytra/broker-contracts";
 import { parseE164Phone } from "@zaytra/phone";
 import { BaseScript } from "../../kernel/BaseScript.js";
 import { adminUserErrors, type AdminUserError } from "../shared/adminScriptSupport.js";
+import { RequireNotificationsAccess } from "../shared/notificationsAccess.js";
 
 type NotificationSendTestParams = Omit<
   Notifications.SendTestNotificationParams,
@@ -19,6 +20,7 @@ export class NotificationSendTestScript extends BaseScript<
   NotificationSendTestScriptResult
 > {
   /** Sends the definition's sample data to the entered recipient. */
+  @RequireNotificationsAccess("write")
   protected async execute(params: NotificationSendTestParams) {
     this.definitions.get(params.key);
     let recipient = params.recipient;

@@ -6,7 +6,8 @@ CREATE TABLE "public"."domain_events" (
   event_sequence INTEGER NOT NULL,
   source TEXT NOT NULL,
   timestamp TIMESTAMPTZ NOT NULL,
-  organization_id TEXT NOT NULL,
+  scope_type text NOT NULL CHECK (scope_type IN ('organization','instance')),
+  scope_id text NOT NULL CHECK (btrim(scope_id) <> ''),
   user_id TEXT,
   correlation_id TEXT NOT NULL,
   causation_id TEXT,
@@ -33,7 +34,7 @@ CREATE TABLE "public"."domain_events" (
   CONSTRAINT domain_events_event_sequence_chk
     CHECK (event_sequence > 0),
   CONSTRAINT domain_events_subject_sequence_unique
-    UNIQUE (organization_id, subject_type, subject_id, event_sequence)
+    UNIQUE (scope_type,scope_id, subject_type, subject_id, event_sequence)
 );
 
 CREATE INDEX idx_events_type ON "public"."domain_events" (event_type);
@@ -41,11 +42,11 @@ CREATE INDEX idx_events_correlation ON "public"."domain_events" (correlation_id)
 CREATE INDEX idx_events_status ON "public"."domain_events" (status) WHERE status IN ('pending', 'dispatching', 'failed');
 CREATE INDEX idx_events_parent_workflow ON "public"."domain_events" (parent_workflow_id, event_type);
 
-CREATE INDEX idx_events_organization_timestamp ON "public"."domain_events" (organization_id, timestamp DESC);
-CREATE INDEX idx_events_subject_timeline ON "public"."domain_events" (organization_id, subject_type, subject_id, event_sequence DESC, timestamp DESC);
-CREATE INDEX idx_events_type_timestamp ON "public"."domain_events" (organization_id, event_type, timestamp DESC);
+CREATE INDEX idx_events_organization_timestamp ON "public"."domain_events" (scope_type,scope_id, timestamp DESC);
+CREATE INDEX idx_events_subject_timeline ON "public"."domain_events" (scope_type,scope_id, subject_type, subject_id, event_sequence DESC, timestamp DESC);
+CREATE INDEX idx_events_type_timestamp ON "public"."domain_events" (scope_type,scope_id, event_type, timestamp DESC);
 CREATE INDEX idx_domain_events_pending ON "public"."domain_events" (status, created_at);
 CREATE INDEX idx_domain_events_dispatch_pending
-  ON "public"."domain_events" (organization_id, dispatch_position) WHERE status = 'pending';
+  ON "public"."domain_events" (scope_type,scope_id, dispatch_position) WHERE status = 'pending';
 CREATE INDEX idx_domain_events_dispatch_window
-  ON "public"."domain_events" (organization_id, status, locked_by) WHERE status IN ('claimed', 'dispatching');
+  ON "public"."domain_events" (scope_type,scope_id, status, locked_by) WHERE status IN ('claimed', 'dispatching');

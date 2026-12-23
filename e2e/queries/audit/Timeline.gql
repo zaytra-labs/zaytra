@@ -1,18 +1,16 @@
 query Timeline($targetId: ID!) {
-  auditQuery {
-    timeline(targetId: $targetId, first: 100) {
-      totalCount
-      edges {
-        node {
+  auditEntries(first: 100, where: { targetId: $targetId }) {
+    totalCount
+    edges {
+      node {
+        id
+        action
+        source {
+          service
+        }
+        aggregate {
           id
-          action
-          source {
-            service
-          }
-          aggregate {
-            id
-            type
-          }
+          type
         }
       }
     }

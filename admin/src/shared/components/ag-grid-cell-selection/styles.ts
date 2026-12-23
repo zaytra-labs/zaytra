@@ -1,23 +1,8 @@
-import { createStyles } from "antd-style";
-
-export const useSelectionStyles = createStyles(({ token }) => ({
-  // Wrapper for selectable cells
-  selectableCell: {
-    width: "100%",
-    height: "100%",
-    display: "flex",
-    alignItems: "center",
-    cursor: "default",
-    userSelect: "none",
-    transition: "background-color 0.1s, box-shadow 0.1s",
-  },
-
-  // Selected cell highlight
-  selected: {
-    backgroundColor: token.colorPrimaryBg,
-    boxShadow: `inset 0 0 0 2px ${token.colorPrimary}`,
-  },
-}));
+export const selectionStyles = {
+  selectableCell:
+    "w-full h-full flex items-center cursor-default select-none [transition:background-color_0.1s,_box-shadow_0.1s]",
+  selected: "bg-primary/5 shadow-[inset_0_0_0_2px_var(--primary)]",
+};
 
 /**
  * Global styles to apply to body during selection

@@ -1,52 +1,18 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Typography } from "antd";
-import { createStyles } from "antd-style";
 
-const useStyles = createStyles(({ token }) => ({
-  root: {
-    minHeight: 100,
-    padding: token.padding,
-    display: "flex",
-    flexDirection: "column",
-    alignItems: "center",
-    justifyContent: "center",
-    gap: token.marginXS,
-    textAlign: "center",
-  },
-  card: {
-    border: `1px dashed ${token.colorBorder}`,
-    borderRadius: token.borderRadiusLG,
-    background: token.colorFillAlter,
-  },
-  clickable: {
-    cursor: "pointer",
-    transition: "border-color 0.2s, background 0.2s",
-    "&:hover": {
-      borderColor: token.colorPrimary,
-      background: `color-mix(in srgb, ${token.colorPrimaryBg} 50%, ${token.colorBgContainer})`,
-    },
-    "&:focus-visible": {
-      outline: `2px solid ${token.colorPrimary}`,
-      outlineOffset: 2,
-    },
-  },
-  icon: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    color: token.colorIcon,
-    fontSize: 24,
-    lineHeight: 1,
-  },
-  iconError: {
-    color: token.colorError,
-  },
-  action: {
-    marginTop: token.marginXXS,
-  },
-}));
+import { cn, Text } from "../shadcn";
+
+const styles = {
+  root: "min-h-20 p-6 flex flex-col items-center justify-center gap-2 text-center",
+  card: "rounded-xl border border-dashed border-border bg-card",
+  clickable:
+    "cursor-pointer transition-colors duration-200 hover:border-primary hover:bg-[color-mix(in_srgb,_color-mix(in_oklab,_var(--primary)_5%,_transparent)_50%,_var(--card))] focus-visible:[outline:2px_solid_var(--primary)] focus-visible:outline-offset-[2px]",
+  icon: "flex items-center justify-center text-muted-foreground text-2xl leading-none",
+  heading: "text-2xl leading-8 tracking-tight",
+  action: "mt-1",
+};
 
 export interface EmptyStateProps {
   title: ReactNode;
@@ -56,12 +22,12 @@ export interface EmptyStateProps {
   action?: ReactNode;
   /** The same action as the section's add or edit button */
   onClick?: () => void;
+  /** Title in the size of a page title; by default only a card with a description or an action has it */
+  heading?: boolean;
   /** No border or background, for an empty state inside another surface */
   variant?: "card" | "plain";
   className?: string;
   testId?: string;
-  /** `error` means a red icon and the alert role; prefer `ErrorState` */
-  tone?: "default" | "error";
   /** Announce appearance as `role="status"` (search or filter result); no role by default */
   live?: boolean;
 }
@@ -73,15 +39,14 @@ export function EmptyState({
   action,
   onClick,
   variant = "card",
-  tone = "default",
+  heading = variant === "card" && Boolean(description || action),
   live = false,
   className,
   testId,
 }: EmptyStateProps) {
-  const { styles, cx } = useStyles();
   return (
     <div
-      role={onClick ? "button" : tone === "error" ? "alert" : live ? "status" : undefined}
+      role={onClick ? "button" : live ? "status" : undefined}
       tabIndex={onClick ? 0 : undefined}
       onClick={onClick}
       onKeyDown={
@@ -98,7 +63,7 @@ export function EmptyState({
           : undefined
       }
       data-testid={testId}
-      className={cx(
+      className={cn(
         styles.root,
         variant === "card" && styles.card,
         onClick && styles.clickable,
@@ -106,12 +71,18 @@ export function EmptyState({
       )}
     >
       {icon && (
-        <div className={cx(styles.icon, tone === "error" && styles.iconError)} aria-hidden>
+        <div className={styles.icon} aria-hidden>
           {icon}
         </div>
       )}
-      <Typography.Text strong>{title}</Typography.Text>
-      {description && <Typography.Text type="secondary">{description}</Typography.Text>}
+      {heading || description || action ? (
+        <Text strong className={cn(heading && styles.heading)}>
+          {title}
+        </Text>
+      ) : (
+        <Text tone="secondary">{title}</Text>
+      )}
+      {description && <Text tone="secondary">{description}</Text>}
       {action && (
         <div
           className={styles.action}

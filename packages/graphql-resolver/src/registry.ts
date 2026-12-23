@@ -90,7 +90,7 @@ export function createResolverRegistry<TContext extends object>() {
                 Type = await definition.load(value, ctx);
               } catch (error) {
                 // Keep dynamic-selection failures distinct from the current
-                // resolver's own lazy $preload() failure.
+                // resolver's own $preload() failure.
                 throw markResolverFactoryFailure(error);
               }
             }

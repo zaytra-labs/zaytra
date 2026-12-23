@@ -8,8 +8,14 @@ import {
   validateSpecs,
   type SpecsSummary,
 } from "../specs/canonical.js";
-import { checkSpecChanges, describeChanges, type CheckChangesOptions } from "../specs/changes.js";
+import {
+  checkSpecChanges,
+  describeChanges,
+  suggestedTrailers,
+  type CheckChangesOptions,
+} from "../specs/changes.js";
 import { PACKAGE_SPECS_DIR, assertManagedSpecs, syncSpecs } from "../specs/distribution.js";
+import { recordResults } from "../specs/statuses.js";
 
 interface SpecsComposeOptions {
   output?: string;
@@ -24,10 +30,14 @@ export function packageSpecsDir(project: Project): string | undefined {
  * Validates the specs of a project. In a customer project the managed files and `specs/system/` are
  * compared with the installed `zaytra`; in the monorepo they are the source.
  */
-export function validateProjectSpecs(project: Project = getProject()): SpecsSummary {
+export function validateProjectSpecs(
+  project: Project = getProject(),
+  structureOnly = false,
+): SpecsSummary {
   const source = packageSpecsDir(project);
   return validateSpecs(project.root, {
     framework: project.framework,
+    structureOnly: structureOnly || process.env.CI === "true",
     ...(source
       ? {
           checkManaged: () =>
@@ -72,9 +82,11 @@ export async function specsComposeCommand(
   }
 }
 
-export async function specsValidateCommand(): Promise<void> {
+export async function specsValidateCommand(
+  options: { structureOnly?: boolean } = {},
+): Promise<void> {
   try {
-    const summary = validateProjectSpecs();
+    const summary = validateProjectSpecs(getProject(), options.structureOnly);
     console.log(chalk.green("\n✅ Specifications are valid"));
     console.log(
       chalk.gray(
@@ -116,32 +128,52 @@ export async function specsSyncCommand(options: { systemOnly?: boolean } = {}): 
 export async function specsCheckChangesCommand(options: CheckChangesOptions): Promise<void> {
   const project = getProject();
   try {
-    const result = checkSpecChanges(project.root, options);
-    const lines = describeChanges(result);
+    const result = checkSpecChanges(project.root, {
+      ...options,
+      structureOnly: options.structureOnly || process.env.CI === "true",
+      ...(options.message ? { message: resolve(options.message) } : {}),
+      ...(options.results ? { results: resolve(options.results) } : {}),
+    });
+    for (const { spec, reason } of result.recordedSpecs) {
+      console.log(chalk.gray(`   ${spec} is recorded as unchanged: ${reason}`));
+    }
     if (result.passed) {
-      for (const line of lines) {
-        console.warn(chalk.yellow(`⚠️  ${line}`));
-      }
       console.log(
         chalk.green(
-          lines.length > 0
-            ? "\n✅ Spec changes accepted with --allow-unchanged; say why in the pull request\n"
-            : `\n✅ Spec changes are consistent (${result.changed.length} changed file(s))\n`,
+          `\n✅ Spec changes are consistent (${result.changed.length} changed file(s))\n`,
         ),
       );
       return;
     }
     console.error(chalk.red("\n❌ Spec changes are incomplete:"));
-    for (const line of lines) {
+    for (const line of describeChanges(result)) {
       console.error(chalk.red(`   - ${line}`));
     }
+    const trailers = suggestedTrailers(result);
     console.error(
       chalk.gray(
-        "\n   Update the specs together with the behaviour (specs/AGENTS.md). If the change does not\n" +
-          "   alter observable behaviour, pass --allow-unchanged locally or add the no-spec-change label.\n",
+        "\n   Update the specs together with the behaviour (specs/AGENTS.md)." +
+          (trailers.length > 0
+            ? " If the behaviour is the same,\n   record it in the last paragraph of the commit message:\n\n" +
+              trailers.map((trailer) => `   ${trailer}\n`).join("")
+            : "\n"),
       ),
     );
     process.exitCode = 1;
+  } catch (error) {
+    report(error);
+  }
+}
+
+export async function specsRecordResultsCommand(directory: string): Promise<void> {
+  const project = getProject();
+  try {
+    const recorded = recordResults(project.root, resolve(directory));
+    for (const { spec, from, to } of recorded) {
+      console.log(`${spec}: ${from ?? "no status"} -> ${to}`);
+    }
+    validateProjectSpecs(project);
+    console.log(chalk.green(`\n✅ Statuses changed: ${recorded.length}\n`));
   } catch (error) {
     report(error);
   }

@@ -42,7 +42,9 @@ describe("workflow extension boundaries", () => {
     let calls = 0;
     const result = await runStep(
       async () => {
-        if (++calls === 1) throw Object.assign(new Error("retry"), { retryable: true });
+        if (++calls === 1) {
+          throw Object.assign(new Error("retry"), { retryable: true });
+        }
         return 42;
       },
       { methodName: "read", retry: { maxAttempts: 2, intervalSeconds: 0, backoffRate: 1 } },
@@ -55,7 +57,7 @@ describe("workflow extension boundaries", () => {
       ["durable", undefined, "success"],
     ]);
   });
-  it("does not execute a cached step or count it as a new commit", async () => {
+  it("SC-f62b SC-d7p5: does not execute a cached step or count it as a new commit", async () => {
     const events = observe();
     jest.spyOn(DBOS, "runStep").mockImplementation(async () => ({ kind: "ok", data: 42 }) as never);
     const callback = jest.fn(async () => 7);

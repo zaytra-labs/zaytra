@@ -1,5 +1,6 @@
 "use client";
 
+import { organizationOutcome, refreshRoster } from "./organization-outcome";
 import { useMutation } from "@apollo/client/react";
 import { useCallback } from "react";
 import { REMOVE_MEMBER_ACCESS_MUTATION } from "../graphql";
@@ -11,6 +12,7 @@ import type {
 
 interface RemoveMemberAccessResult {
   success: boolean;
+  changed: boolean;
   userErrors: ApiGenericUserError[];
 }
 
@@ -31,7 +33,7 @@ interface UseRemoveMemberAccessReturn {
  */
 export function useRemoveMemberAccess(): UseRemoveMemberAccessReturn {
   const [mutate, { loading, error }] = useMutation<
-    { organizationMutation: { organizationUpdate: ApiOrganizationUpdatePayload } },
+    { organizationUpdate: ApiOrganizationUpdatePayload },
     { organizationId: string; input: ApiMemberAccessRemoveInput }
   >(REMOVE_MEMBER_ACCESS_MUTATION);
 
@@ -42,15 +44,11 @@ export function useRemoveMemberAccess(): UseRemoveMemberAccessReturn {
       domain: string,
     ): Promise<RemoveMemberAccessResult> => {
       const result = await mutate({
+        ...refreshRoster(organizationId),
         variables: { organizationId, input: { userId, domain } },
       });
-      const payload = result.data?.organizationMutation.organizationUpdate;
-      const operation = payload?.operationResults[0];
-
-      return {
-        success: operation?.applied ?? false,
-        userErrors: [...(payload?.userErrors ?? []), ...(operation?.errors ?? [])],
-      };
+      const payload = result.data?.organizationUpdate;
+      return { ...organizationOutcome(payload) };
     },
     [mutate],
   );

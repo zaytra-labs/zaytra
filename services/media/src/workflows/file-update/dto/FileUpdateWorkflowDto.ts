@@ -69,6 +69,7 @@ export interface FileOperationResult {
 export interface FileUpdateChanges {
   changed: boolean;
   changedOperationTypes: string[];
+  applications?: import("@zaytra/event-contracts").CommandApplicationFact[];
   auditOperations: Array<{
     readonly position: number;
     readonly type: string;

@@ -39,7 +39,6 @@ function webClient(
     clientType: "confidential",
     environment: "production",
     redirectUris: ["https://app.example.com/auth/callback"],
-    postLogoutRedirectUris: ["https://app.example.com/"],
     resourceAudience: resource,
     grantTypes: [...APPLICATION_OAUTH_GRANT_TYPES],
     responseTypes: [...APPLICATION_OAUTH_RESPONSE_TYPES],
@@ -47,8 +46,6 @@ function webClient(
     requirePKCE: true,
     protocolPolicyVersion: APPLICATION_OAUTH_PROTOCOL_POLICY_VERSION,
     skipConsent: true,
-    headlessEnabled: true,
-    enableEndSession: true,
     disabled: false,
     archived: false,
     revision: 1,
@@ -84,7 +81,7 @@ function setup(clients: ManagedApplicationOAuthClient[] = [webClient()]) {
       async (input: {
         clientId: string;
         clientSecretHash: string;
-        previousSecretExpiresAt: Date | null;
+        previousSecretValidForMs: number | null;
         actorId: string;
       }) => {
         const current = clients.find((client) => client.clientId === input.clientId);
@@ -120,17 +117,15 @@ describe("service-managed web OAuth client", () => {
     expect(authorizer.authorize).not.toHaveBeenCalled();
     // Confidential clients an administrator adds to the application are not service-managed.
     expect(repository.listManaged).toHaveBeenCalledWith(
-      expect.objectContaining({ clientTypes: ["confidential"], headlessEnabled: true }),
+      expect.objectContaining({ clientTypes: ["confidential"] }),
     );
     expect(result.client.clientId).toBe("web-client");
     expect(result.client.tokenEndpointAuthMethod).toBe("client_secret_basic");
     expect(result.clientSecret).toEqual(expect.any(String));
     const [rotation] = repository.rotateManagedSecret.mock.calls[0]!;
     expect(rotation.actorId).toBe("owner-service");
-    expect(rotation.previousSecretExpiresAt!.getTime() - Date.now()).toBeGreaterThan(
-      CLIENT_SECRET_ROTATION_OVERLAP_MS - 60_000,
-    );
-    expect(result.client.headlessEnabled).toBe(true);
+    expect(rotation.previousSecretValidForMs).toBe(CLIENT_SECRET_ROTATION_OVERLAP_MS);
+    expect(result.client.skipConsent).toBe(true);
     expect(rotation.clientSecretHash).not.toBe(result.clientSecret);
     expect(codec.verify(result.clientSecret, rotation.clientSecretHash)).toBe(true);
     expect(audit.append).toHaveBeenCalledWith(
@@ -156,7 +151,7 @@ describe("service-managed web OAuth client", () => {
     );
 
     const [rotation] = repository.rotateManagedSecret.mock.calls[0]!;
-    expect(rotation.previousSecretExpiresAt).toBeNull();
+    expect(rotation.previousSecretValidForMs).toBeNull();
   });
 
   it("gives admin-managed clients no overlap window", async () => {
@@ -169,7 +164,7 @@ describe("service-managed web OAuth client", () => {
     );
 
     const [rotation] = repository.rotateManagedSecret.mock.calls[0]!;
-    expect(rotation.previousSecretExpiresAt).toBeNull();
+    expect(rotation.previousSecretValidForMs).toBeNull();
   });
 
   it.each([

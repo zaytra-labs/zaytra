@@ -59,10 +59,6 @@ export class UserResolver extends IAMType<string, User> {
     return this.$get("locale");
   }
 
-  async isAdmin() {
-    return this.$get("admin") ?? false;
-  }
-
   async isForbidden() {
     // TODO: Add isForbidden field to user model
     return false;

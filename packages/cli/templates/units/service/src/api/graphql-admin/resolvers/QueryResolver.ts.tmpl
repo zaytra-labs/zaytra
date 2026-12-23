@@ -1,0 +1,8 @@
+import { ServiceResolver } from "#service";
+import { GetStatus } from "../../../use-cases/GetStatus.js";
+
+export class QueryResolver extends ServiceResolver {
+  {{nameCamel}}Status(): Promise<string> {
+    return this.useCase(GetStatus, undefined);
+  }
+}

@@ -1,202 +1,34 @@
 import { gql } from "@apollo/client";
 import {
-  USER_FRAGMENT,
-  AUTH_TOKEN_FRAGMENT,
+  MEMBER_FRAGMENT,
   USER_ERROR_FRAGMENT,
+  ORGANIZATION_BASIC_FRAGMENT,
   ORGANIZATION_FRAGMENT,
   ROLE_FRAGMENT,
   PROJECT_FRAGMENT,
   PROJECT_BASIC_FRAGMENT,
 } from "./fragments";
 
-/**
- * GraphQL mutations for workspace domain.
- * Covers authentication, user, organization, role, and member mutations.
- */
-
-// ============================================
-// Authentication Mutations
-// ============================================
-
-/**
- * Sign up a new user with email and password.
- * Returns the created user and authentication tokens.
- */
-export const SIGN_UP_MUTATION = gql`
-  mutation WorkspaceSignUp($input: UserSignUpInput!) {
-    authMutation {
-      signUp(input: $input) {
-        user {
-          ...UserFields
-        }
-        token {
-          ...AuthTokenFields
-        }
-        userErrors {
-          ...UserErrorFields
-        }
-      }
-    }
-  }
-  ${USER_FRAGMENT}
-  ${AUTH_TOKEN_FRAGMENT}
-  ${USER_ERROR_FRAGMENT}
-`;
-
-/**
- * Sign in with email and password.
- * Returns the authenticated user and tokens.
- */
-export const SIGN_IN_MUTATION = gql`
-  mutation WorkspaceSignIn($input: UserSignInInput!) {
-    authMutation {
-      signIn(input: $input) {
-        user {
-          ...UserFields
-        }
-        token {
-          ...AuthTokenFields
-        }
-        userErrors {
-          ...UserErrorFields
-        }
-      }
-    }
-  }
-  ${USER_FRAGMENT}
-  ${AUTH_TOKEN_FRAGMENT}
-  ${USER_ERROR_FRAGMENT}
-`;
-
-/**
- * Sign out the current user.
- * Can optionally sign out from all sessions.
- */
-export const SIGN_OUT_MUTATION = gql`
-  mutation WorkspaceSignOut($input: UserSignOutInput!) {
-    authMutation {
-      signOut(input: $input) {
-        success
-        userErrors {
-          ...UserErrorFields
-        }
-      }
-    }
-  }
-  ${USER_ERROR_FRAGMENT}
-`;
-
-/**
- * Refresh access token using refresh token.
- * Returns new tokens.
- */
-export const TOKEN_REFRESH_MUTATION = gql`
-  mutation WorkspaceTokenRefresh($input: UserTokenRefreshInput!) {
-    authMutation {
-      tokenRefresh(input: $input) {
-        token {
-          ...AuthTokenFields
-        }
-        userErrors {
-          ...UserErrorFields
-        }
-      }
-    }
-  }
-  ${AUTH_TOKEN_FRAGMENT}
-  ${USER_ERROR_FRAGMENT}
-`;
-
-// ============================================
-// User Mutations
-// ============================================
-
-/**
- * Update the current user's profile.
- * Can update firstName, lastName, and locale.
- */
-export const UPDATE_PROFILE_MUTATION = gql`
-  mutation WorkspaceUpdateProfile($input: UserUpdateProfileInput!) {
-    userMutation {
-      userUpdate(operations: { profile: $input }) {
-        user {
-          ...UserFields
-        }
-        userErrors {
-          ...UserErrorFields
-        }
-      }
-    }
-  }
-  ${USER_FRAGMENT}
-  ${USER_ERROR_FRAGMENT}
-`;
-
-/**
- * Update the current user's email address.
- */
-export const UPDATE_EMAIL_MUTATION = gql`
-  mutation WorkspaceUpdateEmail($input: UserUpdateEmailInput!) {
-    userMutation {
-      userUpdate(operations: { email: $input }) {
-        user {
-          ...UserFields
-        }
-        userErrors {
-          ...UserErrorFields
-        }
-      }
-    }
-  }
-  ${USER_FRAGMENT}
-  ${USER_ERROR_FRAGMENT}
-`;
-
-/**
- * Update the current user's password.
- * Requires current password for verification.
- */
-export const UPDATE_PASSWORD_MUTATION = gql`
-  mutation WorkspaceUpdatePassword($input: UserUpdatePasswordInput!) {
-    userMutation {
-      userUpdate(operations: { password: $input }) {
-        operationResults {
-          applied
-          errors {
-            ...UserErrorFields
-          }
-        }
-        userErrors {
-          ...UserErrorFields
-        }
-      }
-    }
-  }
-  ${USER_ERROR_FRAGMENT}
-`;
-
-// ============================================
 // Organization Mutations
 // ============================================
 
 /**
  * Create a new organization.
  * Current user becomes the owner automatically.
+ * `membership` is not selected: this request has no access context of the new organization yet.
  */
 export const CREATE_ORGANIZATION_MUTATION = gql`
   mutation CreateOrganization($input: OrganizationCreateInput!) {
-    organizationMutation {
-      organizationCreate(input: $input) {
-        organization {
-          ...OrganizationFields
-        }
-        userErrors {
-          ...UserErrorFields
-        }
+    organizationCreate(input: $input) {
+      organization {
+        ...OrganizationBasicFields
+      }
+      userErrors {
+        ...UserErrorFields
       }
     }
   }
-  ${ORGANIZATION_FRAGMENT}
+  ${ORGANIZATION_BASIC_FRAGMENT}
   ${USER_ERROR_FRAGMENT}
 `;
 
@@ -206,14 +38,19 @@ export const CREATE_ORGANIZATION_MUTATION = gql`
  */
 export const UPDATE_ORGANIZATION_MUTATION = gql`
   mutation UpdateOrganization($organizationId: ID!, $operations: OrganizationUpdateInput!) {
-    organizationMutation {
-      organizationUpdate(organizationId: $organizationId, operations: $operations) {
-        organization {
-          ...OrganizationFields
-        }
-        userErrors {
+    organizationUpdate(organizationId: $organizationId, operations: $operations) {
+      operationResults {
+        applied
+        entityId
+        errors {
           ...UserErrorFields
         }
+      }
+      organization {
+        ...OrganizationFields
+      }
+      userErrors {
+        ...UserErrorFields
       }
     }
   }
@@ -226,40 +63,37 @@ export const UPDATE_ORGANIZATION_MUTATION = gql`
  * Only the owner can delete the organization.
  */
 export const DELETE_ORGANIZATION_MUTATION = gql`
-  mutation DeleteOrganization($organizationId: ID!) {
-    organizationMutation {
-      organizationDelete(organizationId: $organizationId) {
-        deletedOrganizationId
-        userErrors {
-          ...UserErrorFields
-        }
+  mutation DeleteOrganization($organizationId: ID!, $handle: String!, $commandKey: String!) {
+    organizationDelete(organizationId: $organizationId, handle: $handle, commandKey: $commandKey) {
+      organizationId
+      state
+      requestId
+      cutoffAt
+      purgeDeadlineAt
+      lifecycleGeneration
+      userErrors {
+        ...UserErrorFields
       }
     }
   }
   ${USER_ERROR_FRAGMENT}
 `;
 
-/**
- * Transfer organization ownership to another admin.
- * Only the current owner can transfer ownership.
- */
 export const TRANSFER_OWNERSHIP_MUTATION = gql`
-  mutation TransferOwnership($organizationId: ID!, $input: OrganizationOwnershipOperationInput!) {
-    organizationMutation {
-      organizationUpdate(organizationId: $organizationId, operations: { ownership: $input }) {
-        operationResults {
-          applied
-          errors {
-            ...UserErrorFields
-          }
-        }
-        userErrors {
-          ...UserErrorFields
-        }
+  mutation ProposeOwnership($organizationId: ID!, $recipientId: ID!, $commandKey: String!) {
+    proposeOwnership(
+      organizationId: $organizationId
+      recipientId: $recipientId
+      commandKey: $commandKey
+    ) {
+      proposalId
+      userErrors {
+        code
+        message
+        field
       }
     }
   }
-  ${USER_ERROR_FRAGMENT}
 `;
 
 // ============================================
@@ -272,24 +106,26 @@ export const TRANSFER_OWNERSHIP_MUTATION = gql`
  */
 export const INVITE_MEMBER_MUTATION = gql`
   mutation InviteMember($organizationId: ID!, $input: MemberInviteInput!) {
-    organizationMutation {
-      organizationUpdate(
-        organizationId: $organizationId
-        operations: { members: [{ action: INVITE, invite: $input }] }
-      ) {
-        operationResults {
-          applied
-          entityId
-          errors {
-            ...UserErrorFields
-          }
+    organizationUpdate(
+      organizationId: $organizationId
+      operations: { members: [{ action: INVITE, invite: $input }] }
+    ) {
+      operationResults {
+        applied
+        entityId
+        member {
+          ...MemberFields
         }
-        userErrors {
+        errors {
           ...UserErrorFields
         }
       }
+      userErrors {
+        ...UserErrorFields
+      }
     }
   }
+  ${MEMBER_FRAGMENT}
   ${USER_ERROR_FRAGMENT}
 `;
 
@@ -299,21 +135,19 @@ export const INVITE_MEMBER_MUTATION = gql`
  */
 export const REMOVE_MEMBER_MUTATION = gql`
   mutation RemoveMember($organizationId: ID!, $input: MemberRemoveInput!) {
-    organizationMutation {
-      organizationUpdate(
-        organizationId: $organizationId
-        operations: { members: [{ action: REMOVE, remove: $input }] }
-      ) {
-        operationResults {
-          applied
-          entityId
-          errors {
-            ...UserErrorFields
-          }
-        }
-        userErrors {
+    organizationUpdate(
+      organizationId: $organizationId
+      operations: { members: [{ action: REMOVE, remove: $input }] }
+    ) {
+      operationResults {
+        applied
+        entityId
+        errors {
           ...UserErrorFields
         }
+      }
+      userErrors {
+        ...UserErrorFields
       }
     }
   }
@@ -326,24 +160,26 @@ export const REMOVE_MEMBER_MUTATION = gql`
  */
 export const CHANGE_MEMBER_ROLE_MUTATION = gql`
   mutation ChangeMemberRole($organizationId: ID!, $input: MemberRoleChangeInput!) {
-    organizationMutation {
-      organizationUpdate(
-        organizationId: $organizationId
-        operations: { members: [{ action: CHANGE_ROLE, changeRole: $input }] }
-      ) {
-        operationResults {
-          applied
-          entityId
-          errors {
-            ...UserErrorFields
-          }
+    organizationUpdate(
+      organizationId: $organizationId
+      operations: { members: [{ action: CHANGE_ROLE, changeRole: $input }] }
+    ) {
+      operationResults {
+        applied
+        entityId
+        member {
+          ...MemberFields
         }
-        userErrors {
+        errors {
           ...UserErrorFields
         }
       }
+      userErrors {
+        ...UserErrorFields
+      }
     }
   }
+  ${MEMBER_FRAGMENT}
   ${USER_ERROR_FRAGMENT}
 `;
 
@@ -352,20 +188,18 @@ export const CHANGE_MEMBER_ROLE_MUTATION = gql`
  */
 export const REMOVE_MEMBER_ACCESS_MUTATION = gql`
   mutation RemoveMemberAccess($organizationId: ID!, $input: MemberAccessRemoveInput!) {
-    organizationMutation {
-      organizationUpdate(
-        organizationId: $organizationId
-        operations: { members: [{ action: REMOVE_ACCESS, removeAccess: $input }] }
-      ) {
-        operationResults {
-          applied
-          errors {
-            ...UserErrorFields
-          }
-        }
-        userErrors {
+    organizationUpdate(
+      organizationId: $organizationId
+      operations: { members: [{ action: REMOVE_ACCESS, removeAccess: $input }] }
+    ) {
+      operationResults {
+        applied
+        errors {
           ...UserErrorFields
         }
+      }
+      userErrors {
+        ...UserErrorFields
       }
     }
   }
@@ -381,15 +215,25 @@ export const REMOVE_MEMBER_ACCESS_MUTATION = gql`
  * Requires admin permission.
  */
 export const CREATE_ROLE_MUTATION = gql`
-  mutation CreateRole($input: RoleCreateInput!) {
-    roleMutation {
-      roleCreate(input: $input) {
+  mutation CreateRole($organizationId: ID!, $input: RoleCreateInput!) {
+    organizationUpdate(
+      organizationId: $organizationId
+      operations: { roles: [{ action: CREATE, create: $input }] }
+    ) {
+      operationResults {
+        position
+        type
+        applied
+        entityId
         role {
           ...RoleFields
         }
-        userErrors {
+        errors {
           ...UserErrorFields
         }
+      }
+      userErrors {
+        ...UserErrorFields
       }
     }
   }
@@ -403,14 +247,26 @@ export const CREATE_ROLE_MUTATION = gql`
  */
 export const UPDATE_ROLE_MUTATION = gql`
   mutation UpdateRole($organizationId: ID!, $roleId: ID!, $operations: RoleUpdateInput!) {
-    roleMutation {
-      roleUpdate(organizationId: $organizationId, roleId: $roleId, operations: $operations) {
+    organizationUpdate(
+      organizationId: $organizationId
+      operations: {
+        roles: [{ action: UPDATE, update: { roleId: $roleId, operations: $operations } }]
+      }
+    ) {
+      operationResults {
+        position
+        type
+        applied
+        entityId
         role {
           ...RoleFields
         }
-        userErrors {
+        errors {
           ...UserErrorFields
         }
+      }
+      userErrors {
+        ...UserErrorFields
       }
     }
   }
@@ -420,16 +276,25 @@ export const UPDATE_ROLE_MUTATION = gql`
 
 /**
  * Delete a custom role.
- * System roles and roles with assigned users cannot be deleted.
+ * Deleting a custom role also removes its assignments in this organization.
  */
 export const DELETE_ROLE_MUTATION = gql`
   mutation DeleteRole($organizationId: ID!, $roleId: ID!) {
-    roleMutation {
-      roleDelete(organizationId: $organizationId, roleId: $roleId) {
-        deletedRoleId
-        userErrors {
+    organizationUpdate(
+      organizationId: $organizationId
+      operations: { roles: [{ action: DELETE, delete: { roleId: $roleId } }] }
+    ) {
+      operationResults {
+        position
+        type
+        applied
+        entityId
+        errors {
           ...UserErrorFields
         }
+      }
+      userErrors {
+        ...UserErrorFields
       }
     }
   }
@@ -446,14 +311,12 @@ export const DELETE_ROLE_MUTATION = gql`
  */
 export const CREATE_PROJECT_MUTATION = gql`
   mutation CreateProject($input: ProjectCreateInput!) {
-    projectMutation {
-      projectCreate(input: $input) {
-        project {
-          ...ProjectBasicFields
-        }
-        userErrors {
-          ...UserErrorFields
-        }
+    projectCreate(input: $input) {
+      project {
+        ...ProjectBasicFields
+      }
+      userErrors {
+        ...UserErrorFields
       }
     }
   }
@@ -467,21 +330,19 @@ export const CREATE_PROJECT_MUTATION = gql`
  */
 export const UPDATE_PROJECT_MUTATION = gql`
   mutation UpdateProject($projectId: ID!, $operations: ProjectUpdateInput!) {
-    projectMutation {
-      projectUpdate(projectId: $projectId, operations: $operations) {
-        project {
-          ...ProjectFields
-        }
-        operationResults {
-          type
-          applied
-          errors {
-            ...UserErrorFields
-          }
-        }
-        userErrors {
+    projectUpdate(projectId: $projectId, operations: $operations) {
+      project {
+        ...ProjectFields
+      }
+      operationResults {
+        type
+        applied
+        errors {
           ...UserErrorFields
         }
+      }
+      userErrors {
+        ...UserErrorFields
       }
     }
   }
@@ -494,15 +355,43 @@ export const UPDATE_PROJECT_MUTATION = gql`
  * Requires project:admin permission.
  */
 export const DELETE_PROJECT_MUTATION = gql`
-  mutation DeleteProject($projectId: ID!) {
-    projectMutation {
-      projectDelete(projectId: $projectId) {
-        deletedProjectId
-        userErrors {
-          ...UserErrorFields
-        }
+  mutation DeleteProject($projectId: ID!, $commandKey: String!) {
+    projectDelete(projectId: $projectId, commandKey: $commandKey) {
+      projectId
+      state
+      requestId
+      cutoffAt
+      purgeDeadlineAt
+      lifecycleGeneration
+      userErrors {
+        ...UserErrorFields
       }
     }
   }
+  ${USER_ERROR_FRAGMENT}
+`;
+
+export const GRANT_MEMBER_ACCESS_MUTATION = gql`
+  mutation GrantMemberAccess($organizationId: ID!, $input: MemberAccessGrantInput!) {
+    organizationUpdate(
+      organizationId: $organizationId
+      operations: { members: [{ action: GRANT_ACCESS, grantAccess: $input }] }
+    ) {
+      operationResults {
+        applied
+        entityId
+        member {
+          ...MemberFields
+        }
+        errors {
+          ...UserErrorFields
+        }
+      }
+      userErrors {
+        ...UserErrorFields
+      }
+    }
+  }
+  ${MEMBER_FRAGMENT}
   ${USER_ERROR_FRAGMENT}
 `;

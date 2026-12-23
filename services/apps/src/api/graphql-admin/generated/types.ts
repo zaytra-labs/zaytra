@@ -8,8 +8,8 @@ export type MakeOptional<T, K extends keyof T> = Omit<T, K> & { [SubKey in K]?: 
 export type MakeMaybe<T, K extends keyof T> = Omit<T, K> & { [SubKey in K]: Maybe<T[SubKey]> };
 export type MakeEmpty<T extends { [key: string]: unknown }, K extends keyof T> = { [_ in K]?: never };
 export type Incremental<T> = T | { [P in keyof T]?: P extends ' $fragmentName' | '__typename' ? T[P] : never };
-export type RequireFields<T, K extends keyof T> = Omit<T, K> & { [P in K]-?: NonNullable<T[P]> };
 export type EnumResolverSignature<T, AllowedValues = any> = { [key in keyof T]?: AllowedValues };
+export type RequireFields<T, K extends keyof T> = Omit<T, K> & { [P in K]-?: NonNullable<T[P]> };
 /** All built-in and custom scalars, mapped to their actual values */
 export type Scalars = {
   ID: { input: string; output: string; }
@@ -53,6 +53,7 @@ export type AdminExtension = {
   owner: AdminExtensionOwner;
   page: Maybe<AdminExtensionPage>;
   remote: AdminExtensionRemote;
+  scope: Scalars['String']['output'];
   sdkVersionRange: Scalars['String']['output'];
   slots: Array<AdminExtensionSlot>;
   /**
@@ -679,82 +680,6 @@ export type AppWhereInput = {
   version?: InputMaybe<StringFilter>;
 };
 
-export type AppsMutation = {
-  __typename?: 'AppsMutation';
-  /** Re-checks the current application configuration without creating a domain account. */
-  appInstallationCheckReadiness: AppInstallationCheckReadinessPayload;
-  /** Create an App installation in the current project. */
-  appInstallationCreate: AppInstallationCreatePayload;
-  /**
-   * Delete an App installation from the current project.
-   *
-   * The current domain implementation may perform this as a soft delete, but it remains a distinct
-   * aggregate delete command and is not an AppInstallationUpdate operation.
-   */
-  appInstallationDelete: AppInstallationDeletePayload;
-  /** Apply an ordered set of operations to an existing App installation. */
-  appInstallationUpdate: AppInstallationUpdatePayload;
-};
-
-
-export type AppsMutationAppInstallationCheckReadinessArgs = {
-  appInstallationId: Scalars['ID']['input'];
-  capability?: InputMaybe<Scalars['String']['input']>;
-};
-
-
-export type AppsMutationAppInstallationCreateArgs = {
-  input: AppInstallationCreateInput;
-};
-
-
-export type AppsMutationAppInstallationDeleteArgs = {
-  appInstallationId: Scalars['ID']['input'];
-};
-
-
-export type AppsMutationAppInstallationUpdateArgs = {
-  appInstallationId: Scalars['ID']['input'];
-  operations: AppInstallationUpdateInput;
-};
-
-export type AppsQuery = {
-  __typename?: 'AppsQuery';
-  /** Returns a bundled App definition by its stable code. */
-  appDefinition: Maybe<AppDefinition>;
-  /** Returns an App installation by its global ID. */
-  appInstallation: Maybe<AppInstallation>;
-  /** Returns a lifecycle operation by its global ID. */
-  appLifecycleOperation: Maybe<AppLifecycleOperation>;
-  /** List bundled Apps and their installation state for the current project. */
-  apps: AppConnection;
-};
-
-
-export type AppsQueryAppDefinitionArgs = {
-  code: Scalars['String']['input'];
-};
-
-
-export type AppsQueryAppInstallationArgs = {
-  id: Scalars['ID']['input'];
-};
-
-
-export type AppsQueryAppLifecycleOperationArgs = {
-  id: Scalars['ID']['input'];
-};
-
-
-export type AppsQueryAppsArgs = {
-  after?: InputMaybe<Scalars['String']['input']>;
-  before?: InputMaybe<Scalars['String']['input']>;
-  first?: InputMaybe<Scalars['Int']['input']>;
-  last?: InputMaybe<Scalars['Int']['input']>;
-  orderBy?: InputMaybe<Array<AppOrderByInput>>;
-  where?: InputMaybe<AppWhereInput>;
-};
-
 /** Filter operators for Boolean fields */
 export type BooleanFilter = {
   /** Equals */
@@ -873,8 +798,41 @@ export { LocaleCode };
 
 export type Mutation = {
   __typename?: 'Mutation';
-  /** Apps control-plane mutations for the current project. */
-  appsMutation: AppsMutation;
+  /** Re-checks the current application configuration without creating a domain account. */
+  appInstallationCheckReadiness: AppInstallationCheckReadinessPayload;
+  /** Create an App installation in the current project. */
+  appInstallationCreate: AppInstallationCreatePayload;
+  /**
+   * Delete an App installation from the current project.
+   *
+   * The current domain implementation may perform this as a soft delete, but it remains a distinct
+   * aggregate delete command and is not an AppInstallationUpdate operation.
+   */
+  appInstallationDelete: AppInstallationDeletePayload;
+  /** Apply an ordered set of operations to an existing App installation. */
+  appInstallationUpdate: AppInstallationUpdatePayload;
+};
+
+
+export type MutationAppInstallationCheckReadinessArgs = {
+  appInstallationId: Scalars['ID']['input'];
+  capability?: InputMaybe<Scalars['String']['input']>;
+};
+
+
+export type MutationAppInstallationCreateArgs = {
+  input: AppInstallationCreateInput;
+};
+
+
+export type MutationAppInstallationDeleteArgs = {
+  appInstallationId: Scalars['ID']['input'];
+};
+
+
+export type MutationAppInstallationUpdateArgs = {
+  appInstallationId: Scalars['ID']['input'];
+  operations: AppInstallationUpdateInput;
 };
 
 /**
@@ -903,13 +861,30 @@ export type PageInfo = {
 export type Query = {
   __typename?: 'Query';
   /**
-   * Admin extensions available to the current user in the current project: UI of services for which
+   * Admin extensions available to the current user in the current project or organization: UI of services for which
    * the user has all required permissions, and UI of Apps with an active installation in the project. Sorted
    * by `key`.
    */
   adminExtensions: Array<AdminExtension>;
-  /** Apps control-plane queries for the current project. */
-  appsQuery: AppsQuery;
+  /** Returns an App installation by its global ID. */
+  appInstallation: Maybe<AppInstallation>;
+  /** List bundled Apps and their installation state for the current project. */
+  apps: AppConnection;
+};
+
+
+export type QueryAppInstallationArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
+export type QueryAppsArgs = {
+  after?: InputMaybe<Scalars['String']['input']>;
+  before?: InputMaybe<Scalars['String']['input']>;
+  first?: InputMaybe<Scalars['Int']['input']>;
+  last?: InputMaybe<Scalars['Int']['input']>;
+  orderBy?: InputMaybe<Array<AppOrderByInput>>;
+  where?: InputMaybe<AppWhereInput>;
 };
 
 /** Sort direction */
@@ -1116,8 +1091,6 @@ export type ResolversTypes = ResolversObject<{
   AppRuntimeStatus: AppRuntimeStatus;
   AppSecretInput: AppSecretInput;
   AppWhereInput: AppWhereInput;
-  AppsMutation: ResolverTypeWrapper<AppsMutation>;
-  AppsQuery: ResolverTypeWrapper<AppsQuery>;
   BigInt: ResolverTypeWrapper<Scalars['BigInt']['output']>;
   BooleanFilter: BooleanFilter;
   DateTime: ResolverTypeWrapper<Scalars['DateTime']['output']>;
@@ -1193,8 +1166,6 @@ export type ResolversParentTypes = ResolversObject<{
   AppRuntimeHealth: AppRuntimeHealth;
   AppSecretInput: AppSecretInput;
   AppWhereInput: AppWhereInput;
-  AppsMutation: AppsMutation;
-  AppsQuery: AppsQuery;
   BigInt: Scalars['BigInt']['output'];
   BooleanFilter: BooleanFilter;
   DateTime: Scalars['DateTime']['output'];
@@ -1230,6 +1201,7 @@ export type AdminExtensionResolvers<ContextType = ServiceContext, ParentType ext
   owner?: Resolver<ResolversTypes['AdminExtensionOwner'], ParentType, ContextType>;
   page?: Resolver<Maybe<ResolversTypes['AdminExtensionPage']>, ParentType, ContextType>;
   remote?: Resolver<ResolversTypes['AdminExtensionRemote'], ParentType, ContextType>;
+  scope?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   sdkVersionRange?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   slots?: Resolver<Array<ResolversTypes['AdminExtensionSlot']>, ParentType, ContextType>;
   version?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
@@ -1536,22 +1508,6 @@ export type AppRuntimeHealthResolvers<ContextType = ServiceContext, ParentType e
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
-export type AppsMutationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['AppsMutation'] = ResolversParentTypes['AppsMutation']> = ResolversObject<{
-  appInstallationCheckReadiness?: Resolver<ResolversTypes['AppInstallationCheckReadinessPayload'], ParentType, ContextType, RequireFields<AppsMutationAppInstallationCheckReadinessArgs, 'appInstallationId'>>;
-  appInstallationCreate?: Resolver<ResolversTypes['AppInstallationCreatePayload'], ParentType, ContextType, RequireFields<AppsMutationAppInstallationCreateArgs, 'input'>>;
-  appInstallationDelete?: Resolver<ResolversTypes['AppInstallationDeletePayload'], ParentType, ContextType, RequireFields<AppsMutationAppInstallationDeleteArgs, 'appInstallationId'>>;
-  appInstallationUpdate?: Resolver<ResolversTypes['AppInstallationUpdatePayload'], ParentType, ContextType, RequireFields<AppsMutationAppInstallationUpdateArgs, 'appInstallationId' | 'operations'>>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type AppsQueryResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['AppsQuery'] = ResolversParentTypes['AppsQuery']> = ResolversObject<{
-  appDefinition?: Resolver<Maybe<ResolversTypes['AppDefinition']>, ParentType, ContextType, RequireFields<AppsQueryAppDefinitionArgs, 'code'>>;
-  appInstallation?: Resolver<Maybe<ResolversTypes['AppInstallation']>, ParentType, ContextType, RequireFields<AppsQueryAppInstallationArgs, 'id'>>;
-  appLifecycleOperation?: Resolver<Maybe<ResolversTypes['AppLifecycleOperation']>, ParentType, ContextType, RequireFields<AppsQueryAppLifecycleOperationArgs, 'id'>>;
-  apps?: Resolver<ResolversTypes['AppConnection'], ParentType, ContextType, Partial<AppsQueryAppsArgs>>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
 export interface BigIntScalarConfig extends GraphQLScalarTypeConfig<ResolversTypes['BigInt'], any> {
   name: 'BigInt';
 }
@@ -1582,7 +1538,10 @@ export interface JsonScalarConfig extends GraphQLScalarTypeConfig<ResolversTypes
 export type LocaleCodeResolvers = EnumResolverSignature<{ ak?: any, am?: any, ar?: any, as?: any, az?: any, be?: any, bg?: any, bm?: any, bn?: any, bo?: any, br?: any, bs?: any, ca?: any, ce?: any, ckb?: any, cs?: any, cy?: any, da?: any, de?: any, dz?: any, ee?: any, el?: any, en?: any, eo?: any, es?: any, et?: any, eu?: any, fa?: any, ff?: any, fi?: any, fil?: any, fo?: any, fr?: any, fy?: any, ga?: any, gd?: any, gl?: any, gu?: any, gv?: any, ha?: any, he?: any, hi?: any, hr?: any, hu?: any, hy?: any, ia?: any, id?: any, ig?: any, ii?: any, is?: any, it?: any, ja?: any, jv?: any, ka?: any, ki?: any, kk?: any, kl?: any, km?: any, kn?: any, ko?: any, ks?: any, ku?: any, kw?: any, ky?: any, lb?: any, lg?: any, ln?: any, lo?: any, lt?: any, lu?: any, lv?: any, mg?: any, mi?: any, mk?: any, ml?: any, mn?: any, mr?: any, ms?: any, mt?: any, my?: any, nb?: any, nd?: any, ne?: any, nl?: any, nn?: any, no?: any, om?: any, or?: any, os?: any, pa?: any, pl?: any, ps?: any, pt_BR?: any, pt_PT?: any, qu?: any, rm?: any, rn?: any, ro?: any, ru?: any, rw?: any, sa?: any, sc?: any, sd?: any, se?: any, sg?: any, si?: any, sk?: any, sl?: any, sn?: any, so?: any, sq?: any, sr?: any, su?: any, sv?: any, sw?: any, ta?: any, te?: any, tg?: any, th?: any, ti?: any, tk?: any, to?: any, tr?: any, tt?: any, ug?: any, uk?: any, ur?: any, uz?: any, vi?: any, wo?: any, xh?: any, yi?: any, yo?: any, zh_CN?: any, zh_TW?: any, zu?: any }, ResolversTypes['LocaleCode']>;
 
 export type MutationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Mutation'] = ResolversParentTypes['Mutation']> = ResolversObject<{
-  appsMutation?: Resolver<ResolversTypes['AppsMutation'], ParentType, ContextType>;
+  appInstallationCheckReadiness?: Resolver<ResolversTypes['AppInstallationCheckReadinessPayload'], ParentType, ContextType, RequireFields<MutationAppInstallationCheckReadinessArgs, 'appInstallationId'>>;
+  appInstallationCreate?: Resolver<ResolversTypes['AppInstallationCreatePayload'], ParentType, ContextType, RequireFields<MutationAppInstallationCreateArgs, 'input'>>;
+  appInstallationDelete?: Resolver<ResolversTypes['AppInstallationDeletePayload'], ParentType, ContextType, RequireFields<MutationAppInstallationDeleteArgs, 'appInstallationId'>>;
+  appInstallationUpdate?: Resolver<ResolversTypes['AppInstallationUpdatePayload'], ParentType, ContextType, RequireFields<MutationAppInstallationUpdateArgs, 'appInstallationId' | 'operations'>>;
 }>;
 
 export type NodeResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Node'] = ResolversParentTypes['Node']> = ResolversObject<{
@@ -1600,7 +1559,8 @@ export type PageInfoResolvers<ContextType = ServiceContext, ParentType extends R
 
 export type QueryResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Query'] = ResolversParentTypes['Query']> = ResolversObject<{
   adminExtensions?: Resolver<Array<ResolversTypes['AdminExtension']>, ParentType, ContextType>;
-  appsQuery?: Resolver<ResolversTypes['AppsQuery'], ParentType, ContextType>;
+  appInstallation?: Resolver<Maybe<ResolversTypes['AppInstallation']>, ParentType, ContextType, RequireFields<QueryAppInstallationArgs, 'id'>>;
+  apps?: Resolver<ResolversTypes['AppConnection'], ParentType, ContextType, Partial<QueryAppsArgs>>;
 }>;
 
 export interface UrlScalarConfig extends GraphQLScalarTypeConfig<ResolversTypes['URL'], any> {
@@ -1651,8 +1611,6 @@ export type Resolvers<ContextType = ServiceContext> = ResolversObject<{
   AppReceiverEndpoint?: AppReceiverEndpointResolvers<ContextType>;
   AppReceiverRetiringToken?: AppReceiverRetiringTokenResolvers<ContextType>;
   AppRuntimeHealth?: AppRuntimeHealthResolvers<ContextType>;
-  AppsMutation?: AppsMutationResolvers<ContextType>;
-  AppsQuery?: AppsQueryResolvers<ContextType>;
   BigInt?: GraphQLScalarType;
   DateTime?: GraphQLScalarType;
   Decimal?: GraphQLScalarType;

@@ -50,6 +50,7 @@ export interface CdnConfigurationUpdateWorkflowResult {
 export interface CdnConfigurationChanges {
   changed: boolean;
   changedOperationTypes: string[];
+  applications?: import("@zaytra/event-contracts").CommandApplicationFact[];
   auditOperations: Array<{
     readonly position: number;
     readonly type: string;

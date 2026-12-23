@@ -9,7 +9,8 @@ This directory contains shared build artifacts and the deployment configuration 
 | `images`        | Shared runtime and documentation Dockerfiles                   |
 | `runtime`       | Shared application configuration and monolithic runtime launch |
 | `framework`     | Generator of declarative Swarm artifacts                       |
-| `observability` | Prometheus alerting rules for the cache (`cache-alerts.yml`)   |
+| `observability` | Prometheus alerting rules for cache and security              |
+| [Security history](security-history/README.md) | Managed export, reconciliation and archive protection |
 
 Generating artifacts for different environments is described in
 [framework/README.md](framework/README.md). The `zaytra deploy generate` command prepares stacks for
@@ -26,3 +27,11 @@ the schema build for the runtime image and by the example Swarm profile.
 
 The full list of accounts, projects, API credentials and external resources that the operator must
 create before applying the generated artifacts is in [PREREQUISITES.md](PREREQUISITES.md).
+
+## Operations
+
+- [Rotating keys and responding to a leaked key](framework/KEY_ROTATION.md)
+- [Security signals: on-call runbook](observability/SECURITY_RUNBOOK.md)
+- [Emergency access](framework/EMERGENCY_ACCESS.md)
+- [Data classes, retention and deletion](framework/DATA_RETENTION.md)
+- [Recovering an installation](framework/RECOVERY.md)

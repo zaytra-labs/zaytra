@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { createStyles, createGlobalStyle } from "antd-style";
+import "../floating-panel.css";
 import type { ActionConfig } from "../core/types";
 import { DEFAULT_STACK_CONFIG } from "../core";
 import { SelectionPanel } from "../presets/selection-panel";
@@ -17,7 +17,6 @@ export interface SelectionPanelConfig {
   count: number;
   actions: ActionConfig[];
   onDeselectAll: () => void;
-  labelTemplate?: string;
 }
 
 export interface EditingPanelConfig {
@@ -51,54 +50,13 @@ const SCALE_FACTOR = 0.08; // Increased from 0.05 for more visible stacking
 const TRANSLATE_Y = 20;
 
 // ============================================================================
-// Global Styles
-// ============================================================================
-
-const GlobalPanelStyles = createGlobalStyle`
-  @keyframes floatingPanelEnter {
-    from {
-      opacity: 0;
-      transform: translateX(-50%) translateY(30px) scale(0.9);
-    }
-    to {
-      opacity: 1;
-      transform: translateX(-50%) translateY(0) scale(1);
-    }
-  }
-
-  @keyframes floatingPanelExit {
-    from {
-      opacity: 1;
-      transform: translateX(-50%) translateY(0) scale(1);
-    }
-    to {
-      opacity: 0;
-      transform: translateX(-50%) translateY(30px) scale(0.9);
-    }
-  }
-`;
-
-// ============================================================================
 // Styles
 // ============================================================================
 
-const useStyles = createStyles(({ css }) => ({
-  container: css`
-    position: fixed;
-    bottom: 24px;
-    left: 50%;
-    transform: translateX(-50%);
-    z-index: 1000;
-    pointer-events: none;
-  `,
-  panelWrapper: css`
-    position: absolute;
-    bottom: 0;
-    left: 50%;
-    transform-origin: bottom center;
-    pointer-events: auto;
-  `,
-}));
+const styles = {
+  container: "fixed bottom-6 left-1/2 [transform:translateX(-50%)] z-[1000] pointer-events-none",
+  panelWrapper: "absolute bottom-0 left-1/2 [transform-origin:bottom_center] pointer-events-auto",
+};
 
 // ============================================================================
 // Types for internal state
@@ -119,7 +77,6 @@ interface InternalPanel {
 // ============================================================================
 
 export function FloatingPanelStack({ panels }: FloatingPanelStackProps) {
-  const { styles } = useStyles();
   const [mounted, setMounted] = useState(false);
   const [internalPanels, setInternalPanels] = useState<InternalPanel[]>([]);
   const prevPanelIdsRef = useRef<Set<PanelId>>(new Set());
@@ -226,7 +183,6 @@ export function FloatingPanelStack({ panels }: FloatingPanelStackProps) {
 
   const content = (
     <>
-      <GlobalPanelStyles />
       <div className={styles.container}>
         {/* Render active panels */}
         {activePanels.map((panel, index) => {
@@ -293,7 +249,6 @@ function renderPanel(config: PanelConfig): ReactNode {
           count={config.count}
           actions={config.actions}
           onDeselectAll={config.onDeselectAll}
-          labelTemplate={config.labelTemplate}
         />
       );
     case "editing":

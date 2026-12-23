@@ -104,12 +104,8 @@ export abstract class BaseScript<TParams, TResult> implements Authorizable {
 
   /** Current project media library, created lazily for upload/settings flows. */
   protected async getOrCreateProjectAssetGroup(): Promise<AssetGroup> {
-    const existing = await this.repository.assetGroup.findByOwner("project", this.projectId);
-    if (existing) {
-      return existing;
-    }
-
-    return this.repository.assetGroup.create({
+    return this.repository.assetGroup.getOrCreate({
+      organizationId: this.context.project.organizationId,
       ownerType: "project",
       ownerId: this.projectId,
     });
@@ -117,7 +113,12 @@ export abstract class BaseScript<TParams, TResult> implements Authorizable {
 
   /** Tenant-safe lookup used before every project file mutation. */
   protected findProjectFile(fileId: string, includeDeleted = false): Promise<File | null> {
-    return this.repository.file.findByOwner(fileId, "project", this.projectId, includeDeleted);
+    return this.repository.file.findLibraryFile(
+      fileId,
+      this.projectId,
+      this.context.project.organizationId,
+      includeDeleted,
+    );
   }
 
   /**

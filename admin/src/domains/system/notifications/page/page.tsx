@@ -1,52 +1,32 @@
+/**
+ * @e2eScope Notifications
+ * @e2e SC-nd1a
+ * @e2e UI-ntfy — List the user notifications and the message delivery apps
+ * @e2e UI-ntls — List the notifications of both audiences and the apps that deliver them
+ * @e2e UI-ntld — Load the notification settings again after a failure
+ * @e2e UI-ntro — Show the notifications to a project manager without the changes
+ */
 "use client";
 
-import { createStyles } from "antd-style";
-import { useRouter } from "next/navigation";
-import type { ApiAppWhereInput } from "@/graphql/types";
-import { AppRow, AppRowSkeleton } from "@/domains/apps/management/components";
+import { FormattedMessage, useIntl } from "react-intl";
+import { NotificationAudience, type ApiAppWhereInput } from "@/graphql/types";
+import { AppTable } from "@/domains/apps/management/components";
 import { useAppsManagement } from "@/domains/apps/management/hooks";
 import { useAppManagementModal } from "@/domains/apps/management/modals";
-import { DataLayout } from "@/layouts/data";
-import { usePathParams } from "@/registry";
-import { ItemTile, ItemTileDivider } from "@/ui-kit/item-tile";
-import { Section } from "zaytra/admin";
-import { useIntl, FormattedMessage } from "react-intl";
-import { EmptyState, ErrorState } from "zaytra/admin";
+import { ErrorState, Section } from "zaytra/admin";
+import { NotificationSection, NotificationsLayout } from "../components";
+import { useNotificationSettings } from "../hooks";
 
 const DELIVERY_APPS_WHERE = {
   installed: { _eq: true },
   capabilities: { _contains: "notifications" },
 } satisfies ApiAppWhereInput;
 
-const useStyles = createStyles(({ token }) => ({
-  content: {
-    width: "100%",
-    maxWidth: 820,
-    marginInline: "auto",
-    display: "flex",
-    flexDirection: "column",
-    gap: 16,
-    paddingBottom: 16,
-  },
-  appList: {
-    margin: 0,
-    padding: 0,
-    listStyle: "none",
-  },
-  state: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    minHeight: 64,
-    paddingInline: token.padding,
-  },
-}));
-
-export default function NotificationSettingsPage() {
-  const adminIntl = useIntl();
-  const { styles } = useStyles();
-  const router = useRouter();
-  const { resolvePath } = usePathParams();
+/** Notifications of users and the Apps that deliver messages. */
+export default function UserNotificationsPage() {
+  const intl = useIntl();
+  const label = (id: string) => intl.formatMessage({ id: `admin.system.notifications.page.${id}` });
+  const settings = useNotificationSettings();
   const { apps, loading, error } = useAppsManagement(DELIVERY_APPS_WHERE);
   const { push: openAppModal } = useAppManagementModal();
   const deliveryApps = apps.filter((app) =>
@@ -58,90 +38,31 @@ export default function NotificationSettingsPage() {
   );
 
   return (
-    <DataLayout
-      fullWidth
-      name="notifications"
-      title={adminIntl.formatMessage({
-        id: "admin.system.notifications.page.notifications",
-      })}
-    >
-      <main className={styles.content}>
+    <NotificationsLayout audience={NotificationAudience.User}>
+      <Section variant="plain" title={label("messageDelivery")}>
         {error ? (
           <ErrorState
+            title={label("unableToLoadMessageDeliveryApps")}
             description={error.message}
-            title={
-              <FormattedMessage id="admin.system.notifications.page.unableToLoadMessageDeliveryApps" />
-            }
             testId="notifications-apps-error"
           />
-        ) : null}
-
-        <Section
-          flush
-          title={adminIntl.formatMessage({
-            id: "admin.system.notifications.page.messageDelivery",
-          })}
-        >
-          {loading && deliveryApps.length === 0 ? (
-            <ul className={styles.appList}>
-              <AppRowSkeleton />
-            </ul>
-          ) : deliveryApps.length > 0 ? (
-            <ul className={styles.appList}>
-              {deliveryApps.map((app) => (
-                <AppRow
-                  app={app}
-                  key={app.code}
-                  onOpen={() => openAppModal({ appCode: app.code })}
-                />
-              ))}
-            </ul>
-          ) : (
-            <div className={styles.state}>
-              <EmptyState
-                title={
-                  <FormattedMessage id="admin.system.notifications.page.noDeliveryAppsAreInstalled" />
-                }
-                variant="plain"
-              />
-            </div>
-          )}
-        </Section>
-
-        <Section flush>
-          <ItemTile
-            variant="row"
-            ariaLabel={adminIntl.formatMessage({
-              id: "admin.system.notifications.page.openUserNotifications",
-            })}
-            description={
-              <FormattedMessage id="admin.system.notifications.page.notifyUsersAboutAccountEvents" />
+        ) : (
+          <AppTable
+            apps={deliveryApps}
+            loading={loading}
+            empty={
+              <FormattedMessage id="admin.system.notifications.page.noDeliveryAppsAreInstalled" />
             }
-            onClick={() =>
-              router.push(resolvePath("/:orgName/:projectName/system/notifications/users"))
-            }
-            title={adminIntl.formatMessage({
-              id: "admin.system.notifications.page.userNotifications",
-            })}
+            onOpen={(app) => openAppModal({ appCode: app.code })}
           />
-          <ItemTileDivider />
-          <ItemTile
-            variant="row"
-            ariaLabel={adminIntl.formatMessage({
-              id: "admin.system.notifications.page.openStaffNotifications",
-            })}
-            description={
-              <FormattedMessage id="admin.system.notifications.page.notifyStaffMembersAboutProjectEvents" />
-            }
-            onClick={() =>
-              router.push(resolvePath("/:orgName/:projectName/system/notifications/staff"))
-            }
-            title={adminIntl.formatMessage({
-              id: "admin.system.notifications.page.staffNotifications",
-            })}
-          />
-        </Section>
-      </main>
-    </DataLayout>
+        )}
+      </Section>
+      <NotificationSection
+        audience={NotificationAudience.User}
+        title={label("userNotifications")}
+        description={label("notifyUsersAboutAccountEvents")}
+        settings={settings}
+      />
+    </NotificationsLayout>
   );
 }

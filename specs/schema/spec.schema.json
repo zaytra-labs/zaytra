@@ -3,7 +3,7 @@
   "$id": "https://zaytra.io/specs/schema/spec.schema.json",
   "title": "Zaytra executable specification frontmatter",
   "type": "object",
-  "required": ["id", "type", "title", "status"],
+  "required": ["id", "type", "title"],
   "properties": {
     "id": {
       "type": "string",
@@ -17,7 +17,7 @@
       "minLength": 1
     },
     "status": {
-      "enum": ["draft", "accepted", "retired"]
+      "enum": ["verified", "failed", "degraded", "retired"]
     },
     "service": {
       "type": "string",

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
+import { checkImport } from "./import.mjs";
 import { test } from "node:test";
 import { compare, history, validate } from "./history.mjs";
 import { cli, parseNote, platform, renderNotes, renderRoot, sections } from "./notes.mjs";
 import { bridge, prepare } from "./version.mjs";
-import { published, readRegistry, rss, verifyTags } from "./site.mjs";
+import { feedPackages, published, readRegistry, rss, verifyTags } from "./site.mjs";
 
 const both = (v) => ({ [platform]: v, [cli]: v });
 const v4 = "0.1.0-beta.4";
@@ -99,6 +100,13 @@ const github = [platform, cli].map((n, i) => ({
   tag_name: n + "@" + v5,
   published_at: "2026-12-11T00:00:0" + i + "Z",
 }));
+test("previews only query published packages and production checks the full set", () => {
+  const versions = { ...both(v5), "@zaytra/auth": "0.1.0-beta.0" };
+  assert.deepEqual(feedPackages([release]), [platform, cli]);
+  assert.deepEqual(feedPackages([release], versions), Object.keys(versions));
+  assert.deepEqual(feedPackages([{ packages: versions }, release]), Object.keys(versions));
+});
+
 test("missing, partial and draft releases cannot be advertised", () => {
   assert.throws(() => published([release], registry, github.slice(1)), /Missing release/);
   assert.throws(() => published([release], registry, [github[0], { ...github[1], draft: true }]));
@@ -159,4 +167,37 @@ test("beta.5 consumes only onboarding and leaves the next bridge available", () 
     recorded: [...notes.map((e) => e.id), entry.id],
   };
   assert.deepEqual(bridge(baseline, current).entries, [entry]);
+});
+
+test("an @zaytra/auth note is released with zaytra, whose admin shell bundles it", () => {
+  const note = (frontmatter) => `---\n${frontmatter}\n---\n### Added\n\nA sign-in improvement.`;
+  assert.throws(() => parseNote("auth-only", note('"@zaytra/auth": patch')), /without zaytra/);
+  const both = parseNote("auth", note('"zaytra": patch\n"@zaytra/auth": patch'));
+  assert.deepEqual(both.packages, ["zaytra", "@zaytra/auth"]);
+  const release = {
+    schemaVersion: 1,
+    id: v5,
+    packages: { [platform]: v5, "@zaytra/auth": "0.1.0-beta.0" },
+    entries: [both],
+  };
+  validate(release);
+  assert.match(renderNotes(release, "@zaytra/auth"), /A sign-in improvement/);
+});
+
+test("imports consecutive betas with only their exact retained notes when versions lag", () => {
+  const baseline = [{ id: v4, packages: both(v4), entries: [old] }];
+  const other = { ...entry, id: "another" };
+  const start = { versions: both("0.1.0-beta.1"), recorded: [], notes: [entry, old, other] };
+  const end = { versions: both("0.1.0-beta.6"), recorded: ["old", "shared", "another"] };
+  const latest = { ...release, id: end.versions.zaytra, packages: end.versions, entries: [other] };
+  const check = (items, state = end) => checkImport(baseline, items, start, state);
+  check([latest, release]);
+  assert.throws(() => check([latest]), /consecutive/);
+  assert.throws(() => check([{ ...latest, entries: [entry] }, release]), /Already released/);
+  assert.throws(
+    () => check([{ ...latest, entries: [{ ...other, sections: [] }] }, release]),
+    /differs/,
+  );
+  assert.throws(() => check([latest, release], { ...end, recorded: ["another"] }), /prerelease/);
+  assert.throws(() => check([latest, release], { ...end, versions: both(v5) }), /versions/);
 });

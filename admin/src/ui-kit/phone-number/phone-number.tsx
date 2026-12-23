@@ -8,49 +8,16 @@ import ReactPhoneNumberInput, {
   parsePhoneNumber,
   type Country,
 } from "react-phone-number-input";
-import { createStyles } from "antd-style";
 
-const useStyles = createStyles(({ token }) => ({
-  input: {
-    minHeight: token.controlHeight,
-    paddingInline: token.paddingSM,
-    color: token.colorText,
-    background: token.colorBgContainer,
-    border: `1px solid ${token.colorBorder}`,
-    borderRadius: token.borderRadius,
-    transition: `all ${token.motionDurationMid}`,
-    "&:hover": { borderColor: token.colorPrimaryHover },
-    "&:focus-within": {
-      borderColor: token.colorPrimary,
-      boxShadow: `0 0 0 ${token.controlOutlineWidth}px ${token.colorPrimaryBorder}`,
-    },
-    "& .PhoneInputInput": {
-      alignSelf: "stretch",
-      width: "100%",
-      padding: 0,
-      color: "inherit",
-      font: "inherit",
-      background: "transparent",
-      border: 0,
-      outline: 0,
-    },
-    "& .PhoneInputCountrySelect": { color: token.colorText },
-    "& .PhoneInputCountrySelectArrow": { color: token.colorTextSecondary },
-    "& .PhoneInputCountryIcon--border": {
-      boxShadow: `0 0 0 1px ${token.colorBorderSecondary}`,
-    },
-  },
-  error: {
-    borderColor: token.colorError,
-    "&:hover, &:focus-within": { borderColor: token.colorError },
-    "&:focus-within": { boxShadow: `0 0 0 ${token.controlOutlineWidth}px ${token.colorErrorBg}` },
-  },
-  disabled: {
-    color: token.colorTextDisabled,
-    background: token.colorBgContainerDisabled,
-    cursor: "not-allowed",
-  },
-}));
+import { cn } from "zaytra/admin";
+
+const styles = {
+  input:
+    "min-h-9 px-3 text-foreground bg-card border border-input rounded-md transition-all duration-200 hover:border-primary/90 focus-within:border-primary focus-within:shadow-[0_0_0_3px_color-mix(in_oklab,_var(--primary)_30%,_transparent)] [&_.PhoneInputInput]:self-stretch [&_.PhoneInputInput]:w-full [&_.PhoneInputInput]:p-0 [&_.PhoneInputInput]:text-inherit [&_.PhoneInputInput]:[font:inherit] [&_.PhoneInputInput]:bg-transparent [&_.PhoneInputInput]:border-0 [&_.PhoneInputInput]:outline-0 [&_.PhoneInputCountrySelect]:text-foreground [&_.PhoneInputCountrySelectArrow]:text-muted-foreground [&_.PhoneInputCountryIcon--border]:shadow-[0_0_0_1px_var(--border)]",
+  error:
+    "border-destructive hover:border-destructive focus-within:border-destructive focus-within:shadow-[0_0_0_3px_color-mix(in_oklab,_var(--destructive)_10%,_transparent)]",
+  disabled: "text-muted-foreground/60 bg-muted cursor-not-allowed",
+};
 
 type ReactPhoneNumberInputProps = ComponentProps<typeof ReactPhoneNumberInput>;
 
@@ -75,12 +42,10 @@ export function PhoneNumberInput({
   value,
   ...props
 }: PhoneNumberInputProps) {
-  const { styles, cx } = useStyles();
-
   return (
     <ReactPhoneNumberInput
       {...props}
-      className={cx(
+      className={cn(
         styles.input,
         status === "error" && styles.error,
         disabled && styles.disabled,

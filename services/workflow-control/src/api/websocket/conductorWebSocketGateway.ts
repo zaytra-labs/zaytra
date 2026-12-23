@@ -25,9 +25,6 @@ export interface ConductorExecutor {
   readonly applicationVersion: string;
   readonly hostname: string;
   readonly language: string;
-  readonly dbosVersion: string;
-  readonly metadata: Record<string, unknown> | undefined;
-  readonly connectedAt: Date;
 }
 
 export interface ConductorWebSocketGatewayOptions {
@@ -75,7 +72,7 @@ interface PendingRequest<TType extends ConductorMessageType = ConductorMessageTy
  * Stateful DBOS Conductor gateway.
  *
  * It performs the mandatory executor-info handshake, keeps the live executor registry and turns
- * request/response WebSocket frames into typed promises. Business authorization remains the responsibility of the caller.
+ * request/response WebSocket frames into typed promises.
  */
 export class ConductorWebSocketGateway implements ConductorWebSocketHandlers {
   readonly responses: ExecutorResponseHandlers;
@@ -115,7 +112,9 @@ export class ConductorWebSocketGateway implements ConductorWebSocketHandlers {
   async connected(connection: ConductorWebSocketConnection): Promise<void> {
     try {
       const response = await this.request<"executor_info">(connection, { type: "executor_info" });
-      if (response.error_message) throw new Error(response.error_message);
+      if (response.error_message) {
+        throw new Error(response.error_message);
+      }
       requireNonEmpty(response.executor_id, "executor_id");
       requireNonEmpty(response.application_version, "application_version");
 
@@ -125,13 +124,11 @@ export class ConductorWebSocketGateway implements ConductorWebSocketHandlers {
         applicationVersion: response.application_version,
         hostname: response.hostname,
         language: response.language,
-        dbosVersion: response.dbos_version,
-        metadata: response.executor_metadata,
-        connectedAt: connection.connectedAt,
         connection,
       };
-      if (this.closed || this.disconnectedConnections.has(connection))
+      if (this.closed || this.disconnectedConnections.has(connection)) {
         throw new Error("Executor disconnected during handshake");
+      }
       await this.options.executorConnected?.(publicExecutor(executor), connection);
       if (this.closed || this.disconnectedConnections.has(connection)) {
         await this.options.executorDisconnected?.(
@@ -158,7 +155,9 @@ export class ConductorWebSocketGateway implements ConductorWebSocketHandlers {
 
   async heartbeat(connection: ConductorWebSocketConnection): Promise<void> {
     const executor = this.executorsByConnection.get(connection);
-    if (!executor) return;
+    if (!executor) {
+      return;
+    }
     await this.options.executorHeartbeat?.(publicExecutor(executor), connection);
   }
 
@@ -170,11 +169,15 @@ export class ConductorWebSocketGateway implements ConductorWebSocketHandlers {
     this.disconnectedConnections.add(connection);
     this.rejectPendingForConnection(connection, new Error("Executor WebSocket disconnected"));
     const executor = this.executorsByConnection.get(connection);
-    if (!executor) return;
+    if (!executor) {
+      return;
+    }
 
     this.executorsByConnection.delete(connection);
     const key = executorKey(executor.appName, executor.executorId);
-    if (this.connectionsByExecutor.get(key) === connection) this.connectionsByExecutor.delete(key);
+    if (this.connectionsByExecutor.get(key) === connection) {
+      this.connectionsByExecutor.delete(key);
+    }
     await this.options.executorDisconnected?.(publicExecutor(executor), connection, code, reason);
   }
 
@@ -191,47 +194,20 @@ export class ConductorWebSocketGateway implements ConductorWebSocketHandlers {
     await this.options.error?.(connection, error);
   }
 
-  listExecutors(appName?: string): ConductorExecutor[] {
-    return [...this.executorsByConnection.values()]
-      .filter((executor) => appName === undefined || executor.appName === appName)
-      .map(publicExecutor);
-  }
-
-  disconnect(appName: string, executorId: string): void {
-    const connection = this.connectionsByExecutor.get(executorKey(appName, executorId));
-    connection?.close(1012, "Connection ownership expired");
-  }
-
-  hasExecutor(appName: string, executorId: string): boolean {
-    return this.connectionsByExecutor.has(executorKey(appName, executorId));
-  }
-
-  send<TType extends ConductorMessageType>(
-    appName: string,
-    executorId: string,
-    command: ConductorCommandInput<TType>,
-  ): Promise<ExecutorResponseMap[TType]> {
-    const connection = this.connectionsByExecutor.get(executorKey(appName, executorId));
-    if (!connection) {
-      return Promise.reject(
-        new Error(`Executor ${executorId} is not connected for application ${appName}`),
-      );
-    }
-    return this.request(connection, command);
-  }
-
   request<TType extends ConductorMessageType>(
     connection: ConductorWebSocketConnection,
     command: ConductorCommandInput<TType>,
     timeoutMs = this.requestTimeoutMs,
   ): Promise<ExecutorResponseMap[TType]> {
-    if (this.closed || this.disconnectedConnections.has(connection))
+    if (this.closed || this.disconnectedConnections.has(connection)) {
       return Promise.reject(new CommandNotSentError("Gateway closed"));
+    }
     if (
       this.pending.size >= 512 ||
       [...this.pending.values()].filter((p) => p.connection === connection).length >= 32
-    )
+    ) {
       return Promise.reject(new CommandNotSentError("BACKPRESSURE"));
+    }
     const requestId = randomUUID();
     const message = { ...command, request_id: requestId } as ConductorCommand<TType>;
 
@@ -297,7 +273,9 @@ export class ConductorWebSocketGateway implements ConductorWebSocketHandlers {
 
   private rejectPendingForConnection(connection: ConductorWebSocketConnection, error: Error): void {
     for (const [requestId, pending] of this.pending) {
-      if (pending.connection !== connection) continue;
+      if (pending.connection !== connection) {
+        continue;
+      }
       clearTimeout(pending.timeout);
       this.pending.delete(requestId);
       pending.reject(error);
@@ -319,5 +297,7 @@ function toError(value: unknown): Error {
 }
 
 function requireNonEmpty(value: string, field: string): void {
-  if (!value.trim()) throw new Error(`Executor ${field} must not be empty`);
+  if (!value.trim()) {
+    throw new Error(`Executor ${field} must not be empty`);
+  }
 }

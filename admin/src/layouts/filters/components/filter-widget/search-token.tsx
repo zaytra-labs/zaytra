@@ -2,16 +2,15 @@
 
 import { useState } from "react";
 import type { RefObject } from "react";
-import { Input } from "antd";
-import type { InputRef } from "antd";
 import { useIntl } from "react-intl";
 import { FilterFieldStop } from "./filter-field-stop";
 import { isFilterArrowKey } from "./filter-navigation";
 import { editQuotedRawSearch } from "./raw-search-input";
-import { fieldRootStyle, useStyles } from "./styles";
+import { fieldInputClass, filterStyles as styles } from "./styles";
+import { Input, cn } from "zaytra/admin";
 
 export interface ISearchTokenProps {
-  inputRef: RefObject<InputRef | null>;
+  inputRef: RefObject<HTMLInputElement | null>;
   /** Search text without quotes. */
   text: string;
   onEdit: (text: string) => void;
@@ -33,18 +32,14 @@ export function SearchToken({
 }: ISearchTokenProps) {
   {
     const intl = useIntl();
-    const { styles, cx } = useStyles();
     const [editingValue, setEditingValue] = useState<string | null>(null);
 
     return (
       <FilterFieldStop>
         <Input
+          className={cn(fieldInputClass, styles.field, styles.rawSearchInput)}
           ref={inputRef}
           tabIndex={-1}
-          size="small"
-          variant="borderless"
-          classNames={{ root: cx(styles.field, styles.rawSearchInput) }}
-          styles={{ root: fieldRootStyle }}
           value={editingValue ?? `"${text}"`}
           aria-label={intl.formatMessage({ id: "admin.core.filters.filterWidget.rawSearch" })}
           data-testid="filter-raw-search-input"

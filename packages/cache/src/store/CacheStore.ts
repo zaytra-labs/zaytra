@@ -2,6 +2,7 @@ import type { CacheEntry } from "../types.js";
 /** L2 values (Upstash): `read` is `HMGET`, `write` is `EVAL`. The breaker exists only here. */
 export interface ValueStore {
   isAvailable?(): boolean;
+  ping?(): Promise<boolean>;
   read(key: string): Promise<CacheEntry | null>;
   write(key: string, entry: CacheEntry): Promise<void>;
 }

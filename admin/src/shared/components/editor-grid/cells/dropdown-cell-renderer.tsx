@@ -1,12 +1,17 @@
 "use client";
 
-import { useState, useRef, type ReactNode } from "react";
-import { Dropdown, Typography } from "antd";
+import { useState, type ReactNode } from "react";
 import { LuChevronDown as DownOutlined } from "react-icons/lu";
-import type { MenuProps } from "antd";
 import type { ICellRendererParams } from "ag-grid-community";
 import { Dash } from "./dash";
 import { FormattedMessage } from "react-intl";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+  Text,
+} from "zaytra/admin";
 
 // ============================================================================
 // Types
@@ -40,7 +45,6 @@ export function DropdownCellRenderer<TData extends { id: string }>({
   shouldRender,
 }: IDropdownCellRendererParams<TData>) {
   const [open, setOpen] = useState(false);
-  const triggerRef = useRef<HTMLDivElement>(null);
 
   // Check if we should render
   if (shouldRender && !shouldRender(data)) {
@@ -54,46 +58,37 @@ export function DropdownCellRenderer<TData extends { id: string }>({
   const currentValue = data[valueField] as string | undefined;
   const displayLabel = options.find((opt) => opt.value === currentValue)?.label ?? currentValue;
 
-  const menuItems: MenuProps["items"] = options.map((opt) => ({
-    key: opt.value,
-    label: opt.label,
-  }));
-
-  const handleMenuClick: MenuProps["onClick"] = ({ key }) => {
-    onChange(data.id, key);
-    setOpen(false);
-  };
-
   return (
-    <Dropdown
-      menu={{ items: menuItems, onClick: handleMenuClick }}
-      trigger={["contextMenu"]}
-      open={open}
-      onOpenChange={(visible) => {
-        if (!visible) {
-          setOpen(false);
-        }
-      }}
-      popupRender={(menu) => <div style={{ width: triggerRef.current?.offsetWidth }}>{menu}</div>}
-    >
-      <div
-        ref={triggerRef}
-        onDoubleClick={() => setOpen(true)}
-        style={{
-          width: "100%",
-          height: "100%",
-          display: "flex",
-          alignItems: "center",
-          justifyContent: "space-between",
-          padding: "0 11px",
-        }}
+    <DropdownMenu open={open} onOpenChange={setOpen}>
+      <DropdownMenuTrigger
+        asChild
+        // The menu opens on double click only: a single click selects the grid cell.
+        onPointerDown={(event) => event.preventDefault()}
+        onKeyDown={(event) => event.preventDefault()}
       >
-        <span>{displayLabel ?? <Dash />}</span>
-        <Typography.Text disabled style={{ fontSize: 10, lineHeight: 1 }}>
-          <DownOutlined />
-        </Typography.Text>
-      </div>
-    </Dropdown>
+        <div
+          onDoubleClick={() => setOpen(true)}
+          className="flex size-full items-center justify-between px-[11px]"
+        >
+          <span>{displayLabel ?? <Dash />}</span>
+          <Text tone="disabled" className="text-[10px] leading-none">
+            <DownOutlined />
+          </Text>
+        </div>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="w-(--radix-dropdown-menu-trigger-width)">
+        {options.map((option) => (
+          <DropdownMenuItem
+            key={option.value}
+            data-selected={option.value === currentValue || undefined}
+            className="data-[selected]:bg-accent"
+            onSelect={() => onChange(data.id, option.value)}
+          >
+            {option.label}
+          </DropdownMenuItem>
+        ))}
+      </DropdownMenuContent>
+    </DropdownMenu>
   );
 }
 

@@ -29,14 +29,12 @@ export const GLOBAL_ID_TYPE_CODES = {
   [GlobalIdEntity.AppLifecycleOperation]: 19,
   [GlobalIdEntity.AppManifestSnapshot]: 20,
   [GlobalIdEntity.AppInstallationIncident]: 21,
-  [GlobalIdEntity.DbosApplication]: 22,
-  [GlobalIdEntity.DbosWorkflow]: 23,
-  [GlobalIdEntity.DbosExecutor]: 24,
+  // Codes 22-24 are retired.
   [GlobalIdEntity.AuditEntry]: 25,
   [GlobalIdEntity.AuditComment]: 26,
   [GlobalIdEntity.AuditServiceActor]: 27,
   [GlobalIdEntity.AuditSystemActor]: 28,
   [GlobalIdEntity.Project]: 29,
-  [GlobalIdEntity.ProjectLocale]: 30,
+  // Code 30 is retired.
   [GlobalIdEntity.SmtpConnection]: 31,
 } as const satisfies Record<GlobalIdEntity, number>;

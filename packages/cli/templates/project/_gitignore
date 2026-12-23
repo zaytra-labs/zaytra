@@ -6,3 +6,6 @@ services/*/src/generated/
 specs/system/
 .claude/skills/zaytra-*/
 .claude/skills/.zaytra-skills.json
+
+.env.admin
+.env.ops

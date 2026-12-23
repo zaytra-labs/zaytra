@@ -22,8 +22,8 @@ export function useSmtpConnection(sdk: AdminSdk, connectionId: string) {
       const data = await sdk.graphql.query(SMTP_CONNECTION_QUERY, {
         id: connectionId,
       });
-      setConnection(data.smtpAppQuery.smtpConfiguration);
-      setPresets(data.smtpAppQuery.smtpProviderPresets);
+      setConnection(data.smtpConfiguration);
+      setPresets(data.smtpProviderPresets);
     } catch (cause) {
       setError(cause instanceof Error ? cause : new Error(loadErrorMessage));
     } finally {

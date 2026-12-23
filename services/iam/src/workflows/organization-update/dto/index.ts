@@ -2,3 +2,8 @@ export * from "./OrganizationUpdateDto.js";
 export * from "./OrganizationUpdateWorkflowInput.js";
 export * from "./OrganizationAggregateUpdateDto.js";
 export * from "./OrganizationUpdateReadResult.js";
+export * from "./MemberAccessRemoveDto.js";
+export * from "./MemberInviteDto.js";
+export * from "./MemberRemoveDto.js";
+export * from "./MemberRoleChangeDto.js";
+export * from "./OwnershipTransferDto.js";

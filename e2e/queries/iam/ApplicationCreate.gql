@@ -1,21 +1,19 @@
 mutation ApplicationCreate($input: ApplicationCreateInput!) {
-  applicationMutation {
-    applicationCreate(input: $input) {
-      application {
-        id
-        name
-        auth {
-          realmEnabled
-          protocolUrls {
-            issuer
-          }
+  applicationCreate(input: $input) {
+    application {
+      id
+      name
+      auth {
+        realmEnabled
+        protocolUrls {
+          issuer
         }
       }
-      userErrors {
-        code
-        field
-        message
-      }
+    }
+    userErrors {
+      code
+      field
+      message
     }
   }
 }

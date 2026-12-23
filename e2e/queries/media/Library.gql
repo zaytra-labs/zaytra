@@ -1,0 +1,225 @@
+fragment LibraryFile on File {
+  id
+  provider
+  url
+  originUrl
+  mimeType
+  ext
+  sizeBytes
+  originalName
+  dimensions {
+    width
+    height
+  }
+  durationMs
+  altText
+  mediaType
+  previewFile {
+    id
+  }
+  thumbhash
+  processingStatus
+  processingError
+  processedAt
+  isProcessed
+  sources {
+    sourceFile {
+      id
+    }
+    kind
+    format
+    sortOrder
+  }
+  sourceUrl
+  meta
+  createdAt
+  updatedAt
+  deletedAt
+  deletionState
+  deletionErrorCode
+  lastDeletionError
+  failedAt
+  s3Data {
+    bucketId
+    objectKey
+    etag
+    storageClass
+  }
+  externalData {
+    externalId
+    providerMeta
+  }
+  usage {
+    totalCount
+    fileActive
+    byEntity {
+      entityType
+      count
+    }
+  }
+}
+
+query LibraryFileRead($id: ID!) {
+  file(id: $id) {
+    ...LibraryFile
+  }
+}
+
+query LibraryFileDelivery($id: ID!, $transform: ImageTransformInput, $country: String) {
+  file(id: $id) {
+    url(transform: $transform, country: $country)
+    originUrl
+  }
+}
+
+query LibraryFiles($state: FileStateScope, $where: FileWhereInput) {
+  files(first: 50, where: $where, state: $state) {
+    totalCount
+    edges {
+      node {
+        ...LibraryFile
+      }
+    }
+    pageInfo {
+      hasNextPage
+      hasPreviousPage
+      startCursor
+      endCursor
+    }
+  }
+}
+
+mutation LibraryFileCreate($input: FileCreateInput!) {
+  fileCreate(input: $input) {
+    file {
+      ...LibraryFile
+    }
+    userErrors {
+      code
+      field
+    }
+  }
+}
+
+mutation LibraryFileUpdate($fileId: ID!, $operations: FileUpdateInput!) {
+  fileUpdate(fileId: $fileId, operations: $operations) {
+    file {
+      ...LibraryFile
+    }
+    operationResults {
+      type
+      applied
+      entityId
+      source {
+        kind
+        format
+        sortOrder
+        sourceFile {
+          id
+        }
+      }
+      errors {
+        code
+        field
+      }
+    }
+    userErrors {
+      code
+      field
+    }
+  }
+}
+
+mutation LibraryFileDelete($fileId: ID!, $permanent: Boolean) {
+  fileDelete(fileId: $fileId, permanent: $permanent) {
+    deletedFileId
+    usage {
+      totalCount
+      fileActive
+      byEntity {
+        entityType
+        count
+      }
+    }
+    userErrors {
+      code
+      field
+    }
+  }
+}
+
+mutation ProfileAvatarUpload($input: FileUploadInput!) {
+  profileAvatarUpload(input: $input) {
+    file {
+      id
+      originUrl
+      mimeType
+    }
+    userErrors {
+      code
+      field
+    }
+  }
+}
+
+mutation OrganizationLogoUpload($input: FileUploadInput!) {
+  organizationLogoUpload(input: $input) {
+    file {
+      id
+      originUrl
+      mimeType
+    }
+    userErrors {
+      code
+      field
+    }
+  }
+}
+
+mutation UploadFromUrl($input: FileUploadFromUrlInput!) {
+  fileUploadFromUrl(input: $input) {
+    job {
+      ...UploadJob
+    }
+    userErrors {
+      code
+      field
+    }
+  }
+}
+
+query UploadFromUrlJob($id: ID!) {
+  fileUploadFromUrlJob(id: $id) {
+    ...UploadJob
+  }
+}
+
+fragment UploadJob on FileUploadFromUrlJob {
+  id
+  status
+  finishedAt
+  totalCount
+  completedCount
+  succeededCount
+  failedCount
+  items {
+    position
+    sourceUrl
+    status
+    file {
+      id
+    }
+    userErrors {
+      code
+    }
+  }
+}
+
+query OrganizationLogo($id: ID!) {
+  organization(by: { id: $id }) {
+    logo {
+      id
+      originUrl
+    }
+  }
+}

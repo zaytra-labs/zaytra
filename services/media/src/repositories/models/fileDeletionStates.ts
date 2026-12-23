@@ -1,4 +1,4 @@
-import { uuid, varchar, text, timestamp, index, check } from "drizzle-orm/pg-core";
+import { boolean, uuid, varchar, text, timestamp, index, check } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { mediaSchema } from "./schema";
 import { files } from "./files";
@@ -13,6 +13,10 @@ export const fileDeletionStates = mediaSchema.table(
     fileId: uuid("file_id")
       .primaryKey()
       .references(() => files.id, { onDelete: "cascade" }),
+    attemptId: uuid("attempt_id"),
+    workflowId: text("workflow_id"),
+    storagePending: boolean("storage_pending").notNull().default(false),
+    generation: uuid("generation").notNull().defaultRandom(),
     // State machine: ACTIVE | SOFT_DELETED | DELETING
     deletionState: varchar("deletion_state", { length: 20 }).notNull().default("ACTIVE"),
     // Error classification: RETRYABLE | FATAL (null = no error)

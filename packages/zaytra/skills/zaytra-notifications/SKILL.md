@@ -52,15 +52,38 @@ other step, check where you are:
 - Templates are Handlebars with `strict: true`: every variable used must be passed. Pass only
   declared variables.
 - Write the definition inline (the CLI reads `contributions` statically).
+- Helpers: `date` (value and an optional style `"datetime"`, `"date"` or `"time"`; the project's
+  locale and time zone apply), `number`, `url`, `default`, `eq`, `and`, `or`, `not`, `uppercase`,
+  `lowercase`, and the blocks `if` and `each`. A variable must not be named like a helper:
+  `{{date}}` calls the `date` helper without a value and stops bootstrap with
+  `INVALID_HELPER_ARGUMENTS`.
+- A list is an `ARRAY` variable with `children` whose paths repeat the array path; inside
+  `{{#each}}` the children are read by their own name:
+
+  ```ts
+  {
+    path: "shifts", type: "ARRAY", required: true, description: "Shifts in the week",
+    example: [{ day: "Mon, Dec 14", time: "09:00-17:00" }],
+    children: [
+      { path: "shifts.day", type: "STRING", required: true, description: "Local date" },
+      { path: "shifts.time", type: "STRING", required: true, description: "Local time range" },
+    ],
+  },
+  // body: "<ul>{{#each shifts}}<li>{{day}}, {{time}}</li>{{/each}}</ul>"
+  ```
 
 ## 2. Enqueue
 
-Either set `triggerEventType` on the definition, or enqueue from a `@WorkflowStep` (needed when the
-recipients are your own rows, like subscribers):
+Either set `triggerEventType` on the definition, or enqueue after commit from a `@SideEffectStep`
+(needed when the recipients are your own rows, like subscribers):
 
 ```ts
-@WorkflowStep()
+@SideEffectStep({
+  timeoutMs: 10_000,
+  retry: { maxAttempts: 3, intervalSeconds: 1, backoffRate: 2 },
+})
 private async notify(page: PageRow, subscriber: SubscriberRow): Promise<void> {
+  const links = this.config.public_http;
   await this.broker.call("notifications.enqueue", {
     key: "status-pages.subscription_confirm",
     organizationId: subscriber.organizationId,
@@ -85,61 +108,53 @@ project admin (headers `authorization`, `x-organization-id`, `x-project-name`):
 ```graphql
 # 1. Install the SMTP App; poll until status is ACTIVE (it starts as INSTALLING,
 #    and step 2 answers "Internal server error" until then).
-mutation {
-  appsMutation {
-    appInstallationCreate(input: { appCode: "zaytra-smtp" }) {
-      appInstallation {
-        id
-        status
-      }
-      userErrors {
-        code
-        message
-      }
+mutation InstallSmtp {
+  appInstallationCreate(input: { appCode: "zaytra-smtp" }) {
+    appInstallation {
+      id
+      status
+    }
+    userErrors {
+      code
+      message
     }
   }
 }
-query ($id: ID!) {
-  appsQuery {
-    appInstallation(id: $id) {
-      status
-    }
+query SmtpInstallation($id: ID!) {
+  appInstallation(id: $id) {
+    status
   }
 }
 
 # 2. SMTP connection (Mailpit locally). It is ACTIVE at once.
-mutation {
-  smtpAppMutation {
-    smtpConfigurationCreate(
-      input: {
-        displayName: "Mailpit"
-        provider: CUSTOM
-        host: "127.0.0.1"
-        port: 1025
-        security: NONE
-      }
-    ) {
-      smtpConfiguration {
-        id
-        status
-      }
-      userErrors {
-        code
-        message
-      }
+mutation CreateSmtpConfiguration {
+  smtpConfigurationCreate(
+    input: {
+      displayName: "Mailpit"
+      provider: CUSTOM
+      host: "127.0.0.1"
+      port: 1025
+      security: NONE
+    }
+  ) {
+    smtpConfiguration {
+      id
+      status
+    }
+    userErrors {
+      code
+      message
     }
   }
 }
 
 # 3. A sender for every notification key that sends email.
-mutation ($o: NotificationConfigurationUpdateInput!) {
-  notificationsMutation {
-    notificationConfigurationUpdate(operations: $o) {
-      userErrors {
-        code
-        message
-        field
-      }
+mutation ConfigureNotifications($o: NotificationConfigurationUpdateInput!) {
+  notificationConfigurationUpdate(operations: $o) {
+    userErrors {
+      code
+      message
+      field
     }
   }
 }
@@ -179,6 +194,6 @@ part and HTML-unescape it.
 
 - [ ] Keys prefixed with the exact service name; variables declared; English template with subject,
       HTML body and plain text.
-- [ ] Enqueue in a `@WorkflowStep` with an idempotency key; links from configured base URL.
+- [ ] Enqueue in a `@SideEffectStep` with an idempotency key; links from configured base URL.
 - [ ] Per project: SMTP App ACTIVE, SMTP connection, sender per key (documented for customers).
 - [ ] Verified: delivery rows by key, the mail in Mailpit, its links work (from the HTML part).

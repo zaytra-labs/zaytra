@@ -238,7 +238,19 @@ export function buildOperatorCondition(
   const op = operator.startsWith("_") ? operator.slice(1).toLowerCase() : operator.toLowerCase();
 
   const handler = OPERATOR_HANDLERS[op];
-  return handler ? handler(column, value) : null;
+  return handler ? handler(column, driverValue(column, value)) : null;
+}
+
+/**
+ * GraphQL filters and page cursors carry a time as a string, which the encoder of a column in the
+ * `date` mode does not accept. PostgreSQL parses the string itself and keeps the microseconds that
+ * a `Date` would lose: with a rounded cursor a page would repeat or skip rows.
+ */
+function driverValue(column: Column, value: unknown): unknown {
+  if (Array.isArray(value)) {
+    return value.map((item) => driverValue(column, item));
+  }
+  return column.dataType === "date" && typeof value === "string" ? sql.param(value) : value;
 }
 
 /**

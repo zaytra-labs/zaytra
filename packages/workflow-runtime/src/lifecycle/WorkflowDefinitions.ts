@@ -15,7 +15,9 @@ export function workflowStepNames(instance: unknown): string[] {
     target = Object.getPrototypeOf(target)
   ) {
     for (const method of Object.getOwnPropertyNames(target)) {
-      if (seen.has(method)) continue;
+      if (seen.has(method)) {
+        continue;
+      }
       seen.add(method);
       for (const key of [
         WORKFLOW_STEP_METADATA_KEY,
@@ -24,7 +26,9 @@ export function workflowStepNames(instance: unknown): string[] {
       ]) {
         const metadata = Reflect.getOwnMetadata(key, target, method) as
           { name?: string } | undefined;
-        if (metadata) names.add(metadata.name ?? method);
+        if (metadata) {
+          names.add(metadata.name ?? method);
+        }
       }
     }
   }

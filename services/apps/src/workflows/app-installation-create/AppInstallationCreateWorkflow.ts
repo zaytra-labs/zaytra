@@ -49,11 +49,17 @@ export class AppInstallationCreateWorkflow extends BrokerWorkflows<
     input: AppInstallationCreateWorkflowInput,
     workflowContext?: WorkflowExecutionContext,
   ): Promise<AppInstallationCreateWorkflowResult> {
-    const created = await this.create(input);
+    const { result: created, application } = await this.create(input);
     if (!created.installationId || !created.operationId || !created.auditOperation) {
       return { appInstallation: null, operation: null, userErrors: created.userErrors };
     }
-    await this.emitCreated(input, created.installationId, created.auditOperation, workflowContext);
+    await this.emitCreated(
+      input,
+      created.installationId,
+      created.auditOperation,
+      application!,
+      workflowContext,
+    );
     await this.runLifecycle(
       input,
       created.installationId,
@@ -69,12 +75,20 @@ export class AppInstallationCreateWorkflow extends BrokerWorkflows<
   }
 
   @TransactionalStep()
-  private create(input: AppInstallationCreateWorkflowInput) {
-    return this.kernel.runScript(
+  private async create(input: AppInstallationCreateWorkflowInput) {
+    const result = await this.kernel.runScript(
       AppInstallationCreateScript,
       { ...input, idempotencyKey: DBOS.workflowID! },
       input.context,
     );
+    const application =
+      result.installationId && result.auditOperation
+        ? await this.kernel.repository.commandResults.application(
+            { type: GlobalIdEntity.AppInstallation, id: result.installationId },
+            [0],
+          )
+        : undefined;
+    return { result, application };
   }
 
   @ChildWorkflowStep()
@@ -111,22 +125,24 @@ export class AppInstallationCreateWorkflow extends BrokerWorkflows<
     input: AppInstallationCreateWorkflowInput,
     installationId: string,
     auditOperation: AppInstallationCreateAuditOperation,
+    application: import("@zaytra/event-contracts").CommandApplicationFact,
     workflowContext?: WorkflowExecutionContext,
   ) {
     return emitEvent(
       this.broker,
       {
         eventType: "appInstallationCreated",
+        audit: aggregateMutationAudit("appInstallationCreated", {
+          applications: [application],
+          projectId: input.context.projectId,
+          action: "CREATE",
+          command: "appInstallationCreate",
+          aggregate: { type: GlobalIdEntity.AppInstallation, id: installationId },
+          operations: [auditOperation],
+        }),
         payload: {
           projectId: input.context.projectId,
           appInstallationId: installationId,
-          audit: aggregateMutationAudit("appInstallationCreated", {
-            projectId: input.context.projectId,
-            action: "CREATE",
-            command: "appInstallationCreate",
-            aggregate: { type: GlobalIdEntity.AppInstallation, id: installationId },
-            operations: [auditOperation],
-          }),
         },
         context: { organizationId: input.context.organizationId, userId: input.context.userId },
         subject: { type: GlobalIdEntity.AppInstallation, id: installationId },

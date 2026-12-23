@@ -11,9 +11,7 @@ interface ClearFileErrorsResult {
 }
 
 interface FileClearErrorResponse {
-  mediaMutation: {
-    fileUpdate: ApiFileUpdatePayload;
-  };
+  fileUpdate: ApiFileUpdatePayload;
 }
 
 export function useClearFileErrors() {
@@ -25,7 +23,7 @@ export function useClearFileErrors() {
     async (ids: string[]): Promise<ClearFileErrorsResult> => {
       const results = await Promise.all(ids.map((fileId) => mutate({ variables: { fileId } })));
       const payloads = results
-        .map((result) => result.data?.mediaMutation.fileUpdate)
+        .map((result) => result.data?.fileUpdate)
         .filter((payload): payload is ApiFileUpdatePayload => Boolean(payload));
 
       return {

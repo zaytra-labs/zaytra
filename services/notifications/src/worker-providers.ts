@@ -9,29 +9,39 @@ export async function loadWorkerProviders(): Promise<Provider[]> {
       .map((w) => w.name),
   );
   const providers: Provider[] = [];
-  if (selected.has("notifications.deliverProvider"))
+  if (selected.has("notifications.deliverProvider")) {
     providers.push(
       (await import("./workflows/NotificationProviderDeliveryWorkflow.js"))
         .NotificationProviderDeliveryWorkflow,
     );
-  if (selected.has("notifications.ingestEvent"))
+  }
+  if (selected.has("notifications.ingestEvent")) {
     providers.push(
       (await import("./workflows/NotificationIngestEventWorkflow.js"))
         .NotificationIngestEventWorkflow,
     );
-  if (selected.has("notifications.enqueue"))
+  }
+  if (selected.has("notifications.enqueueAuth")) {
+    providers.push(
+      (await import("./workflows/NotificationEnqueueWorkflow.js")).NotificationAuthEnqueueWorkflow,
+    );
+  }
+  if (selected.has("notifications.enqueue")) {
     providers.push(
       (await import("./workflows/NotificationEnqueueWorkflow.js")).NotificationEnqueueWorkflow,
     );
-  if (selected.has("notifications.deliver"))
+  }
+  if (selected.has("notifications.deliver")) {
     providers.push(
       (await import("./workflows/NotificationDeliveryWorkflow.js")).NotificationDeliveryWorkflow,
     );
+  }
 
-  if (selected.has("notifications.retentionGlobal"))
+  if (selected.has("notifications.retentionGlobal")) {
     providers.push(
       (await import("./workflows/NotificationRetentionWorkflow.js"))
         .NotificationRetentionGlobalWorkflow,
     );
+  }
   return providers;
 }

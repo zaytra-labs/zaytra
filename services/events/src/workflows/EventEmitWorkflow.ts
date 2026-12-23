@@ -1,3 +1,6 @@
+import { scopeContext, eventScope } from "@zaytra/event-contracts";
+import { auditPublications } from "./AuditPublication.js";
+import { AUDIT_FACT } from "@zaytra/event-contracts/platform";
 import { Injectable } from "@nestjs/common";
 import {
   eventWorkflowContext,
@@ -9,10 +12,11 @@ import {
   type WorkflowExecutionContext,
 } from "@zaytra/service-runtime";
 import type { DomainEvent, EventEmitParams, EventEmitResult } from "@zaytra/event-contracts";
+import { collectContributions, getConfig } from "@zaytra/service-config";
 import {
+  auditContract,
   makeDeterministicCorrelationId,
-  makeEmitIdentity,
-  makeEventId,
+  publicationIdentity,
 } from "@zaytra/event-contracts";
 import { TransactionalStep } from "./EventsTransactionalStep.js";
 import { PersistEventScript } from "../scripts/PersistEventScript.js";
@@ -28,7 +32,7 @@ export type EmitParams<TType extends string = string, TPayload = unknown> = Even
 type TrustedEmitParams<TType extends string = string, TPayload = unknown> = EmitParams<
   TType,
   TPayload
-> & { readonly source: string };
+> & { readonly source: string; readonly commandId?: string };
 
 @Injectable()
 export class EventEmitWorkflow extends BrokerWorkflows {
@@ -45,7 +49,7 @@ export class EventEmitWorkflow extends BrokerWorkflows {
   }
 
   /**
-   * Only persists the event and enqueues the organization coordinator after an accumulation
+   * Only persists the event and enqueues the scope coordinator after an accumulation
    * window. Publication never waits for handlers and does not imply delivery.
    */
   @Workflow("emit")
@@ -53,28 +57,52 @@ export class EventEmitWorkflow extends BrokerWorkflows {
     params: TrustedEmitParams,
     workflowContext?: WorkflowExecutionContext,
   ): Promise<EventEmitResult> {
-    const { event: pendingEvent, emitIdentity } = this.buildEvent(params);
-    const organizationId = pendingEvent.context.organizationId;
+    // The signed command ID is stable across restart generations. DBOS.workflowID
+    // names one attempt and can change after persistence but before acknowledgement.
+    const publicationId = workflowContext?.commandId;
+    if (!DBOS.workflowID || !publicationId) {
+      throw new Error("Missing event publication identity");
+    }
+    const { event: pendingEvent, emitIdentity } = this.buildEvent(params, publicationId);
+    const scope = eventScope(pendingEvent.context);
+    const instanceEvent =
+      auditContract(pendingEvent.eventType)?.scope === "INSTANCE" ||
+      collectContributions("instanceEvents").some(
+        ({ service, value }) =>
+          service === pendingEvent.source && value.includes(pendingEvent.eventType),
+      );
+    if (
+      (scope.scopeType === "instance") !== instanceEvent ||
+      (scope.scopeType === "instance" && scope.scopeId !== getConfig().workflows?.instance_id)
+    ) {
+      throw new Error("Unregistered instance producer or invalid event scope");
+    }
     // Rejects an organization that differs from the parent's identity.
-    eventWorkflowContext(organizationId, workflowContext);
-    const persisted = await this.stepPersistEvent(pendingEvent);
+    eventWorkflowContext(scope, workflowContext);
+    // A workflow publishes under its command. Any other caller has no command of its own, so the
+    // fact is recorded under this publication, whose ID is equal for every retry of the request.
+    const commandId = params.commandId ?? publicationId;
+    const facts = auditPublications(pendingEvent, params.audit, commandId);
+    const privateOnly = auditContract(pendingEvent.eventType)?.privateOnly;
+    const primary = privateOnly ? facts[0]! : pendingEvent;
+    const persisted = await this.stepPersistEvent(primary, privateOnly ? facts.slice(1) : facts);
 
     await startDispatchCoordinator(this.broker, {
-      organizationId,
-      workflowId: `events:dispatch:${organizationId}:emit:${persisted.eventId}`,
+      scope,
+      workflowId: `events:dispatch:${scope.scopeType}:${scope.scopeId}:emit:${persisted.eventId}`,
       idempotency: {
         source: "workflow",
         workflowId: DBOS.workflowID!,
         stepId: "enqueueDispatch",
         callId: emitIdentity,
-        organizationId,
+        organizationId: scope.scopeType === "organization" ? scope.scopeId : undefined,
       },
       delaySeconds: DISPATCH_ACCUMULATION_DELAY_SECONDS,
     });
 
     return {
       eventId: persisted.eventId,
-      eventType: pendingEvent.eventType,
+      eventType: primary.eventType,
       eventSequence: persisted.eventSequence,
       publishedAt: persisted.timestamp,
       status: "pending",
@@ -84,17 +112,29 @@ export class EventEmitWorkflow extends BrokerWorkflows {
   @TransactionalStep()
   private async stepPersistEvent(
     event: DomainEvent,
+    facts: DomainEvent[],
   ): Promise<{ eventId: string; timestamp: string; eventSequence: number }> {
+    if (
+      (facts.length || event.eventType === AUDIT_FACT) &&
+      !this.broker.hasAction(
+        (getConfig().services?.audit?.broker_name ?? "audit") + "." + AUDIT_FACT + ":batch",
+      )
+    ) {
+      throw new Error("Missing required Audit subscription");
+    }
     return this.kernel.executeScript(
       PersistEventScript,
-      { event },
+      { event, facts },
       {
         requestId: event.context.correlationId,
       },
     );
   }
 
-  private buildEvent(params: TrustedEmitParams): {
+  private buildEvent(
+    params: TrustedEmitParams,
+    parentWorkflowId: string,
+  ): {
     event: DomainEvent;
     emitIdentity: string;
   } {
@@ -102,20 +142,11 @@ export class EventEmitWorkflow extends BrokerWorkflows {
       throw new Error("emitKey is required and must be non-empty");
     }
 
-    const parentWorkflowId = DBOS.workflowID;
-    if (!parentWorkflowId) {
-      throw new Error("events.emit must be called from workflow code");
-    }
-
-    const emitIdentity = makeEmitIdentity({
+    const { emitIdentity, eventId } = publicationIdentity({
       parentWorkflowId,
       eventType: params.eventType,
       emitKey: params.emitKey,
-    });
-
-    const eventId = makeEventId({
-      organizationId: params.context.organizationId,
-      emitIdentity,
+      ...scopeContext(eventScope(params.context)),
     });
 
     const correlationId =

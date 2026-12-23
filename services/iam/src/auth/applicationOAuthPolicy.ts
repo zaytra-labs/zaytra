@@ -4,7 +4,45 @@ export const APPLICATION_OAUTH_GRANT_TYPES = ["authorization_code", "refresh_tok
 
 export const APPLICATION_OAUTH_RESPONSE_TYPES = ["code"] as const;
 
-export const APPLICATION_OAUTH_SCOPES = ["openid", "profile", "email", "offline_access"] as const;
+export const LOGIN_SCOPES = ["openid", "profile", "email", "offline_access"] as const;
+export const ACCOUNT_SCOPES = [
+  "account.sessions.read",
+  "account.sessions.revoke",
+  "account.credentials.write",
+  "account.connections.read",
+  "account.connections.write",
+  "account.profile.write",
+] as const;
+export type AccountScope = (typeof ACCOUNT_SCOPES)[number];
+export const APPLICATION_OAUTH_SCOPES = [...LOGIN_SCOPES, ...ACCOUNT_SCOPES] as const;
+
+// Admin uses the sessions and credentials screens. Social providers are disabled on platform.
+export const ADMIN_SCOPES = [
+  ...LOGIN_SCOPES,
+  "account.sessions.read",
+  "account.sessions.revoke",
+  "account.credentials.write",
+] as const;
+export function oauthScopes(kind: "platform" | "application") {
+  return kind === "platform" ? ADMIN_SCOPES : APPLICATION_OAUTH_SCOPES;
+}
+
+/** An absent scope keeps the original grant. Empty or repeated names are invalid. */
+export function parseOAuthScope(value: string | null): string[] | null | undefined {
+  if (value === null) {
+    return undefined;
+  }
+  const scopes = value.split(" ");
+  if (
+    new Set(scopes).size !== scopes.length ||
+    scopes.some((scope) => !scope || /\s/u.test(scope))
+  ) {
+    return null;
+  }
+  return scopes;
+}
+
+export const APPLICATION_OAUTH_TOKEN_ENDPOINT_AUTH_METHODS = ["client_secret_basic"] as const;
 
 export const APPLICATION_OAUTH_CLIENT_METADATA_KEYS = {
   applicationId: "zaytra_application_id",

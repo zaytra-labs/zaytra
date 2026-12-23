@@ -1,5 +1,10 @@
 import { gql } from "@apollo/client";
-import { FILE_BASIC_FRAGMENT, FILE_FRAGMENT, PAGE_INFO_FRAGMENT } from "./fragments";
+import {
+  FILE_BASIC_FRAGMENT,
+  FILE_FRAGMENT,
+  FILE_UPLOAD_FROM_URL_JOB_FRAGMENT,
+  PAGE_INFO_FRAGMENT,
+} from "./fragments";
 
 /**
  * GraphQL queries for media domain.
@@ -22,27 +27,25 @@ export const FILES_QUERY = gql`
     $orderBy: [FileOrderByInput!]
     $state: FileStateScope
   ) {
-    mediaQuery {
-      files(
-        first: $first
-        after: $after
-        last: $last
-        before: $before
-        where: $where
-        orderBy: $orderBy
-        state: $state
-      ) {
-        edges {
-          cursor
-          node {
-            ...FileBasicFields
-          }
+    files(
+      first: $first
+      after: $after
+      last: $last
+      before: $before
+      where: $where
+      orderBy: $orderBy
+      state: $state
+    ) {
+      edges {
+        node {
+          ...FileBasicFields
         }
-        pageInfo {
-          ...PageInfoFields
-        }
-        totalCount
+        cursor
       }
+      pageInfo {
+        ...PageInfoFields
+      }
+      totalCount
     }
   }
   ${FILE_BASIC_FRAGMENT}
@@ -54,11 +57,18 @@ export const FILES_QUERY = gql`
  */
 export const FILE_QUERY = gql`
   query File($id: ID!) {
-    mediaQuery {
-      file(id: $id) {
-        ...FileFields
-      }
+    file(id: $id) {
+      ...FileFields
     }
   }
   ${FILE_FRAGMENT}
+`;
+
+export const FILE_UPLOAD_FROM_URL_JOB_QUERY = gql`
+  query FileUploadFromUrlJob($id: ID!) {
+    fileUploadFromUrlJob(id: $id) {
+      ...FileUploadFromUrlJobFields
+    }
+  }
+  ${FILE_UPLOAD_FROM_URL_JOB_FRAGMENT}
 `;

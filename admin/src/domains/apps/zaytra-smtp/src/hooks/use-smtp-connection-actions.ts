@@ -39,7 +39,7 @@ export function useSmtpConnectionActions(sdk: AdminSdk) {
     (input: ApiSmtpConfigurationCreateInput) =>
       run(async () => {
         const data = await sdk.graphql.mutate(SMTP_CONNECTION_CREATE_MUTATION, { input });
-        const payload = data.smtpAppMutation.smtpConfigurationCreate;
+        const payload = data.smtpConfigurationCreate;
         assertSuccess(payload.userErrors);
         return payload.smtpConfiguration;
       }),
@@ -53,7 +53,7 @@ export function useSmtpConnectionActions(sdk: AdminSdk) {
           smtpConfigurationId,
           operations,
         });
-        const payload = data.smtpAppMutation.smtpConfigurationUpdate;
+        const payload = data.smtpConfigurationUpdate;
         assertSuccess(payload.userErrors);
         return payload.smtpConfiguration;
       }),
@@ -69,7 +69,7 @@ export function useSmtpConnectionActions(sdk: AdminSdk) {
             lifecycle: { action: SmtpConfigurationLifecycleAction.Activate },
           },
         });
-        const payload = data.smtpAppMutation.smtpConfigurationUpdate;
+        const payload = data.smtpConfigurationUpdate;
         if (!payload) {
           throw new Error(intl.formatMessage({ id: "admin.app.zaytra-smtp.errors.notActivated" }));
         }
@@ -85,7 +85,7 @@ export function useSmtpConnectionActions(sdk: AdminSdk) {
         const data = await sdk.graphql.mutate(SMTP_CONNECTION_DISCONNECT_MUTATION, {
           smtpConfigurationId: connectionId,
         });
-        const payload = data.smtpAppMutation.smtpConfigurationDelete;
+        const payload = data.smtpConfigurationDelete;
         if (!payload) {
           throw new Error(
             intl.formatMessage({ id: "admin.app.zaytra-smtp.errors.notDisconnected" }),

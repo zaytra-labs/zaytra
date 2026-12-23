@@ -12,6 +12,11 @@
       "import": "./dist/index.js",
       "types": "./dist/index.d.ts"
     },
+    "./password": {
+      "zaytra-source": "./src/password.ts",
+      "import": "./dist/password.js",
+      "types": "./dist/password.d.ts"
+    },
     "./descriptor": {
       "zaytra-source": "./src/descriptor.ts",
       "import": "./dist/descriptor.js",

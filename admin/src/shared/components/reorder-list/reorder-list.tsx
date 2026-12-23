@@ -1,9 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { LoadingOutlined } from "@ant-design/icons";
-import { Spin, theme } from "antd";
-import { createStyles } from "antd-style";
 import {
   AllCommunityModule,
   ModuleRegistry,
@@ -17,25 +14,18 @@ import { AgGridReact } from "ag-grid-react";
 import { useIntl } from "react-intl";
 import { useAgGridTheme } from "@/shared/hooks/use-ag-grid-theme";
 import { GridModalBody } from "@/shared/components/grid-modal-body";
-import { useToast } from "zaytra/admin";
+import { useToast, cn, Spinner } from "zaytra/admin";
 
 ModuleRegistry.registerModules([AllCommunityModule]);
 
 /** How many rows before the end of the list the next page is loaded */
 const LOAD_MORE_THRESHOLD = 8;
 
-const useStyles = createStyles(() => ({
-  dragDisabled: {
-    height: "100%",
-    "& .ag-row-drag": {
-      pointerEvents: "none",
-      cursor: "not-allowed",
-      opacity: 0.45,
-    },
-    "& .ag-row-drag.ag-invisible": { display: "none" },
-  },
-  grid: { height: "100%" },
-}));
+const styles = {
+  dragDisabled:
+    "h-full [&_.ag-row-drag]:pointer-events-none [&_.ag-row-drag]:cursor-not-allowed [&_.ag-row-drag]:opacity-45 [&_.ag-row-drag.ag-invisible]:hidden",
+  grid: "h-full",
+};
 
 /** List item: only a stable `id` is required */
 export interface IReorderItem {
@@ -100,8 +90,6 @@ export function ReorderList<TItem extends IReorderItem>({
 }: IReorderListProps<TItem>) {
   const intl = useIntl();
   const toast = useToast();
-  const { token } = theme.useToken();
-  const { styles, cx } = useStyles();
   const agGridTheme = useAgGridTheme();
   const [rows, setRows] = useState<TItem[]>([]);
   const [savingId, setSavingId] = useState<string | null>(null);
@@ -216,21 +204,20 @@ export function ReorderList<TItem extends IReorderItem>({
         resizable: false,
         cellRenderer: ({ data }: { data?: TItem }) =>
           data?.id === savingId ? (
-            <Spin
+            <Spinner
               aria-label={intl.formatMessage({ id: "admin.core.reorderList.saving" })}
-              indicator={<LoadingOutlined spin style={{ color: token.colorTextDisabled }} />}
-              size="small"
+              className="size-3.5 text-muted-foreground/60"
             />
           ) : null,
       },
       ...columns,
     ],
-    [columns, intl, savingId, token.colorTextDisabled],
+    [columns, intl, savingId],
   );
 
   return (
     <GridModalBody>
-      <div className={cx(styles.grid, saving && styles.dragDisabled)} data-testid={testId}>
+      <div className={cn(styles.grid, saving && styles.dragDisabled)} data-testid={testId}>
         <AgGridReact<TItem>
           theme={agGridTheme}
           rowData={rows}

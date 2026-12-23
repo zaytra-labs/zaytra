@@ -34,8 +34,6 @@ export interface SelectionPanelConfig {
   actions: ActionConfig[];
   /** Called when deselect all is clicked */
   onDeselectAll: () => void;
-  /** Custom label template (default: "{count} selected") */
-  labelTemplate?: string;
 }
 
 export interface EditingPanelConfig {
@@ -95,7 +93,6 @@ export function useDataPagePanels(options: UseDataPagePanelsOptions): UseDataPag
         byState: selection.state.byState,
         actions: selection.config.actions,
         onDeselectAll: selection.config.onDeselectAll,
-        labelTemplate: selection.config.labelTemplate,
       });
     } else {
       removePanel("selection");
@@ -105,7 +102,6 @@ export function useDataPagePanels(options: UseDataPagePanelsOptions): UseDataPag
     selection?.state.byState,
     selection?.config.actions,
     selection?.config.onDeselectAll,
-    selection?.config.labelTemplate,
     setPanel,
     removePanel,
   ]);
@@ -170,7 +166,6 @@ export function useDataPagePanels(options: UseDataPagePanelsOptions): UseDataPag
                   count={(panel.data as any).count}
                   actions={(panel.data as any).actions}
                   onDeselectAll={(panel.data as any).onDeselectAll}
-                  labelTemplate={(panel.data as any).labelTemplate}
                 />
               )}
               {panel.type === "editing" && (

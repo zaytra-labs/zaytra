@@ -8,7 +8,9 @@ function ascend(start: string): string | undefined {
   let current = resolve(start);
   while (!existsSync(join(current, marker))) {
     const parent = dirname(current);
-    if (parent === current) return undefined;
+    if (parent === current) {
+      return undefined;
+    }
     current = parent;
   }
   return current;

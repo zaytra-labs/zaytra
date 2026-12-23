@@ -2,7 +2,6 @@
 id: "5320"
 type: feature
 title: "`fileGarbageCollector` workflow"
-status: draft
 service: media
 owners:
   - media
@@ -49,10 +48,10 @@ identity is derived from the slot and attempt number, and the slot with the atte
 workflow input. As its last step, the workflow must mark the slot of its attempt as completed. The
 slot lease must be shorter than an hour and longer than one pass.
 
-Only one GC coordinator may run at a time: if the previous slot is still running, the new slot must
-record a diagnosable `overlap_skipped` without reading or changing the lifecycle; the next hourly
-slot evaluates the remaining work again. A slot missed during downtime must not be started
-retroactively with a new cutoff time.
+Only one GC coordinator may run at a time: the runs of all slots share one global queue partition
+with a concurrency of one, so a run whose previous slot is still running must wait in the queue
+without reading or changing the lifecycle, and then evaluate the remaining work. A slot missed
+during downtime must not be started retroactively with a new cutoff time.
 
 #### SC-gc0j — Two scheduler ticks of the same slot
 
@@ -67,8 +66,8 @@ not start GC.
 
 #### SC-gc0k — The previous GC is still running
 
-The next slot arrives while a coordinator is active. The new run records `overlap_skipped`, does not
-reset the lock, and does not create a concurrent traversal of candidates.
+The next slot arrives while a coordinator is active. The new run waits in the queue until the active
+one ends, does not reset the lock, and does not create a concurrent traversal of candidates.
 
 ### BR-gc2v — One run uses a consistent time snapshot
 
@@ -91,11 +90,11 @@ selected; it becomes a candidate after retention is strictly exceeded.
 ### BR-gc3n — Stale `DELETING` locks are returned to a retryable state
 
 The first phase must select Files in `DELETING` with a non-empty `deletingStartedAt` older than six
-hours, ordered by timestamp and `fileId`. Each selected lifecycle must atomically move to
-`SOFT_DELETED`, clear `deletingStartedAt`, and get `deletionErrorCode: RETRYABLE`, the actual
-`failedAt`, and the safe reason `stuck deleting timeout`. The phase must process at most ten batches
-of 100 records, stopping earlier after an empty batch. A newer lock, another state, or a row without
-a timestamp must not be changed.
+hours, ordered by timestamp and `fileId`. Each confirmed terminal claim without a pending storage
+operation must atomically move to `SOFT_DELETED`, clear `deletingStartedAt`, and get
+`deletionErrorCode: RETRYABLE`, the actual `failedAt`, and the safe reason `stuck deleting timeout`.
+The phase must process at most ten batches of 100 records, stopping earlier after an empty batch. A
+newer lock, another state, or a row without a timestamp must not be changed.
 
 The reset must be conditional on the exact `fileId`, the `DELETING` state, the read
 `deletingStartedAt`, and the durable workflow ID of the attempt; a change of any component before
@@ -107,8 +106,9 @@ and local delete; the hard delete must re-check the same fence after the externa
 
 #### SC-gc3p — Resetting a stuck deletion
 
-A File stays in `DELETING` for more than six hours. GC returns it to the trash with retryable
-diagnostics; an immediate hard delete is not started until the new cooldown expires.
+A worker stopped before storage authorization more than six hours ago. GC returns the File to the
+trash with retryable diagnostics; an immediate hard delete is not started until the new cooldown
+expires.
 
 #### SC-gc3q — An active lock is not reset
 
@@ -128,12 +128,12 @@ leaves the rest to the next hourly run.
 
 ### BR-gc4e — Only Files past retention and cooldown are selected for hard delete
 
-The second phase must select only Files with state `SOFT_DELETED` and `deletedAt` older than thirty
-days. A File without a deletion error, or with `RETRYABLE`, a non-empty `failedAt`, and an error
-older than six hours, is eligible. A File with `FATAL`, a fresh retryable error, a missing
-`failedAt`, another lifecycle, or unexpired retention must be excluded. Candidates must be ordered
-by `deletedAt`, then `fileId`, and passed to `media.fileHardDelete`; GC itself must not delete the
-S3 object or the local File directly.
+For ordinary library trash the second phase must select only Files with state `SOFT_DELETED` and
+`deletedAt` older than thirty days. A File without a deletion error, or with `RETRYABLE`, a
+non-empty `failedAt`, and an error older than six hours, is eligible. A File with `FATAL`, a fresh
+retryable error, a missing `failedAt`, another lifecycle, or unexpired retention must be excluded.
+Candidates must be ordered by `deletedAt`, then `fileId`, and passed to `media.fileHardDelete`; GC
+itself must not delete the S3 object or the local File directly.
 
 #### SC-gc4f — Clean File after retention
 
@@ -157,16 +157,31 @@ cause frequent repeated storage requests.
 
 ### BR-gc5t — Processing is bounded and isolates the error of one File
 
+An unresolved or mismatched project owner must defer disposal and release. A repeated collection
+after confirmed disposal must not free additional capacity.
+
 GC must read candidates in batches of at most 100, process at most ten child hard deletes
 concurrently within one batch, and perform at most 50 non-empty batches per run. An empty batch must
 immediately end the phase. A start or execution error of one File must be logged with its ID and
 must not stop the other elements of the batch; a common `stopOnError` is not allowed. A reached
 limit must be diagnosable, and the remaining work must pass to the next scheduled run.
 
+Before starting a project file deletion, Media must resolve the original organization through IAM,
+even for a closed project. A missing binding must skip that file and record a `RETRYABLE` deletion
+error on it, so that the cooldown excludes it from the following batches and it cannot hold back
+later candidates. Child workflow calls must preserve input order on replay regardless of lookup
+latency.
+
 #### SC-gc5u — Error of one candidate
 
 One hard delete fails, and the other candidates are available. GC continues processing them with
 bounded concurrency and does not report that the failed File was deleted.
+
+#### SC-gc5y — The organization of a candidate cannot be resolved
+
+IAM returns no organization for the project of the oldest candidates. GC starts no hard delete for
+them and records a retryable error. The next batch of the same run selects the candidates after
+them, and the skipped Files become eligible again after the cooldown.
 
 #### SC-gc5w — The hard delete limit is reached
 
@@ -178,15 +193,21 @@ diagnostics, and does not lose the remaining lifecycle records for the next hour
 A batch contains 100 Files. At most ten child workflows run concurrently, but each element of the
 batch gets an attempt regardless of a neighbor's error.
 
+#### SC-m4gc — Interrupted removal
+
+An interrupted delete leaves storage charged. A collector unable to confirm ownership defers it. A
+later confirmed removal releases the original organization's bytes once. Retrying collection leaves
+the other organization's equal-sized object charged.
+
 ### BR-gc6r — The result and diagnostics reflect the batches actually processed
 
 A successful result must contain `stuckReset`, the exact number of lifecycle records reset by the
 first phase; `batchesProcessed`, the number of non-empty candidate batches; `attempted`, the number
-of started child workflows; and `deleted`, `skipped`, and `failed`, their mutually exclusive
-outcomes. `attempted = deleted + skipped + failed` must hold. The batch counter must not be
-presented as the number of deleted Files. A run with no work must return zeros in all counters. Logs
-must allow distinguishing reset locks, errors of a specific File, and reaching the limit, without
-revealing object keys or CDN/S3 secrets.
+of started child workflows and platform profile removals; and `deleted`, `skipped`, and `failed`,
+their mutually exclusive outcomes. `attempted = deleted + skipped + failed` must hold. The batch
+counter must not be presented as the number of deleted Files. A run with no work must return zeros
+in all counters. Logs must allow distinguishing reset locks, errors of a specific File, and reaching
+the limit, without revealing object keys or CDN/S3 secrets.
 
 #### SC-gc6s — No work
 
@@ -199,3 +220,40 @@ child deletions.
 GC passed a non-empty batch, but one File changed its lifecycle before the hard delete acquired it.
 The batch is counted in `batchesProcessed`, the child result increments `attempted` and `skipped`,
 and `deleted` does not claim the deletion of this File.
+
+### BR-mgc8 — Private retention is independent of library trash
+
+Expired private documents must immediately stop granting reads. Collection must recheck references
+under the file lock, retain attached documents, and collect detached expired documents and unclaimed
+evidence older than 24 hours independently of public trash retention. A deletion with an uncertain
+storage result must remain protected until its storage operation is reconciled.
+
+#### SC-mgc8 — Protected expired document
+
+An attached document expires. A new read is refused and collection retains the object. After
+release, the next eligible collection removes it using the ordinary permanent deletion protocol.
+
+#### SC-mgc9 — Interrupted storage operation
+
+A worker stops after sending a removal. Restore is refused. Recovery resumes deletion against the
+same immutable address and records event acceptance once.
+
+### BR-pc47 — Select disposable objects before consuming the batch budget
+
+Personal profile collection must never modify an organization storage total.
+
+Active references, logos, previews and sources must protect their targets during selection and again
+under the deletion lock. A platform profile without an organization may be collected only after
+explicit closure, expiry or 30 days in trash. Its storage operation must keep a durable claim
+through uncertain outcomes and record completion locally without a tenant event.
+
+#### SC-pc47 — Protected files precede a detached file
+
+More than 5,000 protected candidates precede one detached candidate. The first collection run can
+select the detached file and leaves every protected file intact.
+
+#### SC-pc48 — Interrupted platform avatar cleanup
+
+IAM closes a profile. Only the matching IAM avatar link is released. Other links block removal.
+After a storage timeout, restore remains blocked. A retry removes the same object and records a
+single profile receipt without assigning an organization to the profile.

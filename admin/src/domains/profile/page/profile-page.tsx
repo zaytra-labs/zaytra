@@ -1,30 +1,56 @@
+/**
+ * @e2eScope Profile
+ * @e2e SC-a5p4
+ * @e2e SC-a5p6
+ * @e2e UI-pr0f — Edit the name and the language in a window and show the result on the page
+ * @e2e UI-pfem — Explain every refused email address and mark a new one as unverified
+ * @e2e UI-pfcf — Confirm a new operator address from the inbox or cancel the change
+ * @e2e UI-pfpw — Change the password only to a valid and repeated one
+ * @e2e UI-pfsp — Set the first password of a user who signs in with a code
+ * @e2e UI-pfss — List the signed-in devices and end their sessions
+ * @e2e UI-pfth — Follow the theme of the system
+ * @e2e UI-pfoi — Accept an operator invitation only from a verified user with the right code
+ */
 "use client";
 
-import { Typography, Button, Tag, Dropdown } from "antd";
-import { createStyles } from "antd-style";
 import {
-  LuLockKeyhole as LockOutlined,
   LuMonitor as DesktopOutlined,
   LuSmartphone as MobileOutlined,
-  LuX as CloseOutlined,
-  LuEllipsis as MoreOutlined,
   LuCircleCheck as CheckCircleOutlined,
   LuSun as SunOutlined,
   LuMoon as MoonOutlined,
+  LuInfo,
+  LuLock,
+  LuLogOut,
+  LuMail,
+  LuSunMoon,
+  LuTrash2,
+  LuX,
 } from "react-icons/lu";
+import { TwoFactorSettings } from "./two-factor-settings";
 import { ChoiceField, type ChoiceOption } from "@/ui-kit/choice-field";
-import { EmptyState } from "zaytra/admin";
-import { Section } from "zaytra/admin";
-import { useToast } from "zaytra/admin";
+import {
+  Button,
+  DataTable,
+  Text,
+  Badge,
+  Alert,
+  AlertTitle,
+  AlertDescription,
+  Section,
+  useToast,
+  DangerZone,
+  useConfirm,
+} from "zaytra/admin";
 import { SettingsLayout } from "@/domains/workspace/layout";
-import { DangerZone } from "zaytra/admin";
 import { useThemeContext } from "@/ui-kit/theme/theme-context";
 import { ProfileInfoHeader } from "../components";
-import { useSession } from "@/domains/auth";
+import { asAuthError, pageSession } from "@/domains/auth/client";
+import { AuthIssue, useRetryDelay } from "@/domains/auth/components/auth-issue";
+import { useSession, useSignOut } from "@/domains/auth";
 import { useEditProfileModal, useChangeEmailModal, useChangePasswordModal } from "../modals";
 import { useUpdateProfile, useSessions, useRevokeSession } from "../hooks";
 import { LocaleCode } from "@/graphql/types";
-import { MdBrightness4 } from "react-icons/md";
 import { useIntl, FormattedMessage } from "react-intl";
 import { useEffect, useState } from "react";
 
@@ -80,85 +106,17 @@ function parseUserAgent(userAgent: string | null | undefined): {
   return { browser, os, device: isMobile ? "mobile" : "desktop" };
 }
 
-const useStyles = createStyles(({ token }) => ({
-  emailRow: {
-    display: "flex",
-    alignItems: "center",
-  },
-  emailInfo: {
-    display: "flex",
-    alignItems: "center",
-    gap: token.marginSM,
-  },
-  verified: {
-    color: token.colorSuccess,
-    display: "flex",
-    alignItems: "center",
-    gap: 4,
-  },
-  passwordRow: {
-    display: "flex",
-    alignItems: "center",
-  },
-  passwordInfo: {
-    display: "flex",
-    flexDirection: "column",
-  },
-  passwordDots: {
-    fontSize: token.fontSizeLG,
-    letterSpacing: 2,
-  },
-  passwordMeta: {
-    color: token.colorTextSecondary,
-    fontSize: token.fontSizeSM,
-  },
-  twoFactorRow: {
-    display: "flex",
-    alignItems: "center",
-  },
-  twoFactorInfo: {
-    display: "flex",
-    alignItems: "center",
-    gap: token.marginSM,
-  },
-  twoFactorIcon: {
-    fontSize: 24,
-    color: token.colorTextSecondary,
-  },
-  sessionItem: {
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    padding: `${token.paddingSM}px ${token.padding}px`,
-    backgroundColor: token.colorBgLayout,
-    borderRadius: token.borderRadius,
-    marginBottom: token.marginSM,
-  },
-  sessionInfo: {
-    display: "flex",
-    alignItems: "center",
-    gap: token.marginSM,
-  },
-  sessionIcon: {
-    fontSize: 20,
-    color: token.colorTextSecondary,
-  },
-  sessionDetails: {
-    display: "flex",
-    flexDirection: "column",
-  },
-  sessionDevice: {
-    fontWeight: 500,
-  },
-  sessionMeta: {
-    color: token.colorTextSecondary,
-    fontSize: token.fontSizeSM,
-  },
-}));
+const styles = {
+  email: "flex flex-wrap items-center gap-2",
+  passwordDots: "text-base tracking-[2px]",
+  device: "flex min-w-0 items-center gap-3",
+  deviceIcon: "size-4 flex-none text-muted-foreground",
+  sessionsFooter: "flex pt-3",
+  sessionsError: "flex flex-col items-start gap-3",
+};
 
 export default function ProfilePage() {
   const adminIntl = useIntl();
-  const { styles } = useStyles();
   const toast = useToast();
   const { user, refetch } = useSession();
   const { push: pushEditProfileModal } = useEditProfileModal();
@@ -166,8 +124,17 @@ export default function ProfilePage() {
   const { push: pushChangePasswordModal } = useChangePasswordModal();
   const { themePreference, setThemePreference } = useThemeContext();
   const { updateProfile } = useUpdateProfile();
-  const { sessions, loading: sessionsLoading } = useSessions();
-  const { revokeSession, revokeAllSessions } = useRevokeSession();
+  const {
+    account,
+    sessions,
+    loading: sessionsLoading,
+    error: deviceError,
+    refetch: reloadSessions,
+  } = useSessions();
+  const { revoke, loading: revoking } = useRevokeSession(reloadSessions);
+  const { signOut, loading: leaving } = useSignOut();
+  const confirm = useConfirm();
+  const retryAfter = useRetryDelay(deviceError);
   const [showProfileUpdatedMessage, setShowProfileUpdatedMessage] = useState(false);
   const themeOptions: ChoiceOption<ThemeChoice>[] = [
     {
@@ -186,7 +153,7 @@ export default function ProfilePage() {
     },
     {
       value: "auto",
-      icon: <MdBrightness4 />,
+      icon: <LuSunMoon />,
       label: adminIntl.formatMessage({ id: "admin.profile.page.profilePage.auto" }),
       description: adminIntl.formatMessage({
         id: "admin.profile.page.profilePage.matchSystemSettings",
@@ -244,55 +211,44 @@ export default function ProfilePage() {
   const handleChangeEmail = () => {
     pushChangeEmailModal({
       currentEmail: user?.email ?? "",
+      onChange: reloadSessions,
     });
   };
 
   const handleChangePassword = () => {
-    pushChangePasswordModal({});
-  };
-
-  const handleEnable2FA = () => {
-    toast.info("admin.profile.page.profilePage.2faSetupModalWouldOpen");
+    pushChangePasswordModal({
+      action: account?.canSetPassword ? "set" : "change",
+      onChange: reloadSessions,
+    });
   };
 
   const handleRevokeSession = async (sessionId: string) => {
-    try {
-      const result = await revokeSession(sessionId);
-      if (
-        toast.userErrors(result.userErrors, "admin.profile.page.profilePage.failedToRevokeSession")
-      ) {
-        return;
-      }
+    const count = await revoke(sessionId);
+    if (count) {
       toast.success("admin.profile.page.profilePage.sessionRevoked");
-    } catch {
-      toast.error("admin.profile.page.profilePage.failedToRevokeSession");
     }
   };
 
-  const handleSignOutAll = async () => {
-    try {
-      const result = await revokeAllSessions();
-      if (
-        toast.userErrors(
-          result.userErrors,
-          "admin.profile.page.profilePage.failedToSignOutOtherSessions",
-        )
-      ) {
-        return;
-      }
+  const handleSignOutOthers = async () => {
+    const count = await revoke();
+    if (count !== undefined) {
       toast.success(
         adminIntl.formatMessage(
           { id: "admin.profile.page.profilePage.sessionsSignedOut" },
-          { count: result.revokedCount },
+          { count },
         ),
       );
-    } catch {
-      toast.error("admin.profile.page.profilePage.failedToSignOutOtherSessions");
     }
   };
 
-  const handleDeleteAccount = () => {
-    toast.info("admin.profile.page.profilePage.deleteAccountModalWouldOpen");
+  const cancelEmail = async () => {
+    pageSession.dismiss();
+    try {
+      await pageSession.account("email/cancel", {});
+      await reloadSessions();
+    } catch (error) {
+      pageSession.notify(asAuthError(error));
+    }
   };
 
   const formatLastActive = (dateStr: string) => {
@@ -311,7 +267,7 @@ export default function ProfilePage() {
     if (hours < 24) {
       return adminIntl.formatRelativeTime(-hours, "hour");
     }
-    return date.toLocaleDateString();
+    return adminIntl.formatDate(date);
   };
 
   return (
@@ -320,123 +276,102 @@ export default function ProfilePage() {
 
       {/* Email Section */}
       <Section
+        variant="plain"
         title={adminIntl.formatMessage({
           id: "admin.profile.page.profilePage.email",
         })}
         actions={
-          <Dropdown
-            menu={{
-              items: [
-                {
-                  key: "change",
-                  label: adminIntl.formatMessage({
-                    id: "admin.profile.page.profilePage.changeEmail",
-                  }),
-                },
-              ],
-              onClick: handleChangeEmail,
-            }}
-            trigger={["click"]}
-          >
-            <Button size="small" icon={<MoreOutlined />} />
-          </Dropdown>
+          account?.canChangeEmail && (
+            <Button variant="outline" size="sm" type="button" onClick={handleChangeEmail}>
+              <LuMail aria-hidden />
+              <FormattedMessage id="admin.profile.page.profilePage.changeEmail" />
+            </Button>
+          )
         }
       >
-        <div className={styles.emailRow}>
-          <div className={styles.emailInfo}>
-            <Typography.Text strong>{user?.email}</Typography.Text>
-            {user?.emailVerified && (
-              <span className={styles.verified}>
-                <CheckCircleOutlined />
-                <FormattedMessage id="admin.profile.page.profilePage.verified" />
-              </span>
-            )}
-          </div>
+        <div className={styles.email}>
+          <Text strong>{user?.email}</Text>
+          {user?.emailVerified && (
+            <Badge variant="success">
+              <CheckCircleOutlined />
+              <FormattedMessage id="admin.profile.page.profilePage.verified" />
+            </Badge>
+          )}
         </div>
+        {account?.emailChangePending && (
+          <Alert variant="info" className="mt-3">
+            <LuInfo />
+            <AlertTitle>
+              <FormattedMessage id="admin.auth.session.emailPending" />
+            </AlertTitle>
+            <AlertDescription>
+              <Button variant="outline" size="sm" type="button" onClick={cancelEmail}>
+                <FormattedMessage id="admin.auth.session.cancelEmail" />
+              </Button>
+            </AlertDescription>
+          </Alert>
+        )}
       </Section>
 
-      {/* Password Section */}
-      <Section
-        title={adminIntl.formatMessage({
-          id: "admin.profile.page.profilePage.password",
-        })}
-        actions={
-          <Dropdown
-            menu={{
-              items: [
-                {
-                  key: "change",
-                  label: adminIntl.formatMessage({
-                    id: "admin.profile.page.profilePage.changePassword",
-                  }),
-                },
-              ],
-              onClick: handleChangePassword,
-            }}
-            trigger={["click"]}
-          >
-            <Button size="small" icon={<MoreOutlined />} />
-          </Dropdown>
-        }
-      >
-        <div className={styles.passwordRow}>
-          <div className={styles.passwordInfo}>
-            <Typography.Text className={styles.passwordDots}>•••••</Typography.Text>
-            <Typography.Text className={styles.passwordMeta}>
-              <FormattedMessage id="admin.profile.page.profilePage.lastChanged3MonthsAgo" />
-            </Typography.Text>
-          </div>
-        </div>
-      </Section>
+      {(account?.canChangePassword || account?.canSetPassword) && (
+        <Section
+          variant="plain"
+          title={adminIntl.formatMessage({
+            id: "admin.profile.page.profilePage.password",
+          })}
+          actions={
+            <Button variant="outline" size="sm" type="button" onClick={handleChangePassword}>
+              <LuLock aria-hidden />
+              <FormattedMessage
+                id={
+                  account.canSetPassword
+                    ? "admin.profile.page.profilePage.setPassword"
+                    : "admin.profile.page.profilePage.changePassword"
+                }
+              />
+            </Button>
+          }
+        >
+          {account.canSetPassword ? (
+            <Text tone="secondary">
+              <FormattedMessage id="admin.profile.page.profilePage.noPassword" />
+            </Text>
+          ) : (
+            <Text className={styles.passwordDots} aria-hidden>
+              •••••
+            </Text>
+          )}
+        </Section>
+      )}
 
-      {/* Two-Factor Authentication Section */}
-      <Section
-        title={adminIntl.formatMessage({
-          id: "admin.profile.page.profilePage.twoFactorAuthentication",
-        })}
-        actions={
-          <Dropdown
-            menu={{
-              items: [
-                {
-                  key: "enable",
-                  label: adminIntl.formatMessage({
-                    id: "admin.profile.page.profilePage.enable2fa",
-                  }),
-                },
-              ],
-              onClick: handleEnable2FA,
-            }}
-            trigger={["click"]}
-          >
-            <Button size="small" icon={<MoreOutlined />} />
-          </Dropdown>
-        }
-      >
-        <div className={styles.twoFactorRow}>
-          <div className={styles.twoFactorInfo}>
-            <LockOutlined className={styles.twoFactorIcon} />
-            <div>
-              <Typography.Text strong>
-                <FormattedMessage id="admin.profile.page.profilePage.notEnabled" />
-              </Typography.Text>
-              <br />
-              <Typography.Text type="secondary">
-                <FormattedMessage id="admin.profile.page.profilePage.addAnExtraLayerOfSecurityToYourAccount" />
-              </Typography.Text>
-            </div>
-          </div>
-        </div>
-      </Section>
+      {account?.canChangePassword && account.twoFactorEnabled !== undefined && (
+        <Section
+          variant="plain"
+          title={adminIntl.formatMessage({
+            id: "admin.profile.page.profilePage.twoFactorAuthentication",
+          })}
+        >
+          {account.requireMfa && account.twoFactorEnabled ? (
+            <p>{adminIntl.formatMessage({ id: "admin.profile.factor.required" })}</p>
+          ) : (
+            <TwoFactorSettings
+              key={String(account.twoFactorEnabled)}
+              enabled={account.twoFactorEnabled}
+            />
+          )}
+        </Section>
+      )}
 
       {/* Appearance Section */}
       <Section
+        variant="plain"
         title={adminIntl.formatMessage({
           id: "admin.profile.page.profilePage.appearance",
         })}
       >
         <ChoiceField<ThemeChoice>
           variant="cards"
+          columns={3}
           ariaLabel={adminIntl.formatMessage({
             id: "admin.profile.page.profilePage.appearance",
           })}
@@ -448,77 +383,126 @@ export default function ProfilePage() {
 
       {/* Active Sessions Section */}
       <Section
+        variant="plain"
         title={adminIntl.formatMessage({
           id: "admin.profile.page.profilePage.activeSessions",
         })}
         actions={
-          <Dropdown
-            menu={{
-              items: [
-                {
-                  key: "signout-all",
-                  label: adminIntl.formatMessage({
-                    id: "admin.profile.page.profilePage.signOutAllOtherSessions",
-                  }),
-                  danger: true,
-                },
-              ],
-              onClick: handleSignOutAll,
-            }}
-            trigger={["click"]}
+          <Button
+            variant="outline"
+            size="sm"
+            type="button"
+            disabled={revoking || leaving || !sessions.some((session) => !session.isCurrent)}
+            onClick={() => void handleSignOutOthers()}
           >
-            <Button size="small" icon={<MoreOutlined />} />
-          </Dropdown>
+            <FormattedMessage id="admin.profile.page.profilePage.signOutAllOtherSessions" />
+          </Button>
         }
-        loading={sessionsLoading}
       >
-        {sessions.length === 0 ? (
-          <EmptyState
-            title={<FormattedMessage id="admin.profile.page.profilePage.noActiveSessions" />}
-          />
+        {deviceError ? (
+          <div className={styles.sessionsError}>
+            <AuthIssue issue={deviceError} seconds={retryAfter} />
+            <Button
+              variant="outline"
+              type="button"
+              disabled={!!retryAfter}
+              onClick={reloadSessions}
+            >
+              <FormattedMessage id="admin.auth.session.retry" />
+            </Button>
+          </div>
         ) : (
-          sessions.map((session) => {
-            const { browser, os, device } = parseUserAgent(session.userAgent);
-            return (
-              <div key={session.id} className={styles.sessionItem}>
-                <div className={styles.sessionInfo}>
-                  {device === "desktop" ? (
-                    <DesktopOutlined className={styles.sessionIcon} />
-                  ) : (
-                    <MobileOutlined className={styles.sessionIcon} />
-                  )}
-                  <div className={styles.sessionDetails}>
-                    <Typography.Text className={styles.sessionDevice}>
-                      {browser} <FormattedMessage id="admin.profile.page.profilePage.on" /> {os}
+          <DataTable
+            label={adminIntl.formatMessage({
+              id: "admin.profile.page.profilePage.activeSessions",
+            })}
+            rows={sessions}
+            rowKey={(session) => session.id}
+            loading={sessionsLoading && !sessions.length}
+            empty={<FormattedMessage id="admin.profile.page.profilePage.noActiveSessions" />}
+            columns={[
+              {
+                key: "device",
+                label: <FormattedMessage id="admin.profile.page.profilePage.device" />,
+                className: "w-[45%]",
+                render: (session) => {
+                  const { browser, os, device } = parseUserAgent(session.userAgent);
+                  const DeviceIcon = device === "desktop" ? DesktopOutlined : MobileOutlined;
+                  return (
+                    <span className={styles.device}>
+                      <DeviceIcon aria-hidden className={styles.deviceIcon} />
+                      <Text strong truncate>
+                        {browser} <FormattedMessage id="admin.profile.page.profilePage.on" /> {os}
+                      </Text>
                       {session.isCurrent && (
-                        <Tag variant="outlined" color="blue" style={{ marginLeft: 8 }}>
+                        <Badge variant="outline">
                           <FormattedMessage id="admin.profile.page.profilePage.currentSession" />
-                        </Tag>
+                        </Badge>
                       )}
-                    </Typography.Text>
-                    <Typography.Text className={styles.sessionMeta}>
-                      {session.ipAddress ||
-                        adminIntl.formatMessage({
-                          id: "admin.profile.page.profilePage.unknownIp",
-                        })}{" "}
-                      <FormattedMessage id="admin.profile.page.profilePage.lastActive" />{" "}
-                      {formatLastActive(session.updatedAt)}
-                    </Typography.Text>
-                  </div>
-                </div>
-                {!session.isCurrent && (
-                  <Button
-                    danger
-                    size="small"
-                    icon={<CloseOutlined />}
-                    onClick={() => handleRevokeSession(session.id)}
-                  >
-                    <FormattedMessage id="admin.profile.page.profilePage.revoke" />
-                  </Button>
-                )}
-              </div>
-            );
-          })
+                    </span>
+                  );
+                },
+              },
+              {
+                key: "details",
+                label: <FormattedMessage id="admin.profile.page.profilePage.details" />,
+                className: "whitespace-normal",
+                render: (session) => (
+                  <Text tone="secondary">
+                    {session.ipAddress ||
+                      adminIntl.formatMessage({
+                        id: "admin.profile.page.profilePage.unknownIp",
+                      })}{" "}
+                    <FormattedMessage id="admin.profile.page.profilePage.lastActive" />{" "}
+                    {formatLastActive(session.updatedAt)}
+                  </Text>
+                ),
+              },
+              {
+                key: "actions",
+                label: <FormattedMessage id="admin.profile.page.profilePage.actions" />,
+                hideLabel: true,
+                align: "end",
+                className: "w-32",
+                render: (session) =>
+                  session.isCurrent ? null : (
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      type="button"
+                      disabled={revoking || leaving}
+                      onClick={() => void handleRevokeSession(session.id)}
+                    >
+                      <LuX aria-hidden />
+                      <FormattedMessage id="admin.profile.page.profilePage.revoke" />
+                    </Button>
+                  ),
+              },
+            ]}
+          />
+        )}
+        {account && (
+          <div className={styles.sessionsFooter}>
+            <Button
+              variant="destructive"
+              type="button"
+              loading={leaving}
+              disabled={revoking}
+              onClick={() =>
+                void confirm({
+                  title: <FormattedMessage id="admin.auth.session.confirmLogoutAll" />,
+                }).then((confirmed) => {
+                  if (confirmed) {
+                    void signOut({ allSessions: true });
+                  }
+                  return undefined;
+                })
+              }
+            >
+              <LuLogOut aria-hidden />
+              <FormattedMessage id="admin.auth.session.logoutAll" />
+            </Button>
+          </div>
         )}
       </Section>
 
@@ -527,17 +511,19 @@ export default function ProfilePage() {
         rows={[
           {
             key: "delete-account",
-            confirmDisabled: true,
+            // The platform has no operation that deletes an account, so the page says who can help.
+            disabled: true,
             title: adminIntl.formatMessage({
               id: "admin.profile.page.profilePage.deleteAccount",
             }),
             description: adminIntl.formatMessage({
-              id: "admin.profile.page.profilePage.permanentlyDeleteYourAccountAndAllYourDat",
+              id: "admin.profile.page.profilePage.deleteAccountUnavailable",
             }),
             actionLabel: adminIntl.formatMessage({
               id: "admin.profile.page.profilePage.deleteAccount",
             }),
-            onAction: handleDeleteAccount,
+            icon: <LuTrash2 />,
+            onAction: () => undefined,
           },
         ]}
       />

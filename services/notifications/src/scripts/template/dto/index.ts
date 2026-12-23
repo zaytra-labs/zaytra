@@ -22,6 +22,9 @@ export interface NotificationTemplateUpdateParams extends NotificationTemplateQu
   plainTextTemplate?: string;
 }
 
-export type NotificationPreviewParams = Omit<PreviewNotificationParams, "projectId">;
+export type NotificationPreviewParams = Omit<
+  PreviewNotificationParams,
+  "projectId" | "organizationId"
+>;
 
 export type NotificationPreviewView = PreviewNotificationResult;

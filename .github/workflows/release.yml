@@ -1,9 +1,9 @@
 name: Release
 
-# Versions and publishes `zaytra` and `@zaytra/cli` with Changesets. A push to main with changesets
-# opens or updates the "Version packages" pull request with independent version bumps and
-# changelog entries. Merging that pull request publishes the
-# packages to npm, pushes the `<name>@<version>` tags and creates GitHub releases. While
+# Changesets versions zaytra, @zaytra/cli and @zaytra/auth independently. A push to main with
+# pending notes opens or updates the version PR. The platform pins the CLI and bundles the auth
+# library in Admin, so a change to either also releases zaytra. Merging the version PR publishes
+# changed packages to npm, pushes their Git tags and creates GitHub releases. While
 # `.changeset/pre.json` is in `beta` mode, versions are `x.y.z-beta.N` under the `beta` dist-tag.
 # The packages are published only from the public repository `zaytra-labs/zaytra`, which their
 # `repository.url` names and npm trusts for publishing; in other copies the job is skipped.
@@ -23,26 +23,50 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: write
-  pull-requests: write
-  id-token: write
+  contents: read
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
-  release:
-    name: Version or publish packages
+  # The release job gets its publication rights only after the checks of this commit have passed.
+  checks:
+    name: Wait for CI, Smoke and Specs
     if: github.repository == 'zaytra-labs/zaytra' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      actions: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: 22
+
+      - name: Require successful checks of the released commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/releases/required-checks.mjs
+
+  release:
+    name: Version or publish packages
+    needs: checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    permissions:
+      contents: write
+      pull-requests: write
+      id-token: write
+      checks: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
         with:
           node-version: 22
           registry-url: https://registry.npmjs.org
@@ -59,16 +83,6 @@ jobs:
           yarn install --immutable
           yarn --cwd admin install --immutable
 
-      # Trusted publishing is preferred. NPM_TOKEN is only a fallback until a trusted publisher is
-      # configured in the npm settings of both packages.
-      - name: Configure npm token fallback
-        env:
-          NPM_TOKEN: ${{ secrets.NPM_TOKEN }}
-        run: |
-          if [[ -n "$NPM_TOKEN" ]]; then
-            echo "NODE_AUTH_TOKEN=$NPM_TOKEN" >> "$GITHUB_ENV"
-          fi
-
       - name: Validate source changes have changesets
         if: ${{ github.event_name == 'push' }}
         env:
@@ -81,7 +95,7 @@ jobs:
 
       - name: Create release PR or publish
         id: changesets
-        uses: changesets/action@v1
+        uses: changesets/action@a45c4d594aa4e2c509dc14a9f2b3b67ba3780d0d # v1
         with:
           version: yarn version:packages
           publish: yarn release:publish
@@ -90,6 +104,25 @@ jobs:
           createGithubReleases: true
         env:
           GITHUB_TOKEN: ${{ secrets.CHANGESETS_TOKEN || secrets.GITHUB_TOKEN }}
+          # npm accepts only this workflow as the trusted publisher. There is no npm token.
+          NPM_CONFIG_PROVENANCE: "true"
+
+      # Also runs when all versions are already published, so a rerun or a manual dispatch completes
+      # a release whose evidence is missing. Complete releases are skipped.
+      - name: Record release evidence and SBOM
+        if: steps.changesets.outputs.hasChangesets == 'false'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/releases/evidence.mjs .zaytra/release-evidence
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
+        if: steps.changesets.outputs.hasChangesets == 'false'
+        with:
+          name: release-evidence
+          path: .zaytra/release-evidence/
+          include-hidden-files: true
+          if-no-files-found: ignore
+          overwrite: true
 
       # Manual dispatch can repair a missed delivery without republishing packages.
       - name: Verify published packages and build website feeds
@@ -101,7 +134,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: yarn changelog:site --production
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         if: steps.feeds.outcome == 'success'
         with:
           name: release-feeds

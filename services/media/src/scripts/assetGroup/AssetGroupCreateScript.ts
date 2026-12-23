@@ -13,26 +13,8 @@ export class AssetGroupCreateScript extends BaseScript<
   protected async execute(params: AssetGroupCreateParams): Promise<AssetGroupCreateResult> {
     this.logger.info({ params }, "AssetGroupCreateScript: starting");
 
-    // Check if asset group already exists for this owner
-    const existing = await this.repository.assetGroup.findByOwner(params.ownerType, params.ownerId);
-
-    if (existing) {
-      this.logger.info(
-        { assetGroupId: existing.id },
-        "AssetGroupCreateScript: asset group already exists, returning existing",
-      );
-      return {
-        assetGroup: {
-          id: existing.id,
-          ownerType: existing.ownerType,
-          ownerId: existing.ownerId,
-        },
-        userErrors: [],
-      };
-    }
-
-    // Create new asset group
-    const assetGroup = await this.repository.assetGroup.create({
+    const assetGroup = await this.repository.assetGroup.getOrCreate({
+      organizationId: params.ownerType === "project" ? this.context.project.organizationId : null,
       ownerType: params.ownerType,
       ownerId: params.ownerId,
     });

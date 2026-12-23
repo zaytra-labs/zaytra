@@ -66,6 +66,24 @@ describe("AppsPlatformActions capability contracts", () => {
       actions.executeCapability({ ...params(), capability: "unknown" }, context()),
     ).rejects.toBe(error);
   });
+
+  it("SC-cap6: an App error with a code and details can cross to another process", async () => {
+    const details = { kind: "CONFIGURATION", safeToRetry: false };
+    const actions = createActions(async () => {
+      throw Object.assign(new Error("Sender is required"), { code: "SENDER_REQUIRED", details });
+    });
+
+    const failure = (await actions
+      .executeCapability({ ...params(), capability: "unknown" }, context())
+      .catch((error: unknown) => error)) as KernelError;
+    expect(failure).toBeInstanceOf(KernelError);
+    expect(failure).toMatchObject({
+      message: "Sender is required",
+      code: "SENDER_REQUIRED",
+      details,
+      retryable: false,
+    });
+  });
 });
 
 function createActions(invoke: (...args: never[]) => Promise<unknown>): AppsPlatformActions {
@@ -118,6 +136,7 @@ function context(service = "notifications"): BrokerCallContext {
 async function platformHarness() {
   let calls = 0;
   let observedActor: unknown;
+  let duringRead: () => void = () => {};
   const installation = {
     id: "installation",
     organizationId: "organization",
@@ -130,7 +149,7 @@ async function platformHarness() {
   const actions = new AppsPlatformActions(
     { getActionMetadata: () => ({ readOnly: true }) } as any,
     {
-      findById: async () => installation,
+      findById: async () => ({ ...installation }),
       listManifestSnapshots: async () => [
         {
           manifestHash: "manifest",
@@ -150,6 +169,7 @@ async function platformHarness() {
       ) => {
         calls++;
         observedActor = ref.actor;
+        duringRead();
         return { ...readyAppConfiguration("r1"), capability: input.capability };
       },
     } as any,
@@ -161,7 +181,15 @@ async function platformHarness() {
     projectId: "project",
     capability: "greeting",
   };
-  return { actions, input, calls: () => calls, actor: () => observedActor };
+  return {
+    actions,
+    input,
+    calls: () => calls,
+    actor: () => observedActor,
+    changeDuringRead: (change: Partial<typeof installation>) => {
+      duringRead = () => Object.assign(installation, change);
+    },
+  };
 }
 
 it("SC-crd3: another project's installation is rejected before calling the App", async () => {
@@ -173,6 +201,23 @@ it("SC-crd3: another project's installation is rejected before calling the App",
     ),
   ).rejects.toThrow("FORBIDDEN");
   expect(h.calls()).toBe(0);
+});
+
+it.each([
+  ["another accepted manifest", { manifestHash: "next-manifest" }],
+  ["a suspended installation", { status: "SUSPENDED" }],
+])("SC-crd4: a READY answer is dropped after %s appears during the read", async (_name, change) => {
+  const h = await platformHarness();
+  const read = () =>
+    h.actions.getCapabilityReadiness(h.input, { caller: { kind: "action", service: "apps" } });
+  await expect(read()).resolves.toMatchObject({ status: "READY" });
+
+  h.changeDuringRead(change);
+  await expect(read()).resolves.toMatchObject({
+    status: "UNAVAILABLE",
+    reasonCode: "APP_READINESS_CHANGED",
+  });
+  expect(h.calls()).toBe(2);
 });
 
 it("SC-crdb: the check requires a signed context of the current project", async () => {

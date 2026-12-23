@@ -1,0 +1,82 @@
+fragment ApplicationProfile on Application {
+  id
+  organizationId
+  name
+  displayName
+  description
+  status
+  revision
+  createdAt
+  updatedAt
+  archivedAt
+}
+
+query ApplicationPage(
+  $by: OrganizationLookupInput!
+  $first: Int
+  $after: String
+  $last: Int
+  $before: String
+  $where: ApplicationWhereInput
+  $orderBy: [ApplicationOrderByInput!]
+) {
+  apps: organization(by: $by) {
+    list: applications(
+      first: $first
+      after: $after
+      last: $last
+      before: $before
+      where: $where
+      orderBy: $orderBy
+    ) {
+      edges {
+        node {
+          ...ApplicationProfile
+        }
+        cursor
+      }
+      pageInfo {
+        hasNextPage
+        hasPreviousPage
+        startCursor
+        endCursor
+      }
+      totalCount
+    }
+  }
+}
+
+query ApplicationByAlias($by: OrganizationLookupInput!, $id: ID!) {
+  apps: organization(by: $by) {
+    realm: application(id: $id) {
+      ...ApplicationProfile
+    }
+  }
+}
+
+query ApplicationPageMemberCursor($by: OrganizationLookupInput!) {
+  organization(by: $by) {
+    members(first: 1) {
+      pageInfo {
+        endCursor
+      }
+    }
+  }
+}
+
+query ApplicationRealmUsers($by: OrganizationLookupInput!, $id: ID!) {
+  organization(by: $by) {
+    application(id: $id) {
+      users(first: 10) {
+        edges {
+          node {
+            id
+            email
+            emailVerified
+            status
+          }
+        }
+      }
+    }
+  }
+}

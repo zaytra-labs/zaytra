@@ -18,6 +18,23 @@ import {
 import { classifyExecutionError } from "./sentry-policy.js";
 
 type EventLogger = Pick<Logger, "info" | "warn" | "error">;
+function statusOutcome(status: number) {
+  if (status >= 500) {
+    return "system_error";
+  }
+  return status >= 400 ? "business_error" : "success";
+}
+
+function executionOutcome({
+  outcome,
+  errorClassification,
+}: Parameters<NonNullable<ExecutionObserver["onComplete"]>>[0]) {
+  if (outcome === "success") {
+    return "success";
+  }
+  return errorClassification?.kind === "expected" ? "business_error" : "system_error";
+}
+
 /** GraphQL responses fail with HTTP 200; Apollo marks the request so the access log reports it. */
 const graphqlFailures = new Map<string, "BUSINESS_ERROR" | "SYSTEM_ERROR">();
 
@@ -31,7 +48,9 @@ export function createFastifyAdapter(options: {
 }) {
   const installed = new WeakSet<object>();
   return async (app: FastifyInstance) => {
-    if (installed.has(app)) return;
+    if (installed.has(app)) {
+      return;
+    }
     installed.add(app);
     const active = new Map<FastifyRequest, { start: number; finish: () => void }>();
     const base = { service: options.service, surface: options.surface };
@@ -47,19 +66,15 @@ export function createFastifyAdapter(options: {
       );
       context = endSpan?.context ?? context;
       const finish = () => {
-        if (!active.delete(request)) return;
+        if (!active.delete(request)) {
+          return;
+        }
         endSpan?.();
         request.raw.off("aborted", finish);
         reply.raw.off("close", finish);
         const status = reply.statusCode;
-        const outcome =
-          request.raw.aborted || !reply.raw.writableFinished
-            ? "cancelled"
-            : status >= 500
-              ? "system_error"
-              : status >= 400
-                ? "business_error"
-                : "success";
+        const cancelled = request.raw.aborted || !reply.raw.writableFinished;
+        const outcome = cancelled ? "cancelled" : statusOutcome(status);
         const labels = {
           ...base,
           operation:
@@ -82,14 +97,16 @@ export function createFastifyAdapter(options: {
         const graphqlFailure = context.request_id
           ? graphqlFailures.get(context.request_id)
           : undefined;
-        if (context.request_id) graphqlFailures.delete(context.request_id);
+        if (context.request_id) {
+          graphqlFailures.delete(context.request_id);
+        }
         const resultCode = outcome === "success" ? (graphqlFailure ?? "OK") : outcome.toUpperCase();
-        const level =
-          outcome === "system_error" || graphqlFailure === "SYSTEM_ERROR"
-            ? "error"
-            : outcome === "business_error" || graphqlFailure
-              ? "warn"
-              : "info";
+        let level: "info" | "warn" | "error" = "info";
+        if (outcome === "system_error" || graphqlFailure === "SYSTEM_ERROR") {
+          level = "error";
+        } else if (outcome === "business_error" || graphqlFailure) {
+          level = "warn";
+        }
         options.logger?.[level](
           {
             ...context,
@@ -139,7 +156,9 @@ export function createFastifyAdapter(options: {
       active.get(request)?.finish();
     });
     app.addHook("onClose", async () => {
-      for (const entry of active.values()) entry.finish();
+      for (const entry of active.values()) {
+        entry.finish();
+      }
     });
   };
 }
@@ -183,8 +202,9 @@ export function createApolloAdapter<T extends BaseContext>(options: {
             });
           }
           const requestId = observabilityContext().request_id;
-          if (requestId && graphqlFailures.size < 10000)
+          if (requestId && graphqlFailures.size < 10000) {
             graphqlFailures.set(requestId, system ? "SYSTEM_ERROR" : "BUSINESS_ERROR");
+          }
         },
         async willSendResponse(context) {
           endSpan?.();
@@ -193,8 +213,9 @@ export function createApolloAdapter<T extends BaseContext>(options: {
             ...descriptor,
             outcome: graphqlOutcome({ errors: context.errors }),
           };
-          if (descriptor.operation === "unknown")
+          if (descriptor.operation === "unknown") {
             options.metrics?.graphqlUnknownOperations.inc({ surface: options.surface });
+          }
           options.metrics?.graphqlOperations.inc(labels);
           options.metrics?.graphqlOperationDuration.observe(
             labels,
@@ -219,22 +240,20 @@ export function createBrokerAdapter(options: {
   });
   return {
     onStart(event) {
-      if (event.boundary === "broker.client")
+      if (event.boundary === "broker.client") {
         options.metrics.brokerActiveRequests.inc(labels(event));
+      }
     },
     onComplete(event) {
-      if (event.boundary !== "broker.client") return;
+      if (event.boundary !== "broker.client") {
+        return;
+      }
       const base = labels(event);
       const operation = options.hasOperation(event.operation) ? event.operation : "unknown";
       const completed = {
         ...base,
         operation,
-        outcome:
-          event.outcome === "success"
-            ? "success"
-            : event.errorClassification?.kind === "expected"
-              ? "business_error"
-              : "system_error",
+        outcome: executionOutcome(event),
       };
       options.metrics.brokerActiveRequests.dec(base);
       options.metrics.brokerRequests.inc(completed);
@@ -257,12 +276,7 @@ export function createExecutionLogger(logger: Pick<Logger, "info" | "warn">): Ex
             event.outcome === "success"
               ? "OK"
               : (event.errorClassification?.code ?? "INTERNAL_ERROR"),
-          outcome:
-            event.outcome === "success"
-              ? "success"
-              : event.errorClassification?.kind === "expected"
-                ? "business_error"
-                : "system_error",
+          outcome: executionOutcome(event),
           duration_ms: Math.max(0, event.finishedAt - event.startedAt),
         },
         "Runtime operation completed",
@@ -305,7 +319,9 @@ export function combineErrorReporters(
   const active = reporters.filter((reporter): reporter is NonNullable<typeof reporter> =>
     Boolean(reporter),
   );
-  if (!active.length) return undefined;
+  if (!active.length) {
+    return undefined;
+  }
   return (error, event) => {
     for (const report of active) {
       try {

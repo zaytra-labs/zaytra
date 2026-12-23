@@ -1,0 +1,7 @@
+query CountMembers($id: ID!, $after: String) {
+  organization(by: { id: $id }) {
+    roster: members(first: 1, after: $after) {
+      totalCount
+    }
+  }
+}

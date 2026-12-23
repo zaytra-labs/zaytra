@@ -2,12 +2,15 @@
 id: "m7rf"
 type: feature
 title: "Admin API `File` read model contract"
-status: draft
 service: media
 owners:
   - media
 parent: "[[specs/canonical/services/media/index]]"
 implementation:
+  - services/media/src/infrastructure/cdn/CdnDeliveryService.ts
+  - services/media/src/infrastructure/cdn/routingConditions.ts
+  - services/media/src/infrastructure/cdn/transformSchema.ts
+  - services/media/src/resolvers/admin/FileResolver.ts
   - services/media/src/api/graphql-admin/schema/file.graphql
 tags:
   - admin
@@ -63,11 +66,12 @@ S3 details.
 ### BR-u6t9 — Delivery URL and origin URL have distinct semantics
 
 `File.originUrl` must return the canonical provider URL before CDN routing and transformations.
-`File.url(transform, country)` must be computed for the current request using the same rules for CDN
-selection, transform validation, and safe fallback as `MediaQuery.cdnDeliveryPreview`; it must not
-change the file or settings. For a private object a signed URL with a validity of 300 seconds and a
-`private, no-store` policy must be returned without exposing the secret, rather than a public CDN
-URL. An unexpected error building a required URL must not be masked with an empty string.
+`File.url(transform, country)` must be computed for the current request using the canonical CDN
+selection, transform validation and safe fallback rules. Delivery must not change the file or
+settings. A private object is not returned by the Admin API; its owning App must get a signed URL
+with a validity of at most 300 seconds and a `private, no-store` policy without exposing the secret,
+rather than a public CDN URL. An unexpected error building a required URL must not be masked with an
+empty string.
 
 #### SC-q3m5 — URL with an allowed CDN transform
 
@@ -77,9 +81,9 @@ delivery URL and does not create records or state changes.
 
 #### SC-z7b4 — URL of a private object
 
-The file is marked private and has an accessible storage object. `url` returns a short-lived private
-URL with a no-public-caching policy, does not apply the public CDN configuration, and does not
-expose the secret reference.
+The file is marked private and has an accessible storage object. Its owning App gets a short-lived
+private URL with a no-public-caching policy, does not apply the public CDN configuration, and does
+not expose the secret reference.
 
 ### BR-w5j2 — File lifecycle and usage do not expose other tenants' references
 
@@ -123,26 +127,28 @@ tenant scope.
 
 A relation points to a missing or foreign source File. The required field reports a referential
 integrity violation, does not perform a global lookup, and does not expose properties of the target.
+Media reports the code `MEDIA_SOURCE_INTEGRITY`; the public gateway shows the client only an
+internal error, as for every other fault of the stored data.
 
 ### BR-h7k2 — The S3 read model exposes only allowed addressing information
 
 `S3ObjectData.bucketId` must be a global ID of type `Bucket`. `objectKey` may be returned only as
 the address of an object inside an already authorized Bucket of the selected media scope; it is not
 a credential and must not contain an endpoint, access key, secret, signing material, or data of
-another tenant. If the access policy does not allow viewing the object address, the whole `s3Data`
-must be `null` rather than a partially masked object. `etag` and `storageClass` must reflect
-canonical metadata and must not be computed from the URL.
+another tenant. The address has no access policy of its own: a subject who may read the File may
+read `s3Data`, and a subject who may not read the File receives neither. `etag` and `storageClass`
+must reflect canonical metadata and must not be computed from the URL.
 
 #### SC-f1w8 — Reading an allowed S3 address
 
 The subject can read the File and its Bucket. The response contains a global `bucketId`, the exact
 `objectKey`, and canonical metadata without access credentials or signed parameters.
 
-#### SC-c6z3 — S3 metadata not accessible to the subject
+#### SC-c6z3 — S3 metadata of an inaccessible File
 
-The File is accessible, but a separate policy forbids exposing the object address. `s3Data` is
-`null`, and the bucket, object key, and the existence of the object are not exposed through partial
-fields or an error.
+A subject of another project requests an S3 File with its `s3Data`. The whole File is `null`, and
+the bucket, object key, and the existence of the object are not exposed through partial fields or an
+error.
 
 ### BR-fa8p — App files are private and isolated by the App namespace
 
@@ -158,3 +164,199 @@ An App creates a private PDF in its role. The general Admin API file query does 
 the App gets the content and a temporary link. An attempt by the same App to use a role prefixed
 with another App's code is rejected. A compiled document larger than the standard limit is accepted
 only when the increased-limit permission is granted.
+
+### BR-u3h5 — Automatic routing selects a deterministic applicable configuration
+
+Without `configurationId` the field must consider only the enabled routing rules of the file's asset
+group in ascending `priority` order and then by stable ID. The first rule whose conditions match the
+media type, provider, extension, MIME type, size, and the country normalized to upper case must be
+selected only if the linked configuration exists and is enabled. If no rule is selected, the enabled
+default configuration of the same group must be used. If no configuration is found, a public file
+must return the origin fallback without a fabricated configuration or rule.
+
+#### SC-l4r7 — The first matching rule is selected
+
+Several enabled rules match the file and country. The delivery service selects the rule with the
+lowest `priority`, breaks ties by stable ID, returns its enabled configuration, and does not apply
+subsequent rules.
+
+#### SC-m8z2 — Matching rule with a disabled configuration
+
+The first matching rule refers to a disabled configuration, and the next rule is applicable and
+refers to an enabled one. The delivery service skips the first, selects the next, and does not
+return the disabled configuration as an active delivery route.
+
+#### SC-k7s6 — No rules and no default
+
+No valid rule and no enabled default configuration is found. The response returns identical `url`
+and `originUrl`, `fallback: true`, `configuration: null`, `routingRule: null`, and an empty
+`userErrors` list.
+
+### BR-p5n9 — The transform is merged and validated before building the delivery URL
+
+The effective transform must merge the request's `maxWidth`, `maxHeight`, `preferredContentType`,
+`scale`, `quality`, `fit`, and `gravity` on top of the same-named overrides of the selected rule and
+the configuration defaults. Configuration constraints on these values must be checked before calling
+the adapter. Before config-specific constraints, `maxWidth` and `maxHeight` must be integers from 1
+to 16384, `scale` an integer from 1 to 4, and `quality` an integer from 1 to 100; the default value
+`scale: 1` is subject to the same check. `fit`, `gravity`, and `preferredContentType` are limited by
+GraphQL enums. An invalid value must return the origin fallback, the selected `configuration` and
+`routingRule`, `fallback: true`, and one or more `TRANSFORM_OUT_OF_RANGE` or
+`TRANSFORM_VALUE_NOT_ALLOWED` errors with a path inside `transform`. The adapter must not be called
+for a transform known to be invalid.
+
+#### SC-a2j4 — A valid transform overrides defaults
+
+The request sets valid `maxWidth`, `maxHeight`, `fit`, `preferredContentType`, and `quality`. These
+values take precedence over rule overrides and defaults; the delivery service builds a CDN URL and
+returns empty `userErrors`.
+
+#### SC-v9e1 — The transform violates configuration constraints
+
+The requested `quality` is outside the allowed range, and `preferredContentType` is not in the
+allowed list. The delivery service returns the origin URL as the delivery URL, `fallback: true`, and
+errors for both fields without calling the transform or signing adapter.
+
+### BR-d2q6 — The internal delivery result safely reports delivery and fallback
+
+On successful public CDN delivery, `url` must contain the final URL, `originUrl` the canonical
+provider URL, `fallback` `false`, and `userErrors` `[]`. An error or absence of a registered
+transform/signing adapter, an adapter failure, or a URL outside the origin of the selected CDN
+configuration must return `url` equal to `originUrl`, `fallback: true`, and the corresponding safe
+error without secret text or an internal exception. For a non-S3 public file without a storage
+object, the origin fallback must be used without an error. For a private file a signed URL with a
+validity of 300 seconds, or less if the file expires sooner, and a `private, no-store` policy must
+be returned, with `fallback: false` and `originUrl: null`, because a private object has no public
+address, and without a public CDN configuration or routing rule.
+
+#### SC-h6f3 — Successful CDN delivery
+
+The configuration and adapters are available, the transform is valid, and the final URL stays within
+the configured CDN origin. The delivery service returns the final URL, the selected objects,
+`fallback: false`, and empty `userErrors`.
+
+#### SC-z1b8 — Adapter unavailable or failed
+
+The selected configuration refers to an unregistered adapter, or the adapter fails with an error.
+The delivery service returns the origin fallback and a safe adapter error code, and does not expose
+the secret reference, credentials, or the original exception.
+
+#### SC-r7u5 — Delivery of a private file
+
+A private S3 file has an accessible storage object. The delivery service returns a private URL
+signed for 300 seconds with a `private, no-store` policy, `originUrl: null`, `fallback: false`,
+`configuration: null`, `routingRule: null`, and empty `userErrors`, without applying public CDN
+routing.
+
+### BR-x4t2 — Delivery is a read operation without side effects
+
+Running the delivery service must not create or change a file, asset group, CDN configuration,
+routing rule, secret, adapter registration, or domain mutation audit record. Identical inputs with
+unchanged data and registry must yield a semantically identical selection and errors; only the
+short-lived signature of a private URL may differ.
+
+#### SC-w9c4 — Repeating delivery
+
+An administrator requests delivery twice with identical inputs and unchanged state. The selection of
+configuration, rule, fallback, and errors match, and the canonical state and registry remain
+unchanged.
+
+### BR-q1b5 — An unknown country selects no country-specific rule
+
+`country` must be normalized to upper case before routing and compared with the ISO 3166-1 alpha-2
+codes of the rules. A missing country, an empty string, and any value that is not such a code must
+not select a country-specific rule and must not be an error: the remaining rules and the default
+configuration apply.
+
+#### SC-q1b6 — Country normalization
+
+The client passes `ua`. Routing compares `UA` and may select the corresponding enabled rule.
+
+#### SC-q1b7 — Invalid country
+
+The client passes a three-letter code or a string with a digit. The delivery service does not apply
+a country-specific rule and returns the delivery of the next applicable rule or the default
+configuration without an error.
+
+### BR-e8k3 — Routing conditions have closed typed semantics
+
+A rule's `conditions` may contain only `mediaTypes`, `mimeTypes`, `providers`, `extensions`,
+`countries`, `minSizeBytes`, and `maxSizeBytes`. Arrays must contain unique non-empty strings; media
+type and provider are normalized to upper case, extension to lower case without a leading dot,
+country to upper-case ISO 3166-1 alpha-2, and MIME to lower case, which may end only with the
+supported wildcard `/*`. Sizes must be non-negative safe integers, and min must not exceed max. An
+unknown key or a wrong type makes the rule invalid and must not be silently treated as the absence
+of a constraint.
+
+#### SC-f4a7 — Matching normalized conditions
+
+A rule contains a lower-case country, an extension with a dot, and a MIME wildcard. After canonical
+normalization it matches a suitable File and a two-letter country and takes part in routing.
+
+#### SC-n6u1 — Unknown condition of a stored rule
+
+An unknown key or an array of the wrong type is found in the canonical state. The delivery service
+skips the invalid rule and continues with the next rule or the default without executing arbitrary
+logic.
+
+### BR-s2w9 — Transform config and overrides use a canonical set of keys
+
+`transformConfig` may set the defaults `defaultWidth`, `defaultHeight`, `defaultFormat`,
+`defaultScale`, `defaultQuality`, `defaultFit`, `defaultGravity`; the constraints `minWidth`,
+`maxWidth`, `minHeight`, `maxHeight`, `minScale`, `maxScale`, `minQuality`, `maxQuality`; the
+allowlists `allowedFormats`, `allowedFits`, `allowedGravities`; and a string map `parameterMap` only
+for supported transform parameters. Provider profiles may also define `valueMap` for translating
+normalized values and `compose` for the documented single path or query options block. A composed
+profile preserves the base path and unrelated query parameters and emits no flat transform fields.
+`transformOverrides` may contain only `maxWidth`, `maxHeight`, `preferredContentType`, `scale`,
+`quality`, `fit`, and `gravity`. Unknown keys, non-numeric ranges, min greater than max, empty
+allowlist elements, and a mapping to a dangerous query parameter name must be treated as a
+configuration error rather than ignored.
+
+#### SC-y5d8 — Full transform precedence chain
+
+The configuration sets defaults, the rule overrides some of the values, and the request one more
+value. The delivery service obtains the canonical result in the order request, rule, configuration
+and validates it against ranges and allowlists before the adapter.
+
+#### SC-c9p4 — Corrupted transform configuration
+
+A stored range has min greater than max, or the parameter map contains an unsupported key. The
+delivery returns the origin fallback and `INVALID_TRANSFORM_CONFIGURATION` without calling adapters.
+
+### BR-r7m6 — Delivery errors have a closed safe catalog
+
+The contract must use `CDN_CONFIGURATION_NOT_FOUND`, `INVALID_TRANSFORM_CONFIGURATION`,
+`INVALID_BASE_URL`, `SECRET_REF_REQUIRED`, `INVALID_URL_TEMPLATE`, `TRANSFORM_OUT_OF_RANGE`,
+`TRANSFORM_VALUE_NOT_ALLOWED`, `TRANSFORM_ADAPTER_UNAVAILABLE`, `TRANSFORM_ADAPTER_FAILED`,
+`SIGNING_ADAPTER_UNAVAILABLE`, and `SIGNING_ADAPTER_FAILED`. An adapter that returns a URL outside
+the origin of the configuration has failed. An error must be bound to the most precise input path
+and must not contain an exception message, a signed URL, a secret reference, or credentials.
+Multiple errors must be returned in the order of the public transform fields, then the adapter
+stages.
+
+#### SC-h3x8 — Several safe errors
+
+The transform violates two constraints, so the delivery service returns both errors in canonical
+order without calling the adapter and without internal messages.
+
+### BR-mpv4 — Origin, usage and visibility are independent
+
+An ordinary image used as a poster must retain its library membership. Private documents and
+processor-owned outputs must not contribute library rows, counts or cursors. Editing user JSON must
+not change visibility, ownership, retention or delivery policy.
+
+#### SC-mpv4 — A selected poster is a library asset
+
+A user selects an existing image as a video poster. Removing the video preserves that image in the
+library. Private documents remain absent even for a negated usage filter.
+
+### BR-ds47 — Resolve prepared sources within the parent group
+
+A public, active derived source in the parent's group must resolve through its source link. Library
+discovery must continue to exclude derived files.
+
+#### SC-ds47 — Read a prepared rendition
+
+Reading a video returns its linked rendition as a non-null source file. Trashing the rendition
+removes it from subsequent source lists.

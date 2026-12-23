@@ -1,3 +1,4 @@
+import { GraphQLError } from "graphql";
 import type { AdminContextClaims, ContextProject, ContextUser } from "@zaytra/request-context";
 import type { ServiceBroker } from "@zaytra/service-runtime";
 import type { AdminExtensionCatalogEntry } from "../admin-extensions/AdminExtensionCatalog.js";
@@ -60,7 +61,7 @@ export class ServiceContext {
 
   get project(): ContextProject {
     if (!this.currentProject) {
-      throw new Error("Project not available in context");
+      throw new GraphQLError("Select a project to use Apps", { extensions: { code: "FORBIDDEN" } });
     }
     return this.currentProject;
   }

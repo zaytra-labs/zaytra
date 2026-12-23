@@ -48,6 +48,13 @@ export class AppInstallationLifecycleStateScript implements AppsWorkflowScript<
           action: command.action,
           installationId: completed.id,
           status: completed.status,
+          application:
+            operation.type === "UNINSTALL"
+              ? await this.services.repository.commandResults.application(
+                  { type: GlobalIdEntity.AppInstallation, id: completed.id },
+                  [0],
+                )
+              : undefined,
           deleteAuditOperation:
             operation.type === "UNINSTALL"
               ? deleteAuditOperation({

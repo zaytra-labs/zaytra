@@ -77,7 +77,7 @@ test("classification and envelope redaction run before export at sampling 1", ()
 });
 
 test("real SDK transport receives errors and transactions independently, once per error", async () => {
-  for (const sampleRate of [0, 1])
+  for (const sampleRate of [0, 1]) {
     for (const tracesSampleRate of [0, 1]) {
       const envelopes: unknown[] = [];
       const sentry = await initializeBackendSentry({
@@ -118,6 +118,7 @@ test("real SDK transport receives errors and transactions independently, once pe
         assert.equal(event.environment, identity.environment);
       }
     }
+  }
 });
 
 test("Fastify and Apollo own capture without changing responses", async () => {
@@ -159,7 +160,9 @@ test("Fastify and Apollo own capture without changing responses", async () => {
     assert.equal((await app.inject({ url: "/failure" })).statusCode, 500);
     const response = await server.executeOperation({ query: "{ failure }" });
     assert.equal(response.body.kind, "single");
-    if (response.body.kind === "single") assert.equal(response.body.singleResult.errors?.length, 1);
+    if (response.body.kind === "single") {
+      assert.equal(response.body.singleResult.errors?.length, 1);
+    }
   } finally {
     await app.close();
     await server.stop();

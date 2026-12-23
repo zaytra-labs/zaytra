@@ -5,9 +5,10 @@
   "description": "GraphQL Federation gateway (Hive)",
   "type": "module",
   "dependencies": {
-    "@graphql-hive/gateway": "^3.0.1",
-    "@graphql-hive/gateway-runtime": "^3.0.1",
+    "@graphql-hive/gateway": "3.0.1",
+    "@graphql-hive/gateway-runtime": "3.0.1",
     "@zaytra/cache": "*",
+    "@zaytra/graphql-global-id": "workspace:*",
     "@zaytra/observability": "workspace:*",
     "@zaytra/rbac": "workspace:*",
     "@zaytra/request-context": "workspace:*",

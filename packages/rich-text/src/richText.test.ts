@@ -27,8 +27,11 @@ describe("shared rich text contract", () => {
       expect(imported.html).toBe(result.html);
       expect(imported.text).toBe(result.text);
       expect(imported.diagnostics).toEqual([]);
-      if (align === "left") expect(result.html).not.toContain("text-align");
-      else expect(result.html.match(new RegExp(`text-align: ${align}`, "g"))).toHaveLength(3);
+      if (align === "left") {
+        expect(result.html).not.toContain("text-align");
+      } else {
+        expect(result.html.match(new RegExp(`text-align: ${align}`, "g"))).toHaveLength(3);
+      }
     },
   );
 

@@ -1,7 +1,9 @@
+export type { OperatorContribution } from "./operator.js";
 export { Resources, Roles, RolesMeta, RBAC, Actions } from "./definitions.js";
 export type { Action, Permission } from "./definitions.js";
 export {
   validateDomainPermissions,
+  normalizeReadDomain,
   validateAuthorizeInput,
   getActionsForResource,
   OrgResources,
@@ -26,6 +28,9 @@ export type {
 } from "./validators.js";
 export type { RoleMeta } from "./definitions.js";
 export {
+  createRbacCatalog,
+  snapshotRbacCatalog,
+  type RbacCatalog,
   registerRbacContribution,
   findResource,
   listResources,
@@ -61,3 +66,5 @@ export {
   type AdminAuthorizationPermission,
   type AdminContextAuthorizeInput,
 } from "./authorization.js";
+export { parseAdminGrant, type AdminGrant } from "./adminGrant.js";
+export * from "./metrics.js";

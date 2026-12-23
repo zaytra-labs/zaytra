@@ -63,16 +63,13 @@ describe("createAuthorizationMiddleware", () => {
     ).resolves.toBeNull();
   });
 
-  it("throws TypeAuthorizationError when authorization is denied", async () => {
-    const Type = createPolicyType();
+  it("answers a denied policy with FORBIDDEN", async () => {
+    const denied = authorize(createPolicyType(), {
+      authProvider: { authorize: async () => false },
+    });
 
-    await expect(
-      authorize(Type, {
-        authProvider: {
-          authorize: async () => false,
-        },
-      }),
-    ).rejects.toBeInstanceOf(TypeAuthorizationError);
+    await expect(denied).rejects.toBeInstanceOf(TypeAuthorizationError);
+    await expect(denied).rejects.toMatchObject({ extensions: { code: "FORBIDDEN" } });
   });
 
   it("fails closed when a policy type has no authorizer", async () => {

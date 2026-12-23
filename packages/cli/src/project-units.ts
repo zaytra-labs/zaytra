@@ -56,20 +56,22 @@ function assertNoPlatformConflicts(units: readonly ProjectUnit[], project: Proje
   }
 }
 
+export function discoverUnitsInRoot(root: string): ProjectUnit[] {
+  return [...discoverIn(root, "app"), ...discoverIn(root, "service")].sort((left, right) => {
+    if (left.kind !== right.kind) {
+      return left.kind === "app" ? -1 : 1;
+    }
+    return left.name.localeCompare(right.name);
+  });
+}
+
 /**
  * Project services (`services/<name>/src/runtime.ts`) and Apps (`apps/<code>/app.manifest.ts`). In
  * the framework monorepo this is the platform, on the client side its own units, whose names must not
  * match the platform ones.
  */
 export function discoverProjectUnits(project = getProject()): ProjectUnit[] {
-  const units = [...discoverIn(project.root, "app"), ...discoverIn(project.root, "service")].sort(
-    (left, right) => {
-      if (left.kind !== right.kind) {
-        return left.kind === "app" ? -1 : 1;
-      }
-      return left.name.localeCompare(right.name);
-    },
-  );
+  const units = discoverUnitsInRoot(project.root);
   if (!project.framework) {
     assertNoPlatformConflicts(units, project);
   }

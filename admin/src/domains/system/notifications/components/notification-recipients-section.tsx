@@ -1,37 +1,52 @@
 "use client";
 
-import type { ApiStaffNotificationRecipient } from "@/graphql/types";
-import { ItemTile, ItemTileDivider } from "@/ui-kit/item-tile";
-import { Section } from "zaytra/admin";
 import { useIntl } from "react-intl";
+import type { ApiStaffNotificationRecipient } from "@/graphql/types";
+import { Avatar, AvatarFallback, DataTable, Section, Text } from "zaytra/admin";
 
 export function NotificationRecipientsSection({
   recipients,
+  loading,
 }: {
   recipients: ApiStaffNotificationRecipient[];
+  loading: boolean;
 }) {
-  const adminIntl = useIntl();
+  const intl = useIntl();
+  const label = (id: string) =>
+    intl.formatMessage({ id: `admin.system.notifications.notificationRecipientsSection.${id}` });
 
   return (
-    <Section
-      flush
-      title={adminIntl.formatMessage({
-        id: "admin.system.notifications.notificationRecipientsSection.recipients",
-      })}
-    >
-      {recipients.map((recipient, index) => (
-        <div key={recipient.id}>
-          <ItemTile
-            variant="row"
-            description={recipient.eventKeys.join(", ")}
-            title={adminIntl.formatMessage(
-              { id: "admin.system.notifications.notificationRecipientsSection.value0Value1" },
-              { value0: recipient.name, value1: recipient.email },
-            )}
-          />
-          {index < recipients.length - 1 ? <ItemTileDivider /> : null}
-        </div>
-      ))}
+    <Section variant="plain" title={label("recipients")}>
+      <DataTable
+        label={label("recipients")}
+        rows={recipients}
+        rowKey={(recipient) => recipient.id}
+        loading={loading}
+        empty={label("empty")}
+        columns={[
+          {
+            key: "recipient",
+            label: label("recipient"),
+            className: "w-[40%]",
+            render: (recipient) => (
+              <span className="flex min-w-0 items-center gap-2">
+                <Avatar>
+                  <AvatarFallback>{recipient.name.slice(0, 1).toUpperCase()}</AvatarFallback>
+                </Avatar>
+                <Text truncate>
+                  {recipient.name} · {recipient.email}
+                </Text>
+              </span>
+            ),
+          },
+          {
+            key: "events",
+            label: label("events"),
+            className: "whitespace-normal",
+            render: (recipient) => recipient.eventKeys.join(", "),
+          },
+        ]}
+      />
     </Section>
   );
 }

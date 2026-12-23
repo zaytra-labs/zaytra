@@ -1,6 +1,12 @@
 #!/usr/bin/env node
 
-import { testCommand } from "./commands/test.js";
+import {
+  testCheckCommand,
+  testCommand,
+  testCoverageCommand,
+  testInventoryCommand,
+  testScaffoldCommand,
+} from "./commands/test.js";
 import chalk from "chalk";
 import { Command } from "commander";
 import { ADMIN_DEV_DEFAULT_PORT } from "./admin/conventions.js";
@@ -14,6 +20,7 @@ import { devCommand } from "./commands/dev.js";
 import { e2eCodegenCommand, e2eTestCommand } from "./commands/e2e.js";
 import { gatewayCommand } from "./commands/gateway.js";
 import { validateCommand } from "./commands/validate.js";
+import { bootstrapOwnerCommand, rotateKeysCommand } from "./commands/iam.js";
 import { migrateCommand } from "./commands/migrate.js";
 import { openApiCommand } from "./commands/openapi.js";
 import { prettierCommand } from "./commands/prettier.js";
@@ -22,6 +29,7 @@ import { setupCommand } from "./commands/setup.js";
 import { skillsSyncCommand } from "./commands/skills.js";
 import {
   specsCheckChangesCommand,
+  specsRecordResultsCommand,
   specsComposeCommand,
   specsSyncCommand,
   specsValidateCommand,
@@ -75,7 +83,11 @@ if (project) {
 const program = new Command();
 const buildServiceNames = unitNames(project);
 
-program.name("zaytra").description("Zaytra development CLI").version(cliPackage.version);
+program
+  .enablePositionalOptions()
+  .name("zaytra")
+  .description("Zaytra development CLI")
+  .version(cliPackage.version);
 
 program
   .command("create <directory>")
@@ -146,16 +158,114 @@ program
   .description("Run validation checks, including specs, for the current diff")
   .option("--base <ref>", "Check the change <ref>...HEAD, as CI does for a pull request")
   .option("--staged", "Check the staged change")
-  .option("--allow-unchanged", "Accept implementation changes without spec changes")
+  .option("--results <directory>", "Test results that confirm changed spec statuses")
   .action(validateCommand);
 
-program
+function percentage(value: string): number {
+  const number = Number(value);
+  if (!value.trim() || !Number.isFinite(number) || number < 0 || number > 100) {
+    throw new Error("Expected a percentage between 0 and 100");
+  }
+  return number;
+}
+
+const testCmd = program
   .command("test")
-  .description("Generate service artifacts and run unit tests")
+  .enablePositionalOptions()
+  .description("Generate service artifacts, run unit tests, and inspect test/spec coverage")
   .option("-s, --service <services...>", "Test selected services")
   .action(testCommand);
 
+testCmd
+  .command("inventory")
+  .description(
+    "List public GraphQL, workflow, schedule, HTTP, and App surfaces and canonical test paths",
+  )
+  .option("-s, --service <service>", "Filter to a single service or App")
+  .option("-k, --kind <kind>", "Filter by surface kind")
+  .option("--include-internal", "Include internal-only workflows")
+  .option("--json", "Output JSON manifest")
+  .option("-o, --output <file>", "Write output to a file")
+  .action(testInventoryCommand);
+
+testCmd
+  .command("coverage")
+  .option("--ui", "Report UI scenarios and browser evidence")
+  .description("Report static and runtime test coverage for canonical specs and public operations")
+  .option("-s, --service <service>", "Filter to a single service or App")
+  .option("--topology <name>", "Select monolith, distributed or local Playwright evidence")
+  .option("-r, --report <path>", "Runtime Playwright coverage JSON file or directory")
+  .option("--results <directory>", "Include Jest, Vitest and Node.js scenario results")
+  .option("--uncovered", "List uncovered operations and scenarios")
+  .option("--include-internal", "Include internal-only workflows")
+  .option("--json", "Output JSON report")
+  .option("--markdown", "Output Markdown report")
+  .option("-o, --output <file>", "Write report to a file")
+  .action(testCoverageCommand);
+
+testCmd
+  .command("check")
+  .option("--static", "Evaluate coverage thresholds using test links only")
+  .option("--ui", "Check UI declarations and browser evidence only")
+  .description("Enforce test layout conventions, coverage thresholds, and diff gates")
+  .option("-s, --service <service>", "Filter to a single service or App")
+  .option("--topology <name>", "Select monolith, distributed or local Playwright evidence")
+  .option("-r, --report <path>", "Runtime Playwright coverage JSON file or directory")
+  .option("--results <directory>", "Include Jest, Vitest and Node.js scenario results")
+  .option("--base <ref>", "Require specs, tests, and canonical layout for changes since <ref>")
+  .option(
+    "--strict-metadata",
+    "Require scenario IDs, aspects and operation targets on existing E2E tests",
+  )
+  .option(
+    "--require-complete",
+    "Require full Playwright evidence for all active tests and configured modes",
+  )
+  .option("--strict-layout", "Fail on legacy or non-canonical E2E test file paths")
+  .option("--fail-on-dangling", "Fail when tests reference unknown SC-* IDs")
+  .option("--include-internal", "Include internal-only workflows")
+  .option(
+    "--min-ui <percent>",
+    "Minimum UI browser links or passing coverage with a report",
+    percentage,
+  )
+  .option("--min-scenarios <percent>", "Minimum scenario coverage percentage", percentage)
+  .option("--min-graphql <percent>", "Minimum GraphQL coverage percentage", percentage)
+  .option("--min-workflows <percent>", "Minimum workflow coverage percentage", percentage)
+  .option("--min-schedules <percent>", "Minimum schedule coverage percentage", percentage)
+  .option("--min-http <percent>", "Minimum HTTP coverage percentage", percentage)
+  .option(
+    "--min-specs-for-surface <percent>",
+    "Minimum percentage of public operations linked to a canonical spec",
+    percentage,
+  )
+  .option("--json", "Output JSON check result")
+  .action(testCheckCommand);
+
+testCmd
+  .command("scaffold <target>")
+  .description("Generate a canonical E2E spec (and optional .gql) for an operation or spec ID")
+  .option("-f, --force", "Overwrite existing file")
+  .option("--dry-run", "Print generated files without writing")
+  .option("--with-query", "Also generate a starter GraphQL document in e2e/queries/")
+  .action(testScaffoldCommand);
+
 // DB commands
+const iam = program.command("iam").description("Trusted IAM operator commands");
+iam
+  .command("bootstrap-owner")
+  .description("Assign the initial instance Owner once")
+  .requiredOption("--user-id <id>", "Verified platform user global ID from Admin")
+  .addHelpText("after", "\nThe deployment environment must supply IAM_OPERATOR_ID.")
+  .action(({ userId }: { userId: string }) => bootstrapOwnerCommand(userId));
+iam
+  .command("rotate-keys")
+  .description("Move IAM records from one root key version to another")
+  .requiredOption("--from <version>", "Version to retire")
+  .requiredOption("--to <version>", "Active version that replaces it")
+  .option("--end-application-sessions", "Accept that users of application realms sign in again")
+  .action(rotateKeysCommand);
+
 const db = program.command("db").description("Database management commands");
 
 db.command("migrate")
@@ -222,7 +332,7 @@ const e2e = program.command("e2e").description("Playwright E2E scenarios from e2
 
 e2e
   .command("test [paths...]")
-  .description("Run e2e/**/*.e2e.ts against the admin gateway")
+  .description("Run e2e/**/*.spec.ts against the admin gateway")
   .option("-g, --grep <grep>", "Only run tests matching this regular expression")
   .option("--headed", "Run tests in headed mode")
   .option("--debug", "Run tests in debug mode with Playwright Inspector")
@@ -245,6 +355,10 @@ const specs = program
 specs
   .command("validate")
   .description("Validate the specs of the project and the platform specs in specs/system/")
+  .option(
+    "--structure-only",
+    "Validate structure without checking spec statuses or verification links",
+  )
   .action(specsValidateCommand);
 
 specs
@@ -268,11 +382,26 @@ specs
 
 specs
   .command("check-changes")
-  .description("Fail when a file in the implementation of a spec changed without that spec")
+  .description(
+    "Fail when a file in the implementation of a spec changed without that spec or a recorded reason",
+  )
   .option("--base <ref>", "Compare <ref>...HEAD, as CI does for a pull request")
-  .option("--staged", "Compare the staged changes with HEAD, as the pre-commit hook does")
-  .option("--allow-unchanged", "Accept a change that does not alter observable behaviour")
+  .option("--staged", "Compare the staged changes with HEAD, as the commit-msg hook does")
+  .option(
+    "--message <file>",
+    "Read Spec-Unchanged trailers from this commit message, with --staged",
+  )
+  .option("--results <directory>", "Test results that confirm changed statuses")
+  .option(
+    "--structure-only",
+    "Check implementation changes without reading test results or checking statuses",
+  )
   .action(specsCheckChangesCommand);
+
+specs
+  .command("record-results <directory>")
+  .description("Set the status of every spec from the JSON test reports in a directory")
+  .action(specsRecordResultsCommand);
 
 // Agent skills come with the installed zaytra and are written into .claude/skills/.
 program

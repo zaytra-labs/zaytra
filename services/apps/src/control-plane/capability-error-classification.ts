@@ -31,6 +31,28 @@ export function capabilityFailure(
   });
 }
 
+/**
+ * A capability without the `structured` mode gets the App error unchanged. The broker carries only
+ * domain errors to another process, so an error that declares a code and details becomes one:
+ * otherwise its owner could not tell a wrong configuration from an unknown outcome.
+ */
+export function passthroughAppFailure(error: unknown): unknown {
+  if (!(error instanceof Error) || error instanceof KernelError || hasAuthorizationError(error)) {
+    return error;
+  }
+  const { code, details, retryable } = error as Error & Record<string, unknown>;
+  if (typeof code !== "string" || !APP_ERROR_CODE.test(code)) {
+    return error;
+  }
+  if (!details || typeof details !== "object" || Array.isArray(details)) {
+    return error;
+  }
+  return new KernelError(error.message, code, details, {
+    retryable: retryable === true,
+    cause: error,
+  });
+}
+
 const APP_ERROR_CODE = /^[A-Z][A-Z0-9_]{2,127}$/;
 
 /**
@@ -43,7 +65,9 @@ export function structuredAppFailure(
   error: unknown,
   route: Pick<ResolvedCapabilityRoute, "installationId">,
 ): unknown {
-  if (hasAuthorizationError(error)) return error;
+  if (hasAuthorizationError(error)) {
+    return error;
+  }
   const hostError = findAppHttpHostError(error);
   if (hostError) {
     return capabilityFailure(

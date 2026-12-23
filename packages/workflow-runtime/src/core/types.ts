@@ -3,6 +3,7 @@
  * @description Unified types, interfaces, and error classes for workflows and sagas
  */
 
+import type { AdminGrant } from "@zaytra/rbac";
 import type {
   WorkflowHandle as DBOSWorkflowHandle,
   WorkflowStatus as DBOSWorkflowStatus,
@@ -98,37 +99,52 @@ export interface WorkflowHandle<TResult> {
   getStatus(): Promise<DBOSWorkflowStatus | null>;
 }
 
-/**
- * Minimal authorization identity persisted as a DBOS workflow argument.
- * Full Admin Context claims, JWT fields and permissions are intentionally
- * excluded.
- */
-export interface WorkflowAdminAuthorizationContext {
-  readonly kind: "admin";
+/** Original human authority. The deployment and the executing service are separate bindings. */
+export type WorkflowAuthorizationContext = {
   readonly subject: string;
-  readonly organizationId: string;
-  readonly projectId?: string;
-}
+  readonly sessionId: string;
+  readonly admittedAt: number;
+  readonly grant: AdminGrant;
+} & (
+  | { readonly kind: "account"; readonly mode: "TENANT" }
+  | {
+      readonly kind: "tenant";
+      readonly mode: "TENANT";
+      readonly organizationId: string;
+      readonly projectId?: string;
+    }
+  | {
+      readonly kind: "operator";
+      readonly mode: "OPERATOR";
+      readonly roleEpoch: number;
+      readonly target?: { readonly organizationId: string; readonly projectId?: string };
+    }
+);
 
-/**
- * Explicit durable context for root and nested workflow entrypoints.
- * It is passed as a regular DBOS argument and never through ALS.
- */
+/** The resource owner. A scope alone grants no user permissions. */
+export type WorkflowServiceScope =
+  | { readonly kind: "instance"; readonly instanceId: string }
+  | {
+      readonly kind: "organization";
+      readonly instanceId: string;
+      readonly organizationId: string;
+      readonly projectId?: string;
+    };
+
+/** Signed DBOS argument restored for the body, children and compensation. */
 export interface WorkflowExecutionContext {
-  readonly authorization?: WorkflowAdminAuthorizationContext;
-  /** Tenant scope for service workflows; does not grant administrator permissions. */
-  readonly service?: {
-    readonly organizationId: string;
-    readonly projectId?: string;
-  };
+  readonly callerService: string;
+  readonly scope: WorkflowServiceScope;
+  readonly authorization?: WorkflowAuthorizationContext;
+  readonly commandId?: string;
+  readonly requestHash?: string;
 }
 
 /**
  * Common tenant identity carried by durable workflow inputs.
  *
- * WorkflowRegistry mirrors the unique organizationId/projectId values found in
- * a workflow input into DBOS attributes so operational tooling can apply the
- * same tenant scope without loading or interpreting the input payload.
+ * The registry compares these fields with the signed execution scope. Operational
+ * attributes come exclusively from that scope.
  */
 export interface WorkflowTenantContext {
   readonly organizationId: string;
@@ -290,6 +306,8 @@ export interface WorkflowModuleConfig {
   workflowQueueApplications: Readonly<Record<string, Readonly<Record<string, string>>>>;
   apiServices: readonly string[];
   listenQueues: readonly string[];
+  /** Stable across every replica and runtime of this deployment. */
+  instanceId: string;
   /** Shared version used to sign and verify workflow admission proofs. */
   executionVersion: string;
   /** DBOS application version, unique for each application sharing the system database. */
@@ -312,6 +330,7 @@ export interface WorkflowModuleConfig {
   clientDatabasePoolSize: number;
   clientDatabasePollingConcurrency: number;
   advisoryLockPoolSize: number;
+  integrationAdmission?: { maxConcurrentMutations: number };
   /**
    * Attempt generations of a failed command with `onFailed: "restart"` before the failure is final
    * (default `DEFAULT_MAX_RESTART_GENERATIONS`).

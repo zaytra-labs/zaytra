@@ -9,6 +9,7 @@
   "exports": {
     ".": {
       "types": "./dist/index.d.ts",
+      "zaytra-source": "./src/index.ts",
       "import": "./dist/index.js"
     }
   },

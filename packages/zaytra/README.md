@@ -10,10 +10,11 @@ npm 11, Yarn or pnpm. With npm 10, follow the
 [installation guide](https://zaytra.com/docs/start/installation/) to avoid missing dependencies.
 
 ```bash
-npx zaytra create my-saas
+npx zaytra@beta create my-saas
 cd my-saas
 docker compose up -d
 npx zaytra db migrate
+npx zaytra build
 npx zaytra dev
 ```
 
@@ -24,7 +25,11 @@ admin panel.
 ZAYTRA_MODE=edge npx zaytra-runtime
 ```
 
-Open [localhost:8080](http://localhost:8080), create an account and select a project.
+Open [localhost:8080](http://localhost:8080), register, complete your profile and create an
+organization and a project. Keep the generated `.env` and `.env.admin` private.
+
+When moving from beta.7, use fresh PostgreSQL and workflow storage. Keep your old data separate.
+Regenerate the schema and clients together.
 
 The `zaytra` command runs `@zaytra/cli` of the exact version this package depends on. Inside a
 project it runs the project's `@zaytra/cli`.
@@ -45,6 +50,8 @@ Node.js 22.18 or newer is required. TypeScript needs `@types/node`, `zaytra/esli
 | `zaytra/service`                                              | `defineService`, factories and base classes for new services     |
 | `zaytra/runtime`                                              | Service decorators, broker, `emitEvent`                          |
 | `zaytra/workflow`, `zaytra/dbos`                              | Workflows and the DBOS SDK                                       |
+| `zaytra/limits`                                               | Limit definitions and local policy enforcement                   |
+| `zaytra/admin`                                                | Admin module SDK, UI components and scoped hooks                 |
 | `zaytra/config`                                               | `zaytra.yml` configuration and declarations                      |
 | `zaytra/context`, `zaytra/rbac`                               | Request context and authorization                                |
 | `zaytra/events`, `zaytra/broker`                              | Public events and broker contracts                               |
@@ -64,6 +71,9 @@ declare module "zaytra/rbac" {
   }
 }
 ```
+
+Use [@zaytra/auth](https://www.npmjs.com/package/@zaytra/auth) in the customer application for
+embedded sign-in. Its React components and server handler ship separately.
 
 ## New services
 

@@ -112,7 +112,7 @@ export class FileUploadFromUrlWorkflow extends BrokerWorkflows {
   private create(input: FileUploadFromUrlInput, jobId: string) {
     return this.kernel.runScript(
       UrlUploadJobCreateScript,
-      { jobId, urls: input.urls },
+      { jobId, urls: input.urls, workflowId: DBOS.workflowID! },
       input.context,
     );
   }

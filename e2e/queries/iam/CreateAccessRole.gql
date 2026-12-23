@@ -1,0 +1,27 @@
+mutation CreateAccessRole($id: ID!, $input: RoleCreateInput!) {
+  organizationUpdate(
+    organizationId: $id
+    operations: { roles: [{ action: CREATE, create: $input }] }
+  ) {
+    operationResults {
+      position
+      type
+      applied
+      entityId
+      role {
+        id
+        name
+      }
+      errors {
+        code
+        field
+        message
+      }
+    }
+    userErrors {
+      code
+      field
+      message
+    }
+  }
+}

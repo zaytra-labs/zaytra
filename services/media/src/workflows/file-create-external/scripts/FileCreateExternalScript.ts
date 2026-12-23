@@ -10,6 +10,7 @@ import {
   type FileCreateExternalParams,
   type FileCreateExternalResult,
 } from "../dto/FileCreateExternalDto.js";
+import { validateExternalFile } from "../validateExternalFile.js";
 
 const VALID_PROVIDERS = ["YOUTUBE", "VIMEO", "URL"] as const;
 type ExternalProvider = (typeof VALID_PROVIDERS)[number];
@@ -35,20 +36,12 @@ export class FileCreateExternalScript extends BaseScript<
 > {
   @ZodSchema(fileCreateExternalSchema)
   protected async execute(params: FileCreateExternalParams): Promise<FileCreateExternalResult> {
-    // Resolve asset group ID from project context (ownerType = "project", ownerId = projectId)
-    const assetGroup = await this.getOrCreateProjectAssetGroup();
-    const assetGroupId = assetGroup.id;
-
-    this.logger.info(
-      { params, projectId: this.projectId, assetGroupId },
-      "FileCreateExternalScript: starting",
-    );
-
-    // 1. Validate provider
+    // 1. Validate everything that needs no database, before the asset group is created
     if (!isValidProvider(params.provider)) {
       this.logger.warn({ provider: params.provider }, "FileCreateExternalScript: invalid provider");
       return {
         file: null,
+        created: false,
         userErrors: [
           {
             message: `Invalid provider. Must be one of: ${VALID_PROVIDERS.join(", ")}`,
@@ -58,9 +51,26 @@ export class FileCreateExternalScript extends BaseScript<
         ],
       };
     }
+    const userErrors = validateExternalFile(params, {
+      projectId: this.projectId,
+      organizationId: this.context.project.organizationId,
+    });
+    if (userErrors.length) {
+      return { file: null, created: false, userErrors };
+    }
+
+    // Resolve asset group ID from project context (ownerType = "project", ownerId = projectId)
+    const assetGroup = await this.getOrCreateProjectAssetGroup();
+    const assetGroupId = assetGroup.id;
+
+    this.logger.info(
+      { externalId: params.externalId, projectId: this.projectId, assetGroupId },
+      "FileCreateExternalScript: starting",
+    );
 
     // 2. Check idempotency key
     if (params.idempotencyKey) {
+      await this.repository.file.lockContentIdentity(assetGroupId, params.idempotencyKey);
       const existingFile = await this.repository.file.findByIdempotencyKey(
         assetGroupId,
         params.idempotencyKey,
@@ -73,38 +83,47 @@ export class FileCreateExternalScript extends BaseScript<
         );
         return {
           file: { id: existingFile.id },
+          created: false,
           userErrors: [],
         };
       }
     }
 
-    // 3. Check for existing file by externalId (deduplication)
-    {
-      const existingExternal = await this.repository.externalMedia.findByExternalId(
-        assetGroupId,
-        params.externalId,
+    // 3. Check for an existing file of the provider by externalId (deduplication)
+    await this.repository.file.lockContentIdentity(
+      assetGroupId,
+      `${params.provider}:${params.externalId}`,
+    );
+    const existing = await this.repository.externalMedia.findActive(
+      assetGroupId,
+      params.provider,
+      params.externalId,
+    );
+    if (existing) {
+      this.logger.info(
+        { fileId: existing.fileId, externalId: params.externalId },
+        "FileCreateExternalScript: returning existing file by external ID",
       );
-
-      if (existingExternal) {
-        // Check if the existing file's provider matches
-        const existingFile = await this.repository.file.findById(existingExternal.fileId);
-
-        if (existingFile && existingFile.provider === params.provider) {
-          this.logger.info(
-            { fileId: existingFile.id, externalId: params.externalId },
-            "FileCreateExternalScript: returning existing file by external ID",
-          );
-          return {
-            file: { id: existingFile.id },
-            userErrors: [],
-          };
-        }
-      }
+      return { file: { id: existing.fileId }, created: false, userErrors: [] };
     }
 
     // 4. Determine MIME type based on provider
     const mimeType = getMimeTypeForProvider(params.provider);
 
+    await this.repository.file.lockContentIdentity(assetGroupId, params.url);
+    if (await this.repository.file.findBySourceUrl(assetGroupId, params.url)) {
+      return {
+        file: null,
+        created: false,
+        userErrors: [
+          {
+            field: ["url"],
+            message: "Another file already owns this URL",
+            code: "SOURCE_URL_CONFLICT",
+          },
+        ],
+      };
+    }
     // 5. Create record in `files` table
     const file = await this.repository.file.create(assetGroupId, {
       provider: params.provider as FileProvider,
@@ -127,7 +146,7 @@ export class FileCreateExternalScript extends BaseScript<
       externalId: params.externalId,
       providerMeta: {
         ...params.providerMeta,
-        thumbnailUrl: params.thumbnailUrl,
+        thumbnailUrl: params.thumbnailUrl || undefined,
       },
     });
 
@@ -138,13 +157,14 @@ export class FileCreateExternalScript extends BaseScript<
 
     return {
       file: { id: file.id },
+      created: true,
       userErrors: [],
     };
   }
 
   protected handleError(error: unknown): FileCreateExternalResult {
     if (error instanceof ValidationError) {
-      return { file: null, userErrors: toUserErrors(error) };
+      return { file: null, created: false, userErrors: toUserErrors(error) };
     }
     throw error;
   }

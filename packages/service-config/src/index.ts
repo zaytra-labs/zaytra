@@ -44,6 +44,7 @@ export {
   CasdoorConfigSchema,
   WorkflowsConfigSchema,
   PortsConfigSchema,
+  resolveIamHttpPort,
   SecretsConfigSchema,
   AdminConfigSchema,
   AdminBrandingSchema,
@@ -98,7 +99,11 @@ export * from "./declaration.js";
 export * from "./aggregate-queue.js";
 export * from "./workflow-execution.js";
 export * from "./worker-groups.js";
-export { resolveWorkflowControlConfig, workflowConductorKey } from "./workflow-control.js";
+export {
+  resolveWorkflowAdmissionSecret,
+  resolveWorkflowControlConfig,
+  workflowConductorKey,
+} from "./workflow-control.js";
 
 export * from "./observability.js";
 export {
@@ -115,3 +120,4 @@ export {
   readGeneratedServiceDeclaration,
   type GeneratedServiceMetadata,
 } from "./generated-service.js";
+export * from "./limits.js";

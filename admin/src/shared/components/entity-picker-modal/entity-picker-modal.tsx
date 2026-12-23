@@ -1,7 +1,6 @@
 "use client";
 
 import { useState, useCallback, useEffect } from "react";
-import { Typography } from "antd";
 import { ModalFrame, useModalStackContext } from "@/layouts/modals";
 import { EntityPickerContent } from "./entity-picker-content";
 import {
@@ -14,6 +13,7 @@ import {
 import "./configs/media-picker-config";
 import type { IEntityPickerPayload, IPickableEntity } from "./types";
 import { useIntl } from "react-intl";
+import { Text } from "zaytra/admin";
 
 export function EntityPickerModal() {
   const adminIntl = useIntl();
@@ -85,12 +85,12 @@ export function EntityPickerModal() {
       headerExtra={
         <>
           {!viewOnly && selectedIds.length > 0 ? (
-            <Typography.Text type="secondary" data-testid="entity-picker-selected-count">
+            <Text tone="secondary" data-testid="entity-picker-selected-count">
               {adminIntl.formatMessage(
                 { id: "admin.core.entityPickerModal.selectedCount" },
                 { count: selectedIds.length },
               )}
-            </Typography.Text>
+            </Text>
           ) : null}
           {config.HeaderExtra ? <config.HeaderExtra /> : null}
         </>

@@ -6,7 +6,6 @@ version: 1
 name: stage
 # Version of the secret set: rotation is done by releasing a bundle with a new value.
 secretsVersion: v1
-iamPlatformProviderReady: true
 timeoutSeconds: 900
 
 images:
@@ -69,11 +68,16 @@ routes:
     service: runtime-monolith
     port: 10010
     pathPrefix: /auth/applications/
-  - name: discovery
+  - name: platform-auth
     hostname: auth.example.com
     service: runtime-monolith
     port: 10010
-    pathPrefix: /.well-known/oauth-authorization-server/auth/applications/
+    pathPrefix: /auth/platform/
+  - name: platform-discovery
+    hostname: auth.example.com
+    service: runtime-monolith
+    port: 10010
+    pathPrefix: /.well-known/oauth-authorization-server/auth/platform
   - name: apps-callbacks
     hostname: apps.example.com
     service: runtime-monolith
@@ -95,9 +99,15 @@ env:
   S3_ENDPOINT: https://s3.example.com
   S3_REGION: eu-central-1
   MEDIA_BUCKET: zaytra-stage-media
+  ADMIN_AUTH_CALLBACK_URLS: '["https://example.com/api/auth/callback"]'
+  ADMIN_AUTH_ACTIVE_COOKIE_KID: stage-cookie-v1
+  ADMIN_PUBLIC_BASE_URL: https://example.com
+  ADMIN_AUTH_INTERNAL_URL: http://zaytra-iam:10010
   IAM_PUBLIC_BASE_URL: https://auth.example.com
   ADMIN_CONTEXT_RESOLVER_URL: http://zaytra-iam:10010
   ADMIN_CONTEXT_ACTIVE_KID: stage-admin-1
+  # Version in IAM_APPLICATION_AUTH_ROOT_KEYS that encrypts new records.
+  IAM_APPLICATION_AUTH_ACTIVE_KEY_VERSION: "1"
 
 infisical:
   url: https://app.infisical.com
@@ -105,6 +115,8 @@ infisical:
   environment: staging
   path: /zaytra
 
+# A consumer is a process that uses the value. The generator rejects a missing consumer and one that
+# does not read the secret.
 secrets:
   GRAFANA_METRICS_TOKEN:
     source: infisical
@@ -127,39 +139,53 @@ secrets:
   PGPASSWORD:
     source: infisical
     key: PGPASSWORD
-    consumers: &all
+    consumers:
       - runtime-monolith
-      - gateway-admin
       - migration
   DATABASE_URL:
     source: infisical
     key: DATABASE_URL
     consumers:
       - migration
-  DBOS_DATABASE_URL:
-    source: infisical
-    key: DBOS_DATABASE_URL
-    consumers: *all
   ZAYTRA_WORKFLOW_ADMISSION_SECRET:
     source: infisical
     key: ZAYTRA_WORKFLOW_ADMISSION_SECRET
-    consumers: *all
+    consumers: &runtimes
+      - runtime-monolith
   S3_ACCESS_KEY:
     source: infisical
     key: S3_ACCESS_KEY
-    consumers: *all
+    consumers: *runtimes
   S3_SECRET_KEY:
     source: infisical
     key: S3_SECRET_KEY
-    consumers: *all
+    consumers: *runtimes
   APPS_SECRET_MASTER_KEY:
     source: infisical
     key: APPS_SECRET_MASTER_KEY
-    consumers: *all
+    consumers: *runtimes
   ADMIN_CONTEXT_RESOLVER_INTERNAL_TOKEN:
     source: infisical
     key: ADMIN_CONTEXT_RESOLVER_INTERNAL_TOKEN
-    consumers: *all
+    consumers:
+      - gateway-admin
+      - runtime-monolith
+  # JSON map of version to base64-encoded 32-byte key, read only by runtimes that host IAM.
+  IAM_APPLICATION_AUTH_ROOT_KEYS:
+    source: infisical
+    key: IAM_APPLICATION_AUTH_ROOT_KEYS
+    consumers: *runtimes
+  ADMIN_AUTH_CLIENT_SECRET:
+    source: infisical
+    key: ADMIN_AUTH_CLIENT_SECRET
+    consumers:
+      - admin
+      - runtime-monolith
+  ADMIN_AUTH_COOKIE_KEYS:
+    source: infisical
+    key: ADMIN_AUTH_COOKIE_KEYS
+    consumers:
+      - admin
   ADMIN_CONTEXT_PRIVATE_KEY:
     source: infisical
     key: ADMIN_CONTEXT_PRIVATE_KEY
@@ -168,15 +194,15 @@ secrets:
   ADMIN_CONTEXT_PUBLIC_KEYS:
     source: infisical
     key: ADMIN_CONTEXT_PUBLIC_KEYS
-    consumers: *all
+    consumers: *runtimes
   ZAYTRA_BROKER_TOKEN:
     source: infisical
     key: ZAYTRA_BROKER_TOKEN
-    consumers: *all
+    consumers: *runtimes
   ZAYTRA_BROKER_TOKENS:
     source: infisical
     key: ZAYTRA_BROKER_TOKENS
-    consumers: *all
+    consumers: *runtimes
   UPSTASH_REDIS_REST_URL:
     source: infisical
     key: UPSTASH_REDIS_REST_URL

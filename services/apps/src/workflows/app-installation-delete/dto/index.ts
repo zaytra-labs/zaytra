@@ -1,5 +1,5 @@
 import { GlobalIdEntity } from "@zaytra/graphql-global-id";
-import type { DurableWorkflowContext } from "@zaytra/service-runtime";
+import type { AppsWorkflowContext } from "../../AppsWorkflowKernel.js";
 
 export interface AppInstallationDeleteUserError {
   readonly message: string;
@@ -9,7 +9,7 @@ export interface AppInstallationDeleteUserError {
 
 export interface AppInstallationDeleteWorkflowInput {
   readonly appInstallationId: string;
-  readonly context: DurableWorkflowContext;
+  readonly context: AppsWorkflowContext;
 }
 
 export interface AppInstallationDeleteWorkflowResult {
@@ -50,5 +50,6 @@ export interface AppInstallationDeleteAuditOperation {
 export interface AppInstallationDeleteLifecycleResult {
   readonly installationId: string;
   readonly status: string;
+  readonly application?: import("@zaytra/event-contracts").CommandApplicationFact;
   readonly deleteAuditOperation?: AppInstallationDeleteAuditOperation;
 }

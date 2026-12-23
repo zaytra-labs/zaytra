@@ -112,13 +112,17 @@ export function observabilityConfigurationError(error: z.ZodError): Error {
   const visit = (issues: readonly z.ZodIssue[]) => {
     for (const issue of issues) {
       if (issue.code === "invalid_union") {
-        for (const branch of issue.errors) visit(branch);
+        for (const branch of issue.errors) {
+          visit(branch);
+        }
         continue;
       }
       const path = issue.path
         .filter((part) => typeof part === "string" && keys.has(part))
         .join(".");
-      if (path) paths.add(path);
+      if (path) {
+        paths.add(path);
+      }
     }
   };
   visit(error.issues);
@@ -131,8 +135,12 @@ export function observabilityConfigurationError(error: z.ZodError): Error {
 export function gatewayRuntimeConfig(env: NodeJS.ProcessEnv) {
   const flag = (name: string) => {
     const value = env[name];
-    if (value === undefined || value === "false") return false;
-    if (value === "true") return true;
+    if (value === undefined || value === "false") {
+      return false;
+    }
+    if (value === "true") {
+      return true;
+    }
     throw new Error(`Invalid ${name}: expected true or false`);
   };
   const enabled = flag("ZAYTRA_OBSERVABILITY_ENABLED");
@@ -160,12 +168,18 @@ export function gatewayRuntimeConfig(env: NodeJS.ProcessEnv) {
         }
       : undefined,
   );
-  if (!parsed.success) throw observabilityConfigurationError(parsed.error);
+  if (!parsed.success) {
+    throw observabilityConfigurationError(parsed.error);
+  }
   const ports = z
     .object({ admin: port.default(4101) })
     .safeParse({ admin: env.ZAYTRA_ADMIN_HEALTH_PORT });
-  if (!ports.success) throw new Error("Invalid gateway health port: use a port in [1, 65535]");
+  if (!ports.success) {
+    throw new Error("Invalid gateway health port: use a port in [1, 65535]");
+  }
   const host = env.ZAYTRA_HEALTH_HOST ?? "0.0.0.0";
-  if (!host || /[\s/$]/.test(host)) throw new Error("Invalid ZAYTRA_HEALTH_HOST");
+  if (!host || /[\s/$]/.test(host)) {
+    throw new Error("Invalid ZAYTRA_HEALTH_HOST");
+  }
   return { observability: parsed.data, ports: ports.data, host };
 }

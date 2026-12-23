@@ -28,14 +28,14 @@ interface UseUpdateProfileReturn {
  */
 export function useUpdateProfile(): UseUpdateProfileReturn {
   const [mutate, { loading, error }] = useMutation<
-    { userMutation: { userUpdate: ApiUserUpdatePayload } },
+    { userUpdate: ApiUserUpdatePayload },
     { input: ApiUserUpdateProfileInput }
   >(UPDATE_PROFILE_MUTATION);
 
   const updateProfile = useCallback(
     async (input: ApiUserUpdateProfileInput): Promise<UpdateProfileResult> => {
       const result = await mutate({ variables: { input } });
-      const payload = result.data?.userMutation.userUpdate;
+      const payload = result.data?.userUpdate;
 
       return {
         user: payload?.user ?? null,

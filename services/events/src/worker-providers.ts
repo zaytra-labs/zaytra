@@ -22,6 +22,11 @@ export async function loadWorkerProviders(): Promise<Provider[]> {
       (await import("./workflows/EventDispatchPageWorkflow.js")).EventDispatchPageWorkflow,
     );
   }
+  if (selected.has("events.dispatchFollowUp")) {
+    providers.push(
+      (await import("./workflows/EventDispatchFollowUpWorkflow.js")).EventDispatchFollowUpWorkflow,
+    );
+  }
   if (selected.has("events.settlePage")) {
     providers.push(
       (await import("./workflows/EventSettlePageWorkflow.js")).EventSettlePageWorkflow,

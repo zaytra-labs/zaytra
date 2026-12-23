@@ -1,7 +1,7 @@
 "use client";
-import { Tag } from "antd";
 import { useIntl } from "react-intl";
 import type { ApiAppCapabilityReadiness } from "@/graphql/types";
+import { Badge } from "zaytra/admin";
 
 const STATUS_MESSAGE_IDS: Record<string, string> = {
   READY: "admin.apps.management.readiness.status.ready",
@@ -26,11 +26,11 @@ export function AppReadinessTag({ readiness }: { readiness: ApiAppCapabilityRead
     : intl.formatMessage({ id: "admin.apps.management.readiness.capability.app" });
 
   return (
-    <Tag color={readiness.status === "READY" ? "success" : "warning"}>
+    <Badge variant={readiness.status === "READY" ? "success" : "warning"}>
       {capabilityLabel}:{" "}
       {STATUS_MESSAGE_IDS[readiness.status]
         ? intl.formatMessage({ id: STATUS_MESSAGE_IDS[readiness.status] })
         : readiness.status}
-    </Tag>
+    </Badge>
   );
 }

@@ -1,0 +1,26 @@
+query AuditPage(
+  $first: Int
+  $after: String
+  $last: Int
+  $before: String
+  $where: AuditEntryWhereInput!
+) {
+  auditEntries(first: $first, after: $after, last: $last, before: $before, where: $where) {
+    edges {
+      node {
+        id
+        action
+        command
+        occurredAt
+      }
+      cursor
+    }
+    pageInfo {
+      hasNextPage
+      hasPreviousPage
+      startCursor
+      endCursor
+    }
+    totalCount
+  }
+}

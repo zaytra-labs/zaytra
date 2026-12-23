@@ -8,14 +8,17 @@ export const isCloud = (
   env.observability?.mode === "grafana-cloud";
 
 export function configureObservability(env: Environment, config: Json): Record<string, string> {
-  if (!env.observability) return {};
+  if (!env.observability) {
+    return {};
+  }
   if (!isCloud(env)) {
     config.observability = { enabled: false };
     return { ZAYTRA_OBSERVABILITY_ENABLED: "false", SENTRY_ENABLED: "false" };
   }
   const o = env.observability;
-  for (const name of ["gateway-admin", "alloy-metrics", "alloy-logs"])
+  for (const name of ["gateway-admin", "alloy-metrics", "alloy-logs"]) {
     assert(!config.runtimes[name], `Runtime name ${name} is reserved by the observability profile`);
+  }
   config.global ??= {};
   config.global.environment = env.env.ZAYTRA_ENVIRONMENT!;
   config.observability = {
@@ -59,7 +62,9 @@ export function configureObservability(env: Environment, config: Json): Record<s
 }
 
 export function attachObservability(env: Environment, platform: Json, app: Json, migration: Json) {
-  if (!isCloud(env)) return;
+  if (!isCloud(env)) {
+    return;
+  }
   const o = env.observability;
   platform.networks.internal = app.networks.internal;
   platform.volumes = { "alloy-metrics-data": {}, "alloy-logs-data": {} };
@@ -209,7 +214,9 @@ export function attachObservability(env: Environment, platform: Json, app: Json,
   };
   for (const stack of [app, migration, platform]) {
     for (const [name, service] of Object.entries(stack.services) as [string, Json][]) {
-      if (name.startsWith("alloy-")) continue;
+      if (name.startsWith("alloy-")) {
+        continue;
+      }
       service.labels = {
         ...service.labels,
         [environmentLabel]: env.name,
@@ -266,7 +273,9 @@ prometheus.scrape ${q(name)} {
 }
 
 export function alloyFiles(env: Environment, config: Json): Record<string, string> {
-  if (!isCloud(env)) return {};
+  if (!isCloud(env)) {
+    return {};
+  }
   const o = env.observability;
   const environment = env.env.ZAYTRA_ENVIRONMENT ?? env.name;
   const labels = { environment, cluster: o.cluster };
@@ -306,7 +315,7 @@ prometheus.remote_write "cloud" {
       { ...labels, runtime: name },
     );
   }
-  for (const surface of ["admin"])
+  for (const surface of ["admin"]) {
     metrics += discovery(
       `gateway_${surface}`,
       `tasks.${stackNames(env).application}_gateway-${surface}`,
@@ -315,7 +324,8 @@ prometheus.remote_write "cloud" {
       o.metrics.sampleLimit,
       { ...labels, runtime: `gateway-${surface}`, target_surface: surface },
     );
-  for (const name of ["alloy-metrics", "alloy-logs"])
+  }
+  for (const name of ["alloy-metrics", "alloy-logs"]) {
     metrics += discovery(
       name.replaceAll("-", "_"),
       `tasks.${stackNames(env).platform}_${name}`,
@@ -324,10 +334,11 @@ prometheus.remote_write "cloud" {
       o.metrics.sampleLimit,
       { ...labels, runtime: name },
     );
+  }
   for (const [name, port] of [
     ["node-exporter", 9100],
     ["swarm-collector", 9323],
-  ] as const)
+  ] as const) {
     metrics += discovery(
       name.replaceAll("-", "_"),
       `tasks.${stackNames(env).platform}_${name}`,
@@ -336,6 +347,7 @@ prometheus.remote_write "cloud" {
       o.metrics.sampleLimit,
       { ...labels, runtime: name },
     );
+  }
   const logs =
     common +
     `
@@ -349,7 +361,7 @@ loki.source.file "docker" {
 }
 loki.process "zaytra" {
   stage.json {
-    expressions = { runtime = "attrs.\\\"zaytra.runtime\\\"", deployment = "attrs.\\\"zaytra.environment\\\"" }
+    expressions = { runtime = "attrs.\\"zaytra.runtime\\"", deployment = "attrs.\\"zaytra.environment\\"" }
   }
   stage.labels {
     values = { deployment = "" }

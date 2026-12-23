@@ -9,7 +9,7 @@ export const IAM_NOTIFICATION_KEYS = {
 
 export type IamNotificationKey = (typeof IAM_NOTIFICATION_KEYS)[keyof typeof IAM_NOTIFICATION_KEYS];
 
-/** Authentication secrets expire quickly, so their snapshots and rendered content do too. */
+/** Only references are rendered. IAM deletes their protected values independently. */
 const AUTHENTICATION_RETENTION = { snapshotDays: 7, renderedContentHours: 1 } as const;
 
 const applicationVariable = {
@@ -35,20 +35,20 @@ function linkDefinition(
     optional: false,
     variables: [
       applicationVariable,
-      { path: "authentication.url", type: "URL", required: true, description, example },
+      { path: "authentication.reference", type: "URL", required: true, description, example },
     ],
     templates: [
       {
         channel: "EMAIL",
         locale: "en",
         subject: `${subject} — {{project.displayName}}`,
-        body: `<p>${action} {{project.displayName}}: <a href="{{authentication.url}}">{{authentication.url}}</a></p>`,
-        plainText: `${action} {{project.displayName}}: {{authentication.url}}`,
+        body: `<p>${action} {{project.displayName}}: <a href="{{authentication.reference}}">{{authentication.reference}}</a></p>`,
+        plainText: `${action} {{project.displayName}}: {{authentication.reference}}`,
       },
       {
         channel: "SMS",
         locale: "en",
-        body: `${action} {{project.displayName}}: {{authentication.url}}`,
+        body: `${action} {{project.displayName}}: {{authentication.reference}}`,
       },
     ],
     retention: AUTHENTICATION_RETENTION,
@@ -61,8 +61,8 @@ export const IAM_NOTIFICATION_DEFINITIONS: readonly NotificationDefinitionDeclar
     "Email verification",
     "Verify your email",
     "Verify your email for",
-    "Application email verification URL",
-    "https://example.com/auth/verify-email?token=sample",
+    "Protected email verification reference",
+    "https://delivery.invalid/0192f6c4-7d1e-7a4b-9c3d-5e6f7a8b9c0d",
   ),
   {
     key: IAM_NOTIFICATION_KEYS.loginCode,
@@ -72,11 +72,11 @@ export const IAM_NOTIFICATION_DEFINITIONS: readonly NotificationDefinitionDeclar
     variables: [
       applicationVariable,
       {
-        path: "authentication.otp",
+        path: "authentication.reference",
         type: "STRING",
         required: true,
-        description: "Six-digit application sign-in code",
-        example: "482915",
+        description: "Protected sign-in code reference",
+        example: "0192f6c4-7d1e-7a4b-9c3d-5e6f7a8b9c0d",
       },
     ],
     templates: [
@@ -84,13 +84,13 @@ export const IAM_NOTIFICATION_DEFINITIONS: readonly NotificationDefinitionDeclar
         channel: "EMAIL",
         locale: "en",
         subject: "Your sign-in code — {{project.displayName}}",
-        body: "<p>Your sign-in code for {{project.displayName}} is <strong>{{authentication.otp}}</strong>.</p>",
-        plainText: "Your sign-in code for {{project.displayName}} is {{authentication.otp}}.",
+        body: "<p>Your sign-in code for {{project.displayName}} is <strong>{{authentication.reference}}</strong>.</p>",
+        plainText: "Your sign-in code for {{project.displayName}} is {{authentication.reference}}.",
       },
       {
         channel: "SMS",
         locale: "en",
-        body: "{{authentication.otp}} is your sign-in code for {{project.displayName}}.",
+        body: "{{authentication.reference}} is your sign-in code for {{project.displayName}}.",
       },
     ],
     retention: AUTHENTICATION_RETENTION,
@@ -100,8 +100,8 @@ export const IAM_NOTIFICATION_DEFINITIONS: readonly NotificationDefinitionDeclar
     "Password reset",
     "Reset your password",
     "Reset your password for",
-    "Application password reset URL",
-    "https://example.com/auth/reset-password?token=sample",
+    "Protected password reset reference",
+    "https://delivery.invalid/0192f6c4-7d1e-7a4b-9c3d-5e6f7a8b9c0d",
   ),
 ];
 

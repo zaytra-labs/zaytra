@@ -47,7 +47,7 @@ export function useProjects(options: UseProjectsOptions): UseProjectsReturn {
   const { organizationId, skip = false } = options;
 
   const { data, loading, error, refetch } = useQuery<{
-    projectQuery: { projects: { edges: Array<{ node: ApiProject }> } };
+    projects: { edges: Array<{ node: ApiProject }> };
   }>(PROJECTS_QUERY, {
     variables: { organizationId },
     skip: skip || !organizationId,
@@ -55,7 +55,7 @@ export function useProjects(options: UseProjectsOptions): UseProjectsReturn {
   });
 
   return {
-    projects: data?.projectQuery.projects.edges.map(({ node }) => node) ?? [],
+    projects: data?.projects.edges.map(({ node }) => node) ?? [],
     loading,
     error: error ?? null,
     refetch: () => void refetch(),

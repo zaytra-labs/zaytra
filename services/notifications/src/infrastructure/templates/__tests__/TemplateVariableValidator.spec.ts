@@ -49,4 +49,17 @@ describe("TemplateVariableValidator", () => {
       "INVALID_HELPER_ARGUMENTS",
     ]);
   });
+
+  it("explains that a variable named like a helper calls the helper", () => {
+    const issues = new TemplateVariableValidator().validate(
+      "{{#each order.items}}{{date}}{{/each}}",
+      variables,
+    );
+    expect(issues).toEqual([
+      expect.objectContaining({
+        code: "INVALID_HELPER_ARGUMENTS",
+        message: expect.stringContaining('a variable named "date" must be renamed'),
+      }),
+    ]);
+  });
 });

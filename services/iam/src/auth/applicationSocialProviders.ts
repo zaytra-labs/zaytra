@@ -1,6 +1,5 @@
 import type { BetterAuthOptions } from "better-auth";
 import type { FacebookOptions, GoogleOptions } from "better-auth/social-providers";
-import type { ApplicationAuthUiMessageKey } from "../api/http/application-auth/ui/localization.js";
 
 export const APPLICATION_AUTH_PROVIDER_ID_MAX_LENGTH = 64;
 export const APPLICATION_AUTH_PROVIDER_ID_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/u;
@@ -21,8 +20,6 @@ interface ApplicationSocialProviderDefinitionInput<
 > {
   readonly id: TProvider;
   readonly approvedScopes: readonly string[];
-  readonly providerLabelKey: ApplicationAuthUiMessageKey;
-  readonly continueLabelKey: ApplicationAuthUiMessageKey;
   readonly emailContract: ApplicationSocialProviderEmailContract;
   readonly trustedForExplicitLinking: boolean;
   readonly explicitLinkingSecurityRationale?: string;
@@ -65,8 +62,6 @@ function defineApplicationSocialProvider<
 const google = defineApplicationSocialProvider({
   id: "google",
   approvedScopes: ["openid", "profile", "email"],
-  providerLabelKey: "googleProvider",
-  continueLabelKey: "continueWithGoogle",
   emailContract: "verified_required",
   trustedForExplicitLinking: false,
   createBetterAuthOptions: (input: ApplicationSocialProviderRuntimeOptions): GoogleOptions => ({
@@ -80,8 +75,6 @@ const google = defineApplicationSocialProvider({
 const facebook = defineApplicationSocialProvider({
   id: "facebook",
   approvedScopes: ["email", "public_profile"],
-  providerLabelKey: "facebookProvider",
-  continueLabelKey: "continueWithFacebook",
   emailContract: "required_but_unverified",
   trustedForExplicitLinking: true,
   explicitLinkingSecurityRationale:
@@ -156,6 +149,7 @@ export function assertApplicationSocialProviderScopes(
 }
 
 export function createApplicationSocialProviderOptions(input: {
+  requireEmailVerification: boolean;
   provider: ApplicationAuthProviderName;
   clientId: string;
   clientSecret: string;
@@ -170,6 +164,6 @@ export function createApplicationSocialProviderOptions(input: {
     disableSignUp: input.disableSignUp,
   });
   return {
-    [input.provider]: options,
+    [input.provider]: { ...options, requireEmailVerification: input.requireEmailVerification },
   } as NonNullable<BetterAuthOptions["socialProviders"]>;
 }

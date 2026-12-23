@@ -9,7 +9,6 @@ synchronized with upstream automatically.
 | `@dbos-inc/dbos-sdk`           | `sdk/`                | durable workflows SDK, CLI and system database     |
 | `@dbos-inc/otel`               | `otel/`               | OpenTelemetry dependencies for the SDK             |
 | `@dbos-inc/drizzle-datasource` | `drizzle-datasource/` | transactional steps on Drizzle                     |
-| `@dbos-inc/knex-datasource`    | `knex-datasource/`    | used only by SDK tests                             |
 
 The packages are built by `yarn build:dbos` and embedded into `dist/` of the `zaytra` package (subpath
 `zaytra/dbos`) together with `LICENSE` and `upstream.json` (`dist/dbos/source.json`). `upstream.json`

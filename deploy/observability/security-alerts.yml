@@ -1,0 +1,95 @@
+# Responders, escalation and actions: SECURITY_RUNBOOK.md.
+groups:
+  - name: zaytra-security-evidence
+    rules:
+      - alert: ZaytraIamAuditLost
+        expr:
+          sum by (phase) (increase(zaytra_iam_audit_append_total{outcome="system_error"}[5m])) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Audit did not confirm an IAM security record
+          description: IAM refuses the operation. Restore Audit, then reconcile the interval.
+      - alert: ZaytraIamRevocationUnrecorded
+        expr: increase(zaytra_iam_unrecorded_revocations_total[10m]) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Access was revoked without a security record
+          description:
+            The revocation is effective. Find the attempt in the IAM log and reconcile it.
+      - alert: ZaytraIamAuditMetricsMissing
+        expr: absent(zaytra_iam_audit_append_total)
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: No runtime reports IAM audit metrics
+          description: The state of the security journal is unknown. This is not an all-clear.
+      - alert: ZaytraAuditDeliveryFailed
+        expr: max(zaytra_events_audit_failed) > 0
+        labels:
+          severity: critical
+        annotations:
+          summary: Audit facts failed finally
+          description: Repeat their delivery and reconcile the interval.
+      - alert: ZaytraAuditDeliveryDelayed
+        expr: max(zaytra_events_oldest_unfinished_seconds{kind="audit"}) > 300
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: An Audit fact has waited for more than five minutes
+      - alert: ZaytraEventsHealthMissing
+        # The scheduler collects the snapshot every five minutes.
+        expr: |
+          absent(zaytra_events_health_timestamp_seconds)
+          or time() - max(zaytra_events_health_timestamp_seconds) > 900
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: The event log snapshot is missing or old
+          description: The delay of event delivery is unknown. This is not an all-clear.
+      - alert: ZaytraEventDeliveryDelayed
+        expr: max(zaytra_events_oldest_unfinished_seconds{kind="all"}) > 1800
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: An event has no outcome after 30 minutes
+      - alert: ZaytraEventDispatchStalled
+        expr: max(zaytra_events_stale{state="claimed"}) > 0
+        for: 10m
+        labels:
+          severity: critical
+        annotations:
+          summary: Claimed events are not being dispatched
+      - alert: ZaytraEventDeliverySlow
+        expr:
+          max(zaytra_events_stale{state="dispatching"}) > 0 or max(zaytra_events_full_windows) > 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: Event handlers run for over 15 minutes or a delivery window is full
+      - alert: ZaytraEventOutcomeUnknown
+        # The lowest sample of the window also covers the first 15 minutes of a new series.
+        expr:
+          max(zaytra_events_unknown_outcomes) >
+          min(min_over_time(zaytra_events_unknown_outcomes[15m]))
+        labels:
+          severity: warning
+        annotations:
+          summary: The outcome of an event handler is unknown
+  - name: zaytra-security-access
+    rules:
+      - alert: ZaytraRuntimeNotReady
+        expr: min by (instance) (zaytra_runtime_ready) == 0
+        for: 5m
+        labels:
+          severity: critical
+        annotations:
+          summary: A runtime is not ready
+          description:
+            A missing IAM key or an unavailable Audit service also keeps IAM out of service.

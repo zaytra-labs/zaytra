@@ -4,7 +4,7 @@
  */
 
 /** Admin SDK contract version. The major changes on an incompatible change to the contract or the SDK. */
-export const ADMIN_SDK_VERSION = "3.0.0";
+export const ADMIN_SDK_VERSION = "4.0.0";
 
 /** Default SDK version range for a module built with the current version. */
 export const DEFAULT_SDK_VERSION_RANGE = `^${ADMIN_SDK_VERSION.split(".")[0]}.0.0`;
@@ -15,7 +15,10 @@ export const ADMIN_EXTENSION_CODE_PATTERN = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
 /** Name of a remote's exposed module: `./page`, `./modals/create`. */
 export const EXPOSED_MODULE_PATTERN = /^\.\/[A-Za-z0-9_-]+(?:\/[A-Za-z0-9_-]+)*$/;
 
+export type AdminExtensionScope = "project" | "organization" | "operator";
+
 export interface AdminSlotDeclaration {
+  readonly scope: AdminExtensionScope;
   /** Embedding point with a title (tab): a slot descriptor must set `label`. */
   readonly label: boolean;
   /** The slot belongs to a single provider and requires `providerCodes`. */
@@ -23,11 +26,22 @@ export interface AdminSlotDeclaration {
 }
 
 /** Slots declared by the shell. */
-export const ADMIN_SLOTS = {
+export const TENANT_SLOTS = {
   /** A tab on the project settings page. */
-  "project.settings.tabs": { label: true, provider: false },
+  "project.settings.tabs": { scope: "project", label: true, provider: false },
   /** A card at the end of the "General" tab of the project settings page. */
-  "project.settings.sections": { label: false, provider: false },
+  "project.settings.sections": { scope: "project", label: false, provider: false },
+  "workspace.organization.sections": { scope: "organization", label: false, provider: false },
+  "workspace.organization.tabs": { scope: "organization", label: true, provider: false },
+} as const satisfies Record<string, AdminSlotDeclaration>;
+
+/** The service catalog also describes placements returned by the operator API. */
+export const ADMIN_SLOTS = {
+  ...TENANT_SLOTS,
+  "platform.navigation": { scope: "operator", label: true, provider: false },
+  "platform.organization.sections": { scope: "operator", label: false, provider: false },
+  "platform.organization.tabs": { scope: "operator", label: true, provider: false },
+  "platform.overview.widgets": { scope: "operator", label: false, provider: false },
 } as const satisfies Record<string, AdminSlotDeclaration>;
 
 export type AdminSlotName = keyof typeof ADMIN_SLOTS;
@@ -90,9 +104,10 @@ export interface AdminExtensionPage {
 
 /**
  * Extension descriptor received by the shell: the module description, its remote, and what is available
- * to the current user in the current project.
+ * to the current user on one verified surface.
  */
 export interface AdminExtensionDescriptor {
+  readonly scope: AdminExtensionScope;
   /** Unique key: `service:<module>` or `app:<code>`. */
   readonly key: string;
   readonly owner: AdminExtensionOwner;
@@ -147,7 +162,14 @@ export interface AdminExtensionDefinitionInput {
     order?: number;
     requiredScopes?: string[];
     providerCodes?: string[];
+    /** Workspace slots require ownership or explicit organization permissions. */
+    ownerOnly?: boolean;
+    requiredPermissions?: Array<{ resource: string; action: string }>;
+    /** Operator slots require capabilities declared by the owning service. */
+    requiredCapabilities?: string[];
   }>;
+  /** Register the two fixed payment-only actions of the configured billing service. */
+  billingRecovery?: { balance: "recoveryBalance"; payment: "recoveryPayment" };
   /** User permissions in the project (RBAC) without which the extension is not shown to them. */
   requiredPermissions?: Array<{ resource: string; action: string }>;
 }

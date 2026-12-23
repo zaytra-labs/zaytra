@@ -14,7 +14,21 @@ export abstract class AuditType<TValue, TData = unknown>
 {
   readonly authProvider = new AuthProvider();
 
+  protected includeCount = true;
   static executor = createExecutor<ServiceContext>({
-    middleware: [createAuthorizationMiddleware()],
+    middleware: [
+      createAuthorizationMiddleware(),
+      {
+        async afterCreate({ instance, query }) {
+          if (instance instanceof AuditType && query) {
+            instance.includeCount =
+              !!query.fields?.includes("totalCount") ||
+              Object.entries(query.populate ?? {}).some(
+                ([field, selection]) => (selection.fieldName ?? field) === "totalCount",
+              );
+          }
+        },
+      },
+    ],
   });
 }

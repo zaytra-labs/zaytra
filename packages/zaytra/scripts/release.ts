@@ -7,19 +7,21 @@ import { fileURLToPath } from "node:url";
 import { gt } from "semver";
 
 /**
- * Releases `zaytra` and `@zaytra/cli`. The packages are versioned independently by Changesets
+ * Releases `zaytra`, `@zaytra/cli` and `@zaytra/auth`. The packages are versioned independently by Changesets
  * (`yarn version:packages`); `zaytra` depends on the exact `@zaytra/cli` version, so a new CLI version
  * also raises the `zaytra` version, while a change to `zaytra` alone releases only `zaytra`. The
  * `zaytra` bin delegates to that `@zaytra/cli` dependency, and the CLI checks that the installed
- * `zaytra` requires its version.
+ * `zaytra` requires its version. `@zaytra/auth` is the authentication library of customer
+ * applications; the admin shell of `zaytra` bundles it, so its changes are released together with a
+ * new `zaytra` version.
  *
  * - `check` verifies that `zaytra` depends on the current `@zaytra/cli` version and that the
  *   `CHANGELOG.md` of each package whose version is not on npm yet has a non-empty section for that
  *   version; prints `<name>=<version> <dist-tag>` per such package (`beta` for a prerelease,
  *   otherwise `latest`).
  * - `publish` is the publish command of the release workflow: it publishes the packages whose
- *   version is not on npm yet, `@zaytra/cli` first, and does nothing when both are published. It
- *   checks the release, builds and packs both packages, publishes the new versions under their
+ *   version is not on npm yet, `@zaytra/cli` first, and does nothing when all are published. It
+ *   checks the release, builds and packs the packages, publishes the new versions under their
  *   dist-tags and creates the missing `<name>@<version>` git tags of released versions (also when
  *   nothing is left to publish); its `New tag:` output for every missing tag or GitHub release tells
  *   the Changesets action what to push and release.
@@ -29,9 +31,10 @@ import { gt } from "semver";
  */
 
 /** Published packages in publishing order: `zaytra` depends on `@zaytra/cli`. */
-export const RELEASED_PACKAGES = ["packages/cli", "packages/zaytra"] as const;
+export const RELEASED_PACKAGES = ["packages/cli", "packages/auth", "packages/zaytra"] as const;
 const ZAYTRA_PACKAGE = "packages/zaytra";
 const CLI_PACKAGE = "@zaytra/cli";
+const AUTH_PACKAGE = "@zaytra/auth";
 export const CHANGELOG_FILE = "CHANGELOG.md";
 
 interface Manifest {
@@ -307,7 +310,7 @@ export async function publishRelease(rootDir: string): Promise<void> {
   assertPublishContext(process.env);
   const unpublished = unpublishedPackages(rootDir);
   if (unpublished.length === 0) {
-    console.log("zaytra and @zaytra/cli are already published");
+    console.log("zaytra, @zaytra/cli and @zaytra/auth are already published");
     return finishRelease(rootDir);
   }
   checkRelease(
@@ -318,6 +321,7 @@ export async function publishRelease(rootDir: string): Promise<void> {
   run(rootDir, "yarn", ["zaytra", "build", "--no-typecheck", "--no-prettier", "--no-eslint"]);
   run(rootDir, "yarn", ["workspace", "zaytra", "build"]);
   run(rootDir, "yarn", ["workspace", CLI_PACKAGE, "build"]);
+  run(rootDir, "yarn", ["workspace", AUTH_PACKAGE, "build"]);
 
   const packDir = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "zaytra-pack-"));
   run(rootDir, "npm", ["pack", `./${ZAYTRA_PACKAGE}`, "--pack-destination", packDir]);
@@ -334,10 +338,18 @@ export async function publishRelease(rootDir: string): Promise<void> {
     "--out",
     join(packDir, "zaytra-cli.tgz"),
   ]);
+  run(rootDir, "yarn", [
+    "workspace",
+    AUTH_PACKAGE,
+    "pack",
+    "--out",
+    join(packDir, "zaytra-auth.tgz"),
+  ]);
 
   const tarballs: Record<string, string> = {
     zaytra: "zaytra.tgz",
     [CLI_PACKAGE]: "zaytra-cli.tgz",
+    [AUTH_PACKAGE]: "zaytra-auth.tgz",
   };
   for (const { name, tag } of unpublished) {
     run(rootDir, "npm", [

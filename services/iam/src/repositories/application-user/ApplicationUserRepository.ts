@@ -1,5 +1,13 @@
-import type { TransactionManager } from "@zaytra/service-runtime";
-import { ReadOnly, Transactional } from "@zaytra/service-runtime";
+import { lockSessionOwner, prepareSessionClosure } from "../auth-session/lockSessions.js";
+import { InvalidationScope, iamTags } from "@zaytra/cache";
+import {
+  applicationRealmId,
+  applicationProfile,
+  authUser,
+  session as applicationSession,
+  account as applicationAccount,
+} from "../models/auth.js";
+import { ReadOnly, Transactional, type TransactionManager } from "@zaytra/service-runtime";
 import {
   createQuery,
   createRelayQuery,
@@ -13,12 +21,9 @@ import {
   createApplicationAuthLiveStateInvalidationEvent,
   type ApplicationAuthLiveStateInvalidationBus,
 } from "../../events/application-auth/index.js";
+import { lockIdentityProfiles } from "../user/lockIdentityProfiles.js";
 import { BaseRepository } from "../BaseRepository.js";
 import {
-  applicationSession,
-  applicationAccount,
-  applicationOauthAccessToken,
-  applicationOauthRefreshToken,
   applicationUser,
   type ApplicationUser,
   type ApplicationUserStatus,
@@ -177,12 +182,15 @@ export class ApplicationUserRepository extends BaseRepository {
     };
     const executeInput: ApplicationUserRelayInput = {
       ...pagination,
+      select: ["id"],
       where,
       scope: queryScope,
-      orderBy: orderBy ?? [
-        { field: "createdAt", direction: "desc" },
-        { field: "id", direction: "asc" },
-      ],
+      orderBy: orderBy?.length
+        ? orderBy
+        : [
+            { field: "createdAt", direction: "desc" },
+            { field: "id", direction: "asc" },
+          ],
     };
     const [result, totalCount] = await Promise.all([
       applicationUserRelayQuery.execute(this.connection, executeInput),
@@ -210,7 +218,7 @@ export class ApplicationUserRepository extends BaseRepository {
         .from(applicationSession)
         .where(
           and(
-            eq(applicationSession.applicationId, this.applicationId),
+            eq(applicationSession.realmId, applicationRealmId(this.applicationId)),
             inArray(applicationSession.userId, uniqueUserIds),
             gt(applicationSession.expiresAt, new Date()),
           ),
@@ -226,7 +234,7 @@ export class ApplicationUserRepository extends BaseRepository {
         .from(applicationAccount)
         .where(
           and(
-            eq(applicationAccount.applicationId, this.applicationId),
+            eq(applicationAccount.realmId, applicationRealmId(this.applicationId)),
             inArray(applicationAccount.userId, uniqueUserIds),
           ),
         )
@@ -268,61 +276,31 @@ export class ApplicationUserRepository extends BaseRepository {
    */
   @Transactional()
   async linkGlobalUser(userId: string, globalUserId: string): Promise<ApplicationUser | null> {
-    const [result] = await this.connection
-      .update(applicationUser)
-      .set({ globalUserId, updatedAt: new Date() })
+    const [updated] = await this.connection
+      .update(authUser)
+      .set({ updatedAt: new Date() })
       .where(
-        and(eq(applicationUser.applicationId, this.applicationId), eq(applicationUser.id, userId)),
+        and(eq(authUser.realmId, applicationRealmId(this.applicationId)), eq(authUser.id, userId)),
       )
-      .returning();
-
-    return result ?? null;
+      .returning({ id: authUser.id });
+    if (!updated) {
+      return null;
+    }
+    await this.connection
+      .update(applicationProfile)
+      .set({ globalUserId })
+      .where(
+        and(
+          eq(applicationProfile.realmId, applicationRealmId(this.applicationId)),
+          eq(applicationProfile.id, userId),
+        ),
+      );
+    return this.find(userId);
   }
 
   /** Blocking an identity immediately revokes every session in this realm. */
   async setStatus(userId: string, status: ApplicationUserStatus): Promise<ApplicationUser | null> {
-    const result = await this.txManager.run(async () => {
-      const [updated] = await this.connection
-        .update(applicationUser)
-        .set({ status, updatedAt: new Date() })
-        .where(
-          and(
-            eq(applicationUser.applicationId, this.applicationId),
-            eq(applicationUser.id, userId),
-          ),
-        )
-        .returning();
-
-      if (updated && status === "blocked") {
-        const revokedAt = new Date();
-        await this.connection
-          .delete(applicationOauthAccessToken)
-          .where(
-            and(
-              eq(applicationOauthAccessToken.applicationId, this.applicationId),
-              eq(applicationOauthAccessToken.userId, userId),
-            ),
-          );
-        await this.connection
-          .update(applicationOauthRefreshToken)
-          .set({ revoked: revokedAt, sessionId: null })
-          .where(
-            and(
-              eq(applicationOauthRefreshToken.applicationId, this.applicationId),
-              eq(applicationOauthRefreshToken.userId, userId),
-            ),
-          );
-        await this.connection
-          .delete(applicationSession)
-          .where(
-            and(
-              eq(applicationSession.applicationId, this.applicationId),
-              eq(applicationSession.userId, userId),
-            ),
-          );
-      }
-      return updated ?? null;
-    });
+    const result = await this.txManager.run(() => this.setAdminStatus(userId, status));
     if (result) {
       await this.invalidation.publish(
         createApplicationAuthLiveStateInvalidationEvent({
@@ -345,56 +323,53 @@ export class ApplicationUserRepository extends BaseRepository {
     userId: string,
     status: ApplicationUserStatus,
   ): Promise<ApplicationUser | null> {
+    if (status === "blocked") {
+      const owner = await lockSessionOwner(this.connection, {
+        userId,
+        realmId: applicationRealmId(this.applicationId),
+      });
+      if (!owner) {
+        return null;
+      }
+      if (owner.status !== status) {
+        await prepareSessionClosure(this.connection, owner, undefined, true);
+      }
+    }
     const [updated] = await this.connection
-      .update(applicationUser)
+      .update(authUser)
       .set({ status, updatedAt: new Date() })
       .where(
-        and(eq(applicationUser.applicationId, this.applicationId), eq(applicationUser.id, userId)),
+        and(eq(authUser.realmId, applicationRealmId(this.applicationId)), eq(authUser.id, userId)),
       )
-      .returning();
+      .returning({ id: authUser.id });
     if (!updated) {
       return null;
     }
-    if (status === "blocked") {
-      await this.revokeAllCredentials(userId);
-    }
-    return updated;
+    InvalidationScope.touch(iamTags.user(userId));
+    // The identity trigger revokes sessions in the same statement on block.
+    return this.find(userId);
   }
 
   /** Revoke every live credential for one identity in this application only. */
   @Transactional()
   async revokeAllAdminSessions(userId: string): Promise<number | null> {
-    const user = await this.find(userId);
-    if (!user) {
+    const owner = await lockSessionOwner(this.connection, {
+      userId,
+      realmId: applicationRealmId(this.applicationId),
+    });
+    if (!owner || !(await this.find(userId))) {
       return null;
     }
+    await prepareSessionClosure(this.connection, owner, undefined, true);
     const sessions = await this.connection
       .delete(applicationSession)
       .where(
         and(
-          eq(applicationSession.applicationId, this.applicationId),
+          eq(applicationSession.realmId, applicationRealmId(this.applicationId)),
           eq(applicationSession.userId, userId),
         ),
       )
       .returning({ id: applicationSession.id });
-    const now = new Date();
-    await this.connection
-      .delete(applicationOauthAccessToken)
-      .where(
-        and(
-          eq(applicationOauthAccessToken.applicationId, this.applicationId),
-          eq(applicationOauthAccessToken.userId, userId),
-        ),
-      );
-    await this.connection
-      .update(applicationOauthRefreshToken)
-      .set({ revoked: now, sessionId: null })
-      .where(
-        and(
-          eq(applicationOauthRefreshToken.applicationId, this.applicationId),
-          eq(applicationOauthRefreshToken.userId, userId),
-        ),
-      );
     return sessions.length;
   }
 
@@ -404,15 +379,13 @@ export class ApplicationUserRepository extends BaseRepository {
     userId: string,
     accountId: string,
   ): Promise<ApplicationUserAccountUnlinkResult> {
-    const [user] = await this.connection
-      .select({ id: applicationUser.id })
-      .from(applicationUser)
-      .where(
-        and(eq(applicationUser.applicationId, this.applicationId), eq(applicationUser.id, userId)),
-      )
-      .for("update")
-      .limit(1);
-    if (!user) {
+    const [lockedUserId] = await lockIdentityProfiles(
+      this.connection,
+      applicationRealmId(this.applicationId),
+      applicationProfile,
+      [userId],
+    );
+    if (!lockedUserId) {
       return { status: "user_not_found" };
     }
     const accounts = await this.connection
@@ -423,7 +396,7 @@ export class ApplicationUserRepository extends BaseRepository {
       .from(applicationAccount)
       .where(
         and(
-          eq(applicationAccount.applicationId, this.applicationId),
+          eq(applicationAccount.realmId, applicationRealmId(this.applicationId)),
           eq(applicationAccount.userId, userId),
         ),
       );
@@ -438,7 +411,7 @@ export class ApplicationUserRepository extends BaseRepository {
       .delete(applicationAccount)
       .where(
         and(
-          eq(applicationAccount.applicationId, this.applicationId),
+          eq(applicationAccount.realmId, applicationRealmId(this.applicationId)),
           eq(applicationAccount.userId, userId),
           eq(applicationAccount.id, accountId),
         ),
@@ -450,63 +423,14 @@ export class ApplicationUserRepository extends BaseRepository {
     return { status: "unlinked", accountId: rows[0]!.id };
   }
 
-  async remove(userId: string): Promise<boolean> {
-    const deleted = await this.txManager.run(async () => {
-      return this.removeWithinTransaction(userId);
-    });
-    if (deleted) {
-      await this.publishInvalidation(userId);
-    }
-    return deleted;
-  }
-
   async removeWithinTransaction(userId: string): Promise<boolean> {
     const result = await this.connection
-      .delete(applicationUser)
+      .delete(authUser)
       .where(
-        and(eq(applicationUser.applicationId, this.applicationId), eq(applicationUser.id, userId)),
+        and(eq(authUser.realmId, applicationRealmId(this.applicationId)), eq(authUser.id, userId)),
       )
-      .returning({ id: applicationUser.id });
+      .returning({ id: authUser.id });
     return result.length > 0;
-  }
-
-  async publishInvalidation(userId: string): Promise<void> {
-    await this.invalidation.publish(
-      createApplicationAuthLiveStateInvalidationEvent({
-        kind: "user",
-        applicationId: this.applicationId,
-        userId,
-      }),
-    );
-  }
-
-  private async revokeAllCredentials(userId: string): Promise<void> {
-    const revokedAt = new Date();
-    await this.connection
-      .delete(applicationOauthAccessToken)
-      .where(
-        and(
-          eq(applicationOauthAccessToken.applicationId, this.applicationId),
-          eq(applicationOauthAccessToken.userId, userId),
-        ),
-      );
-    await this.connection
-      .update(applicationOauthRefreshToken)
-      .set({ revoked: revokedAt, sessionId: null })
-      .where(
-        and(
-          eq(applicationOauthRefreshToken.applicationId, this.applicationId),
-          eq(applicationOauthRefreshToken.userId, userId),
-        ),
-      );
-    await this.connection
-      .delete(applicationSession)
-      .where(
-        and(
-          eq(applicationSession.applicationId, this.applicationId),
-          eq(applicationSession.userId, userId),
-        ),
-      );
   }
 }
 

@@ -70,7 +70,9 @@ export class TestActionProxyService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   async onModuleInit(): Promise<void> {
-    if (!serviceHasRole("test", "api") && !process.env.TEST_ACTION_PROXY_PORT) return;
+    if (!serviceHasRole("test", "api") && !process.env.TEST_ACTION_PROXY_PORT) {
+      return;
+    }
     const port = this.resolvePort();
     if (!port) {
       return;
@@ -281,7 +283,9 @@ export class TestActionProxyService implements OnModuleInit, OnModuleDestroy {
                     : undefined;
                 const projectId = scopedProjectId(payload);
                 const override = projectId ? scoped!.overrides.get(projectId) : undefined;
-                if (override?.mode !== "SUPPRESS_BATCH") return true;
+                if (override?.mode !== "SUPPRESS_BATCH") {
+                  return true;
+                }
                 if (!countedProjects.has(projectId!)) {
                   override.calls += 1;
                   countedProjects.add(projectId!);

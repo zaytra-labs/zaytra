@@ -7,6 +7,14 @@ CREATE TABLE "media"."file_deletion_states" (
   "last_deletion_error" text,
   "deleting_started_at" timestamp with time zone,
   "failed_at" timestamp with time zone,
+  "attempt_id" uuid,
+  "workflow_id" text,
+  "storage_pending" boolean DEFAULT false NOT NULL,
+  "generation" uuid DEFAULT gen_random_uuid() NOT NULL,
+  CONSTRAINT deletion_claim CHECK (
+    (deletion_state='DELETING' AND attempt_id IS NOT NULL AND workflow_id IS NOT NULL) OR
+    (deletion_state<>'DELETING' AND attempt_id IS NULL AND workflow_id IS NULL AND NOT storage_pending)
+  ),
   CONSTRAINT "chk_fds_error_fields_paired" CHECK ((deletion_error_code IS NULL) = (failed_at IS NULL)),
   CONSTRAINT "chk_fds_deleting_has_no_errors" CHECK (deletion_state <> 'DELETING' OR (deletion_error_code IS NULL AND failed_at IS NULL AND last_deletion_error IS NULL)),
   CONSTRAINT "chk_fds_deleting_has_started_at" CHECK (deletion_state <> 'DELETING' OR deleting_started_at IS NOT NULL),

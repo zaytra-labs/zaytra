@@ -1,43 +1,22 @@
 "use client";
 
 import { Fragment, type KeyboardEvent, type ReactNode } from "react";
-import { ConfigProvider, Input, Tooltip, Typography, theme } from "antd";
 import { cropLabelMiddle } from "../../core/crop-label";
 import { filterStopProps } from "./filter-navigation";
-import { EMPTY_VALUE_PLACEHOLDER, fieldRootStyle, useStyles } from "./styles";
+import { EMPTY_VALUE_PLACEHOLDER, fieldInputClass, filterStyles as styles } from "./styles";
+import { Tooltip, TooltipTrigger, TooltipContent, Text, Input, cn } from "zaytra/admin";
 
-/**
- * Filter value theme: the empty-value hint (`""`) is shown in the value color.
- * The entered text color is set via the controls' `styles` slots so their popups are not recolored.
- */
+/** Wrapper of a filter value; the value fields color their text and `""` hint themselves. */
 export function FilterValueField({ children }: { children: ReactNode }) {
-  const { token } = theme.useToken();
-  const placeholder = { colorTextPlaceholder: token.colorPrimary };
-  return (
-    <ConfigProvider
-      theme={{
-        components: {
-          Input: placeholder,
-          InputNumber: placeholder,
-          DatePicker: placeholder,
-        },
-      }}
-    >
-      {children}
-    </ConfigProvider>
-  );
+  return <>{children}</>;
 }
 
 /** A tag is a filter bar cursor stop: focus highlights it the same way as hover. */
 const tagStopProps = (focusable: boolean | undefined, label: string) =>
   focusable ? { role: "button", "aria-label": label, ...filterStopProps } : {};
 
-/** The tag tooltip opens both on hover and on keyboard focus. */
-const TAG_TOOLTIP_TRIGGER: ("hover" | "focus")[] = ["hover", "focus"];
-
 /** Filter value tag; a truncated label is shown in full in the tooltip. */
 export function FilterValueTag({ label, focusable }: { label: string; focusable?: boolean }) {
-  const { styles } = useStyles();
   const cropped = cropLabelMiddle(label);
   const tag = (
     <span className={styles.valueTag} {...tagStopProps(focusable, label)}>
@@ -47,43 +26,38 @@ export function FilterValueTag({ label, focusable }: { label: string; focusable?
   return cropped === label ? (
     tag
   ) : (
-    <Tooltip
-      title={label}
-      trigger={TAG_TOOLTIP_TRIGGER}
-      mouseEnterDelay={0.5}
-      placement="topLeft"
-      arrow={false}
-    >
-      {tag}
+    <Tooltip delayDuration={500}>
+      <TooltipTrigger asChild>
+        <span className="inline-flex">{tag}</span>
+      </TooltipTrigger>
+      <TooltipContent side="top">{label}</TooltipContent>
     </Tooltip>
   );
 }
 
 /** Separator between filter values: `[A] or [B]`. */
 export function FilterValueSeparator() {
-  const { styles } = useStyles();
   return (
-    <Typography.Text type="secondary" className={styles.valueSeparator}>
+    <Text tone="secondary" className={styles.valueSeparator}>
       OR
-    </Typography.Text>
+    </Text>
   );
 }
 
 /** `+N` tag with hidden values; the full names are shown in the tooltip. */
 function FilterValueOverflowTag({ labels, focusable }: { labels: string[]; focusable?: boolean }) {
-  const { styles } = useStyles();
   return (
-    <Tooltip
-      title={labels.map((label, index) => (
-        <div key={index}>{label}</div>
-      ))}
-      trigger={TAG_TOOLTIP_TRIGGER}
-      placement="topLeft"
-      arrow={false}
-    >
-      <span className={styles.valueTag} {...tagStopProps(focusable, labels.join(", "))}>
-        {`+${labels.length}`}
-      </span>
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <span className={styles.valueTag} {...tagStopProps(focusable, labels.join(", "))}>
+          {`+${labels.length}`}
+        </span>
+      </TooltipTrigger>
+      <TooltipContent side="top">
+        {labels.map((label, index) => (
+          <div key={index}>{label}</div>
+        ))}
+      </TooltipContent>
     </Tooltip>
   );
 }
@@ -101,7 +75,6 @@ export function FilterValueTags({
   maxVisible?: number;
   focusable?: boolean;
 }) {
-  const { styles } = useStyles();
   const visible = maxVisible === undefined ? labels : labels.slice(0, maxVisible);
   const hidden = labels.slice(visible.length);
   return (
@@ -141,8 +114,6 @@ export function FilterValueTrigger({
   onOpen,
   "aria-label": ariaLabel,
 }: IFilterValueTriggerProps) {
-  const { styles } = useStyles();
-  const { token } = theme.useToken();
   const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
     if (event.key === "Enter" || event.key === " ") {
       event.preventDefault();
@@ -154,17 +125,16 @@ export function FilterValueTrigger({
   if (labels.length === 0) {
     return (
       <Input
+        className={cn(
+          fieldInputClass,
+          styles.valueField,
+          styles.autoWidthInput,
+          "h-6 cursor-pointer text-center",
+        )}
         readOnly
         {...filterStopProps}
-        size="small"
-        variant="borderless"
         aria-label={ariaLabel}
         placeholder={EMPTY_VALUE_PLACEHOLDER}
-        classNames={{ root: styles.valueField, input: styles.autoWidthInput }}
-        styles={{
-          root: { ...fieldRootStyle, cursor: "pointer" },
-          input: { color: token.colorPrimary, textAlign: "center", cursor: "pointer" },
-        }}
         onClick={onOpen}
         onKeyDown={onKeyDown}
       />

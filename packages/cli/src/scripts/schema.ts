@@ -13,13 +13,13 @@ import { Logger } from "@graphql-hive/logger";
 import { getComposedSchemaFromConfig, loadGraphQLHTTPSubgraph } from "@graphql-mesh/compose-cli";
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { glob } from "glob";
-import { gql } from "graphql-tag";
+import { adminRootFields, loadSubgraphFiles } from "@zaytra/graphql-admin-foundation";
 import { join, relative, resolve } from "node:path";
-import { parseConfigYaml } from "@zaytra/service-config";
+import { parseConfigYaml, resolveIamHttpPort } from "@zaytra/service-config";
 import { subgraphName } from "../federation-names.js";
 import { getProject, supergraphPath, type Project } from "../project.js";
 import { assertAppManifestCode, discoverProjectUnits, type ProjectUnit } from "../project-units.js";
-import { ADMIN_SCHEMA_DIR, hasAdminSubgraph, sharedSchemaFiles } from "../unit-conventions.js";
+import { ADMIN_SCHEMA_DIR, adminSchemaSources, hasAdminSubgraph } from "../unit-conventions.js";
 
 /**
  * The framework monorepo supergraph from `zaytra.yml` is stored in git: admin shell types are generated
@@ -38,7 +38,12 @@ interface SubgraphSource {
 
 interface ServiceConfig {
   enabled?: boolean;
-  ports?: { admin_graphql?: number; app_admin_graphql?: number; iam_http?: number };
+  ports?: {
+    ops_graphql?: number;
+    admin_graphql?: number;
+    app_admin_graphql?: number;
+    iam_http?: number;
+  };
   applications?: Record<string, { enabled?: boolean } | undefined>;
 }
 
@@ -55,10 +60,10 @@ function sourceUnitSubgraph(unit: ProjectUnit, project: Project): SubgraphSource
   return {
     name: subgraphName(unit, "admin"),
     unit,
-    schemaFiles: async () => [
-      ...sharedSchemaFiles(project),
-      ...(await graphqlFiles(join(unit.path, ADMIN_SCHEMA_DIR))),
-    ],
+    schemaFiles: async () => {
+      const { shared, external } = adminSchemaSources(unit, project);
+      return [...shared, ...external, ...(await graphqlFiles(join(unit.path, ADMIN_SCHEMA_DIR)))];
+    },
     ...(unit.kind === "app" ? { verify: () => assertAppManifestCode(unit) } : {}),
   };
 }
@@ -124,10 +129,12 @@ function subgraphEndpoint(config: ComposeConfig, unit: SubgraphSource["unit"]): 
     unit.kind === "app"
       ? apps?.enabled !== false && apps?.applications?.[unit.name]?.enabled !== false
       : service?.enabled !== false;
-  const port =
-    unit.kind === "app"
-      ? apps?.ports?.app_admin_graphql
-      : (service?.ports?.admin_graphql ?? service?.ports?.iam_http);
+  let port = service?.ports?.admin_graphql ?? service?.ports?.iam_http;
+  if (unit.kind === "app") {
+    port = apps?.ports?.app_admin_graphql;
+  } else if (unit.name === "iam") {
+    port = resolveIamHttpPort(service?.ports);
+  }
   if (!enabled || !port || (unit.kind === "app" && !apps?.applications?.[unit.name])) {
     return undefined;
   }
@@ -139,19 +146,18 @@ function subgraphEndpoint(config: ComposeConfig, unit: SubgraphSource["unit"]): 
   return endpoint.toString();
 }
 
-async function exportSubgraph(source: SubgraphSource, outputPath: string): Promise<boolean> {
+async function exportSubgraph(source: SubgraphSource, outputPath: string) {
   try {
     await source.verify?.();
     const files = await source.schemaFiles();
-    const schema = buildSubgraphSchema(
-      files.map((path) => ({ typeDefs: gql(readFileSync(path, "utf-8")) })),
-    );
+    const documents = loadSubgraphFiles(files);
+    const schema = buildSubgraphSchema(documents);
     writeFileSync(outputPath, printSubgraphSchema(schema), "utf-8");
     console.log(`✅ ${source.name} (${files.length} files)`);
-    return true;
+    return documents;
   } catch (error: any) {
     console.error(`❌ ${source.name}: ${error.message}`);
-    return false;
+    return null;
   }
 }
 
@@ -177,15 +183,18 @@ export async function buildSchemas(options: SchemaBuildOptions = {}): Promise<vo
 
   console.log("📋 Exporting subgraph schemas\n");
   const included: { name: string; endpoint: string; file: string }[] = [];
+  const declarations: ReturnType<typeof loadSubgraphFiles> = [];
   let failed = 0;
   for (const source of discoverSubgraphs(project)) {
     const file = join(schemaDir, `${source.name}.graphql`);
-    if (!(await exportSubgraph(source, file))) {
+    const documents = await exportSubgraph(source, file);
+    if (!documents) {
       failed++;
       continue;
     }
     const endpoint = subgraphEndpoint(config, source.unit);
     if (endpoint) {
+      declarations.push(...documents);
       included.push({ name: source.name, endpoint, file });
     } else {
       console.log(`   ${source.name}: not enabled in ${configFile}, left out of the supergraph`);
@@ -196,6 +205,10 @@ export async function buildSchemas(options: SchemaBuildOptions = {}): Promise<vo
     process.exitCode = 1;
     return;
   }
+
+  // Each public field has one owner across enabled subgraphs. Check the original SDL
+  // so Apollo-generated _entities and _service fields do not count as duplicates.
+  const tenantRoots = adminRootFields(declarations);
 
   console.log(`\n🔗 Composing supergraph from ${included.length} subgraph(s)...`);
   const supergraph = await getComposedSchemaFromConfig(
@@ -210,6 +223,7 @@ export async function buildSchemas(options: SchemaBuildOptions = {}): Promise<vo
     },
     composeLogger,
   );
+  await buildOpsSchemas(project, config, tenantRoots);
   const output = supergraphPath(project);
   writeFileSync(output, supergraph, "utf-8");
   console.log(`✅ ${relative(project.root, output)}`);
@@ -217,4 +231,87 @@ export async function buildSchemas(options: SchemaBuildOptions = {}): Promise<vo
     copyFileSync(output, join(project.root, FRAMEWORK_SUPERGRAPH));
     console.log(`✅ ${FRAMEWORK_SUPERGRAPH}`);
   }
+}
+
+/** The Ops surface never inherits Admin shared types, App subgraphs or tenant routing. */
+export function discoverOpsSubgraphs(project: Project = getProject()): SubgraphSource[] {
+  const sources: SubgraphSource[] = [];
+  if (!project.framework) {
+    const manifest = JSON.parse(readFileSync(project.platformManifest, "utf8")) as {
+      services: Record<string, { opsSubgraph?: { name: string; schema: string } }>;
+    };
+    for (const [name, { opsSubgraph }] of Object.entries(manifest.services)) {
+      if (opsSubgraph) {
+        sources.push({
+          name: opsSubgraph.name,
+          unit: { kind: "service", name },
+          schemaFiles: () =>
+            graphqlFiles(resolve(project.platformManifest, "..", opsSubgraph.schema)),
+        });
+      }
+    }
+  }
+  for (const unit of discoverProjectUnits(project)) {
+    const dir = join(unit.path, "src/api/graphql-ops/schema");
+    if (unit.kind === "service" && existsSync(dir)) {
+      sources.push({ unit, name: unit.name + "-ops", schemaFiles: () => graphqlFiles(dir) });
+    }
+  }
+  return sources.sort((a, b) => a.name.localeCompare(b.name));
+}
+
+async function buildOpsSchemas(
+  project: Project,
+  config: ComposeConfig,
+  tenant: ReturnType<typeof adminRootFields>,
+) {
+  const dir = join(project.buildDir, "schema-ops");
+  rmSync(dir, { recursive: true, force: true });
+  rmSync(join(project.buildDir, "supergraph-ops.graphql"), { force: true });
+  rmSync(join(project.buildDir, "ops-routes.json"), { force: true });
+  mkdirSync(dir, { recursive: true });
+  const routes: Record<string, { service: string; endpoint: string }> = Object.create(null);
+  const subgraphs = [];
+  for (const source of discoverOpsSubgraphs(project)) {
+    const service = source.unit.name;
+    const owner = config.services?.[service];
+    if (!owner || owner.enabled === false) {
+      continue;
+    }
+    const port = service === "iam" ? resolveIamHttpPort(owner.ports) : owner.ports?.ops_graphql;
+    if (!port) {
+      throw new Error("Missing Ops port for " + service);
+    }
+    const url = new URL(apiBaseUrl(config, service));
+    url.port = String(port);
+    url.pathname = "/internal/ops/graphql";
+    url.search = url.hash = "";
+    const endpoint = url.href;
+    const file = join(dir, source.name + ".graphql");
+    const docs = await exportSubgraph(source, file);
+    if (!docs) {
+      throw new Error("Cannot export Ops subgraph " + service);
+    }
+    const roots = adminRootFields(docs);
+    for (const root of ["Query", "Mutation"] as const) {
+      for (const field of roots[root]) {
+        const key = root + "." + field;
+        if (routes[key] || tenant[root].has(field)) {
+          throw new Error("Ambiguous Ops operation " + key);
+        }
+        routes[key] = { service, endpoint };
+      }
+    }
+    subgraphs.push({
+      sourceHandler: loadGraphQLHTTPSubgraph(source.name, { endpoint, source: file }),
+    });
+  }
+  if (subgraphs.length) {
+    const schema = await getComposedSchemaFromConfig(
+      { cwd: project.root, subgraphs },
+      composeLogger,
+    );
+    writeFileSync(join(project.buildDir, "supergraph-ops.graphql"), schema);
+  }
+  writeFileSync(join(project.buildDir, "ops-routes.json"), JSON.stringify(routes, null, 2) + "\n");
 }

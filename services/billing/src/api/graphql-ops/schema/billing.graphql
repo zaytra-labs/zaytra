@@ -1,0 +1,18 @@
+type Query {
+  operatorBillingAccount: BillingAccount
+}
+
+type Mutation {
+  billingReconcile(commandKey: String!): Boolean!
+}
+
+type BillingAccount {
+  provider: String!
+  connected: Boolean!
+  desiredProfile: String
+  synchronized: Boolean!
+  pending: Boolean!
+  overdue: Boolean!
+  review: [String!]!
+  syncedAt: String
+}

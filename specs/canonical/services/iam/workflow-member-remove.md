@@ -1,15 +1,46 @@
 ---
 id: "vf14"
 type: feature
-title: "`memberRemove` workflow"
-status: draft
+title: "`memberRemove` organization update operation"
 service: iam
 owners:
   - iam
 parent: "[[specs/canonical/services/iam/index]]"
+api:
+  - Mutation.organizationUpdate
+related:
+  - "[[specs/canonical/services/iam/contract-tenant-lifecycle]]"
+  - "[[specs/canonical/services/iam/contract-ownership]]"
+  - "[[specs/canonical/shared/command-application-recovery]]"
+  - "[[specs/canonical/services/iam/workflow-organization-delete]]"
+  - "[[specs/canonical/services/iam/contract-auth-realms]]"
 implementation:
-  - services/iam/src/workflows/OrganizationAccessWorkflows.ts
+  - services/iam/src/workflows/organization-update/organizationUpdateOutcome.ts
+  - services/iam/src/workflows/organization-update/organizationUpdateAudit.ts
+  - services/iam/src/workflows/organization-update/organizationUpdateTransaction.ts
+  - services/iam/src/workflows/organization-update/organizationUpdatePlanner.ts
+  - services/iam/src/repositories/organization/MembershipRepository.ts
+  - services/iam/src/repositories/organization/RoleRepository.ts
+  - services/iam/src/resolvers/admin/organizationGlobalId.ts
+  - services/iam/src/workflows/organization-update/dto/MemberRemoveDto.ts
+  - packages/workflow-runtime/src/registry/CommandResults.ts
+  - services/iam/src/authorization/AuthorizationPolicy.ts
+  - services/iam/src/workflows/organization-update/validateOperation.ts
+  - services/iam/src/scripts/organization/inputValidation.ts
+  - services/iam/src/repositories/organization/OrganizationRepository.ts
+  - services/iam/src/authorization/accessScope.ts
+  - services/iam/src/resolvers/admin/OrganizationMutationResolver.ts
+  - services/iam/src/workflows/organization-update/OrganizationUpdateWorkflow.ts
+  - services/iam/src/workflows/organization-update/scripts/MemberRemoveScript.ts
+  - services/iam/src/authorization/operationAccess.ts
+  - services/iam/src/authorization/organizationTransitions.ts
+  - services/iam/src/repositories/authorization/AuthorizationStateReader.ts
+  - services/iam/src/repositories/authorization/lockAuthorizationFacts.ts
+  - services/iam/src/services/commandAuthorization.ts
+  - services/iam/src/services/organizationCommand.ts
 includes:
+  - spec: "omem"
+    ref: "[[specs/canonical/services/iam/contract-organization-members]]"
   - spec: "5085"
     ref: "[[specs/canonical/shared/durable-workflow]]"
 tags:
@@ -38,37 +69,36 @@ the target membership and access remain.
 
 ### BR-mr02 — The owner and the initiator themselves are protected from removal
 
-The initiator must not remove their own membership with this command, regardless of role or the
-site-admin bypass. A member with `isOwner: true` cannot be removed by another administrator or by
-the owner; a separate ownership transfer must first complete successfully. A violation must return a
-typed error, including `CANNOT_REMOVE_OWNER` for the owner, before any roles are removed.
+IAM must reject self-removal before reading the target, including for the owner and operator. A
+member with `isOwner: true` cannot be removed by another administrator or by the owner. The target
+must first cease to be owner through a valid transfer. A violation must return a typed error,
+including `CANNOT_REMOVE_OWNER` for the owner, before any roles are removed.
 
 #### SC-mr13 — The owner tries to remove themselves
 
-The organization owner calls `memberRemove` for their own user ID. The payload contains
-`removedMemberId: null`; the owner's membership and admin role are kept.
+The organization owner calls `memberRemove` for their own user ID. The operation fails without an
+entity ID and the owner's membership and admin role are kept.
 
 #### SC-mr14 — Another administrator removes the owner
 
 An administrator specifies the owner as the target. The command returns `CANNOT_REMOVE_OWNER`; the
 ownership, membership and all of the owner's assignments are not changed.
 
-### BR-mr03 — The organization must keep at least one admin
+### BR-mr03 — Member removal protects the last system org admin
 
-Removing a member with the `admin` org role is allowed only if another admin remains in the
-organization-level domain after the operation. The check and removal must be protected against
-concurrent races. The restriction does not apply to the project domain: all project admins may be
-removed, since owner and org-admin access is determined by the organization-level policy.
+Removing a member with the system `admin` role in `org` must leave at least one other system org
+admin. The check and removal must hold under concurrency. Removing all project admins is allowed
+when the organization-level conditions are satisfied.
 
-#### SC-mr15 — Attempt to remove the last org admin
+#### SC-mr15 — Attempt to remove the last system org admin
 
-The target member is the only org admin. The command is rejected before membership and roles are
-removed, even if they are not marked as the owner.
+In an isolated organization with a missing owner, the target is the last system org admin. IAM
+rejects removal before deleting any membership or assignment.
 
-#### SC-mr16 — One of two org admins is removed
+#### SC-mr16 — One of two system org admins is removed
 
-The organization has two org admins, neither of whom is a self-modification target. An authorized
-administrator removes the second one; one admin remains, and the operation completes successfully.
+A ready organization has an owner and one other system org admin. The owner removes the other admin.
+The owner retains their membership and system `admin` assignment in `org`.
 
 #### SC-mr17 — The last project admin is removed
 
@@ -90,10 +120,17 @@ their access in another organization is kept.
 
 ### BR-mr05 — Membership and all access projections are removed atomically
 
+Removing a membership must release exactly one seat on commit. Replaying removal must release none.
+
+Removal must wait for any pending organization closure and preserve membership if closure commits.
+
+A late removal must not modify the membership of a closed organization.
+
 Checking the protected invariants and removing the membership, the assignments and the effective
-access must be a single atomic operation. Success must return the ID of the removed user and empty
-`userErrors`. A missing member must return `NOT_FOUND`; a write error must roll everything back and
-must not return a partial success. Repeating a completed workflow must return the stored result.
+access must be a single atomic operation. A successful position must identify the removed membership
+and have no errors. The affected user ID must be recorded separately. A missing member must return
+`NOT_FOUND`. A write error must roll everything back and must not return a partial success.
+Repeating a completed workflow must return the stored result.
 
 #### SC-mr19 — Failure while revoking a project role
 
@@ -102,12 +139,16 @@ is rolled back: the membership and all previous access are restored consistently
 
 #### SC-mr20 — Member not found
 
-The target organization has no membership for the specified user. The payload contains
-`removedMemberId: null` and `NOT_FOUND`; the user's roles in other organizations are not read or
-changed.
+The target organization has no membership for the specified user. The position reports `NOT_FOUND`
+without an entity ID and the user's roles in other organizations are not read or changed.
 
 #### SC-h4vz — Resuming after full removal
 
 The workflow stops after the removal of the membership and all assignments is committed. Resuming
-returns the previous `removedMemberId` and does not interpret the already missing member as a new
+returns the original membership ID and does not interpret the already missing member as a new
 `NOT_FOUND`; a new semantic command for the same user receives `NOT_FOUND`.
+
+#### SC-i4mr — A replacement member
+
+Removing a member with three roles frees one place. A retry leaves that place available once. A
+failed removal leaves usage unchanged.

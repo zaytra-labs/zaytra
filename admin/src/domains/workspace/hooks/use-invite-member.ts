@@ -1,5 +1,6 @@
 "use client";
 
+import { organizationOutcome, refreshRoster } from "./organization-outcome";
 import { useMutation } from "@apollo/client/react";
 import { useCallback } from "react";
 import { INVITE_MEMBER_MUTATION } from "../graphql";
@@ -13,6 +14,8 @@ import type {
 
 interface InviteMemberResult {
   member: ApiMember | null;
+  success: boolean;
+  changed: boolean;
   userErrors: ApiGenericUserError[];
 }
 
@@ -33,7 +36,7 @@ interface UseInviteMemberReturn {
  */
 export function useInviteMember(): UseInviteMemberReturn {
   const [mutate, { loading, error }] = useMutation<
-    { organizationMutation: { organizationUpdate: ApiOrganizationUpdatePayload } },
+    { organizationUpdate: ApiOrganizationUpdatePayload },
     { organizationId: string; input: ApiMemberInviteInput }
   >(INVITE_MEMBER_MUTATION);
 
@@ -44,19 +47,16 @@ export function useInviteMember(): UseInviteMemberReturn {
       roles: ApiRoleAssignment[],
     ): Promise<InviteMemberResult> => {
       const result = await mutate({
+        ...refreshRoster(organizationId),
         variables: {
           organizationId,
           input: { email: email as any, roles },
         },
       });
-      const payload = result.data?.organizationMutation.organizationUpdate;
-
+      const payload = result.data?.organizationUpdate;
       return {
-        member: null,
-        userErrors: [
-          ...(payload?.userErrors ?? []),
-          ...(payload?.operationResults.flatMap(({ errors }) => errors) ?? []),
-        ],
+        ...organizationOutcome(payload),
+        member: payload?.operationResults[0]?.member ?? null,
       };
     },
     [mutate],

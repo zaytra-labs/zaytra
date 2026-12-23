@@ -1,20 +1,6 @@
 "use client";
 
 import { Fragment, useEffect, useRef, useState, type MouseEvent, type ReactNode } from "react";
-import {
-  Button,
-  ConfigProvider,
-  Dropdown,
-  Flex,
-  Input,
-  Popover,
-  Skeleton,
-  Space,
-  theme,
-  Tooltip,
-  Typography,
-} from "antd";
-import { createStyles } from "antd-style";
 import { useIntl } from "react-intl";
 import {
   LuAlignCenter,
@@ -49,66 +35,35 @@ import type {
 import { useToolbarState } from "@zaytra/editorjs-toolbar/react";
 import { isSafeRichTextHref } from "@zaytra/rich-text";
 import { toolbarCommands as commands } from "./toolbar-commands";
+import {
+  ActionMenu,
+  cn,
+  Text,
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
+  Button,
+  Skeleton,
+  Input,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+} from "zaytra/admin";
 
-const useStyles = createStyles(({ token }) => ({
-  toolbar: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    columnGap: 8,
-    padding: "6px 8px",
-    borderBottom: `1px solid ${token.colorBorderSecondary}`,
-    '& .ant-btn[aria-pressed="true"]:not(:disabled), & .ant-btn[aria-expanded="true"]:not(:disabled)':
-      {
-        backgroundColor: "var(--ant-btn-bg-color-hover)",
-      },
-  },
-  row: {
-    flex: 1,
-    minWidth: 0,
-    display: "flex",
-    alignItems: "center",
-    gap: 4,
-    minHeight: 32,
-    overflowX: "auto",
-    overscrollBehaviorX: "contain",
-    scrollbarWidth: "none",
-    "&::-webkit-scrollbar": { display: "none" },
-  },
-  group: {
-    display: "flex",
-    alignItems: "center",
-    gap: 2,
-    flexShrink: 0,
-  },
-  separator: {
-    width: 1,
-    height: 20,
-    marginInline: 4,
-    flexShrink: 0,
-    backgroundColor: token.colorBorderSecondary,
-  },
-  arrowButton: {
-    "&&": {
-      paddingInline: 4,
-      minWidth: 0,
-      width: "auto",
-    },
-  },
-  extra: {
-    display: "flex",
-    alignItems: "center",
-    flexShrink: 0,
-    marginInlineStart: "auto",
-  },
-  error: {
-    flexBasis: "100%",
-  },
-  linkForm: {
-    width: 300,
-    maxWidth: "calc(100vw - 64px)",
-  },
-}));
+/** Icon size of the toolbar buttons (body text + 2px). */
+const ICON_SIZE = 16;
+
+const styles = {
+  toolbar:
+    "flex flex-wrap items-center gap-x-2 py-1.5 px-2 border-b border-b-border [&_[data-slot=button][aria-pressed=true]:enabled]:bg-accent [&_[data-slot=button][aria-expanded=true]:enabled]:bg-accent",
+  row: "flex-1 min-w-0 flex items-center gap-1 min-h-8 overflow-x-auto [overscroll-behavior-x:contain] [scrollbar-width:none] [&::-webkit-scrollbar]:hidden",
+  group: "flex items-center gap-0.5 shrink-0",
+  separator: "w-px h-5 mx-1 shrink-0 bg-border",
+  arrowButton: "w-auto min-w-0 px-1",
+  extra: "flex items-center shrink-0 ms-auto",
+  error: "basis-full",
+  linkForm: "w-75 max-w-[calc(100vw_-_64px)]",
+};
 
 const messages = {
   label: "admin.core.editor.toolbar.label",
@@ -217,32 +172,21 @@ const SKELETON_GROUPS = [
 
 /** Placeholder toolbar of the same height while Editor.js initializes. */
 export function EditorToolbarSkeleton() {
-  const { styles } = useStyles();
-  const { token } = theme.useToken();
-
   return (
-    <ConfigProvider
-      theme={{ components: { Skeleton: { gradientFromColor: token.colorFillQuaternary } } }}
-    >
-      <div className={styles.toolbar} aria-hidden="true">
-        <div className={styles.row}>
-          {SKELETON_GROUPS.map((widths, group) => (
-            <Fragment key={group}>
-              {group > 0 && <span className={styles.separator} aria-hidden="true" />}
-              <div className={styles.group}>
-                {widths.map((width, index) => (
-                  <Skeleton.Button
-                    key={index}
-                    size="default"
-                    styles={{ content: { width, minWidth: width } }}
-                  />
-                ))}
-              </div>
-            </Fragment>
-          ))}
-        </div>
+    <div className={styles.toolbar} aria-hidden="true">
+      <div className={styles.row}>
+        {SKELETON_GROUPS.map((widths, group) => (
+          <Fragment key={group}>
+            {group > 0 && <span className={styles.separator} aria-hidden="true" />}
+            <div className={styles.group}>
+              {widths.map((width, index) => (
+                <Skeleton className="h-8 bg-muted/60" style={{ width }} key={index} />
+              ))}
+            </div>
+          </Fragment>
+        ))}
       </div>
-    </ConfigProvider>
+    </div>
   );
 }
 
@@ -254,13 +198,11 @@ interface EditorToolbarProps {
 
 export function EditorToolbar({ controller, extra }: EditorToolbarProps) {
   const intl = useIntl();
-  const { styles } = useStyles();
-  const { token } = theme.useToken();
   const state = useToolbarState(controller);
   const toolbarRef = useRef<HTMLDivElement>(null);
   const message = (key: MessageKey) => intl.formatMessage({ id: messages[key] });
   const status = (key: CommandKey) => state.commands[commands[key].id] ?? DISABLED;
-  const icon = (key: CommandKey, size = token.fontSize + 2) => {
+  const icon = (key: CommandKey, size = ICON_SIZE) => {
     const Icon = icons[key];
     return Icon ? <Icon size={size} /> : undefined;
   };
@@ -280,8 +222,8 @@ export function EditorToolbar({ controller, extra }: EditorToolbarProps) {
         controller={controller}
         label={message(shown)}
         menuLabel={message(group.menu)}
-        icon={icon(shown, group === groups.headings ? token.fontSize + 4 : undefined)}
-        arrowIcon={<LuChevronDown size={token.fontSize + 2} />}
+        icon={icon(shown, group === groups.headings ? ICON_SIZE + 2 : undefined)}
+        arrowIcon={<LuChevronDown size={ICON_SIZE} />}
         arrowClassName={styles.arrowButton}
         active={current !== undefined}
         enabled={status(action).enabled}
@@ -332,7 +274,7 @@ export function EditorToolbar({ controller, extra }: EditorToolbarProps) {
             controller={controller}
             state={state}
             command={commands.link}
-            iconSize={token.fontSize + 2}
+            iconSize={ICON_SIZE}
             className={styles.linkForm}
             separatorClassName={styles.separator}
             message={message}
@@ -347,9 +289,9 @@ export function EditorToolbar({ controller, extra }: EditorToolbarProps) {
       </div>
       {extra && <div className={styles.extra}>{extra}</div>}
       {state.error !== null && (
-        <Typography.Text className={styles.error} type="danger" role="alert">
+        <Text tone="danger" className={styles.error} role="alert">
           {message("actionFailed")}
-        </Typography.Text>
+        </Text>
       )}
     </div>
   );
@@ -366,18 +308,22 @@ interface ToolbarButtonProps {
 
 function ToolbarButton({ label, icon, enabled, pressed, onClick }: ToolbarButtonProps) {
   return (
-    <Tooltip title={label}>
-      <Button
-        size="middle"
-        color={pressed ? "primary" : "default"}
-        variant="text"
-        icon={icon}
-        aria-label={label}
-        aria-pressed={pressed}
-        disabled={!enabled}
-        onMouseDown={keepSelection}
-        onClick={onClick}
-      />
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          type="button"
+          aria-label={label}
+          aria-pressed={pressed}
+          disabled={!enabled}
+          onMouseDown={keepSelection}
+          onClick={onClick}
+        >
+          {icon}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
     </Tooltip>
   );
 }
@@ -416,7 +362,7 @@ interface SplitControlProps {
   onToggle(): void;
   options: (
     | { type: "divider"; key: string }
-    | { key: string; label: string; icon: ReactNode; disabled: boolean }
+    | { type?: "item"; key: string; label: string; icon: ReactNode; disabled: boolean }
   )[];
   selectedKeys: string[];
   onSelect(key: string): void;
@@ -445,48 +391,57 @@ function SplitControl({
   };
 
   return (
-    <Space.Compact>
-      <Tooltip title={label}>
-        <Button
-          size="middle"
-          color={active ? "primary" : "default"}
-          variant="text"
-          icon={icon}
-          aria-label={label}
-          aria-pressed={active}
-          disabled={!enabled}
-          onMouseDown={keepSelection}
-          onClick={onToggle}
-        />
+    <div className="flex items-center">
+      <Tooltip>
+        <TooltipTrigger asChild>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            type="button"
+            className="rounded-r-none"
+            aria-label={label}
+            aria-pressed={active}
+            disabled={!enabled}
+            onMouseDown={keepSelection}
+            onClick={onToggle}
+          >
+            {icon}
+          </Button>
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
       </Tooltip>
-      <Dropdown
-        trigger={["click"]}
+      <ActionMenu
         open={open && menuEnabled}
         onOpenChange={toggleMenu}
-        menu={{
-          items: options,
-          selectedKeys,
-          onClick: ({ key }) => {
-            // The command captures the held selection synchronously, before the hold is released.
-            onSelect(key);
-            toggleMenu(false);
-          },
+        items={options.map((option) =>
+          option.type === "divider"
+            ? option
+            : {
+                ...option,
+                className: selectedKeys.includes(option.key) ? "bg-accent font-medium" : undefined,
+              },
+        )}
+        onClick={({ key }) => {
+          // The command captures the held selection synchronously, before the hold is released.
+          onSelect(key);
+          toggleMenu(false);
         }}
       >
         <Button
-          className={arrowClassName}
-          size="middle"
-          color={open ? "primary" : "default"}
-          variant="text"
-          icon={arrowIcon}
+          variant="ghost"
+          size="icon-sm"
+          type="button"
+          className={cn(arrowClassName, "rounded-l-none")}
           aria-label={menuLabel}
           aria-haspopup="menu"
           aria-expanded={open && menuEnabled}
           disabled={!menuEnabled}
           onMouseDown={keepSelection}
-        />
-      </Dropdown>
-    </Space.Compact>
+        >
+          {arrowIcon}
+        </Button>
+      </ActionMenu>
+    </div>
   );
 }
 
@@ -560,27 +515,43 @@ function LinkControl({
 
   return (
     <Popover
-      trigger="click"
-      placement="bottom"
-      arrow={false}
-      styles={{
-        container: {
-          padding: 4,
-          border: "1px solid var(--ant-color-border-secondary)",
-          borderRadius: 12,
-        },
-      }}
       open={open}
       onOpenChange={(next) => {
         if (!next) {
           hide();
         }
       }}
-      content={
+    >
+      <PopoverTrigger asChild>
+        {/* A Tooltip inside a Popover conflicts with its trigger, so the hint is set via title. */}
+        <Button
+          variant="ghost"
+          size="icon-sm"
+          type="button"
+          title={message("link")}
+          aria-label={message("link")}
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          aria-pressed={link.active}
+          disabled={!link.enabled}
+          onMouseDown={keepSelection}
+          onClick={() => (open ? hide() : show())}
+        >
+          <LuLink size={iconSize} />
+        </Button>
+      </PopoverTrigger>
+      <PopoverContent side="bottom" className="w-auto rounded-xl p-1">
         <div className={className}>
-          <Flex gap={2} align="center">
+          <div className="flex gap-0.5 items-center">
             <Input
-              variant="borderless"
+              className="border-0 shadow-none focus-visible:ring-0"
+              aria-invalid={invalid || undefined}
+              onKeyDown={(event) => {
+                if (event.key === "Enter") {
+                  event.preventDefault();
+                  apply();
+                }
+              }}
               type="url"
               autoFocus
               autoComplete="off"
@@ -589,14 +560,9 @@ function LinkControl({
               aria-label={message("linkAddress")}
               placeholder={message("linkPlaceholder")}
               value={href}
-              status={invalid ? "error" : undefined}
               onChange={(event) => {
                 setHref(event.target.value);
                 setInvalid(false);
-              }}
-              onPressEnter={(event) => {
-                event.preventDefault();
-                apply();
               }}
             />
             <ToolbarButton
@@ -618,30 +584,14 @@ function LinkControl({
               enabled={!state.busy && editing}
               onClick={() => submit(null)}
             />
-          </Flex>
+          </div>
           {invalid && (
-            <Typography.Text type="danger" role="alert">
+            <Text tone="danger" role="alert">
               {message("invalidLink")}
-            </Typography.Text>
+            </Text>
           )}
         </div>
-      }
-    >
-      {/* A Tooltip inside a Popover conflicts with its trigger, so the hint is set via title. */}
-      <Button
-        size="middle"
-        color={open || link.active ? "primary" : "default"}
-        variant="text"
-        icon={<LuLink size={iconSize} />}
-        title={message("link")}
-        aria-label={message("link")}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-pressed={link.active}
-        disabled={!link.enabled}
-        onMouseDown={keepSelection}
-        onClick={() => (open ? hide() : show())}
-      />
+      </PopoverContent>
     </Popover>
   );
 }

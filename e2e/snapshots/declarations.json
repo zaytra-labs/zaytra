@@ -1,10 +1,61 @@
 [
   {
     "contributions": {
-      "auditedEvents": [
-        "appInstallationCreated",
-        "appInstallationDeleted",
-        "appInstallationUpdated"
+      "auditContracts": [
+        {
+          "commands": [
+            "appInstallationCreate"
+          ],
+          "eventType": "appInstallationCreated",
+          "scope": "PROJECT",
+          "targets": [
+            "AppInstallation"
+          ],
+          "visiblePaths": [
+            "appCode",
+            "status"
+          ]
+        },
+        {
+          "commands": [
+            "appInstallationUpdate"
+          ],
+          "eventType": "appInstallationUpdated",
+          "scope": "PROJECT",
+          "targets": [
+            "AppInstallation"
+          ],
+          "visiblePaths": [
+            "appCode",
+            "status"
+          ]
+        },
+        {
+          "commands": [
+            "appInstallationDelete"
+          ],
+          "eventType": "appInstallationDeleted",
+          "scope": "PROJECT",
+          "targets": [
+            "AppInstallation"
+          ],
+          "visiblePaths": [
+            "appCode",
+            "status"
+          ]
+        },
+        {
+          "commands": [
+            "secretRevoke"
+          ],
+          "eventType": "installationSecretRevoked",
+          "privateOnly": true,
+          "scope": "PROJECT",
+          "targets": [
+            "AppInstallation"
+          ],
+          "visiblePaths": []
+        }
       ]
     },
     "groups": [
@@ -20,14 +71,26 @@
     "service": "apps",
     "workflows": [
       {
+        "authorization": "tenant",
         "className": "AppSecretRevokeWorkflow",
         "execution": "direct",
         "group": "api",
         "idempotencyStrategy": "workflow",
         "name": "apps.secretRevoke",
-        "policies": []
+        "policies": [],
+        "serviceAccess": {
+          "callers": [
+            "apps"
+          ],
+          "effect": true,
+          "scope": "project"
+        },
+        "waitsFor": [
+          "events.emit"
+        ]
       },
       {
+        "authorization": "tenant",
         "className": "AppEndpointRepairAttemptWorkflow",
         "execution": "queued",
         "group": "mutations",
@@ -35,26 +98,49 @@
         "name": "apps.appEndpointRepairAttempt",
         "policies": [],
         "queue": "aggregate_mutations",
+        "serviceAccess": {
+          "callers": [
+            "apps"
+          ],
+          "effect": true,
+          "scope": "project"
+        },
         "waitsFor": [
           "apps.appEndpointChanged"
         ]
       },
       {
+        "authorization": "tenant",
         "className": "AppEndpointChangedWorkflow",
         "execution": "direct",
         "group": "api",
         "idempotencyStrategy": "workflow",
         "name": "apps.appEndpointChanged",
         "policies": [],
+        "serviceAccess": {
+          "callers": [
+            "apps"
+          ],
+          "effect": true,
+          "scope": "project"
+        },
         "waitsFor": []
       },
       {
+        "authorization": "tenant",
         "className": "AppEndpointRepairWorkflow",
         "execution": "direct",
         "group": "api",
         "idempotencyStrategy": "workflow",
         "name": "apps.appEndpointRepair",
         "policies": [],
+        "serviceAccess": {
+          "callers": [
+            "apps"
+          ],
+          "effect": true,
+          "scope": "project"
+        },
         "waitsFor": [
           "apps.appEndpointRepairAttempt"
         ]
@@ -100,6 +186,7 @@
       },
       {
         "className": "AppInstallationUpdateWorkflow",
+        "commandRecovery": "identity",
         "execution": "queued",
         "group": "mutations",
         "name": "apps.appInstallationUpdate",
@@ -138,56 +225,148 @@
         ]
       },
       {
+        "authorization": "tenant",
         "className": "AppWorkflowActivation",
         "configName": "App_zaytra_smtp_workflow_install",
         "execution": "direct",
         "group": "api",
         "name": "apps.zaytra-smtp.install",
-        "policies": []
+        "policies": [],
+        "serviceAccess": {
+          "callers": [
+            "apps"
+          ],
+          "scope": "project"
+        }
       },
       {
+        "authorization": "tenant",
         "className": "AppWorkflowActivation",
         "configName": "App_zaytra_smtp_workflow_update",
         "execution": "direct",
         "group": "api",
         "name": "apps.zaytra-smtp.update",
-        "policies": []
+        "policies": [],
+        "serviceAccess": {
+          "callers": [
+            "apps"
+          ],
+          "scope": "project"
+        }
       },
       {
+        "authorization": "tenant",
         "className": "AppWorkflowActivation",
         "configName": "App_zaytra_smtp_workflow_uninstall",
         "execution": "direct",
         "group": "api",
         "name": "apps.zaytra-smtp.uninstall",
-        "policies": []
+        "policies": [],
+        "serviceAccess": {
+          "callers": [
+            "apps"
+          ],
+          "scope": "project"
+        }
       },
       {
+        "authorization": "tenant",
         "className": "AppWorkflowActivation",
         "configName": "App_test_twilio_workflow_install",
         "execution": "direct",
         "group": "api",
         "name": "apps.test-twilio.install",
-        "policies": []
+        "policies": [],
+        "serviceAccess": {
+          "callers": [
+            "apps"
+          ],
+          "scope": "project"
+        }
       },
       {
+        "authorization": "tenant",
         "className": "AppWorkflowActivation",
         "configName": "App_test_twilio_workflow_update",
         "execution": "direct",
         "group": "api",
         "name": "apps.test-twilio.update",
-        "policies": []
+        "policies": [],
+        "serviceAccess": {
+          "callers": [
+            "apps"
+          ],
+          "scope": "project"
+        }
       },
       {
+        "authorization": "tenant",
         "className": "AppWorkflowActivation",
         "configName": "App_test_twilio_workflow_uninstall",
         "execution": "direct",
         "group": "api",
         "name": "apps.test-twilio.uninstall",
-        "policies": []
+        "policies": [],
+        "serviceAccess": {
+          "callers": [
+            "apps"
+          ],
+          "scope": "project"
+        }
       }
     ]
   },
   {
+    "contributions": {
+      "rbac": {
+        "resources": {
+          "org.audit": {
+            "description": "Organization change history",
+            "displayName": "Organization audit"
+          },
+          "project.audit": {
+            "description": "Project audit trail",
+            "displayName": "Audit"
+          },
+          "project.comments": {
+            "description": "Activity log comments",
+            "displayName": "Comments"
+          }
+        },
+        "roleGrants": {
+          "organization": {
+            "admin": [
+              {
+                "action": "read",
+                "resource": "org.audit"
+              }
+            ]
+          },
+          "project": {
+            "admin": [
+              {
+                "action": "admin",
+                "resource": "project.audit"
+              },
+              {
+                "action": "admin",
+                "resource": "project.comments"
+              }
+            ],
+            "manager": [
+              {
+                "action": "read",
+                "resource": "project.audit"
+              },
+              {
+                "action": "write",
+                "resource": "project.comments"
+              }
+            ]
+          }
+        }
+      }
+    },
     "groups": [],
     "queues": [],
     "roles": [
@@ -197,6 +376,149 @@
     ],
     "service": "audit",
     "workflows": []
+  },
+  {
+    "contributions": {
+      "adminUi": [
+        {
+          "extension": {
+            "billingRecovery": {
+              "balance": "recoveryBalance",
+              "payment": "recoveryPayment"
+            },
+            "displayName": "Billing",
+            "slots": [
+              {
+                "id": "plan",
+                "label": "Plan & Billing",
+                "module": "./page",
+                "order": 10,
+                "ownerOnly": true,
+                "slot": "workspace.organization.tabs"
+              },
+              {
+                "id": "account",
+                "label": "Billing",
+                "module": "./operator",
+                "requiredCapabilities": [
+                  "billing.accounts:read"
+                ],
+                "slot": "platform.organization.tabs"
+              }
+            ]
+          },
+          "module": "billing"
+        }
+      ],
+      "rbac": {
+        "operator": {
+          "capabilities": [
+            "billing.accounts:read",
+            "billing.accounts:sync"
+          ],
+          "roleGrants": {
+            "Admin": [
+              "billing.accounts:read",
+              "billing.accounts:sync"
+            ],
+            "Owner": [
+              "billing.accounts:read",
+              "billing.accounts:sync"
+            ],
+            "Support": [
+              "billing.accounts:read"
+            ]
+          }
+        }
+      }
+    },
+    "groups": [
+      "operations",
+      "maintenance"
+    ],
+    "queues": [],
+    "roles": [
+      "api",
+      "worker",
+      "scheduler"
+    ],
+    "service": "billing",
+    "workflows": [
+      {
+        "className": "Customer",
+        "execution": "queued",
+        "group": "operations",
+        "name": "billing.customer",
+        "partition": "organization",
+        "policies": [],
+        "queue": "background_operations",
+        "serviceAccess": {
+          "callers": [
+            "billing"
+          ],
+          "scope": "organization"
+        }
+      },
+      {
+        "className": "EmbeddedCheckout",
+        "execution": "queued",
+        "group": "operations",
+        "name": "billing.embeddedCheckout",
+        "partition": "organization",
+        "policies": [],
+        "queue": "background_operations",
+        "serviceAccess": {
+          "callers": [
+            "billing"
+          ],
+          "scope": "organization"
+        }
+      },
+      {
+        "className": "Receive",
+        "execution": "direct",
+        "group": "api",
+        "name": "billing.receive",
+        "policies": [],
+        "serviceAccess": {
+          "callers": [
+            "billing"
+          ],
+          "scope": "instance"
+        }
+      },
+      {
+        "className": "BillingReconcileGlobalWorkflow",
+        "execution": "queued",
+        "group": "operations",
+        "name": "billing.reconcileGlobal",
+        "partition": "global",
+        "partitionDiscriminatorPath": "org",
+        "policies": [],
+        "queue": "background_operations",
+        "serviceAccess": {
+          "callers": [
+            "billing"
+          ],
+          "scope": "instance"
+        }
+      },
+      {
+        "className": "RefreshGlobalWorkflow",
+        "execution": "queued",
+        "group": "maintenance",
+        "name": "billing.refreshGlobal",
+        "partition": "global",
+        "policies": [],
+        "queue": "background_maintenance",
+        "serviceAccess": {
+          "callers": [
+            "billing"
+          ],
+          "scope": "instance"
+        }
+      }
+    ]
   },
   {
     "groups": [
@@ -246,6 +568,12 @@
         "name": "events.dispatch",
         "policies": [],
         "queue": "event_dispatch",
+        "serviceAccess": {
+          "callers": [
+            "events"
+          ],
+          "scope": "event"
+        },
         "waitsFor": [
           "events.dispatchPage"
         ]
@@ -255,7 +583,29 @@
         "execution": "direct",
         "group": "api",
         "name": "events.dispatchPage",
-        "policies": []
+        "policies": [],
+        "serviceAccess": {
+          "callers": [
+            "events"
+          ],
+          "scope": "event"
+        }
+      },
+      {
+        "className": "EventDispatchFollowUpWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "events.dispatchFollowUp",
+        "policies": [],
+        "serviceAccess": {
+          "callers": [
+            "events"
+          ],
+          "scope": "event"
+        },
+        "waitsFor": [
+          "events.dispatch"
+        ]
       },
       {
         "className": "EventSettlePageWorkflow",
@@ -263,6 +613,12 @@
         "group": "api",
         "name": "events.settlePage",
         "policies": [],
+        "serviceAccess": {
+          "callers": [
+            "events"
+          ],
+          "scope": "event"
+        },
         "waitsFor": [
           "events.deliver"
         ]
@@ -272,30 +628,48 @@
         "execution": "queued",
         "group": "operations",
         "name": "events.deliverAttempt",
-        "partition": "organization",
+        "partition": "event",
         "partitionDiscriminatorPath": "orderingKey",
         "policies": [],
-        "queue": "event_handler_attempts"
+        "queue": "event_handler_attempts",
+        "serviceAccess": {
+          "callers": [
+            "events"
+          ],
+          "scope": "event"
+        }
       },
       {
         "className": "EventDeliveryWorkflow",
         "execution": "queued",
         "group": "operations",
         "name": "events.deliver",
-        "partition": "organization",
+        "partition": "event",
         "partitionDiscriminatorPath": "orderingKey",
         "policies": [],
         "queue": "event_delivery",
+        "serviceAccess": {
+          "callers": [
+            "events"
+          ],
+          "scope": "event"
+        },
         "waitsFor": [
           "events.deliverAttempt"
         ]
       },
       {
+        "authorization": "tenant",
         "className": "EventEmitWorkflow",
+        "commandRecovery": "identity",
         "execution": "direct",
         "group": "api",
         "name": "events.emit",
-        "policies": []
+        "policies": [],
+        "serviceAccess": {
+          "callers": "registered",
+          "scope": "event"
+        }
       },
       {
         "className": "EventCleanupGlobalWorkflow",
@@ -304,17 +678,309 @@
         "name": "events.cleanupGlobal",
         "partition": "global",
         "policies": [],
-        "queue": "background_maintenance"
+        "queue": "background_maintenance",
+        "serviceAccess": {
+          "callers": [
+            "events"
+          ],
+          "scope": "instance"
+        }
       }
     ]
   },
   {
     "contributions": {
-      "auditedEvents": [
-        "organizationUpdated",
-        "roleCreated",
-        "roleDeleted",
-        "roleUpdated"
+      "auditContracts": [
+        {
+          "commands": [
+            "setHold",
+            "clearHold",
+            "restore",
+            "delete"
+          ],
+          "eventType": "projectLifecycleChanged",
+          "privateOnly": true,
+          "scope": "INSTANCE",
+          "targets": [
+            "Project"
+          ],
+          "visiblePaths": []
+        },
+        {
+          "commands": [
+            "setHold",
+            "clearHold"
+          ],
+          "eventType": "organization.holdChanged",
+          "scope": "INSTANCE",
+          "targets": [
+            "Organization"
+          ],
+          "visiblePaths": []
+        },
+        {
+          "commands": [
+            "delete"
+          ],
+          "eventType": "organization.deletionRequested",
+          "scope": "INSTANCE",
+          "targets": [
+            "Organization"
+          ],
+          "visiblePaths": []
+        },
+        {
+          "commands": [
+            "restore"
+          ],
+          "eventType": "organization.restored",
+          "scope": "INSTANCE",
+          "targets": [
+            "Organization"
+          ],
+          "visiblePaths": []
+        },
+        {
+          "commands": [
+            "purge"
+          ],
+          "eventType": "organization.purged",
+          "scope": "INSTANCE",
+          "targets": [
+            "Organization"
+          ],
+          "visiblePaths": []
+        },
+        {
+          "commands": [
+            "inviteOwner",
+            "initiateOwnership",
+            "proposeOwnership"
+          ],
+          "eventType": "ownershipRequested",
+          "privateOnly": true,
+          "scope": "INSTANCE",
+          "targets": [
+            "OwnerInvitation",
+            "OwnershipProposal"
+          ],
+          "visiblePaths": []
+        },
+        {
+          "commands": [
+            "organizationCreate"
+          ],
+          "eventType": "organization.activated",
+          "scope": "INSTANCE",
+          "targets": [
+            "Organization"
+          ],
+          "visiblePaths": []
+        },
+        {
+          "commands": [
+            "bootstrapOwner",
+            "inviteOperator",
+            "cancelOperatorInvitation",
+            "acceptOperator",
+            "revokeOperator",
+            "blockUser",
+            "unblockUser",
+            "testSystemMail"
+          ],
+          "eventType": "operatorAccessChanged",
+          "privateOnly": true,
+          "scope": "INSTANCE",
+          "targets": [
+            "User"
+          ],
+          "visiblePaths": []
+        },
+        {
+          "commands": [
+            "projectCreate"
+          ],
+          "eventType": "projectCreated",
+          "scope": "PROJECT",
+          "targets": [
+            "Project"
+          ],
+          "visiblePaths": [
+            "name",
+            "status"
+          ]
+        },
+        {
+          "commands": [
+            "projectUpdate"
+          ],
+          "eventType": "projectUpdated",
+          "scope": "PROJECT",
+          "targets": [
+            "Project"
+          ],
+          "visiblePaths": [
+            "name",
+            "status"
+          ]
+        },
+        {
+          "commands": [
+            "projectDelete"
+          ],
+          "eventType": "projectDeleted",
+          "scope": "PROJECT",
+          "targets": [
+            "Project"
+          ],
+          "visiblePaths": [
+            "name",
+            "status"
+          ]
+        },
+        {
+          "commands": [
+            "organizationUpdate"
+          ],
+          "eventType": "organizationUpdated",
+          "scope": "ORGANIZATION",
+          "targets": [
+            "Organization",
+            "Role",
+            "OrganizationMember",
+            "Member",
+            "User"
+          ],
+          "visiblePaths": [
+            "name",
+            "displayName",
+            "members.role.*",
+            "members.access"
+          ]
+        }
+      ],
+      "globalIdTypes": {
+        "DeletionRequest": 1103,
+        "OrganizationMember": 1100,
+        "OwnerInvitation": 1101,
+        "OwnershipProposal": 1102
+      },
+      "instanceEvents": [
+        "ownershipRequested",
+        "organization.activated",
+        "organization.holdChanged",
+        "organization.deletionRequested",
+        "organization.restored",
+        "organization.purged",
+        "projectLifecycleChanged",
+        "organization.ownerChanged",
+        "operatorAccessChanged"
+      ],
+      "limits": [
+        {
+          "capabilityStatus": "AVAILABLE",
+          "checkedAt": "projectCreate",
+          "countedAs": "live and pending projects",
+          "default": {
+            "kind": "GAUGE",
+            "mode": "HARD",
+            "unit": "count",
+            "value": 5
+          },
+          "key": "iam.projects",
+          "kind": "GAUGE",
+          "max": 2147483647,
+          "min": 0,
+          "modes": [
+            "HARD",
+            "UNLIMITED"
+          ],
+          "scope": "organization",
+          "unit": "count"
+        },
+        {
+          "capabilityStatus": "AVAILABLE",
+          "checkedAt": "organizationCreate or memberInvite",
+          "countedAs": "memberships including owners and blocked accounts",
+          "default": {
+            "kind": "GAUGE",
+            "mode": "UNLIMITED",
+            "unit": "count",
+            "value": null
+          },
+          "key": "iam.members",
+          "kind": "GAUGE",
+          "max": 2147483647,
+          "min": 0,
+          "modes": [
+            "HARD",
+            "UNLIMITED"
+          ],
+          "scope": "organization",
+          "unit": "count"
+        },
+        {
+          "capabilityStatus": "AVAILABLE",
+          "checkedAt": "application identity creation or import",
+          "countedAs": "identities across all application realms",
+          "default": {
+            "kind": "GAUGE",
+            "mode": "UNLIMITED",
+            "unit": "count",
+            "value": null
+          },
+          "key": "iam.applicationUsers",
+          "kind": "GAUGE",
+          "max": 2147483647,
+          "min": 0,
+          "modes": [
+            "HARD",
+            "UNLIMITED"
+          ],
+          "scope": "organization",
+          "unit": "count"
+        },
+        {
+          "capabilityStatus": "AVAILABLE",
+          "checkedAt": "organizationCreate",
+          "countedAs": "live and pending organizations",
+          "default": {
+            "kind": "GAUGE",
+            "mode": "UNLIMITED",
+            "unit": "count",
+            "value": null
+          },
+          "key": "iam.organizations",
+          "kind": "GAUGE",
+          "max": 2147483647,
+          "min": 0,
+          "modes": [
+            "HARD",
+            "UNLIMITED"
+          ],
+          "scope": "instance",
+          "unit": "count"
+        },
+        {
+          "capabilityStatus": "AVAILABLE",
+          "checkedAt": "organizationCreate or acceptance",
+          "countedAs": "owned and pending organizations",
+          "default": {
+            "kind": "GAUGE",
+            "mode": "HARD",
+            "unit": "count",
+            "value": 5
+          },
+          "key": "iam.organizationsPerUser",
+          "kind": "GAUGE",
+          "max": 2147483647,
+          "min": 0,
+          "modes": [
+            "HARD"
+          ],
+          "scope": "instance",
+          "unit": "count"
+        }
       ],
       "notificationDefinitions": [
         {
@@ -327,14 +993,14 @@
           },
           "templates": [
             {
-              "body": "<p>Verify your email for {{project.displayName}}: <a href=\"{{authentication.url}}\">{{authentication.url}}</a></p>",
+              "body": "<p>Verify your email for {{project.displayName}}: <a href=\"{{authentication.reference}}\">{{authentication.reference}}</a></p>",
               "channel": "EMAIL",
               "locale": "en",
-              "plainText": "Verify your email for {{project.displayName}}: {{authentication.url}}",
+              "plainText": "Verify your email for {{project.displayName}}: {{authentication.reference}}",
               "subject": "Verify your email — {{project.displayName}}"
             },
             {
-              "body": "Verify your email for {{project.displayName}}: {{authentication.url}}",
+              "body": "Verify your email for {{project.displayName}}: {{authentication.reference}}",
               "channel": "SMS",
               "locale": "en"
             }
@@ -349,9 +1015,9 @@
               "type": "STRING"
             },
             {
-              "description": "Application email verification URL",
-              "example": "https://example.com/auth/verify-email?token=sample",
-              "path": "authentication.url",
+              "description": "Protected email verification reference",
+              "example": "https://delivery.invalid/0192f6c4-7d1e-7a4b-9c3d-5e6f7a8b9c0d",
+              "path": "authentication.reference",
               "required": true,
               "type": "URL"
             }
@@ -367,14 +1033,14 @@
           },
           "templates": [
             {
-              "body": "<p>Your sign-in code for {{project.displayName}} is <strong>{{authentication.otp}}</strong>.</p>",
+              "body": "<p>Your sign-in code for {{project.displayName}} is <strong>{{authentication.reference}}</strong>.</p>",
               "channel": "EMAIL",
               "locale": "en",
-              "plainText": "Your sign-in code for {{project.displayName}} is {{authentication.otp}}.",
+              "plainText": "Your sign-in code for {{project.displayName}} is {{authentication.reference}}.",
               "subject": "Your sign-in code — {{project.displayName}}"
             },
             {
-              "body": "{{authentication.otp}} is your sign-in code for {{project.displayName}}.",
+              "body": "{{authentication.reference}} is your sign-in code for {{project.displayName}}.",
               "channel": "SMS",
               "locale": "en"
             }
@@ -389,9 +1055,9 @@
               "type": "STRING"
             },
             {
-              "description": "Six-digit application sign-in code",
-              "example": "482915",
-              "path": "authentication.otp",
+              "description": "Protected sign-in code reference",
+              "example": "0192f6c4-7d1e-7a4b-9c3d-5e6f7a8b9c0d",
+              "path": "authentication.reference",
               "required": true,
               "type": "STRING"
             }
@@ -407,14 +1073,14 @@
           },
           "templates": [
             {
-              "body": "<p>Reset your password for {{project.displayName}}: <a href=\"{{authentication.url}}\">{{authentication.url}}</a></p>",
+              "body": "<p>Reset your password for {{project.displayName}}: <a href=\"{{authentication.reference}}\">{{authentication.reference}}</a></p>",
               "channel": "EMAIL",
               "locale": "en",
-              "plainText": "Reset your password for {{project.displayName}}: {{authentication.url}}",
+              "plainText": "Reset your password for {{project.displayName}}: {{authentication.reference}}",
               "subject": "Reset your password — {{project.displayName}}"
             },
             {
-              "body": "Reset your password for {{project.displayName}}: {{authentication.url}}",
+              "body": "Reset your password for {{project.displayName}}: {{authentication.reference}}",
               "channel": "SMS",
               "locale": "en"
             }
@@ -429,9 +1095,9 @@
               "type": "STRING"
             },
             {
-              "description": "Application password reset URL",
-              "example": "https://example.com/auth/reset-password?token=sample",
-              "path": "authentication.url",
+              "description": "Protected password reset reference",
+              "example": "https://delivery.invalid/0192f6c4-7d1e-7a4b-9c3d-5e6f7a8b9c0d",
+              "path": "authentication.reference",
               "required": true,
               "type": "URL"
             }
@@ -452,42 +1118,240 @@
     "service": "iam",
     "workflows": [
       {
+        "className": "DispatchHoldGlobalWorkflow",
+        "commandRecovery": "identity",
+        "execution": "queued",
+        "group": "operations",
+        "name": "iam.dispatchHoldGlobal",
+        "partition": "global",
+        "partitionDiscriminatorPath": "change.organizationId",
+        "policies": [],
+        "queue": "background_operations",
+        "serviceAccess": {
+          "callers": [
+            "iam"
+          ],
+          "scope": "instance"
+        },
+        "waitsFor": [
+          "iam.tenantLifecycle"
+        ]
+      },
+      {
+        "className": "TenantLifecycleWorkflow",
+        "commandRecovery": "identity",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "iam.tenantLifecycle",
+        "policies": [],
+        "queue": "aggregate_mutations",
+        "serviceAccess": {
+          "callers": [
+            "iam"
+          ],
+          "scope": "instance"
+        },
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "className": "RecoverLifecycleWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "iam.recoverLifecycle",
+        "policies": [],
+        "serviceAccess": {
+          "callers": [
+            "iam"
+          ],
+          "scope": "instance"
+        },
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "className": "PurgeTenantWorkflow",
+        "commandRecovery": "identity",
+        "execution": "direct",
+        "group": "api",
+        "name": "iam.purgeTenant",
+        "policies": [],
+        "serviceAccess": {
+          "callers": [
+            "iam"
+          ],
+          "scope": "instance"
+        },
+        "waitsFor": [
+          "iam.purgeStep",
+          "events.emit"
+        ]
+      },
+      {
+        "className": "PurgeStepWorkflow",
+        "commandRecovery": "identity",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "iam.purgeStep",
+        "policies": [],
+        "queue": "aggregate_mutations",
+        "serviceAccess": {
+          "callers": [
+            "iam"
+          ],
+          "scope": "instance"
+        }
+      },
+      {
+        "className": "OwnershipWorkflow",
+        "commandRecovery": "identity",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "iam.ownershipProposal",
+        "policies": [],
+        "queue": "aggregate_mutations",
+        "serviceAccess": {
+          "callers": [
+            "iam"
+          ],
+          "scope": "instance"
+        },
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "className": "OperatorBootstrapWorkflow",
+        "commandRecovery": "identity",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "iam.operatorBootstrap",
+        "policies": [],
+        "queue": "aggregate_mutations",
+        "serviceAccess": {
+          "callers": [
+            "iam"
+          ],
+          "scope": "instance"
+        },
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "authorization": "account",
+        "className": "OperatorInvitationAcceptWorkflow",
+        "commandRecovery": "identity",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "iam.operatorInvitationAccept",
+        "policies": [],
+        "queue": "aggregate_mutations",
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "authorization": "operator",
+        "className": "OperatorCommandWorkflow",
+        "commandRecovery": "identity",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "iam.operatorCommand",
+        "policies": [],
+        "queue": "aggregate_mutations",
+        "waitsFor": [
+          "events.emit"
+        ]
+      },
+      {
+        "className": "AuthDeliveryWorkflow",
+        "execution": "direct",
+        "group": "api",
+        "name": "iam.authDelivery",
+        "policies": [],
+        "serviceAccess": {
+          "callers": [
+            "iam"
+          ],
+          "scope": "instance"
+        }
+      },
+      {
         "className": "IAMFileReferencesCleanupWorkflow",
         "execution": "direct",
         "group": "api",
         "name": "iam.fileReferencesCleanup",
-        "policies": []
+        "policies": [],
+        "serviceAccess": {
+          "callers": [
+            "iam"
+          ],
+          "scope": "instance"
+        }
       },
       {
-        "className": "UserSetAdminWorkflow",
-        "execution": "direct",
-        "group": "api",
-        "name": "iam.userSetAdmin",
-        "policies": []
+        "className": "ProjectUpdateWorkflow",
+        "commandRecovery": "window",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "iam.projectUpdate",
+        "policies": [
+          {
+            "action": "write",
+            "organizationPath": "organizationId",
+            "projectPath": "projectId",
+            "resource": "project.profile",
+            "subjectPath": "userId"
+          }
+        ],
+        "queue": "aggregate_mutations",
+        "waitsFor": [
+          "events.emit"
+        ]
       },
       {
-        "className": "SessionRevokeWorkflow",
-        "execution": "direct",
-        "group": "api",
-        "name": "iam.sessionRevoke",
-        "policies": []
+        "className": "ProjectDeleteWorkflow",
+        "commandRecovery": "identity",
+        "execution": "queued",
+        "group": "mutations",
+        "name": "iam.projectDelete",
+        "policies": [],
+        "queue": "aggregate_mutations",
+        "serviceAccess": {
+          "callers": [
+            "iam"
+          ],
+          "scope": "instance"
+        },
+        "waitsFor": [
+          "events.emit"
+        ]
       },
       {
-        "className": "ProjectAccessProvisionWorkflow",
+        "className": "ProjectCreateWorkflow",
+        "commandRecovery": "window",
         "execution": "direct",
         "group": "api",
-        "name": "iam.projectAccessProvision",
-        "policies": []
-      },
-      {
-        "className": "ProjectAccessRemoveWorkflow",
-        "execution": "direct",
-        "group": "api",
-        "name": "iam.projectAccessRemove",
-        "policies": []
+        "name": "iam.projectCreate",
+        "policies": [
+          {
+            "action": "write",
+            "domain": "org",
+            "organizationPath": "organizationId",
+            "resource": "org.projects",
+            "subjectPath": "userId"
+          }
+        ],
+        "waitsFor": [
+          "events.emit"
+        ]
       },
       {
         "className": "ApplicationUpdateWorkflow",
+        "commandRecovery": "identity",
         "execution": "queued",
         "group": "mutations",
         "name": "iam.applicationUpdate",
@@ -498,7 +1362,14 @@
         ]
       },
       {
+        "authorization": "account",
         "className": "UserUpdateProfileWorkflow",
+        "commandAdmission": {
+          "actorPartition": "user",
+          "resource": "actor",
+          "windowMs": 5000
+        },
+        "commandRecovery": "window",
         "execution": "queued",
         "group": "mutations",
         "name": "iam.userUpdateProfile",
@@ -511,194 +1382,77 @@
         "group": "api",
         "name": "iam.applicationRegistrationCompleted",
         "policies": [],
+        "serviceAccess": {
+          "callers": [
+            "iam"
+          ],
+          "effect": true,
+          "scope": "organization"
+        },
         "waitsFor": [
           "events.emit"
         ]
       },
       {
-        "className": "OrganizationFieldsUpdateWorkflow",
-        "execution": "direct",
-        "group": "api",
-        "name": "iam.organizationFieldsUpdate",
-        "policies": [
-          {
-            "action": "write",
-            "organizationPath": "organizationId",
-            "resource": "org.profile"
-          }
-        ]
-      },
-      {
+        "authorization": "tenant",
         "className": "OrganizationUpdateWorkflow",
+        "commandAdmission": {
+          "clientKeyNamespace": "ownership",
+          "resource": "organization",
+          "windowMs": 5000
+        },
+        "commandRecovery": "window",
         "execution": "queued",
         "group": "mutations",
         "name": "iam.organizationUpdate",
         "policies": [],
         "queue": "aggregate_mutations",
+        "serviceAccess": {
+          "callers": [
+            "iam"
+          ],
+          "effect": true,
+          "scope": "organization"
+        },
         "waitsFor": [
           "events.emit"
         ]
       },
       {
         "className": "OrganizationDeleteWorkflow",
+        "commandRecovery": "identity",
         "execution": "queued",
         "group": "mutations",
         "name": "iam.organizationDelete",
-        "policies": [
-          {
-            "action": "admin",
-            "domain": "org",
-            "organizationPath": "organizationId",
-            "resource": "org.profile"
-          }
-        ],
-        "queue": "aggregate_mutations"
-      },
-      {
-        "className": "RoleCreateWorkflow",
-        "execution": "direct",
-        "group": "api",
-        "name": "iam.roleCreate",
-        "policies": [
-          {
-            "action": "write",
-            "organizationPath": "organizationId",
-            "resource": "org.roles"
-          }
-        ],
+        "policies": [],
+        "queue": "aggregate_mutations",
+        "serviceAccess": {
+          "callers": [
+            "iam"
+          ],
+          "scope": "instance"
+        },
         "waitsFor": [
           "events.emit"
         ]
       },
       {
-        "className": "CreateRolesWorkflow",
-        "execution": "direct",
-        "group": "api",
-        "name": "iam.createRoles",
-        "policies": [
-          {
-            "action": "write",
-            "organizationPath": "organizationId",
-            "resource": "org.projects"
-          }
-        ]
-      },
-      {
-        "className": "AssignRoleWorkflow",
-        "execution": "direct",
-        "group": "api",
-        "name": "iam.assignRole",
-        "policies": [
-          {
-            "action": "write",
-            "organizationPath": "organizationId",
-            "resource": "org.projects"
-          }
-        ]
-      },
-      {
-        "className": "MemberInviteWorkflow",
-        "execution": "direct",
-        "group": "api",
-        "name": "iam.memberInvite",
-        "policies": [
-          {
-            "action": "write",
-            "organizationPath": "organizationId",
-            "resource": "org.members"
-          }
-        ]
-      },
-      {
-        "className": "MemberRemoveWorkflow",
-        "execution": "direct",
-        "group": "api",
-        "name": "iam.memberRemove",
-        "policies": [
-          {
-            "action": "admin",
-            "organizationPath": "organizationId",
-            "resource": "org.members"
-          }
-        ]
-      },
-      {
-        "className": "MemberRoleChangeWorkflow",
-        "execution": "direct",
-        "group": "api",
-        "name": "iam.memberRoleChange",
-        "policies": [
-          {
-            "action": "write",
-            "organizationPath": "organizationId",
-            "resource": "org.members"
-          }
-        ]
-      },
-      {
-        "className": "MemberAccessRemoveWorkflow",
-        "execution": "direct",
-        "group": "api",
-        "name": "iam.memberAccessRemove",
-        "policies": [
-          {
-            "action": "admin",
-            "organizationPath": "organizationId",
-            "resource": "org.members"
-          }
-        ]
-      },
-      {
-        "className": "OwnershipTransferWorkflow",
-        "execution": "direct",
-        "group": "api",
-        "name": "iam.ownershipTransfer",
-        "policies": [
-          {
-            "action": "admin",
-            "organizationPath": "organizationId",
-            "resource": "org.members"
-          }
-        ]
-      },
-      {
+        "authorization": "account",
         "className": "OrganizationCreateWorkflow",
+        "commandAdmission": {
+          "clientKeyNamespace": "organizationCreate",
+          "resource": {
+            "field": "name"
+          },
+          "windowMs": 5000
+        },
+        "commandRecovery": "window",
         "execution": "direct",
         "group": "api",
         "name": "iam.organizationCreate",
-        "policies": []
-      },
-      {
-        "className": "RoleDeleteWorkflow",
-        "execution": "queued",
-        "group": "mutations",
-        "name": "iam.roleDelete",
-        "policies": [
-          {
-            "action": "admin",
-            "organizationPath": "organizationId",
-            "resource": "org.roles"
-          }
-        ],
-        "queue": "aggregate_mutations",
+        "policies": [],
         "waitsFor": [
-          "events.emit"
-        ]
-      },
-      {
-        "className": "RoleUpdateWorkflow",
-        "execution": "queued",
-        "group": "mutations",
-        "name": "iam.roleUpdate",
-        "policies": [
-          {
-            "action": "write",
-            "organizationPath": "organizationId",
-            "resource": "org.roles"
-          }
-        ],
-        "queue": "aggregate_mutations",
-        "waitsFor": [
+          "operations.applyEntitlements",
           "events.emit"
         ]
       },
@@ -710,6 +1464,13 @@
         "partition": "organization",
         "policies": [],
         "queue": "background_operations",
+        "serviceAccess": {
+          "callers": [
+            "iam"
+          ],
+          "effect": true,
+          "scope": "organization"
+        },
         "waitsFor": [
           "events.emit"
         ]
@@ -722,11 +1483,19 @@
         "partition": "organization",
         "policies": [],
         "queue": "background_operations",
+        "serviceAccess": {
+          "callers": [
+            "iam"
+          ],
+          "effect": true,
+          "scope": "organization"
+        },
         "waitsFor": [
           "events.emit"
         ]
       },
       {
+        "authorization": "tenant",
         "className": "ApplicationUserStatusChangedEventWorkflow",
         "execution": "queued",
         "group": "operations",
@@ -734,18 +1503,31 @@
         "partition": "organization",
         "policies": [],
         "queue": "background_operations",
+        "serviceAccess": {
+          "callers": [
+            "iam"
+          ],
+          "effect": true,
+          "scope": "organization"
+        },
         "waitsFor": [
           "events.emit"
         ]
       },
       {
-        "className": "ApplicationUserDeletedEventWorkflow",
+        "className": "ApplicationUserDeleteWorkflow",
+        "commandRecovery": "identity",
         "execution": "queued",
-        "group": "operations",
-        "name": "iam.applicationUserDeletedEvent",
-        "partition": "organization",
+        "group": "mutations",
+        "name": "iam.applicationUserDelete",
         "policies": [],
-        "queue": "background_operations",
+        "queue": "aggregate_mutations",
+        "serviceAccess": {
+          "callers": [
+            "iam"
+          ],
+          "scope": "organization"
+        },
         "waitsFor": [
           "events.emit"
         ]
@@ -754,14 +1536,147 @@
   },
   {
     "contributions": {
-      "auditedEvents": [
-        "bucketCreated",
-        "cdnConfigurationCreated",
-        "cdnConfigurationDeleted",
-        "cdnConfigurationUpdated",
-        "fileCreated",
-        "fileDeleted",
-        "fileUpdated"
+      "auditContracts": [
+        {
+          "commands": [
+            "bucketCreate"
+          ],
+          "eventType": "bucketCreated",
+          "scope": "PROJECT",
+          "targets": [
+            "Bucket"
+          ],
+          "visiblePaths": []
+        },
+        {
+          "commands": [
+            "cdnConfigurationCreate"
+          ],
+          "eventType": "cdnConfigurationCreated",
+          "scope": "PROJECT",
+          "targets": [
+            "CdnConfiguration",
+            "CdnRoutingRule"
+          ],
+          "visiblePaths": []
+        },
+        {
+          "commands": [
+            "cdnConfigurationUpdate"
+          ],
+          "eventType": "cdnConfigurationUpdated",
+          "scope": "PROJECT",
+          "targets": [
+            "CdnConfiguration",
+            "CdnRoutingRule"
+          ],
+          "visiblePaths": []
+        },
+        {
+          "commands": [
+            "cdnConfigurationDelete"
+          ],
+          "eventType": "cdnConfigurationDeleted",
+          "scope": "PROJECT",
+          "targets": [
+            "CdnConfiguration",
+            "CdnRoutingRule"
+          ],
+          "visiblePaths": []
+        },
+        {
+          "commands": [
+            "fileUploadFromUrl",
+            "fileCreateExternal"
+          ],
+          "eventType": "fileCreated",
+          "scope": "PROJECT",
+          "targets": [
+            "File"
+          ],
+          "visiblePaths": [
+            "mimeType",
+            "provider",
+            "sizeBytes"
+          ]
+        },
+        {
+          "commands": [
+            "fileUpdate"
+          ],
+          "eventType": "fileUpdated",
+          "scope": "PROJECT",
+          "targets": [
+            "File"
+          ],
+          "visiblePaths": []
+        },
+        {
+          "commands": [
+            "fileDelete"
+          ],
+          "eventType": "fileDeleted",
+          "scope": "PROJECT",
+          "targets": [
+            "File"
+          ],
+          "visiblePaths": []
+        },
+        {
+          "commands": [
+            "fileHardDelete"
+          ],
+          "eventType": "projectFilePurged",
+          "privateOnly": true,
+          "scope": "PROJECT",
+          "targets": [
+            "File"
+          ],
+          "visiblePaths": []
+        }
+      ],
+      "limits": [
+        {
+          "capabilityStatus": "AVAILABLE",
+          "checkedAt": "managed upload reservation",
+          "countedAs": "Managed files including trash and pending reservations",
+          "default": {
+            "kind": "GAUGE",
+            "mode": "UNLIMITED",
+            "unit": "bytes",
+            "value": null
+          },
+          "key": "media.storageBytes",
+          "kind": "GAUGE",
+          "max": 9007199254740991,
+          "min": 0,
+          "modes": [
+            "HARD",
+            "UNLIMITED"
+          ],
+          "scope": "organization",
+          "unit": "bytes"
+        },
+        {
+          "capabilityStatus": "AVAILABLE",
+          "checkedAt": "declared length, stream consumption and final managed object",
+          "default": {
+            "kind": "MAX",
+            "mode": "HARD",
+            "unit": "bytes",
+            "value": 52428800
+          },
+          "defaultCeiling": 52428800,
+          "key": "media.maxFileBytes",
+          "kind": "MAX",
+          "max": 9007199254740991,
+          "min": 1,
+          "modes": [
+            "HARD"
+          ],
+          "scope": "project",
+          "unit": "bytes"
+        }
       ]
     },
     "dependencies": [
@@ -826,11 +1741,18 @@
         "partition": "global",
         "policies": [],
         "queue": "background_maintenance",
+        "serviceAccess": {
+          "callers": [
+            "media"
+          ],
+          "scope": "instance"
+        },
         "waitsFor": [
           "media.fileHardDelete"
         ]
       },
       {
+        "authorization": "tenant",
         "className": "FileHardDeleteWorkflow",
         "execution": "queued",
         "group": "operations",
@@ -839,11 +1761,19 @@
         "partitionDiscriminatorPath": "fileId",
         "policies": [],
         "queue": "background_operations",
+        "serviceAccess": {
+          "callers": [
+            "media"
+          ],
+          "effect": true,
+          "scope": "organization"
+        },
         "waitsFor": [
           "media.fileDeleteCleanup"
         ]
       },
       {
+        "authorization": "tenant",
         "className": "FileDeleteCleanupWorkflow",
         "execution": "queued",
         "group": "maintenance",
@@ -852,6 +1782,13 @@
         "partitionDiscriminatorPath": "fileId",
         "policies": [],
         "queue": "background_maintenance",
+        "serviceAccess": {
+          "callers": [
+            "media"
+          ],
+          "effect": true,
+          "scope": "organization"
+        },
         "waitsFor": [
           "events.emit"
         ]
@@ -875,6 +1812,7 @@
       },
       {
         "className": "CdnConfigurationUpdateWorkflow",
+        "commandRecovery": "identity",
         "execution": "queued",
         "group": "mutations",
         "name": "media.cdnConfigurationUpdate",
@@ -911,6 +1849,7 @@
       },
       {
         "className": "FileUpdateWorkflow",
+        "commandRecovery": "identity",
         "execution": "queued",
         "group": "mutations",
         "name": "media.fileUpdate",
@@ -929,6 +1868,7 @@
       },
       {
         "className": "FileDeleteWorkflow",
+        "commandRecovery": "identity",
         "execution": "queued",
         "group": "mutations",
         "name": "media.fileDelete",
@@ -993,7 +1933,45 @@
           ],
           "routingMode": "broadcast"
         }
-      ]
+      ],
+      "rbac": {
+        "resources": {
+          "project.notifications": {
+            "description": "Notification settings, senders, templates and staff recipients",
+            "displayName": "Notifications"
+          }
+        },
+        "roleGrants": {
+          "organization": {
+            "admin": [
+              {
+                "action": "admin",
+                "resource": "project.notifications"
+              }
+            ]
+          },
+          "project": {
+            "admin": [
+              {
+                "action": "admin",
+                "resource": "project.notifications"
+              }
+            ],
+            "manager": [
+              {
+                "action": "read",
+                "resource": "project.notifications"
+              }
+            ],
+            "viewer": [
+              {
+                "action": "read",
+                "resource": "project.notifications"
+              }
+            ]
+          }
+        }
+      }
     },
     "groups": [
       "operations",
@@ -1016,7 +1994,14 @@
         "partition": "project",
         "partitionDiscriminatorPath": "orderingKey",
         "policies": [],
-        "queue": "background_operations"
+        "queue": "background_operations",
+        "serviceAccess": {
+          "callers": [
+            "notifications"
+          ],
+          "effect": true,
+          "scope": "project"
+        }
       },
       {
         "className": "NotificationIngestEventWorkflow",
@@ -1026,17 +2011,48 @@
         "name": "notifications.ingestEvent",
         "partition": "project",
         "policies": [],
-        "queue": "background_operations"
+        "queue": "background_operations",
+        "serviceAccess": {
+          "callers": [
+            "notifications"
+          ],
+          "scope": "project"
+        }
       },
       {
         "className": "NotificationEnqueueWorkflow",
+        "commandRecovery": "identity",
         "execution": "queued",
         "group": "operations",
         "idempotencyStrategy": "client",
         "name": "notifications.enqueue",
         "partition": "project",
         "policies": [],
-        "queue": "background_operations"
+        "queue": "background_operations",
+        "serviceAccess": {
+          "callers": [
+            "notifications"
+          ],
+          "scope": "project"
+        }
+      },
+      {
+        "className": "NotificationAuthEnqueueWorkflow",
+        "commandRecovery": "identity",
+        "execution": "queued",
+        "group": "operations",
+        "idempotencyStrategy": "client",
+        "name": "notifications.enqueueAuth",
+        "partition": "project",
+        "policies": [],
+        "queue": "background_operations",
+        "serviceAccess": {
+          "callers": [
+            "notifications"
+          ],
+          "effect": true,
+          "scope": "project"
+        }
       },
       {
         "className": "NotificationDeliveryWorkflow",
@@ -1048,6 +2064,13 @@
         "partitionDiscriminatorPath": "deliveryId",
         "policies": [],
         "queue": "background_operations",
+        "serviceAccess": {
+          "callers": [
+            "notifications"
+          ],
+          "effect": true,
+          "scope": "project"
+        },
         "waitsFor": [
           "notifications.deliverProvider"
         ]
@@ -1059,20 +2082,62 @@
         "name": "notifications.retentionGlobal",
         "partition": "global",
         "policies": [],
-        "queue": "background_maintenance"
+        "queue": "background_maintenance",
+        "serviceAccess": {
+          "callers": [
+            "notifications"
+          ],
+          "scope": "instance"
+        }
       }
     ]
   },
   {
     "contributions": {
-      "auditedEvents": [
-        "projectCreated",
-        "projectDeleted",
-        "projectUpdated"
+      "auditContracts": [
+        {
+          "commands": [
+            "setInstanceLimits",
+            "saveProfile",
+            "publishProfile",
+            "updateInstanceSettings",
+            "setMaintenance",
+            "scheduleInstanceNotice"
+          ],
+          "eventType": "operations.policyChanged",
+          "privateOnly": true,
+          "scope": "INSTANCE",
+          "targets": [
+            "InstanceLimits",
+            "EntitlementProfile",
+            "InstanceSettings",
+            "InstanceNotice"
+          ],
+          "visiblePaths": [
+            "requireMfa"
+          ]
+        },
+        {
+          "eventType": "operations.entitlementsApplied",
+          "scope": "ORGANIZATION"
+        }
+      ],
+      "globalIdTypes": {
+        "EntitlementProfile": 1201,
+        "EntitlementVersion": 1202,
+        "InstanceLimits": 1203,
+        "InstanceNotice": 1205,
+        "InstanceSettings": 1204,
+        "WorkflowExecutor": 1207,
+        "WorkflowRun": 1206
+      },
+      "instanceEvents": [
+        "operations.policyChanged"
       ]
     },
     "groups": [
-      "mutations"
+      "mutations",
+      "operations"
     ],
     "queues": [],
     "roles": [
@@ -1080,68 +2145,81 @@
       "worker",
       "scheduler"
     ],
-    "service": "project",
+    "service": "operations",
     "workflows": [
       {
-        "className": "FileReferencesCleanupWorkflow",
-        "execution": "direct",
-        "group": "api",
-        "name": "project.fileReferencesCleanup",
-        "policies": []
+        "className": "DispatchAssignmentGlobalWorkflow",
+        "commandRecovery": "identity",
+        "execution": "queued",
+        "group": "operations",
+        "name": "operations.dispatchAssignmentGlobal",
+        "partition": "global",
+        "partitionDiscriminatorPath": "change.target",
+        "policies": [],
+        "queue": "background_operations",
+        "serviceAccess": {
+          "callers": [
+            "operations"
+          ],
+          "scope": "instance"
+        },
+        "waitsFor": [
+          "operations.applyEntitlements"
+        ]
       },
       {
-        "className": "ProjectUpdateWorkflow",
+        "className": "InstanceCommandWorkflow",
+        "commandRecovery": "identity",
         "execution": "queued",
         "group": "mutations",
-        "name": "project.projectUpdate",
-        "policies": [
-          {
-            "action": "write",
-            "organizationPath": "context.organizationId",
-            "projectPath": "projectId",
-            "resource": "project.profile"
-          }
-        ],
+        "name": "operations.instanceCommand",
+        "policies": [],
         "queue": "aggregate_mutations",
+        "serviceAccess": {
+          "callers": [
+            "operations"
+          ],
+          "scope": "instance"
+        },
         "waitsFor": [
           "events.emit"
         ]
       },
       {
-        "className": "ProjectDeleteWorkflow",
+        "className": "ApplyEntitlementsWorkflow",
+        "commandRecovery": "identity",
         "execution": "queued",
         "group": "mutations",
-        "name": "project.projectDelete",
-        "policies": [
-          {
-            "action": "admin",
-            "organizationPath": "organizationId",
-            "resource": "org.projects"
-          }
-        ],
+        "name": "operations.applyEntitlements",
+        "policies": [],
         "queue": "aggregate_mutations",
+        "serviceAccess": {
+          "callers": [
+            "operations",
+            "iam"
+          ],
+          "scope": "instance"
+        },
         "waitsFor": [
-          "events.emit",
-          "iam.projectAccessRemove"
+          "events.emit"
         ]
       },
       {
-        "className": "ProjectCreateWorkflow",
-        "execution": "direct",
-        "group": "api",
-        "name": "project.projectCreate",
-        "policies": [
-          {
-            "action": "write",
-            "organizationPath": "organizationId",
-            "resource": "org.projects",
-            "subjectPath": "userId"
-          }
-        ],
+        "className": "ReconcileGlobalWorkflow",
+        "execution": "queued",
+        "group": "operations",
+        "name": "operations.reconcileGlobal",
+        "partition": "global",
+        "policies": [],
+        "queue": "background_operations",
+        "serviceAccess": {
+          "callers": [
+            "operations"
+          ],
+          "scope": "instance"
+        },
         "waitsFor": [
-          "events.emit",
-          "iam.projectAccessProvision",
-          "iam.projectAccessRemove"
+          "events.emit"
         ]
       }
     ]

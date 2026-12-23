@@ -43,7 +43,25 @@ export { LocaleCode };
 
 export type Mutation = {
   __typename?: 'Mutation';
-  smtpAppMutation: SmtpAppMutation;
+  smtpConfigurationCreate: SmtpConfigurationCreatePayload;
+  smtpConfigurationDelete: SmtpConfigurationDeletePayload;
+  smtpConfigurationUpdate: SmtpConfigurationUpdatePayload;
+};
+
+
+export type MutationSmtpConfigurationCreateArgs = {
+  input: SmtpConfigurationCreateInput;
+};
+
+
+export type MutationSmtpConfigurationDeleteArgs = {
+  smtpConfigurationId: Scalars['ID']['input'];
+};
+
+
+export type MutationSmtpConfigurationUpdateArgs = {
+  operations: SmtpConfigurationUpdateInput;
+  smtpConfigurationId: Scalars['ID']['input'];
 };
 
 /**
@@ -71,46 +89,18 @@ export type PageInfo = {
 
 export type Query = {
   __typename?: 'Query';
-  smtpAppQuery: SmtpAppQuery;
-};
-
-export type SmtpAppMutation = {
-  __typename?: 'SmtpAppMutation';
-  smtpConfigurationCreate: SmtpConfigurationCreatePayload;
-  smtpConfigurationDelete: SmtpConfigurationDeletePayload;
-  smtpConfigurationUpdate: SmtpConfigurationUpdatePayload;
-};
-
-
-export type SmtpAppMutationSmtpConfigurationCreateArgs = {
-  input: SmtpConfigurationCreateInput;
-};
-
-
-export type SmtpAppMutationSmtpConfigurationDeleteArgs = {
-  smtpConfigurationId: Scalars['ID']['input'];
-};
-
-
-export type SmtpAppMutationSmtpConfigurationUpdateArgs = {
-  operations: SmtpConfigurationUpdateInput;
-  smtpConfigurationId: Scalars['ID']['input'];
-};
-
-export type SmtpAppQuery = {
-  __typename?: 'SmtpAppQuery';
   smtpConfiguration: Maybe<SmtpConfiguration>;
   smtpConfigurations: SmtpConfigurationConnection;
   smtpProviderPresets: Array<SmtpProviderPreset>;
 };
 
 
-export type SmtpAppQuerySmtpConfigurationArgs = {
+export type QuerySmtpConfigurationArgs = {
   id: Scalars['ID']['input'];
 };
 
 
-export type SmtpAppQuerySmtpConfigurationsArgs = {
+export type QuerySmtpConfigurationsArgs = {
   after?: InputMaybe<Scalars['String']['input']>;
   before?: InputMaybe<Scalars['String']['input']>;
   first?: InputMaybe<Scalars['Int']['input']>;
@@ -350,13 +340,11 @@ export type ResolversTypes = ResolversObject<{
   JSON: ResolverTypeWrapper<Scalars['JSON']['output']>;
   LocaleCode: LocaleCode;
   Mutation: ResolverTypeWrapper<{}>;
-  Node: ResolverTypeWrapper<ResolversInterfaceTypes<ResolversTypes>['Node']>;
   ID: ResolverTypeWrapper<Scalars['ID']['output']>;
+  Node: ResolverTypeWrapper<ResolversInterfaceTypes<ResolversTypes>['Node']>;
   PageInfo: ResolverTypeWrapper<PageInfo>;
   Boolean: ResolverTypeWrapper<Scalars['Boolean']['output']>;
   Query: ResolverTypeWrapper<{}>;
-  SmtpAppMutation: ResolverTypeWrapper<SmtpAppMutation>;
-  SmtpAppQuery: ResolverTypeWrapper<SmtpAppQuery>;
   Int: ResolverTypeWrapper<Scalars['Int']['output']>;
   SmtpConfiguration: ResolverTypeWrapper<SmtpConfiguration>;
   SmtpConfigurationConnection: ResolverTypeWrapper<SmtpConfigurationConnection>;
@@ -389,13 +377,11 @@ export type ResolversParentTypes = ResolversObject<{
   String: Scalars['String']['output'];
   JSON: Scalars['JSON']['output'];
   Mutation: {};
-  Node: ResolversInterfaceTypes<ResolversParentTypes>['Node'];
   ID: Scalars['ID']['output'];
+  Node: ResolversInterfaceTypes<ResolversParentTypes>['Node'];
   PageInfo: PageInfo;
   Boolean: Scalars['Boolean']['output'];
   Query: {};
-  SmtpAppMutation: SmtpAppMutation;
-  SmtpAppQuery: SmtpAppQuery;
   Int: Scalars['Int']['output'];
   SmtpConfiguration: SmtpConfiguration;
   SmtpConfigurationConnection: SmtpConfigurationConnection;
@@ -443,7 +429,9 @@ export interface JsonScalarConfig extends GraphQLScalarTypeConfig<ResolversTypes
 export type LocaleCodeResolvers = EnumResolverSignature<{ ak?: any, am?: any, ar?: any, as?: any, az?: any, be?: any, bg?: any, bm?: any, bn?: any, bo?: any, br?: any, bs?: any, ca?: any, ce?: any, ckb?: any, cs?: any, cy?: any, da?: any, de?: any, dz?: any, ee?: any, el?: any, en?: any, eo?: any, es?: any, et?: any, eu?: any, fa?: any, ff?: any, fi?: any, fil?: any, fo?: any, fr?: any, fy?: any, ga?: any, gd?: any, gl?: any, gu?: any, gv?: any, ha?: any, he?: any, hi?: any, hr?: any, hu?: any, hy?: any, ia?: any, id?: any, ig?: any, ii?: any, is?: any, it?: any, ja?: any, jv?: any, ka?: any, ki?: any, kk?: any, kl?: any, km?: any, kn?: any, ko?: any, ks?: any, ku?: any, kw?: any, ky?: any, lb?: any, lg?: any, ln?: any, lo?: any, lt?: any, lu?: any, lv?: any, mg?: any, mi?: any, mk?: any, ml?: any, mn?: any, mr?: any, ms?: any, mt?: any, my?: any, nb?: any, nd?: any, ne?: any, nl?: any, nn?: any, no?: any, om?: any, or?: any, os?: any, pa?: any, pl?: any, ps?: any, pt_BR?: any, pt_PT?: any, qu?: any, rm?: any, rn?: any, ro?: any, ru?: any, rw?: any, sa?: any, sc?: any, sd?: any, se?: any, sg?: any, si?: any, sk?: any, sl?: any, sn?: any, so?: any, sq?: any, sr?: any, su?: any, sv?: any, sw?: any, ta?: any, te?: any, tg?: any, th?: any, ti?: any, tk?: any, to?: any, tr?: any, tt?: any, ug?: any, uk?: any, ur?: any, uz?: any, vi?: any, wo?: any, xh?: any, yi?: any, yo?: any, zh_CN?: any, zh_TW?: any, zu?: any }, ResolversTypes['LocaleCode']>;
 
 export type MutationResolvers<ContextType = AppGraphQLHandlerContext, ParentType extends ResolversParentTypes['Mutation'] = ResolversParentTypes['Mutation']> = ResolversObject<{
-  smtpAppMutation?: Resolver<ResolversTypes['SmtpAppMutation'], ParentType, ContextType>;
+  smtpConfigurationCreate?: Resolver<ResolversTypes['SmtpConfigurationCreatePayload'], ParentType, ContextType, RequireFields<MutationSmtpConfigurationCreateArgs, 'input'>>;
+  smtpConfigurationDelete?: Resolver<ResolversTypes['SmtpConfigurationDeletePayload'], ParentType, ContextType, RequireFields<MutationSmtpConfigurationDeleteArgs, 'smtpConfigurationId'>>;
+  smtpConfigurationUpdate?: Resolver<ResolversTypes['SmtpConfigurationUpdatePayload'], ParentType, ContextType, RequireFields<MutationSmtpConfigurationUpdateArgs, 'operations' | 'smtpConfigurationId'>>;
 }>;
 
 export type NodeResolvers<ContextType = AppGraphQLHandlerContext, ParentType extends ResolversParentTypes['Node'] = ResolversParentTypes['Node']> = ResolversObject<{
@@ -460,21 +448,9 @@ export type PageInfoResolvers<ContextType = AppGraphQLHandlerContext, ParentType
 }>;
 
 export type QueryResolvers<ContextType = AppGraphQLHandlerContext, ParentType extends ResolversParentTypes['Query'] = ResolversParentTypes['Query']> = ResolversObject<{
-  smtpAppQuery?: Resolver<ResolversTypes['SmtpAppQuery'], ParentType, ContextType>;
-}>;
-
-export type SmtpAppMutationResolvers<ContextType = AppGraphQLHandlerContext, ParentType extends ResolversParentTypes['SmtpAppMutation'] = ResolversParentTypes['SmtpAppMutation']> = ResolversObject<{
-  smtpConfigurationCreate?: Resolver<ResolversTypes['SmtpConfigurationCreatePayload'], ParentType, ContextType, RequireFields<SmtpAppMutationSmtpConfigurationCreateArgs, 'input'>>;
-  smtpConfigurationDelete?: Resolver<ResolversTypes['SmtpConfigurationDeletePayload'], ParentType, ContextType, RequireFields<SmtpAppMutationSmtpConfigurationDeleteArgs, 'smtpConfigurationId'>>;
-  smtpConfigurationUpdate?: Resolver<ResolversTypes['SmtpConfigurationUpdatePayload'], ParentType, ContextType, RequireFields<SmtpAppMutationSmtpConfigurationUpdateArgs, 'operations' | 'smtpConfigurationId'>>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type SmtpAppQueryResolvers<ContextType = AppGraphQLHandlerContext, ParentType extends ResolversParentTypes['SmtpAppQuery'] = ResolversParentTypes['SmtpAppQuery']> = ResolversObject<{
-  smtpConfiguration?: Resolver<Maybe<ResolversTypes['SmtpConfiguration']>, ParentType, ContextType, RequireFields<SmtpAppQuerySmtpConfigurationArgs, 'id'>>;
-  smtpConfigurations?: Resolver<ResolversTypes['SmtpConfigurationConnection'], ParentType, ContextType, Partial<SmtpAppQuerySmtpConfigurationsArgs>>;
+  smtpConfiguration?: Resolver<Maybe<ResolversTypes['SmtpConfiguration']>, ParentType, ContextType, RequireFields<QuerySmtpConfigurationArgs, 'id'>>;
+  smtpConfigurations?: Resolver<ResolversTypes['SmtpConfigurationConnection'], ParentType, ContextType, Partial<QuerySmtpConfigurationsArgs>>;
   smtpProviderPresets?: Resolver<Array<ResolversTypes['SmtpProviderPreset']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
 export type SmtpConfigurationResolvers<ContextType = AppGraphQLHandlerContext, ParentType extends ResolversParentTypes['SmtpConfiguration'] = ResolversParentTypes['SmtpConfiguration']> = ResolversObject<{
@@ -566,8 +542,6 @@ export type Resolvers<ContextType = AppGraphQLHandlerContext> = ResolversObject<
   Node?: NodeResolvers<ContextType>;
   PageInfo?: PageInfoResolvers<ContextType>;
   Query?: QueryResolvers<ContextType>;
-  SmtpAppMutation?: SmtpAppMutationResolvers<ContextType>;
-  SmtpAppQuery?: SmtpAppQueryResolvers<ContextType>;
   SmtpConfiguration?: SmtpConfigurationResolvers<ContextType>;
   SmtpConfigurationConnection?: SmtpConfigurationConnectionResolvers<ContextType>;
   SmtpConfigurationCreatePayload?: SmtpConfigurationCreatePayloadResolvers<ContextType>;

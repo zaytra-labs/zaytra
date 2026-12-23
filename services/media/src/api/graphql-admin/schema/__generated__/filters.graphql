@@ -184,12 +184,8 @@ input FileWhereInput {
   _not: FileWhereInput
   """Filter by id"""
   id: IDFilter
-  """Filter by assetGroupId"""
-  assetGroupId: IDFilter
   """Filter by provider"""
   provider: StringFilter
-  """Filter by url"""
-  url: StringFilter
   """Filter by mimeType"""
   mimeType: StringFilter
   """Filter by ext"""
@@ -204,30 +200,12 @@ input FileWhereInput {
   height: IntFilter
   """Filter by durationMs"""
   durationMs: IntFilter
-  """Filter by altText"""
-  altText: StringFilter
   """Filter by mediaType"""
   mediaType: StringFilter
-  """Filter by previewFileId"""
-  previewFileId: IDFilter
-  """Filter by thumbhash"""
-  thumbhash: StringFilter
   """Filter by processingStatus"""
   processingStatus: StringFilter
-  """Filter by processingError"""
-  processingError: StringFilter
-  """Filter by processedAt"""
-  processedAt: DateTimeFilter
-  """Filter by sourceUrl"""
-  sourceUrl: StringFilter
-  """Filter by contentHash"""
-  contentHash: StringFilter
-  """Filter by idempotencyKey"""
-  idempotencyKey: StringFilter
   """Filter by isProcessed"""
   isProcessed: BooleanFilter
-  """Filter by meta"""
-  meta: StringFilter
   """Filter by createdAt"""
   createdAt: DateTimeFilter
   """Filter by updatedAt"""
@@ -240,12 +218,8 @@ input FileWhereInput {
 enum FileOrderField {
   """Sort by id"""
   id
-  """Sort by assetGroupId"""
-  assetGroupId
   """Sort by provider"""
   provider
-  """Sort by url"""
-  url
   """Sort by mimeType"""
   mimeType
   """Sort by ext"""
@@ -260,30 +234,12 @@ enum FileOrderField {
   height
   """Sort by durationMs"""
   durationMs
-  """Sort by altText"""
-  altText
   """Sort by mediaType"""
   mediaType
-  """Sort by previewFileId"""
-  previewFileId
-  """Sort by thumbhash"""
-  thumbhash
   """Sort by processingStatus"""
   processingStatus
-  """Sort by processingError"""
-  processingError
-  """Sort by processedAt"""
-  processedAt
-  """Sort by sourceUrl"""
-  sourceUrl
-  """Sort by contentHash"""
-  contentHash
-  """Sort by idempotencyKey"""
-  idempotencyKey
   """Sort by isProcessed"""
   isProcessed
-  """Sort by meta"""
-  meta
   """Sort by createdAt"""
   createdAt
   """Sort by updatedAt"""

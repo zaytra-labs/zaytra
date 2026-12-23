@@ -20,7 +20,7 @@ export function useUpdateNotificationTemplate() {
         variables: { input },
         awaitRefetchQueries: true,
       });
-      const payload = result.data?.notificationsMutation.notificationConfigurationUpdate;
+      const payload = result.data?.notificationConfigurationUpdate;
       const operation = payload?.operationResults[0];
 
       return {

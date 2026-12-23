@@ -1,6 +1,4 @@
 // Script classes
-export { FileDeleteManyScript } from "./FileDeleteManyScript.js";
-export { FileRestoreManyScript } from "./FileRestoreManyScript.js";
 export { DeleteOwnedFilesScript, UploadGeneratedFileScript } from "./GeneratedFileScripts.js";
 export {
   FileUploadScript,

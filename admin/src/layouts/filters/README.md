@@ -16,8 +16,9 @@ src/layouts/filters/
 └── utils/         # building GraphQL conditions and transformers
 ```
 
-`core/` does not depend on React or antd. Components depend on antd, antd-style and react-intl. The
-module does not import domain code: relation controls are passed via `RelationControlsProvider`.
+`core/` does not depend on React or the UI kit. Components depend on the `zaytra/admin` UI kit
+(shadcn/ui) and react-intl. The module does not import domain code: relation controls are passed via
+`RelationControlsProvider`.
 
 ## Schema
 
@@ -27,6 +28,7 @@ import { FilterOperator, FilterType, enumOperators, type IFilterSchema } from "@
 export const filterSchema: IFilterSchema[] = [
   {
     key: "status",
+    label: "admin.system.users.filters.status",
     description: "admin.system.users.filters.statusDescription",
     type: FilterType.Enum,
     operators: enumOperators,
@@ -50,13 +52,14 @@ export const filterSchema: IFilterSchema[] = [
 ];
 ```
 
-- `description` and `options[].label` are message ids. The widget builds filter names from the `key`
-  of each level: `owner.email` is shown as `owner.email`. Descriptions and option values are
-  localized. When `description` is not set, the standard description uses the same key path.
+- `label`, `description` and `options[].label` are message ids. A filter is shown under the `label`
+  of each level joined with `/`. When a level has no `label`, the whole filter is shown under its
+  key path, for example `owner.email`. When `description` is not set, the standard description uses
+  the same name.
 - `operators[0]` is the operator of a new filter.
-- `children` group nested filters, and the node's `key` becomes the prefix of their labels
-  (`owner.email`). A node with `children` and operators is itself selectable (`owner`); a node with
-  empty `operators` serves only as a section.
+- `children` group nested filters, and the node's name becomes the prefix of their names. A node
+  with `children` and operators is itself selectable (`owner`); a node with empty `operators` serves
+  only as a section.
 - `payloadKey` is the dot-separated field path in GraphQL `where`. `owner.name` gives
   `{ owner: { name: … } }`. A list relation is specified with the `_some` quantifier:
   `roles._some.name`. Other quantifiers in the path are not allowed; list relations come before
@@ -95,8 +98,8 @@ interface IResolvedFilter extends IFilterValue {
 
 The state stores only the user's choice. The name, type and `payloadKey` are taken from the schema
 via `resolveFilters(values, schema)`; filters whose path is missing from the schema or points to a
-node without operators are dropped. A nested filter token is labeled with the key path
-(`owner.email`), as in autocomplete; the label is built by `formatFilterPathLabel`.
+node without operators are dropped. A token has the same name as in autocomplete; the name is built
+by `formatFilterPathLabel`.
 
 `value` is always an array. Single-value operators use at most one element; `In` and `NotIn` use a
 list; `Exists` and `NotExists` have no value. Formats by type:
@@ -159,20 +162,19 @@ search, sorting and page size with the URL, and builds `where`.
 ### Behavior
 
 - Until any filter or text search has been added (non-removable filters are not counted), focusing
-  or clicking the input field opens a popover with a flat list of all filters and a description of
-  the active item. The popover matches the filter bar in width. After something has been added, the
-  popover does not open on focus; autocomplete appears after at least one character is typed
-  (leading and trailing spaces are ignored).
-- Typing text switches the popover to autocomplete. Matches are searched by the technical key paths,
-  including nested filters (`owner.email`), and show the filter type.
+  or clicking the input field opens a popover with a flat list of all filters, each with its type
+  and description. After something has been added, the popover does not open on focus; autocomplete
+  appears after at least one character is typed (leading and trailing spaces are ignored).
+- Typing text switches the popover to autocomplete. Matches are searched by the filter names and the
+  technical key paths, including nested filters (`owner.email`), and show the filter type.
 - Clicking the left part of a token opens the filter-replacement autocomplete, already narrowed by
   the displayed path of the current filter; the current item is highlighted. This part has the
   `pointer` cursor: a click moves focus to the field and puts the caret at the end, without letting
   the mouse choose a position inside the text. Further typing changes the query, and clearing the
   field shows all available filters.
-- The description panel explains which records will remain after the condition is applied. If the
-  schema has no `description`, the widget shows a generic explanation based on the key path of the
-  field or relation.
+- The description under the filter name explains which records will remain after the condition is
+  applied. If the schema has no `description`, the widget shows a generic explanation based on the
+  key path of the field or relation.
 - The first autocomplete item is "Text search" with the entered text. Without `searchProps` the item
   is unavailable. Choosing it again replaces the previous search: the old token is removed and the
   new one goes after all current filters.
@@ -267,10 +269,10 @@ bar.
 
 ### Test identifiers
 
-`search-input`, `filter-option-<payloadKey>`, `filter-option-description`, `filter-autocomplete`,
-`filter-raw-search`, `filter-autocomplete-option-<payloadKey>`, `filter-raw-search-input`,
-`filter-badge-<payloadKey>`, `filter-badge-value-<payloadKey>`, `filter-badge-remove-<payloadKey>`,
-`filter-relative-date`, `filter-absolute-date`, `filter-link`, `filter-error`.
+`search-input`, `filter-option-<payloadKey>`, `filter-autocomplete`, `filter-raw-search`,
+`filter-autocomplete-option-<payloadKey>`, `filter-raw-search-input`, `filter-badge-<payloadKey>`,
+`filter-badge-value-<payloadKey>`, `filter-badge-remove-<payloadKey>`, `filter-relative-date`,
+`filter-absolute-date`, `filter-link`, `filter-error`.
 
 ## Dates
 

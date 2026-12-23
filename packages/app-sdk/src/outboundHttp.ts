@@ -9,11 +9,14 @@ export async function appHttpRequest(
     timeoutMs <= 0 ||
     !Number.isSafeInteger(maxResponseBytes) ||
     maxResponseBytes <= 0
-  )
+  ) {
     throw new TypeError("APP_HTTP_BUDGET_INVALID");
+  }
   const controller = new AbortController();
   const abort = () => controller.abort(signal?.reason);
-  if (signal?.aborted) abort();
+  if (signal?.aborted) {
+    abort();
+  }
   signal?.addEventListener("abort", abort, { once: true });
   const timer = setTimeout(() => controller.abort(new Error("APP_HTTP_TIMEOUT")), timeoutMs);
   const started = performance.now();
@@ -28,7 +31,9 @@ export async function appHttpRequest(
       try {
         for (;;) {
           const { value, done } = await reader.read();
-          if (done) break;
+          if (done) {
+            break;
+          }
           length += value.byteLength;
           if (length > maxResponseBytes) {
             controller.abort();
@@ -41,8 +46,9 @@ export async function appHttpRequest(
       }
     }
     const body = Buffer.concat(chunks).toString("utf8");
-    if (response.status < 200 || response.status >= 300)
+    if (response.status < 200 || response.status >= 300) {
       reportProviderFailure(url, request.method, started, response.status, body);
+    }
     return { status: response.status, headers: response.headers, body };
   } catch (error) {
     reportProviderFailure(url, request.method, started, status, undefined, error);
@@ -87,7 +93,9 @@ function reportProviderFailure(
 }
 
 function serializeError(error: unknown, depth = 0): Record<string, unknown> {
-  if (!(error instanceof Error)) return { type: typeof error, message: String(error) };
+  if (!(error instanceof Error)) {
+    return { type: typeof error, message: String(error) };
+  }
   return {
     type: error.name,
     message: error.message,

@@ -14,17 +14,17 @@ export const auditComments = auditSchema.table(
     entityId: text("entity_id").notNull(),
     authorUserId: text("author_user_id").notNull(),
     message: text("message").notNull(),
-    requestId: text("request_id").notNull(),
+    clientMutationId: text("client_mutation_id").notNull(),
     createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
       .notNull()
       .defaultNow(),
   },
   (table) => [
     check("audit_comments_message_length", sql`length(btrim(${table.message})) BETWEEN 1 AND 5000`),
-    unique("audit_comments_request_unique").on(
+    unique("audit_comments_mutation_unique").on(
       table.organizationId,
       table.projectId,
-      table.requestId,
+      table.clientMutationId,
     ),
     index("audit_comments_entity_timeline_idx").on(
       table.organizationId,

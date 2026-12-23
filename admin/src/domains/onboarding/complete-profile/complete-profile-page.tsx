@@ -1,7 +1,12 @@
+/**
+ * @e2eScope Sign-up
+ * @e2e UI-obrd — Ask a new user for a valid name before any other page opens
+ */
 "use client";
 
 import { useState, useCallback } from "react";
-import { useRouter } from "next/navigation";
+import { safeReturnUrl } from "@/domains/auth/protocol";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useUpdateProfile } from "@/domains/profile/hooks";
 import { CompleteProfileForm } from "./components/complete-profile-form";
 import type { CompleteProfileFormValues } from "../schemas/complete-profile.schema";
@@ -12,6 +17,7 @@ import type { CompleteProfileFormValues } from "../schemas/complete-profile.sche
  */
 export default function CompleteProfilePage() {
   const router = useRouter();
+  const params = useSearchParams();
   const { updateProfile, loading } = useUpdateProfile();
   const [globalErrors, setGlobalErrors] = useState<string[]>([]);
   const [transportError, setTransportError] = useState<string | null>(null);
@@ -32,13 +38,12 @@ export default function CompleteProfilePage() {
           return;
         }
 
-        // Profile completed successfully, redirect to workspace
-        router.replace("/workspace");
+        router.replace(safeReturnUrl(params.get("returnUrl")));
       } catch {
         setTransportError("admin.core.common.unexpectedError");
       }
     },
-    [updateProfile, router],
+    [updateProfile, router, params],
   );
 
   return (

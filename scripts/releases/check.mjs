@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { check, history } from "./history.mjs";
-import { dirs, parseNote } from "./notes.mjs";
+import { checkImport } from "./import.mjs";
+import { check, compare, history, json } from "./history.mjs";
+import { dirs, parseNote, platform } from "./notes.mjs";
 import { bridge, prepare, snapshot } from "./version.mjs";
 
 check();
@@ -16,7 +17,16 @@ function git(...args) {
 }
 function verifyDiff(base) {
   const old = (path) => git("show", base + ":" + path);
-  const files = git("ls-tree", "-r", "--name-only", base, "--", ".changeset", "releases")
+  const files = git(
+    "ls-tree",
+    "-r",
+    "--name-only",
+    base,
+    "--",
+    ".changeset",
+    "releases",
+    ...Object.values(dirs).map((dir) => dir + "/package.json"),
+  )
     .trim()
     .split("\n");
   const existing = files.filter((path) => path.startsWith("releases/") && path.endsWith(".json"));
@@ -30,12 +40,22 @@ function verifyDiff(base) {
   );
   const all = history();
   const added = all.filter((r) => !existing.includes("releases/" + r.id + ".json"));
-  const versions = Object.fromEntries(
-    Object.entries(dirs).map(([name, dir]) => [
-      name,
-      JSON.parse(old(dir + "/package.json")).version,
-    ]),
-  );
+  const versions = {};
+  for (const [name, dir] of Object.entries(dirs)) {
+    const path = dir + "/package.json";
+    if (files.includes(path)) {
+      versions[name] = JSON.parse(old(path)).version;
+      continue;
+    }
+    // A new package enters the public repository before its first version PR.
+    const initial = json(".changeset/pre.json").initialVersions[name];
+    assert.ok(!all.some((r) => r.packages[name]), "Missing released package on base: " + name);
+    assert.ok(
+      current.notes.some((n) => !current.recorded.includes(n.id) && n.packages.includes(name)),
+      "New package requires a pending changeset: " + name,
+    );
+    versions[name] = initial;
+  }
   if (!added.length) {
     assert.deepEqual(current.versions, versions, "A package version changed without a release");
     return;
@@ -50,12 +70,13 @@ function verifyDiff(base) {
       .toSorted()
       .map((f) => parseNote(f.slice(11, -3), old(f))),
   };
+  const prior = all.filter((r) => !added.includes(r));
+  if (compare(versions[platform], prior[0].id) < 0) {
+    return checkImport(prior, added, before, current);
+  }
   const expected = prepare(before, current);
   assert.ok(expected, "A manifest requires a version bump");
-  const previous = bridge(
-    all.filter((r) => !added.includes(r)),
-    before,
-  );
+  const previous = bridge(prior, before);
   assert.deepEqual(
     added,
     [expected, previous].filter(Boolean),

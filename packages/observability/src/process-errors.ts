@@ -9,8 +9,9 @@ export function observeProcessErrors(
       !installed &&
       error.name === "UnhandledPromiseRejectionWarning" &&
       !error.message.startsWith("Unhandled promise rejection.")
-    )
+    ) {
       capture(error, "process.unhandled_rejection");
+    }
   };
   const rejected = (reason: unknown) => capture(reason, "process.unhandled_rejection");
   let installed = false;
@@ -37,12 +38,16 @@ export function observeProcessErrors(
     }
   };
   const added = (event: string | symbol, listener: (...args: any[]) => void) => {
-    if (event !== "unhandledRejection" || listener === rejected || installed) return;
+    if (event !== "unhandledRejection" || listener === rejected || installed) {
+      return;
+    }
     installed = true;
     process.on("unhandledRejection", rejected);
   };
   const removed = (event: string | symbol) => {
-    if (event === "unhandledRejection") synchronize();
+    if (event === "unhandledRejection") {
+      synchronize();
+    }
   };
   process.on("uncaughtExceptionMonitor", uncaught);
   process.on("warning", warning);

@@ -31,12 +31,12 @@ describe("validateDomainPermissions", () => {
       expect(result.success).toBe(true);
     });
 
-    it("should accept project domain with uppercase UUID", () => {
+    it("rejects a non-canonical domain when writing role permissions", () => {
       const result = validateDomainPermissions({
         domain: "project:550E8400-E29B-41D4-A716-446655440000",
         permissions: [{ resource: "project.profile", action: "read" }],
       });
-      expect(result.success).toBe(true);
+      expect(result.success).toBe(false);
     });
 
     it("should reject plain 'project' without UUID", () => {

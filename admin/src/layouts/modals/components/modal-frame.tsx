@@ -1,6 +1,6 @@
 "use client";
 
-import type { ButtonProps } from "antd";
+import type { ButtonProps } from "zaytra/admin";
 import { useEffect, type ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
 
@@ -20,7 +20,7 @@ export interface IModalFrameSubmit {
   label?: ReactNode;
   onClick?: ButtonProps["onClick"];
   /** `submit` for a button inside `<form>`; `form` links the header button to the form in the body */
-  htmlType?: ButtonProps["htmlType"];
+  type?: ButtonProps["type"];
   form?: string;
   disabled?: boolean;
   /** Dangerous action (deletion): red button */
@@ -56,8 +56,8 @@ export interface IModalFrameProps {
   headerExtra?: ReactNode;
   /** Footer slot: secondary actions, wizard steps */
   footer?: ReactNode;
-  /** Entire title as markup instead of text */
-  rawTitle?: boolean;
+  /** Badges right after the title */
+  titleExtra?: ReactNode;
   onClose?: () => void;
   bodyClassName?: string;
   children?: ReactNode;
@@ -81,7 +81,7 @@ export const ModalFrame = ({
   onReloadLatest,
   headerExtra,
   footer,
-  rawTitle = false,
+  titleExtra,
   onClose,
   bodyClassName,
   children,
@@ -111,7 +111,7 @@ export const ModalFrame = ({
     <ModalHeader
       name={resolvedName}
       title={title}
-      rawTitle={rawTitle}
+      titleExtra={titleExtra}
       onClose={onClose ?? pop}
       closeDisabled={savingNow}
       extra={headerExtra}
@@ -123,9 +123,9 @@ export const ModalFrame = ({
                 <FormattedMessage id={SUBMIT_KINDS[submit?.kind ?? "save"]} />
               ),
               onClick: submit?.onClick,
-              htmlType: submit?.htmlType,
+              type: submit?.type ?? "button",
               form: submit?.form,
-              danger: submit?.danger ?? submit?.kind === "delete",
+              variant: (submit?.danger ?? submit?.kind === "delete") ? "destructive" : "default",
               loading: savingNow,
               disabled: (submit?.disabled ?? false) || submitInert || status === "conflict",
             }

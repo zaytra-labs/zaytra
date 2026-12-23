@@ -9,6 +9,7 @@ export class UrlUploadItemStateScript extends BaseScript<UrlUploadItemStateInput
       input.status,
       input.fileId,
       input.errorCode,
+      input.workerId,
     );
   }
   protected handleError(error: unknown): never {

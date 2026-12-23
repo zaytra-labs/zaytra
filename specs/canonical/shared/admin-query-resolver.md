@@ -2,13 +2,18 @@
 id: "6ce4"
 type: shared
 title: Shared contract of Admin API query resolvers
-status: draft
 owners:
   - service-runtime
 related:
   - "[[specs/docs/patterns/admin-aggregate-mutations]]"
   - "[[specs/docs/packages/graphql-resolver/index]]"
   - "[[specs/docs/patterns/dataloader]]"
+related_adrs:
+  - "[[specs/docs/adrs/admin-graphql]]"
+implementation:
+  - packages/graphql-resolver/src/decorators/ApolloQuery.ts
+  - scripts/admin-graphql-contract.mjs
+  - scripts/admin-graphql-contract.json
 tags:
   - admin
   - graphql
@@ -26,11 +31,15 @@ GraphQL result or the resolver of the corresponding object type. A resolver must
 business rules, manage a transaction, perform domain writes, publish events, implement retries,
 idempotency, locks, or queues, execute SQL, or build a Drizzle query.
 
+Admin reads are exposed directly on `Query`. Clients obtain and refresh the platform session through
+the OAuth endpoints outside the Admin GraphQL schema.
+
 #### SC-3e26 — Executing a read operation
 
 An administrator passes valid arguments. The resolver performs only the transport conversion,
 delegates the read to the designated query layer, and returns the contractual GraphQL result without
-changing domain state or causing an external side effect.
+changing domain state or causing an external side effect. For example, an OAuth client read can
+return registered callback URLs, but only an issuance operation can return a client secret.
 
 ### BR-637b — A resolver preserves the request context and tenant
 
@@ -38,6 +47,10 @@ A resolver must use only the passed context of the current request. Any data acc
 `organizationId`, `projectId`, the subject, the locale, and the request scope; an identifier from
 the input must not replace the tenant boundary. Type-level authorization must be performed by the
 shared middleware and policy, and a denial must follow the documented `onDeny` contract.
+
+An organization capacity query must use the organization in the verified context. A request without
+an organization cannot select one through a field argument. Billing account and pricing reads
+additionally require the verified owner of that organization.
 
 #### SC-637b — Reading an entity of another tenant
 
@@ -49,14 +62,20 @@ absence is represented exactly according to the established contract.
 
 Resolver arguments, inputs, results, and signatures must use the GraphQL generator types. Manual
 duplicates of the schema contract and manual edits of generated files are not allowed. The resolver
-tree must use the class API of `@zaytra/graphql-resolver` and the service base type; only the root
-`Query` and `Mutation` may be marked with `@ApolloQuery` and `@ApolloMutation`.
+tree must use the service base type and explicit root bindings. A root field must have exactly one
+owner and one declared resolver. It must appear directly on `Query` or `Mutation`. Generated
+services and apps must use a unique service or resource prefix. The schema must reject domain
+wrappers, collisions, missing owners and registrations without a matching SDL field. Client
+operations must validate against the schema for the services installed in their deployment.
 
 #### SC-1328 — GraphQL schema change
 
 After the schema changes, the generator updates the types, and the resolver is checked against the
 new contract. There is no parallel manual model of arguments or results that could diverge from the
-schema.
+schema. Workspace billing operations validate against the built-in platform schema. Checkout accepts
+an optional billing email. Providing that address does not change the organization or owner selected
+by the verified workspace context. The mock merchant browser test validates its checkout operation
+against the example merchant schema independently of built-in Billing.
 
 ### BR-e153 — A Global ID is validated at the transport boundary
 
@@ -83,11 +102,11 @@ passed to the repository.
 ### BR-6aed — Resolver instances are created through a single registry
 
 Every independent Admin resolver tree must have one registry for the current request, created by
-`createResolverRegistry()`. Resolvers of namespaces, nested objects, connections, and results must
-be created only by the factory of the inherited `this.resolvers`. A direct `new Resolver()`, a
-custom registry or `WeakMap`, manually passing the context, and a direct import of one resolver
-class by another are not allowed. Registry definitions must use regular static imports of resolver
-classes; dynamic `import()` in the registry is not allowed.
+`createResolverRegistry()`. The root binding constructs its field owner with that registry. Nested
+objects, connections and results must use the inherited `this.resolvers` factory. A direct
+`new Resolver()`, a custom registry or `WeakMap`, manually passing the context, and a direct import
+of one resolver class by another are not allowed. Registry definitions must use regular static
+imports of resolver classes; dynamic `import()` in the registry is not allowed.
 
 #### SC-6aed — Creating a nested resolver
 
@@ -124,10 +143,26 @@ carry the cache over to the next request.
 
 ### BR-7685 — Collections are bounded and use a single Relay contract
 
-A resolver must not execute an unbounded list query. A collection with cursor pagination must return
-a Relay Connection with `edges`, `pageInfo`, and `totalCount`. Pagination, filters, sorting, cursor
-validation, and the maximum size must be determined by the repository query through
-`createRelayQuery()` rather than implemented manually by the resolver.
+A cursor connection must declare required context first, followed by `first`, `after`, `last`,
+`before`, optional typed `where` and `orderBy`, then any documented special arguments. The only
+special argument is `state` on `Query.files`. Client documents must follow the same order. Execution
+must use GraphQL argument names independent of order. An explicit positive `first` or `last` within
+the collection maximum is required. The server must reject both sizes, a missing size, an opposite
+cursor, or a malformed cursor.
+
+A connection must expose `edges`, `pageInfo` and `totalCount` in this order. An edge must expose
+`node` before `cursor`. Page info must declare `hasNextPage`, `hasPreviousPage`, `startCursor` and
+`endCursor`. The count must cover the entire visible filtered set before pagination. An empty page
+must have no edges and null boundaries even if that count is positive.
+
+Every declared filter and order field must affect the result when applied to distinguishing data.
+The server must combine trusted access conditions with the complete filter, preserve sort priority,
+reject repeated sort keys and use one default for omitted, null and empty ordering. A non-unique
+order must end in a unique key. Reverse traversal must retain the logical order. Cursors must be
+bound to the source, parent, tenant, visibility scope, effective filters, order and special
+parameters. Page size can change. A changed scope requires a new first page. SQL lists must use the
+repository Relay builder. Non-table sources must enforce the same contract at their own read
+boundary.
 
 #### SC-7685 — Reading a connection page
 
@@ -163,13 +198,20 @@ identities differ by tenant scope, and neither administrator gets the result of 
 
 Transport and contract errors must be returned through the established GraphQL contract.
 Infrastructure and unexpected system errors must not be masked as a successful empty result. A
-missing nullable relation must return `null`, and an empty non-null list `[]`; a violation of the
-non-null contract must not be hidden by a substitute value.
+failure to load a nested object belongs to the field that returns it, not to the parent. A missing
+nullable relation must return `null`, and an empty non-null list `[]`; a violation of the non-null
+contract must not be hidden by a substitute value.
 
 #### SC-cd6a — Query layer error
 
 The query layer reports an unexpected infrastructure error. The resolver does not return an empty
 connection or `null` as a successful result, but passes the error through the accepted GraphQL path.
+
+#### SC-cd6b — A nested object cannot be loaded
+
+An object is loaded, and one of its nullable relations reports an infrastructure error. Only that
+relation is `null`, with an error at its response path. The other fields of the object are returned.
+A relation that does not exist is `null` without an error.
 
 ### BR-b7e4 — A Federation resolver preserves data ownership
 
@@ -183,3 +225,29 @@ A subgraph must not copy data or business logic of another owning service.
 The gateway passes a valid entity reference. The subgraph creates a resolver through the registry,
 applies preloading within the tenant scope, and returns only the fields belonging to its schema
 without directly reading another bounded context.
+
+#### SC-gq31 — Distinct filters and tied sort keys
+
+An administrator selects a subset with equal first sort keys. Traversing forward and then backward
+returns the same nodes in the same order, exactly once. An exhausted page has null boundary cursors
+and retains the filtered total. A cursor used on a different parent or filter fails. A duplicate
+order field or missing size also fails.
+
+### BR-gq32 — Root authorization precedes the field method
+
+Every root field must check its owner's type policy before executing the method, including raw
+results. A denial must preserve the configured null or error result without invoking the method. An
+allowed field must run once per response key and must preserve validation, scalar, list and nested
+result semantics. Root owners must not preload data implicitly. Root mutations must execute serially
+in document order.
+
+#### SC-gq32 — Policy denial on an aliased field
+
+A fragment selects an allowed field and a denied field through aliases. The allowed selection uses
+the current request context. The denied method never executes, and any error uses the actual
+response key. GraphQL propagates null according to the field's declared nullability.
+
+#### SC-gq33 — Distinct aliased writes
+
+A client submits two mutations with different aliases. The first finishes before the second begins.
+A helper on either class is absent from both the SDL and the resolver map.

@@ -15,10 +15,10 @@
 // `zaytra add admin <name> --service <service>`; its page must render inside the admin shell.
 import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { parseArgs } from "node:util";
-import { chromium } from "@playwright/test";
+import { parseArgs, parseEnv } from "node:util";
+import { chromium, expect, request } from "@playwright/test";
 import { parse as parseYaml } from "yaml";
 
 const STARTUP_TIMEOUT_MS = 240_000;
@@ -44,7 +44,19 @@ mkdirSync(artifactsDir, { recursive: true });
 const config = parseYaml(readFileSync(join(projectDir, "zaytra.yml"), "utf8"));
 const healthPort = config.runtimes[config.global.runtime].health_port;
 const gatewayUrl = `http://127.0.0.1:${config.gateway.admin.port}`;
-const adminUrl = `http://127.0.0.1:${config.admin.ingress.port}`;
+const envPath = join(projectDir, ".env");
+const projectEnv = existsSync(envPath) ? parseEnv(readFileSync(envPath, "utf8")) : {};
+const adminUrl = config.admin.public_base_url.replace(
+  /\$\{([A-Z_]+)(?::-([^}]*))?\}/g,
+  (_, name, fallback) => process.env[name] ?? projectEnv[name] ?? fallback,
+);
+const local = new URL(adminUrl);
+assert(
+  local.origin === adminUrl &&
+    ["localhost", "127.0.0.1", "[::1]"].includes(local.hostname) &&
+    Number(local.port) === config.admin.ingress.port,
+  "Smoke tests require the local Admin ingress origin",
+);
 
 function step(message) {
   console.log(`\n▶ ${message}`);
@@ -119,7 +131,7 @@ async function waitUntilReady(runtime) {
     if (Date.now() > deadline) {
       throw new Error(`Not ready in ${STARTUP_TIMEOUT_MS / 1000}s: ${[...pending].join(", ")}`);
     }
-    for (const name of [...pending]) {
+    for (const name of pending) {
       if (await reachable(checks[name])) {
         console.log(`  ${name}: ok`);
         pending.delete(name);
@@ -155,50 +167,76 @@ function noUserErrors(payload, operation) {
 }
 
 /** A user with an organization and a project, created through the public admin API. */
-async function createWorkspace() {
+async function createWorkspace(client) {
   step("admin API: sign up, organization and project");
   const suffix = randomUUID().slice(0, 8);
   const credentials = { email: `smoke-${suffix}@example.com`, password: `Smoke!${suffix}Aa1` };
-  const { signUp } = (
-    await data(
-      `mutation ($input: UserSignUpInput!) {
-        authMutation { signUp(input: $input) { token { accessToken } userErrors { code message } } }
-      }`,
-      { input: credentials },
-    )
-  ).authMutation;
-  noUserErrors(signUp, "signUp");
-  const auth = { authorization: `Bearer ${signUp.token.accessToken}` };
+  const post = async (path, data) => {
+    const response = await client.post(adminUrl + "/api/auth/" + path, {
+      headers: { origin: adminUrl, "x-zaytra-auth": "1" },
+      maxRedirects: 0,
+      data,
+    });
+    assert(response.ok(), "Admin " + path + " failed with HTTP " + response.status());
+    return response.json();
+  };
+  const { attemptId } = await post("start", { channel: "headless", consent: true });
+  const login = await post("step", {
+    attemptId,
+    step: { kind: "password/sign-up", ...credentials },
+  });
+  assert(
+    login.status === "completed" && login.accessToken,
+    "Use a local realm with immediate password registration",
+  );
+  const auth = { authorization: "Bearer " + login.accessToken };
+  const profile = await data("{ currentUser { id } }", {}, auth);
+  assert(profile.currentUser?.id, "Smoke owner must be authenticated");
 
   const organization = { name: `smoke-org-${suffix}`, displayName: `Smoke org ${suffix}` };
-  const { organizationCreate } = (
-    await data(
-      `mutation ($input: OrganizationCreateInput!) {
-        organizationMutation {
-          organizationCreate(input: $input) { organization { id } userErrors { code message } }
-        }
-      }`,
-      { input: organization },
-      auth,
-    )
-  ).organizationMutation;
+  const { organizationCreate } = await data(
+    `
+  mutation SmokeOrganizationCreate($input: OrganizationCreateInput!) {
+    organizationCreate(input: $input) {
+      organization {
+        id
+      }
+      userErrors {
+        code
+        message
+      }
+    }
+  }
+`,
+    { input: organization },
+    auth,
+  );
   noUserErrors(organizationCreate, "organizationCreate");
   const organizationId = organizationCreate.organization.id;
 
   const project = { name: `smoke-project-${suffix}`, displayName: `Smoke project ${suffix}` };
-  const { projectCreate } = (
-    await data(
-      `mutation ($input: ProjectCreateInput!) {
-        projectMutation { projectCreate(input: $input) { project { name } userErrors { code message } } }
-      }`,
-      { input: { organizationId, ...project, locales: ["en"] } },
-      { ...auth, "x-organization-id": organizationId },
-    )
-  ).projectMutation;
+  const { projectCreate } = await data(
+    `
+  mutation SmokeProjectCreate($input: ProjectCreateInput!) {
+    projectCreate(input: $input) {
+      project {
+        name
+      }
+      userErrors {
+        code
+        message
+      }
+    }
+  }
+`,
+    { input: { organizationId, ...project } },
+    { ...auth, "x-organization-id": organizationId },
+  );
   noUserErrors(projectCreate, "projectCreate");
   console.log(`  ${credentials.email} → ${organization.name}/${project.name}: ok`);
   return {
     credentials,
+    logout: () => post("logout", { loginId: login.loginId }),
     organization,
     project,
     headers: {
@@ -211,19 +249,23 @@ async function createWorkspace() {
 
 async function checkApi(workspace) {
   step("admin API: platform and project services");
-  const platform = await data("{ projectQuery { __typename } }", {}, workspace.headers);
-  assert(platform.projectQuery.__typename === "ProjectQuery", "projectQuery did not answer");
-  console.log("  projectQuery (platform service): ok");
+  const platform = await data(
+    "query SmokeProject { currentProject { name } }",
+    {},
+    workspace.headers,
+  );
+  assert(platform.currentProject?.name === workspace.project.name, "currentProject did not answer");
+  console.log("  currentProject (platform service): ok");
 
-  const field = `${serviceName.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())}Query`;
-  const service = await data(`{ ${field} { status } }`, {}, workspace.headers);
+  const field = `${serviceName.replace(/-([a-z])/g, (_, letter) => letter.toUpperCase())}Status`;
+  const service = await data(`query SmokeStatus { ${field} }`, {}, workspace.headers);
   assert(
-    service[field].status === "ok",
-    `${field}.status answered ${JSON.stringify(service[field])} instead of "ok"`,
+    service[field] === "ok",
+    `${field} answered ${JSON.stringify(service[field])} instead of "ok"`,
   );
   console.log(`  ${field} (defineService project service): ok`);
 
-  const anonymous = await graphql(`{ ${field} { status } }`);
+  const anonymous = await graphql(`query SmokeStatus { ${field} }`);
   assert(
     anonymous.errors?.some((error) => error.extensions?.code === "UNAUTHENTICATED"),
     `${field} answered a request without credentials: ${JSON.stringify(anonymous)}`,
@@ -242,10 +284,37 @@ async function checkAdmin(workspace) {
   const page = await browser.newPage({ viewport: { width: 1400, height: 900 } });
   page.setDefaultTimeout(NAVIGATION_TIMEOUT_MS);
   const failures = [];
+  // Both catalogs use AdminExtensions. The organization catalog must have no project selection.
+  let catalogScope = null;
+  const requestedCatalogs = new Set();
+  page.on("request", (req) => {
+    if (
+      new URL(req.url()).pathname !== "/graphql" ||
+      req.method() !== "POST" ||
+      !req.headers()["content-type"]?.startsWith("application/json") ||
+      req.postDataJSON()?.operationName !== "AdminExtensions"
+    ) {
+      return;
+    }
+    const headers = req.headers();
+    if (!catalogScope || headers["x-organization-id"] !== workspace.headers["x-organization-id"]) {
+      failures.push("Extensions requested without the selected organization");
+    } else if (
+      catalogScope === "organization" &&
+      ("x-project-name" in headers || "x-project-id" in headers)
+    ) {
+      failures.push("Organization extensions requested with a project selection");
+    } else if (catalogScope === "project" && headers["x-project-name"] !== workspace.project.name) {
+      failures.push("Project extensions requested without the selected project");
+    }
+    requestedCatalogs.add(catalogScope);
+  });
   page.on("pageerror", (error) => failures.push(`page error: ${error.message}`));
   page.on("response", (response) => {
     if (response.status() >= 500) {
-      failures.push(`${response.status()} ${response.request().method()} ${response.url()}`);
+      failures.push(
+        `${response.status()} ${response.request().method()} ${new URL(response.url()).pathname}`,
+      );
     }
   });
   const expectPage = async (label, check) => {
@@ -260,28 +329,38 @@ async function checkAdmin(workspace) {
   };
   try {
     await page.goto(`${adminUrl}/sign-in`);
-    await page.locator('input[name="email"]').fill(workspace.credentials.email);
-    await page.locator('input[name="password"]').fill(workspace.credentials.password);
-    await page.locator('button[type="submit"]').click();
-    await page.waitForURL(/\/(workspace|onboarding\/complete-profile)/);
-    if (page.url().includes("/onboarding/complete-profile")) {
-      const names = page.locator("form input:visible");
-      await names.nth(0).fill("Smoke");
-      await names.nth(1).fill("Test");
-      await page.locator('button[type="submit"]').click();
-    }
+    const email = page.locator('[data-zaytra-field="emailAddress"]');
+    const primary = page.locator('[data-zaytra-element="primaryButton"]');
+    // As in the Admin browser suite, wait for hydration before filling the server-rendered field.
+    await expect
+      .poll(() =>
+        email.evaluate((node) => Object.keys(node).some((key) => key.startsWith("__reactProps"))),
+      )
+      .toBe(true);
+    await email.fill(workspace.credentials.email);
+    await primary.click();
+    await page.locator('[data-zaytra-field="password"]').fill(workspace.credentials.password);
+    await primary.click();
+    await page.getByTestId("complete-profile-first-name-input").fill("Smoke");
+    await page.getByTestId("complete-profile-last-name-input").fill("Test");
+    await page.getByTestId("complete-profile-submit-button").click();
     await page.waitForURL(/\/workspace$/);
     await expectPage("sign in and workspace");
 
+    catalogScope = "organization";
     await page.getByText(workspace.organization.displayName, { exact: true }).first().click();
     await page.waitForURL(new RegExp(`/workspace/${workspace.organization.name}$`));
-    await expectPage("organization page");
+    await expectPage("organization page", () =>
+      expect.poll(() => requestedCatalogs.has("organization")).toBe(true),
+    );
 
     // The project card opens the project home page.
+    catalogScope = "project";
     await page.getByText(workspace.project.displayName, { exact: true }).first().click();
     const projectPath = `/${workspace.organization.name}/${workspace.project.name}`;
     await page.waitForURL((url) => url.pathname.startsWith(`${projectPath}/`));
     await expectPage(`project home ${new URL(page.url()).pathname}`, async () => {
+      await expect.poll(() => requestedCatalogs.has("project")).toBe(true);
       await page.getByText(workspace.project.displayName).first().waitFor();
     });
 
@@ -314,11 +393,16 @@ async function checkAdmin(workspace) {
   }
 }
 
+const api = await request.newContext();
 const runtime = startRuntime();
 try {
   await waitUntilReady(runtime);
-  const workspace = await createWorkspace();
-  await checkApi(workspace);
+  const workspace = await createWorkspace(api);
+  try {
+    await checkApi(workspace);
+  } finally {
+    await workspace.logout();
+  }
   await checkAdmin(workspace);
   console.log("\n✅ client project smoke test passed");
 } catch (error) {
@@ -327,5 +411,6 @@ try {
   console.error(runtime.log.join("").split("\n").slice(-200).join("\n"));
   process.exitCode = 1;
 } finally {
+  await api.dispose();
   await runtime.stop();
 }

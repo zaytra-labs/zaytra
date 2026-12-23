@@ -20,8 +20,8 @@ export const auditActivityListView = auditSchema.view("audit_activity_list_view"
       entry.project_id,
       entry.target_type AS entity_type,
       entry.target_id AS entity_id,
-      entry.occurred_at
-    FROM audit.audit_entry_target_list_view entry
+      entry.history_at AS occurred_at
+    FROM audit.audit_entry_target_list_view entry WHERE entry.project_id IS NOT NULL
     UNION ALL
     SELECT
       'COMMENT:' || comment.id::text AS activity_id,

@@ -1,16 +1,11 @@
 /**
- * Project context from project service
+ * Project identity resolved by IAM
  */
 export interface ContextProject {
   id: string;
   name: string;
   displayName: string;
   organizationId: string;
-  timezone: string;
-  email: string | null;
-  defaultLocale: string;
-  /** Active locale codes from the Project bounded context. */
-  locales: readonly string[];
 }
 
 /**
@@ -33,10 +28,5 @@ export interface UserError {
 
 export interface GetCurrentUserResult {
   user: ContextUser | null;
-  userErrors: UserError[];
-}
-
-export interface GetCurrentProjectResult {
-  project: ContextProject | null;
   userErrors: UserError[];
 }

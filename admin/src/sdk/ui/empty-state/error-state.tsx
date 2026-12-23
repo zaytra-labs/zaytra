@@ -1,15 +1,11 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Button } from "antd";
-import { LuTriangleAlert } from "react-icons/lu";
+import { LuRefreshCw, LuTriangleAlert } from "react-icons/lu";
 import { FormattedMessage } from "react-intl";
-import { EmptyState, type EmptyStateProps } from "./empty-state";
+import { Alert, AlertAction, AlertDescription, AlertTitle, Button } from "../shadcn";
 
-export interface ErrorStateProps extends Omit<
-  EmptyStateProps,
-  "title" | "tone" | "action" | "description"
-> {
+export interface ErrorStateProps {
   /** Defaults to "Failed to load data" */
   title?: ReactNode;
   /** Server error text or an explanation */
@@ -18,34 +14,41 @@ export interface ErrorStateProps extends Omit<
   onRetry?: () => void;
   /** A custom action instead of the retry button */
   action?: ReactNode;
+  className?: string;
+  testId?: string;
 }
 
-/** Load error state of a list or section; modals use the `ModalFrame` state frame. */
+/** Load error of a list or section; modals use the `ModalFrame` state frame. */
 export function ErrorState({
   title,
   description,
   onRetry,
   action,
-  icon,
+  className,
   testId = "error-state",
-  ...rest
 }: ErrorStateProps) {
+  const actions =
+    action ??
+    (onRetry ? (
+      <Button
+        variant="outline"
+        size="sm"
+        type="button"
+        className="text-foreground"
+        onClick={onRetry}
+        data-testid={`${testId}-retry`}
+      >
+        <LuRefreshCw aria-hidden />
+        <FormattedMessage id="admin.core.errorState.retry" />
+      </Button>
+    ) : null);
+
   return (
-    <EmptyState
-      {...rest}
-      tone="error"
-      testId={testId}
-      icon={icon ?? <LuTriangleAlert />}
-      title={title ?? <FormattedMessage id="admin.core.errorState.title" />}
-      description={description}
-      action={
-        action ??
-        (onRetry ? (
-          <Button size="small" onClick={onRetry} data-testid={`${testId}-retry`}>
-            <FormattedMessage id="admin.core.errorState.retry" />
-          </Button>
-        ) : undefined)
-      }
-    />
+    <Alert variant="destructive" className={className} data-testid={testId}>
+      <LuTriangleAlert aria-hidden />
+      <AlertTitle>{title ?? <FormattedMessage id="admin.core.errorState.title" />}</AlertTitle>
+      {description ? <AlertDescription>{description}</AlertDescription> : null}
+      {actions ? <AlertAction>{actions}</AlertAction> : null}
+    </Alert>
   );
 }

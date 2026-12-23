@@ -7,8 +7,6 @@ export {
   ADMIN_MODULES_PUBLIC_PATH,
   ADMIN_NAVIGATION_DOMAINS,
   ADMIN_SDK_VERSION,
-  ADMIN_SLOT_NAMES,
-  ADMIN_SLOTS,
   DEFAULT_SDK_VERSION_RANGE,
   defineAdminModule,
   satisfiesSdkVersion,
@@ -25,13 +23,16 @@ export type {
   AdminModuleConfigInput,
   AdminRemote,
   AdminSlotDeclaration,
-  AdminSlotName,
 } from "../../../packages/admin-contract/src/descriptor";
+export { ADMIN_SLOTS, ADMIN_SLOT_NAMES } from "./contracts";
 export type * from "./contracts";
 export {
   AdminSdkProvider,
   useAdminContext,
   useAdminGraphql,
+  useOrganizationContext,
+  useOperatorContext,
+  useProjectContext,
   useAdminModals,
   useAdminNavigation,
   useAdminNotifications,
@@ -44,12 +45,16 @@ export {
   sharedPackageName,
   type AdminSharedModule,
 } from "../../../packages/admin-contract/src/shared";
+export * from "./ui/shadcn";
+export * from "./ui/controls";
 export * from "./ui/confirm";
 export * from "./ui/danger-zone";
+export * from "./ui/data-table";
 export * from "./ui/empty-state";
 export * from "./ui/field-label";
 export * from "./ui/form-row";
 export * from "./ui/info-note";
+export * from "./ui/record-fields";
 export * from "./ui/section";
 export * from "./ui/toast";
 export { formatAdminMessage, isAdminMessageId, LocalizedMessage } from "./ui/localized-message";

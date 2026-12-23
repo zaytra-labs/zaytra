@@ -1,6 +1,7 @@
 {
   "compilerOptions": {
     "target": "ES2022",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "module": "NodeNext",
     "moduleResolution": "NodeNext",
     "strict": true,
@@ -9,5 +10,12 @@
     "noEmit": true,
     "types": ["node"]
   },
-  "include": ["fixtures/**/*.ts", "tests/**/*.ts", "codegen/**/*.ts", "playwright.config.ts"]
+  "include": [
+    "fixtures/**/*.ts",
+    "tests/**/*.ts",
+    "codegen/**/*.ts",
+    "playwright.config.ts",
+    "scripts/batches.ts",
+    "scripts/suite.ts"
+  ]
 }

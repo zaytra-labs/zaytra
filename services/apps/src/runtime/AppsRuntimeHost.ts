@@ -24,7 +24,9 @@ import { AppBrokerFacadeFactory } from "./AppBrokerFacadeFactory.js";
 import { AppConfigurationResolverFactory } from "./AppConfigurationResolverFactory.js";
 import { AppContextRunner } from "./AppContextRunner.js";
 import { AppRuntimeRegistry } from "./AppRuntimeRegistry.js";
-import { discoverApps } from "./app-discovery.js";
+import { Repository } from "../repositories/Repository.js";
+import { admitApp, appInventory } from "./app-admission.js";
+import { discoverApps, withdrawnApps } from "./app-discovery.js";
 import { AppCapabilityContracts } from "./AppCapabilityContracts.js";
 import {
   APP_INSTALLATION_CONTEXT_PROVIDER,
@@ -69,6 +71,8 @@ export class AppsRuntimeHost implements OnModuleInit, OnApplicationShutdown {
     private readonly contracts: AppCapabilityContracts,
     @Inject(AppScheduleOutcomeStore)
     private readonly scheduleOutcomes: AppScheduleOutcomeStore,
+    @Inject(Repository)
+    private readonly repository: Repository,
   ) {}
 
   async onModuleInit(): Promise<void> {
@@ -84,7 +88,9 @@ export class AppsRuntimeHost implements OnModuleInit, OnApplicationShutdown {
   }
 
   start(): Promise<void> {
-    if (!this.starting) this.starting = this.startOnce();
+    if (!this.starting) {
+      this.starting = this.startOnce();
+    }
     return this.starting;
   }
 
@@ -95,6 +101,7 @@ export class AppsRuntimeHost implements OnModuleInit, OnApplicationShutdown {
 
     const apps = await discoverApps();
     this.validateDefinitions(apps.map(({ definition }) => definition));
+    await this.revokeWithdrawnApps();
 
     try {
       for (const hosted of apps) {
@@ -111,7 +118,10 @@ export class AppsRuntimeHost implements OnModuleInit, OnApplicationShutdown {
         }
 
         try {
+          const { manifest } = definition;
+          const approval = admitApp(manifest, config.approval, config.mode === "live");
           await this.startDefinition(hosted, config);
+          this.logger.log({ inventory: appInventory(manifest, approval) }, "App admitted");
         } catch (error) {
           await this.failDefinition(definition, error);
           if (config.required) {
@@ -124,6 +134,16 @@ export class AppsRuntimeHost implements OnModuleInit, OnApplicationShutdown {
     } catch (error) {
       await this.rollback();
       throw error;
+    }
+  }
+
+  /** Runs on every start, so a withdrawal is complete even after a failed attempt. */
+  private async revokeWithdrawnApps(): Promise<void> {
+    for (const appCode of withdrawnApps()) {
+      const revoked = await this.repository.txManager.run(() =>
+        this.repository.secret.revokeApp(appCode),
+      );
+      this.logger.log({ app: appCode, revoked }, "App withdrawn: its credentials are revoked");
     }
   }
 
@@ -186,8 +206,9 @@ export class AppsRuntimeHost implements OnModuleInit, OnApplicationShutdown {
       transactionDataSource: this.transactionDataSource,
       authorize: async (resource: string, action: "read" | "write") => {
         const context = contextRunner.current();
-        if (context.actor?.type !== "USER" || !context.actor.id)
+        if (context.actor?.type !== "USER" || !context.actor.id) {
           throw new KernelError("ACCESS_REVOKED", "ACCESS_REVOKED");
+        }
         const result = await this.broker.call<{ allowed: boolean }>("iam.authorize", {
           subject: context.actor.id,
           organizationId: context.organizationId,
@@ -195,7 +216,9 @@ export class AppsRuntimeHost implements OnModuleInit, OnApplicationShutdown {
           resource,
           action,
         });
-        if (!result.allowed) throw new KernelError("ACCESS_REVOKED", "ACCESS_REVOKED");
+        if (!result.allowed) {
+          throw new KernelError("ACCESS_REVOKED", "ACCESS_REVOKED");
+        }
       },
       logger: new Logger(`App:${appCode}`),
       installations: this.installations,
@@ -217,13 +240,17 @@ export class AppsRuntimeHost implements OnModuleInit, OnApplicationShutdown {
     runtime.status = "STARTING";
     await app.register();
     this.validateRegisteredContracts(definition);
-    if (serviceHasRole("apps", "api")) await app.start();
-    if (serviceHasRole("apps", "api"))
+    if (serviceHasRole("apps", "api")) {
+      await app.start();
+    }
+    if (serviceHasRole("apps", "api")) {
       await this.subgraphHost.start(hosted, hostContext, app, (surface) =>
         runtimeServerExtensions({ service: "apps", surface }),
       );
-    if (serviceHasRole("apps", "api"))
+    }
+    if (serviceHasRole("apps", "api")) {
       await this.httpIngress.mount(definition, hostContext, contextRunner, app);
+    }
     runtime.status = "READY";
   }
 
@@ -289,8 +316,9 @@ export class AppsRuntimeHost implements OnModuleInit, OnApplicationShutdown {
     const lifecycle = definition.manifest.lifecycle;
     if (
       !this.brokerFactory.hasReadOnlyAction(appCode, `apps.${appCode}.${lifecycle.readinessAction}`)
-    )
+    ) {
       throw new Error(`App "${appCode}" readiness action must be read-only`);
+    }
     const actionNames = [...getExternallyRoutableActions(definition.manifest)];
     // Lifecycle workflows are part of the declared workflows (checked by the manifest schema).
     const workflowNames = Object.keys(definition.manifest.workflows);

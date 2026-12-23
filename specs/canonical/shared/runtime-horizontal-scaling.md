@@ -2,7 +2,6 @@
 id: "h8z0"
 type: shared
 title: Runtime horizontal scaling contract
-status: draft
 owners:
   - bootstrap
   - service-runtime
@@ -15,6 +14,9 @@ tags:
   - runtime
   - scaling
   - dbos
+implementation:
+  - packages/workflow-runtime/src/registry/IntegrationAdmission.ts
+  - e2e/tests/platform/billing-load.spec.ts
 ---
 
 ## Requirements
@@ -95,6 +97,14 @@ documents are processed in parallel, and two changes to the same document are no
 concurrently regardless of the number of replicas. This limit does not restrict the total number of
 different documents processed concurrently by one worker.
 
+#### SC-b4mx — Interactive progress under integration load
+
+Independent integrations flood multiple replicas while users edit other organizations. With a shared
+budget of eight, at most eight integration mutations are outstanding, at most 32 aggregate mutations
+run, and no partition runs two. Interactive writes complete while the integration backlog is
+nonempty. Without integration demand 32 interactive writes can run. The exercise records interactive
+latency and backlog under both conditions.
+
 ### BR-z1r5 — Readiness and shutdown take the role into account
 
 Readiness must reflect the assigned roles and the dependencies they need. Shutdown must first
@@ -108,16 +118,13 @@ One replica receives a shutdown signal during a job. It stops receiving new jobs
 completes within the configured time or is preserved for recovery. The remaining replicas continue
 working without accepting the original command again.
 
-### BR-z1r6 — Subscriptions are delivered to the connection owner
+### BR-z1r6 — Job status reads are independent of replica selection
 
-A subscription callback must reach the gateway replica that serves the corresponding client, through
-routing to the owner or coordinated cross-replica delivery. A shared load-balanced address without
-such delivery must not be considered sufficient. Loss of a replica must have explicit reconnection
-behavior; a data change made by another replica of the service must not lose the notification of an
-active client.
+An authorized status query must return the stored job state regardless of which gateway or API
+replica accepts the request. A client must be able to resume reading the same job after a replica is
+lost.
 
-#### SC-z1r9 — A callback arrives at another replica
+#### SC-z1r9 — Reading upload progress through a different replica
 
-A client is subscribed through the first gateway replica, and the callback arrives at the second.
-Cross-replica delivery passes the update to the subscription owner, or the route sends the callback
-to the first replica in the first place; the update is not lost because of load balancing.
+An upload starts through one gateway replica. A worker completes the job and the original gateway
+stops. Admin queries the same job through another gateway and receives the completed result.

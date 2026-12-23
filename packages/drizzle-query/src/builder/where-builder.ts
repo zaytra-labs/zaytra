@@ -73,8 +73,8 @@ export class WhereBuilder<Fields extends FieldsDef> {
           const items = predicate.items
             .map((item) => this.renderWhere(item, schema, depth, path))
             .filter((item): item is SQL => !!item);
-          const combined =
-            predicate.kind === "_or" ? or(...items) : items.length === 1 ? items[0] : and(...items);
+          const all = items.length === 1 ? items[0] : and(...items);
+          const combined = predicate.kind === "_or" ? or(...items) : all;
           // `_not` under three-valued logic: a row passes if the condition is false or NULL
           // (a missing single relation, NULL in the field).
           if (combined) {

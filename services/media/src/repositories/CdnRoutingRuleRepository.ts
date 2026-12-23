@@ -19,7 +19,7 @@ export interface CdnRoutingRuleInput {
   transformOverrides?: CdnTransformOverrides;
 }
 
-export type CdnRoutingRuleUpdateInput = Partial<CdnRoutingRuleInput>;
+export type CdnRoutingRuleUpdateInput = Partial<Omit<CdnRoutingRuleInput, "cdnConfigurationId">>;
 
 export class CdnRoutingRuleRepository {
   constructor(
@@ -68,7 +68,8 @@ export class CdnRoutingRuleRepository {
       .orderBy(asc(cdnRoutingRules.priority), asc(cdnRoutingRules.id));
   }
 
-  async create(assetGroupId: string, input: CdnRoutingRuleInput): Promise<CdnRoutingRule> {
+  /** Returns null when the asset group already has a rule with this name. */
+  async create(assetGroupId: string, input: CdnRoutingRuleInput): Promise<CdnRoutingRule | null> {
     const id = await generateUuidV7(this.connection);
     const rows = await this.connection
       .insert(cdnRoutingRules)
@@ -82,8 +83,9 @@ export class CdnRoutingRuleRepository {
         conditions: input.conditions ?? {},
         transformOverrides: input.transformOverrides ?? {},
       })
+      .onConflictDoNothing({ target: [cdnRoutingRules.assetGroupId, cdnRoutingRules.name] })
       .returning();
-    return rows[0];
+    return rows[0] ?? null;
   }
 
   async update(
@@ -95,12 +97,15 @@ export class CdnRoutingRuleRepository {
       ...input,
       updatedAt: new Date().toISOString(),
     };
-    const rows = await this.connection
-      .update(cdnRoutingRules)
-      .set(values)
-      .where(and(eq(cdnRoutingRules.assetGroupId, assetGroupId), eq(cdnRoutingRules.id, id)))
-      .returning();
-    return rows[0] ?? null;
+    // A savepoint keeps the outer transaction usable when the new name is taken.
+    return this.connection.transaction(async (tx) => {
+      const rows = await tx
+        .update(cdnRoutingRules)
+        .set(values)
+        .where(and(eq(cdnRoutingRules.assetGroupId, assetGroupId), eq(cdnRoutingRules.id, id)))
+        .returning();
+      return rows[0] ?? null;
+    });
   }
 
   async delete(assetGroupId: string, id: string): Promise<boolean> {

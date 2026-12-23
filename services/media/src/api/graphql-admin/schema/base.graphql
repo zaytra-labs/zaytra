@@ -15,36 +15,7 @@ extend schema
 scalar Upload
 
 extend type Query {
-  mediaQuery: MediaQuery!
-}
-
-extend type Mutation {
-  mediaMutation: MediaMutation!
-  profileAvatarUpload(input: FileUploadInput!): FileUploadPayload!
-}
-
-type MediaQuery {
   fileUploadFromUrlJob(id: ID!): FileUploadFromUrlJob
-  """
-  Media delivery settings for the current project.
-  """
-  mediaSettings: MediaSettings
-
-  """
-  Resolve and inspect the CDN route for a current-project file.
-  """
-  cdnDeliveryPreview(
-    fileId: ID!
-    configurationId: ID
-    country: String
-    transform: ImageTransformInput
-  ): CdnDeliveryPreview!
-
-  """
-  Registered transform strategies and signing modes that can be selected in CDN configuration.
-  """
-  cdnAdapterCapabilities: CdnAdapterCapabilities!
-
   """
   Returns a file by ID.
   """
@@ -80,24 +51,14 @@ type MediaQuery {
   ): FileConnection!
 }
 
-type MediaMutation {
+extend type Mutation {
   fileUploadFromUrl(input: FileUploadFromUrlInput!): FileUploadFromUrlPayload!
-  # Bucket mutations
-  bucketCreate(input: BucketCreateInput!): BucketCreatePayload!
-
-  # CDN configuration mutations
-  cdnConfigurationCreate(input: CdnConfigurationCreateInput!): CdnConfigurationCreatePayload!
-  cdnConfigurationUpdate(
-    cdnConfigurationId: ID!
-    operations: CdnConfigurationUpdateInput!
-  ): CdnConfigurationUpdatePayload!
-  cdnConfigurationDelete(cdnConfigurationId: ID!): CdnConfigurationDeletePayload!
-  cdnConfigurationTest(input: CdnConfigurationTestInput!): CdnConfigurationTestPayload!
-
-  # File mutations
-  fileUpload(input: FileUploadInput!): FileUploadPayload!
-  fileUploadPrivateEvidence(input: FileUploadInput!): PrivateEvidenceUploadPayload!
-  fileCreateExternal(input: FileCreateExternalInput!): FileCreateExternalPayload!
+  fileCreate(input: FileCreateInput!): FileCreatePayload!
+  profileAvatarUpload(input: FileUploadInput!): FileUploadPayload!
+  """
+  Uploads an image that the selected organization can use as its logo. Requires org.profile:write.
+  """
+  organizationLogoUpload(input: FileUploadInput!): FileUploadPayload!
   fileUpdate(fileId: ID!, operations: FileUpdateInput!): FileUpdatePayload!
   fileDelete(fileId: ID!, permanent: Boolean! = false): FileDeletePayload!
 }

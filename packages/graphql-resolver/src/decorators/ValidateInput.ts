@@ -30,11 +30,11 @@ function formatZodIssues(issues: ZodIssue[]): UserError[] {
  * @example
  * ```typescript
  * import { ZodResolver } from "@zaytra/graphql-resolver";
- * import { UserSignUpInputSchema } from "./generated/schemas.js";
+ * import { ProjectCreateInputSchema } from "./generated/schemas.js";
  *
- * class AuthMutationResolver {
- *   @ZodResolver(UserSignUpInputSchema())
- *   async signUp(args: { input: UserSignUpInput }) {
+ * class ProjectMutationResolver {
+ *   @ZodResolver(ProjectCreateInputSchema())
+ *   async projectCreate(args: { input: ProjectCreateInput }) {
  *     const { input } = args;
  *     // input is validated
  *   }

@@ -1,9 +1,22 @@
+/**
+ * @e2eScope Files
+ * @e2e UI-file — List the project files and remove one or several of them
+ * @e2e UI-fltr — Filter the files and clear the filter
+ * @e2e UI-fprv — Preview a file and move to the next one
+ * @e2e UI-deny — Explain that the member has no permission for the files
+ * @e2e UI-flbd — Show the state, the provider and the uses of every file
+ * @e2e UI-flso — Keep sorting, search and paging in the address
+ * @e2e UI-flfc — Join two filters with a connector that can be changed
+ * @e2e UI-flrm — Cancel a removal and keep a file in use with the reason
+ * @e2e UI-flpv — Move through the preview with the keyboard, zoom and rotate
+ * @e2e UI-fler — Load the file list again after a failure
+ * @e2e UI-flrl — Open the files to a project manager without the apps
+ */
 "use client";
 
-import { MediaProcessingStatus } from "@/graphql/types";
+import { MediaProcessingStatus, FileProvider } from "@/graphql/types";
 
-import { useMemo, useRef, useCallback, useState, type ReactNode } from "react";
-import { Typography, Flex, Tag, Button, Popover } from "antd";
+import { useMemo, useRef, useCallback, useState } from "react";
 import { EntityDataGrid } from "@/shared/components/entity-data-grid/entity-data-grid";
 
 import {
@@ -21,21 +34,33 @@ import {
   LuFile as FileOutlined,
 } from "react-icons/lu";
 import { DataLayout } from "@/layouts/data";
-import { FilterWidget } from "@/layouts/filters";
+import { AddFilterButton, FilterWidget, type IFilterWidgetHandle } from "@/layouts/filters";
 import { CursorPagination } from "@/ui-kit/cursor-pagination";
 import { FloatingPanelStack } from "@/ui-kit/floating-panel-stack";
 import type { ActionConfig } from "@/ui-kit/floating-panel-stack/core/types";
 import type { PanelConfig } from "@/ui-kit/floating-panel-stack/data-page/floating-panel-stack";
+import { useFormatBytes } from "@/shared/hooks/use-format-bytes";
 import { usePageConfig, useAgGridTheme, useAgGridRowSelection } from "@/hooks";
 import { filterSchema, mediaFilterTransformers } from "./filter-schema";
 import { useFiles, useDeleteFiles, FileOrderField } from "../hooks";
 import { useUploadMediaModal } from "../modals";
 import { MediaPreview, useMediaPreview } from "../components/media-preview";
 import type { ApiFile, ApiFileWhereInput, ApiFileOrderByInput } from "@/graphql/types";
-import { FileProvider } from "@/graphql/types";
 import { Dash } from "@/shared/components/editor-grid";
 import { TableCoverImage } from "@/shared/components/table-cover-image";
 import { useIntl, FormattedMessage } from "react-intl";
+import {
+  Text,
+  Badge,
+  Button,
+  ErrorState,
+  EmptyState,
+  Popover,
+  PopoverContent,
+  PopoverTrigger,
+  useConfirm,
+  useToast,
+} from "zaytra/admin";
 
 ModuleRegistry.registerModules([AllCommunityModule, RowSelectionModule, GridStateModule]);
 
@@ -64,87 +89,49 @@ const FileCellRenderer = (props: CustomCellRendererProps<ApiFile>) => {
   const isImage = data.mimeType?.startsWith("image/");
 
   return (
-    <Flex align="center" gap="small">
+    <div className="flex gap-2 items-center">
       <TableCoverImage
         src={isImage ? data.url : null}
         alt={data.originalName ?? "File"}
         fallbackIcon={<FileOutlined />}
       />
-      <Typography.Text strong ellipsis style={{ maxWidth: 200 }}>
+      <Text strong truncate style={{ maxWidth: 200 }}>
         {data.originalName ?? "Untitled"}
-      </Typography.Text>
-    </Flex>
+      </Text>
+    </div>
   );
 };
 
-const ProviderCellRenderer = (props: CustomCellRendererProps<ApiFile>) => {
-  const adminIntl = useIntl();
-  const { value } = props;
-  const config: Record<string, { color: string; label: ReactNode }> = {
-    [FileProvider.S3]: {
-      color: "orange",
-      label: adminIntl.formatMessage({ id: "admin.media.page.s3" }),
-    },
-    [FileProvider.Youtube]: {
-      color: "red",
-      label: adminIntl.formatMessage({ id: "admin.media.page.youtube" }),
-    },
-    [FileProvider.Vimeo]: {
-      color: "blue",
-      label: adminIntl.formatMessage({ id: "admin.media.page.vimeo" }),
-    },
-    [FileProvider.Url]: {
-      color: "purple",
-      label: adminIntl.formatMessage({ id: "admin.media.page.url" }),
-    },
-    [FileProvider.Local]: {
-      color: "default",
-      label: adminIntl.formatMessage({ id: "admin.media.page.local" }),
-    },
-  };
-  const { color, label } = config[value] || config[FileProvider.Local];
-  return (
-    <Tag variant="outlined" color={color}>
-      {label}
-    </Tag>
-  );
+const providerLabels: Record<FileProvider, string> = {
+  [FileProvider.S3]: "admin.media.page.s3",
+  [FileProvider.Youtube]: "admin.media.page.youtube",
+  [FileProvider.Vimeo]: "admin.media.page.vimeo",
+  [FileProvider.Url]: "admin.media.page.url",
+  [FileProvider.Local]: "admin.media.page.local",
 };
 
-const SizeCellRenderer = (props: CustomCellRendererProps<ApiFile>) => {
-  const { value } = props;
-  if (!value || value === 0) {
-    return <Dash />;
-  }
+const ProviderCellRenderer = ({ value }: CustomCellRendererProps<ApiFile, FileProvider>) =>
+  value ? (
+    <Badge variant="outline">
+      <FormattedMessage id={providerLabels[value]} />
+    </Badge>
+  ) : null;
 
-  const formatBytes = (bytes: number): string => {
-    if (bytes === 0) {
-      return "0 B";
-    }
-    const k = 1024;
-    const sizes = ["B", "KB", "MB", "GB"];
-    const i = Math.floor(Math.log(bytes) / Math.log(k));
-    return `${parseFloat((bytes / Math.pow(k, i)).toFixed(1))} ${sizes[i]}`;
-  };
-
-  return <Typography.Text>{formatBytes(value)}</Typography.Text>;
+const SizeCellRenderer = ({ value }: CustomCellRendererProps<ApiFile>) => {
+  const formatBytes = useFormatBytes();
+  // External media reports a size of "0": the file is not stored on the platform.
+  const bytes = Number(value);
+  return bytes > 0 ? <Text>{formatBytes(bytes)}</Text> : <Dash />;
 };
 
 const DateCellRenderer = (props: CustomCellRendererProps<ApiFile>) => {
+  const intl = useIntl();
   const { value } = props;
   if (!value) {
     return <Dash />;
   }
 
-  const date = new Date(value);
-  return (
-    <Typography.Text>
-      {date.toLocaleDateString("en-US", {
-        year: "numeric",
-        month: "short",
-        day: "numeric",
-      })}
-    </Typography.Text>
-  );
+  return <Text>{intl.formatDate(value, { year: "numeric", month: "short", day: "numeric" })}</Text>;
 };
 
 const entityTypeLabels: Record<string, { singular: string; plural: string }> = {
@@ -173,27 +160,32 @@ const ReferencesCellRenderer = (props: CustomCellRendererProps<ApiFile>) => {
   if (byEntity.length === 1) {
     const { entityType, count } = byEntity[0];
     return (
-      <Typography.Text>
+      <Text>
         {count} {formatEntityType(entityType, count)}
-      </Typography.Text>
+      </Text>
     );
   }
 
   const popoverContent = (
-    <Flex vertical gap={4}>
+    <div className="flex flex-col gap-1">
       {byEntity.map(({ entityType, count }) => (
-        <Typography.Text key={entityType}>
+        <Text key={entityType}>
           {count} {formatEntityType(entityType, count)}
-        </Typography.Text>
+        </Text>
       ))}
-    </Flex>
+    </div>
   );
 
   return (
-    <Popover content={popoverContent} trigger="click" placement="bottom">
-      <Typography.Link style={{ cursor: "pointer" }}>
-        {totalCount} <FormattedMessage id="admin.media.page.references.inline" />
-      </Typography.Link>
+    <Popover>
+      <PopoverTrigger asChild>
+        <button type="button" className="cursor-pointer underline underline-offset-4">
+          {totalCount} <FormattedMessage id="admin.media.page.references.inline" />
+        </button>
+      </PopoverTrigger>
+      <PopoverContent side="bottom" className="w-auto max-w-sm p-3">
+        {popoverContent}
+      </PopoverContent>
     </Popover>
   );
 };
@@ -206,6 +198,7 @@ export default function MediaPage() {
   const adminIntl = useIntl();
   const agGridTheme = useAgGridTheme();
   const gridRef = useRef<EntityDataGrid<ApiFile>>(null);
+  const filterRef = useRef<IFilterWidgetHandle>(null);
 
   // Universal page config hook
   const {
@@ -237,7 +230,7 @@ export default function MediaPage() {
     filterTransformers: mediaFilterTransformers,
   });
 
-  const { files, totalCount, pageInfo, loading, refetch } = useFiles({
+  const { files, totalCount, pageInfo, loading, error, refetch } = useFiles({
     first,
     last,
     after,
@@ -262,6 +255,9 @@ export default function MediaPage() {
 
   // Upload modal
   const { push: pushUploadModal } = useUploadMediaModal();
+
+  const confirm = useConfirm();
+  const toast = useToast();
 
   // Delete hook
   const { deleteFiles, loading: deleteLoading } = useDeleteFiles();
@@ -290,8 +286,8 @@ export default function MediaPage() {
     setSelectedIds([]);
   }, []);
 
-  // Delete selected files
-  const handleDeleteSelected = useCallback(async () => {
+  // Deletes the selected files after confirmation; files that were not deleted stay selected.
+  const handleDeleteSelected = useCallback(() => {
     const activeIds = selectedIds.filter((id) => {
       const file = files.find((f) => f.id === id);
       return file && !file.deletedAt;
@@ -300,10 +296,32 @@ export default function MediaPage() {
       return;
     }
 
-    await deleteFiles(activeIds);
-    deselectAll();
-    refetch();
-  }, [selectedIds, files, deselectAll, deleteFiles, refetch]);
+    void confirm({
+      kind: "destructive",
+      title: adminIntl.formatMessage(
+        { id: "admin.core.entityGrid.confirmRemove" },
+        { count: activeIds.length },
+      ),
+      okText: adminIntl.formatMessage({ id: "admin.core.entityGrid.remove" }),
+      testId: "media-bulk-delete",
+      onConfirm: async () => {
+        const { failedIds, userErrors } = await deleteFiles(activeIds);
+        if (failedIds.length === 0) {
+          deselectAll();
+        } else {
+          gridRef.current?.api.forEachNode((node) =>
+            node.setSelected(!!node.data && failedIds.includes(node.data.id)),
+          );
+          const summary = adminIntl.formatMessage(
+            { id: "admin.media.page.deleteFailed" },
+            { count: failedIds.length },
+          );
+          toast.error([summary, userErrors[0]?.message].filter(Boolean).join(" "));
+        }
+        refetch();
+      },
+    });
+  }, [selectedIds, files, confirm, adminIntl, deleteFiles, deselectAll, refetch, toast]);
 
   const columnDefs = useMemo<ColDef<ApiFile>[]>(() => {
     return [
@@ -311,7 +329,7 @@ export default function MediaPage() {
         headerName: adminIntl.formatMessage({ id: "admin.media.page.file" }),
         field: "originalName",
         cellRenderer: FileCellRenderer,
-        minWidth: 300,
+        minWidth: 240,
         flex: 1,
       },
       {
@@ -320,20 +338,19 @@ export default function MediaPage() {
           defaultMessage: "Status",
         }),
         field: "processingStatus",
-        minWidth: 130,
+        width: 130,
         sortable: false,
         cellRenderer: ({ data }: CustomCellRendererProps<ApiFile>) =>
           data ? (
-            <Tag
-              variant="outlined"
-              color={
+            <Badge
+              variant={
                 data.processingStatus === MediaProcessingStatus.Ready
                   ? "success"
                   : data.processingStatus === MediaProcessingStatus.Failed
                     ? "error"
                     : data.processingStatus === MediaProcessingStatus.Processing
-                      ? "processing"
-                      : "default"
+                      ? "info"
+                      : "muted"
               }
             >
               {
@@ -352,13 +369,13 @@ export default function MediaPage() {
                   }),
                 }[data.processingStatus]
               }
-            </Tag>
+            </Badge>
           ) : null,
       },
       {
         headerName: adminIntl.formatMessage({ id: "admin.media.page.type" }),
         field: "mimeType",
-        minWidth: 150,
+        width: 150,
       },
       {
         headerName: adminIntl.formatMessage({
@@ -366,13 +383,15 @@ export default function MediaPage() {
         }),
         field: "provider",
         cellRenderer: ProviderCellRenderer,
-        minWidth: 100,
+        width: 120,
       },
       {
         headerName: adminIntl.formatMessage({ id: "admin.media.page.size" }),
         field: "sizeBytes",
         cellRenderer: SizeCellRenderer,
-        minWidth: 100,
+        width: 110,
+        headerClass: "ag-right-aligned-header",
+        cellStyle: { display: "flex", alignItems: "center", justifyContent: "flex-end" },
       },
       {
         headerName: adminIntl.formatMessage({
@@ -380,7 +399,7 @@ export default function MediaPage() {
         }),
         field: "createdAt",
         cellRenderer: DateCellRenderer,
-        minWidth: 120,
+        width: 140,
       },
       {
         headerName: adminIntl.formatMessage({
@@ -388,7 +407,7 @@ export default function MediaPage() {
         }),
         field: "usage",
         cellRenderer: ReferencesCellRenderer,
-        minWidth: 120,
+        width: 140,
         resizable: false,
         sortable: false,
       },
@@ -450,6 +469,13 @@ export default function MediaPage() {
     return result;
   }, [selectedIds.length, selectionActions, deselectAll]);
 
+  const uploadButton = (
+    <Button variant="outline" type="button" onClick={handleUpload}>
+      <CloudUploadOutlined />
+      <FormattedMessage id="admin.media.page.upload" />
+    </Button>
+  );
+
   return (
     <DataLayout
       fullWidth
@@ -457,27 +483,35 @@ export default function MediaPage() {
       title={adminIntl.formatMessage({ id: "admin.media.page.media" })}
       count={totalCount}
       extra={
-        <Button icon={<CloudUploadOutlined />} onClick={handleUpload}>
-          <FormattedMessage id="admin.media.page.upload" />
-        </Button>
+        <>
+          <AddFilterButton widget={filterRef} />
+          {uploadButton}
+        </>
       }
     >
-      <DataLayout.Toolbar left={<FilterWidget {...filterWidgetProps} />} />
+      <DataLayout.Toolbar left={<FilterWidget ref={filterRef} {...filterWidgetProps} />} />
 
-      <div
-        style={{
-          height: "100%",
-          paddingBottom: 16,
-          display: "flex",
-          flexDirection: "column",
-        }}
-      >
-        <div style={{ flex: 1 }}>
+      {error && files.length === 0 ? (
+        <ErrorState description={error.message} onRetry={refetch} />
+      ) : !loading && files.length === 0 ? (
+        where ? (
+          <EmptyState live title={<FormattedMessage id="admin.media.page.noMatches" />} />
+        ) : (
+          <EmptyState
+            title={<FormattedMessage id="admin.media.page.empty" />}
+            description={<FormattedMessage id="admin.media.page.emptyHint" />}
+            action={uploadButton}
+          />
+        )
+      ) : (
+        <>
           <EntityDataGrid<ApiFile>
             gridRef={gridRef}
+            domLayout="autoHeight"
             onRemove={(row) => deleteFiles([row.id])}
             onRemoved={refetch}
             externalSelectionPanel
+            persistentCheckboxes
             actionsDisabled={deleteLoading}
             theme={agGridTheme}
             rowData={files}
@@ -496,21 +530,20 @@ export default function MediaPage() {
             onCellClicked={onCellClicked}
             onSelectionChanged={handleSelectionChanged}
           />
-        </div>
-
-        <CursorPagination
-          total={totalCount}
-          rangeStart={getRangeStart(files.length)}
-          rangeEnd={getRangeEnd(files.length)}
-          pageSize={pageSize}
-          pageSizeOptions={pageSizeOptions}
-          hasNext={pageInfo?.hasNextPage ?? false}
-          hasPrev={pageInfo?.hasPreviousPage ?? false}
-          onNext={handleNextPage}
-          onPrev={handlePrevPage}
-          onPageSizeChange={setPageSize}
-        />
-      </div>
+          <CursorPagination
+            total={totalCount}
+            rangeStart={getRangeStart(files.length)}
+            rangeEnd={getRangeEnd(files.length)}
+            pageSize={pageSize}
+            pageSizeOptions={pageSizeOptions}
+            hasNext={pageInfo?.hasNextPage ?? false}
+            hasPrev={pageInfo?.hasPreviousPage ?? false}
+            onNext={handleNextPage}
+            onPrev={handlePrevPage}
+            onPageSizeChange={setPageSize}
+          />
+        </>
+      )}
 
       <MediaPreview
         items={files}

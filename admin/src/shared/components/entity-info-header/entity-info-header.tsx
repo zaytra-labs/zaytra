@@ -1,20 +1,7 @@
 "use client";
 
 import { useEffect, useState, type KeyboardEvent, type ReactNode } from "react";
-import {
-  Avatar,
-  Button,
-  Divider,
-  Dropdown,
-  Flex,
-  Segmented,
-  Switch,
-  Tag,
-  Tooltip,
-  Typography,
-} from "antd";
-import type { MenuProps } from "antd";
-import { createStyles } from "antd-style";
+
 import {
   LuArchive,
   LuBan,
@@ -40,7 +27,25 @@ import {
 import { EntityAuditMetadata } from "@/domains/audit";
 import { CopyableChip } from "@/ui-kit/copyable-chip";
 import { KPITile } from "@/ui-kit/kpi-tile";
-import { Section } from "zaytra/admin";
+import {
+  Badge,
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
+  Text,
+  Button,
+  Title,
+  Paragraph,
+  cn,
+  Avatar,
+  AvatarFallback,
+  AvatarImage,
+  Switch,
+  SegmentedControl,
+  ActionMenu,
+  type ActionMenuItem,
+  type BadgeVariant,
+} from "zaytra/admin";
 import { FormattedMessage, useIntl } from "react-intl";
 import { formatAdminMessage } from "@/localization";
 import { useCopyAdminUrl } from "@/layouts/modals";
@@ -72,7 +77,7 @@ export type IEntityInfoHeaderIconProp = EntityInfoHeaderIcon | ReactNode;
 export interface IEntityInfoHeaderStatus {
   key: string;
   label: ReactNode;
-  color?: string;
+  variant?: BadgeVariant;
   icon?: IEntityInfoHeaderIconProp;
   tooltip?: ReactNode;
   testId?: string;
@@ -85,7 +90,7 @@ export interface IEntityInfoHeaderAudit {
 }
 
 export interface IEntityInfoHeaderIdentifier {
-  key: "id" | "handle" | "code";
+  key: "id" | "handle" | "code" | "owner";
   label?: string;
   value: string;
   displayValue?: string;
@@ -114,6 +119,7 @@ export interface IEntityInfoHeaderAction {
   danger?: boolean;
   disabled?: boolean;
   dividerBefore?: boolean;
+  icon?: IEntityInfoHeaderIconProp;
   onSelect: () => void;
   testId?: string;
 }
@@ -146,6 +152,8 @@ export interface IEntityInfoHeaderAvatar {
   src?: string | null;
   fallback?: string;
   icon?: IEntityInfoHeaderIconProp;
+  /** `circle` (default) for people, `square` for organizations and other entities */
+  shape?: "circle" | "square";
   onClick?: () => void;
   testId?: string;
 }
@@ -158,6 +166,8 @@ export interface IEntityInfoHeaderProps {
   titleTestId?: string;
   subtitle?: string;
   statuses?: IEntityInfoHeaderStatus[];
+  /** Ready badges next to the title, for a domain with its own badge component */
+  badges?: ReactNode;
   audit?: IEntityInfoHeaderAudit;
   metadata?: string[];
   avatar?: IEntityInfoHeaderAvatar;
@@ -168,6 +178,7 @@ export interface IEntityInfoHeaderProps {
   metricsControl?: IEntityInfoHeaderMetricsControl;
   actionsExtra?: ReactNode;
   quickActions?: IEntityInfoHeaderQuickAction[];
+  /** The first action is a button; the rest are in the menu next to it */
   actions?: IEntityInfoHeaderAction[];
   actionsTestId?: string;
 }
@@ -194,17 +205,19 @@ const icons = {
   user: LuUser,
 } satisfies Record<EntityInfoHeaderIcon, typeof LuCheck>;
 
-const useStyles = createStyles(({ token }) => ({
-  status: { margin: 0, fontWeight: 500 },
-  metadata: { fontSize: token.fontSizeSM },
-  actionButton: { padding: 0 },
-  title: { margin: 0 },
-  identity: { flex: 1, minWidth: 0 },
-  marker: { width: 12, height: 12, flexShrink: 0, borderRadius: "50%" },
-  avatar: { flexShrink: 0 },
-  divider: { marginBlock: token.margin },
-  avatarClickable: { cursor: "pointer" },
-}));
+const styles = {
+  root: "flex w-full min-w-0 flex-col gap-6",
+  top: "flex flex-wrap items-start justify-between gap-4",
+  metadata: "text-xs",
+  title: "m-0 text-2xl leading-8 tracking-tight",
+  identity: "flex min-w-0 flex-1 basis-72 items-start gap-4",
+  marker: "w-3 h-3 shrink-0 rounded-full",
+  avatar: "size-14 shrink-0 border",
+  avatarSquare: "rounded-lg",
+  avatarClickable:
+    "cursor-pointer outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+  metrics: "grid grid-cols-1 gap-3 sm:grid-cols-[repeat(auto-fit,minmax(10rem,1fr))]",
+};
 
 function Icon({ name }: { name?: IEntityInfoHeaderIconProp }) {
   if (!name) {
@@ -223,6 +236,7 @@ export function EntityInfoHeader({
   titleTestId,
   subtitle,
   statuses = [],
+  badges,
   audit,
   metadata = [],
   avatar,
@@ -258,12 +272,14 @@ export function EntityInfoHeader({
     }
   };
 
-  const { styles, cx } = useStyles();
-  const menuItems: MenuProps["items"] = actions.flatMap((action) => [
+  const [primaryAction, ...menuActions] = actions;
+  const menuItems: ActionMenuItem[] = menuActions.flatMap((action) => [
     ...(action.dividerBefore ? [{ type: "divider" as const }] : []),
     {
       key: action.key,
-      label: action.testId ? <span data-testid={action.testId}>{action.label}</span> : action.label,
+      label: action.label,
+      icon: action.icon ? <Icon name={action.icon} /> : undefined,
+      "data-testid": action.testId,
       danger: action.danger,
       disabled: action.disabled,
       onClick: action.onSelect,
@@ -274,163 +290,173 @@ export function EntityInfoHeader({
     (metric) => metric.loading || (metric.value !== null && metric.value !== undefined),
   );
 
-  const headerMeta =
-    statuses.length || audit || metadata.length ? (
-      <Flex align="center" gap={8} wrap="wrap">
-        {statuses.map((status) => {
-          const tag = (
-            <Tag
-              key={status.key}
-              variant="outlined"
-              color={status.color}
-              icon={<Icon name={status.icon} />}
-              className={styles.status}
-              data-testid={status.testId}
-            >
-              {status.label}
-            </Tag>
-          );
-          return status.tooltip ? (
-            <Tooltip key={status.key} title={status.tooltip}>
-              {tag}
-            </Tooltip>
-          ) : (
-            tag
-          );
-        })}
-        {audit ? (
-          <EntityAuditMetadata
-            entityId={audit.entityId}
-            fallbackOccurredAt={audit.occurredAt}
-            fallbackVerb={audit.verb}
-            className={styles.metadata}
-          />
-        ) : null}
-        {metadata.map((item, index) => (
-          <Typography.Text key={`${index}-${item}`} type="secondary" className={styles.metadata}>
-            {item}
-          </Typography.Text>
-        ))}
-      </Flex>
-    ) : undefined;
+  const statusBadges = statuses.map((status) => {
+    const badge = (
+      <Badge variant={status.variant ?? "muted"} key={status.key} data-testid={status.testId}>
+        <Icon name={status.icon} />
+        {status.label}
+      </Badge>
+    );
+    return status.tooltip ? (
+      <Tooltip key={status.key}>
+        <TooltipTrigger asChild>
+          <span className="inline-flex">{badge}</span>
+        </TooltipTrigger>
+        <TooltipContent>{status.tooltip}</TooltipContent>
+      </Tooltip>
+    ) : (
+      badge
+    );
+  });
 
   return (
-    <Section
-      testId={dataTestId}
-      aria-label={title}
-      extra={headerMeta}
-      actions={
-        actionsExtra || quickActions.length || actions.length ? (
-          <Flex align="center" gap={8} wrap="wrap">
-            {actionsExtra}
-            {quickActions.map((action) => (
-              <Tooltip key={action.key} title={action.label}>
-                <Button
-                  variant="text"
-                  color="default"
-                  size="small"
-                  icon={<Icon name={copiedAction?.key === action.key ? "check" : action.icon} />}
-                  disabled={action.disabled}
-                  onClick={
-                    action.kind === "copy-admin-url"
-                      ? () => void handleCopyAdminUrl(action.key)
-                      : action.onSelect
+    <header aria-label={title} className={styles.root} data-testid={dataTestId}>
+      <div className={styles.top}>
+        <div className={styles.identity}>
+          {avatar ? (
+            <Avatar
+              className={cn(
+                styles.avatar,
+                avatar.shape === "square" && styles.avatarSquare,
+                avatar.onClick && styles.avatarClickable,
+              )}
+              onClick={avatar.onClick}
+              {...(avatar.onClick
+                ? {
+                    role: "button",
+                    tabIndex: 0,
+                    "aria-label": primaryAction?.label,
+                    onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
+                      if (event.key === "Enter" || event.key === " ") {
+                        event.preventDefault();
+                        avatar.onClick?.();
+                      }
+                    },
                   }
-                  className={styles.actionButton}
-                  data-testid={action.testId}
-                  aria-label={action.label}
-                />
-              </Tooltip>
-            ))}
-            {actions.length ? (
-              <Dropdown menu={{ items: menuItems }} trigger={["click"]}>
+                : {})}
+              data-testid={avatar.testId}
+            >
+              <AvatarImage src={avatar.src ?? undefined} />
+              <AvatarFallback
+                className={cn(
+                  "text-lg text-muted-foreground",
+                  avatar.shape === "square" && styles.avatarSquare,
+                )}
+              >
+                {avatar.fallback ? avatar.fallback : <Icon name={avatar.icon} />}
+              </AvatarFallback>
+            </Avatar>
+          ) : null}
+          <div className="flex min-w-0 flex-col gap-1">
+            <div className="flex flex-wrap items-center gap-2">
+              {markerColor ? (
+                <span aria-hidden className={styles.marker} style={{ background: markerColor }} />
+              ) : null}
+              {titlePrefix}
+              <Title level={1} truncate className={styles.title} data-testid={titleTestId}>
+                {title}
+              </Title>
+              {statusBadges}
+              {badges}
+            </div>
+            {subtitle ? <Text tone="secondary">{subtitle}</Text> : null}
+            {identifiers.length || quickActions.length ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {identifiers.map((item) => (
+                  <span key={item.key} className="inline-flex items-center gap-1">
+                    {item.label ? <Text tone="secondary">{item.label}</Text> : null}
+                    <CopyableChip
+                      label={item.label}
+                      value={item.value}
+                      displayValue={item.displayValue}
+                      mono={item.mono}
+                      data-testid={item.testId}
+                    />
+                  </span>
+                ))}
+                {quickActions.map((action) => (
+                  <Button
+                    key={action.key}
+                    variant="ghost"
+                    size="xs"
+                    type="button"
+                    disabled={action.disabled}
+                    onClick={
+                      action.kind === "copy-admin-url"
+                        ? () => void handleCopyAdminUrl(action.key)
+                        : action.onSelect
+                    }
+                    data-testid={action.testId}
+                  >
+                    <Icon name={copiedAction?.key === action.key ? "check" : action.icon} />
+                    {action.label}
+                  </Button>
+                ))}
+              </div>
+            ) : null}
+            {audit || metadata.length ? (
+              <div className="flex flex-wrap items-center gap-2">
+                {audit ? (
+                  <EntityAuditMetadata
+                    entityId={audit.entityId}
+                    fallbackOccurredAt={audit.occurredAt}
+                    fallbackVerb={audit.verb}
+                    className={styles.metadata}
+                  />
+                ) : null}
+                {metadata.map((item, index) => (
+                  <Text tone="secondary" key={`${index}-${item}`} className={styles.metadata}>
+                    {item}
+                  </Text>
+                ))}
+              </div>
+            ) : null}
+          </div>
+        </div>
+        {actionsExtra || primaryAction ? (
+          <div className="flex flex-none flex-wrap items-center gap-2">
+            {actionsExtra}
+            {primaryAction ? (
+              <Button
+                variant={primaryAction.danger ? "destructive" : "outline"}
+                type="button"
+                disabled={primaryAction.disabled}
+                onClick={primaryAction.onSelect}
+                data-testid={primaryAction.testId}
+              >
+                <Icon name={primaryAction.icon} />
+                {primaryAction.label}
+              </Button>
+            ) : null}
+            {menuItems.length ? (
+              <ActionMenu items={menuItems} align="end">
                 <Button
-                  size="small"
-                  icon={<LuEllipsis />}
+                  variant="outline"
+                  size="icon"
+                  type="button"
                   aria-label={adminIntl.formatMessage({
                     id: "admin.core.entityInfoHeader.actions",
                   })}
                   data-testid={actionsTestId}
-                />
-              </Dropdown>
+                >
+                  <LuEllipsis />
+                </Button>
+              </ActionMenu>
             ) : null}
-          </Flex>
-        ) : undefined
-      }
-    >
-      <Flex gap={avatar ? 16 : 0} align="flex-start">
-        {avatar ? (
-          <Avatar
-            size={64}
-            src={avatar.src}
-            icon={<Icon name={avatar.icon} />}
-            className={cx(styles.avatar, avatar.onClick && styles.avatarClickable)}
-            onClick={avatar.onClick}
-            {...(avatar.onClick
-              ? {
-                  role: "button",
-                  tabIndex: 0,
-                  onKeyDown: (event: KeyboardEvent<HTMLElement>) => {
-                    if (event.key === "Enter" || event.key === " ") {
-                      event.preventDefault();
-                      avatar.onClick?.();
-                    }
-                  },
-                }
-              : {})}
-            data-testid={avatar.testId}
-          >
-            {avatar.fallback}
-          </Avatar>
+          </div>
         ) : null}
-        <Flex vertical gap={8} className={styles.identity}>
-          <Flex align="center" gap={8}>
-            {markerColor ? (
-              <span aria-hidden className={styles.marker} style={{ background: markerColor }} />
-            ) : null}
-            {titlePrefix}
-            <Typography.Title
-              level={3}
-              ellipsis={{ rows: 2, tooltip: title }}
-              className={styles.title}
-              data-testid={titleTestId}
-            >
-              {title}
-            </Typography.Title>
-          </Flex>
-          {subtitle ? <Typography.Text type="secondary">{subtitle}</Typography.Text> : null}
-          {identifiers.length ? (
-            <Flex align="center" gap={12} wrap="wrap">
-              {identifiers.map((item) => (
-                <CopyableChip
-                  key={item.key}
-                  label={item.label}
-                  value={item.value}
-                  displayValue={item.displayValue}
-                  mono={item.mono}
-                  data-testid={item.testId}
-                />
-              ))}
-            </Flex>
-          ) : null}
-        </Flex>
-      </Flex>
-
+      </div>
       {description ? (
-        <>
-          <Divider className={styles.divider} />
-          <Typography.Paragraph type="secondary" ellipsis={{ rows: 2 }} style={{ margin: 0 }}>
-            {description}
-          </Typography.Paragraph>
-        </>
+        <Paragraph tone="secondary" lines={2} className="m-0">
+          {description}
+        </Paragraph>
       ) : null}
       {visibleMetrics.length ? (
         <>
-          <Divider className={styles.divider} />
           {metricsControl ? (
-            <Flex align="center" justify="space-between" gap={12} style={{ marginBottom: 12 }}>
-              <Segmented
-                size="small"
+            <div className="flex items-center justify-between gap-3">
+              <SegmentedControl
+                size="sm"
                 value={metricsControl.value}
                 onChange={(value) => metricsControl.onChange(String(value))}
                 options={metricsControl.periods.map((period) => ({
@@ -439,19 +465,19 @@ export function EntityInfoHeader({
                 }))}
               />
               {metricsControl.onCompareChange ? (
-                <Flex align="center" gap={8}>
-                  <Typography.Text type="secondary">
+                <div className="flex gap-2 items-center">
+                  <Text tone="secondary">
                     <FormattedMessage id="admin.core.entityInfoHeader.compare" />
-                  </Typography.Text>
+                  </Text>
                   <Switch
+                    onCheckedChange={metricsControl.onCompareChange}
                     checked={metricsControl.compareEnabled}
-                    onChange={metricsControl.onCompareChange}
                   />
-                </Flex>
+                </div>
               ) : null}
-            </Flex>
+            </div>
           ) : null}
-          <Flex gap={12} wrap="wrap">
+          <div className={styles.metrics}>
             {visibleMetrics.map((metric) => (
               <KPITile
                 key={metric.key}
@@ -464,9 +490,9 @@ export function EntityInfoHeader({
                 dataTestId={metric.testId}
               />
             ))}
-          </Flex>
+          </div>
         </>
       ) : null}
-    </Section>
+    </header>
   );
 }

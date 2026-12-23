@@ -2,13 +2,13 @@
 id: "4tih"
 type: feature
 title: "`applicationUserStatusChangedEvent` workflow"
-status: draft
 service: iam
 owners:
   - iam
 parent: "[[specs/canonical/services/iam/index]]"
 implementation:
   - services/iam/src/workflows/ApplicationUserCreatedEventWorkflow.ts
+  - services/iam/src/services/ApplicationUserLifecyclePort.ts
 includes:
   - spec: "5085"
     ref: "[[specs/canonical/shared/durable-workflow]]"

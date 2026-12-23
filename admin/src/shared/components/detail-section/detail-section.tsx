@@ -1,7 +1,6 @@
 "use client";
 
 import type { ReactNode } from "react";
-import { Flex } from "antd";
 import { Section, type SectionProps } from "zaytra/admin";
 import { EditAction } from "./edit-action";
 
@@ -62,10 +61,10 @@ export function DetailSection({
       {...section}
       actions={
         actions && edit ? (
-          <Flex align="center" gap={8}>
+          <div className="flex gap-2 items-center">
             {actions}
             {edit}
-          </Flex>
+          </div>
         ) : (
           (actions ?? edit)
         )

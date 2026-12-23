@@ -1,7 +1,7 @@
 "use client";
 
 import type { CSSProperties, ReactNode } from "react";
-import { Avatar, Image } from "antd";
+import { Avatar, AvatarFallback, cn } from "zaytra/admin";
 
 export interface TableCoverImageProps {
   src?: string | null;
@@ -32,25 +32,23 @@ export function TableCoverImage({
 
   if (src) {
     return (
-      <Image
+      <img
         src={src}
         alt={alt}
         width={size}
         height={size}
         className={className}
-        style={{ ...mergedStyle, objectFit: "cover" }}
-        preview={false}
+        style={{ ...mergedStyle, width: size, height: size, objectFit: "cover" }}
       />
     );
   }
 
   return (
     <Avatar
-      size={size}
-      icon={fallbackIcon}
-      shape="square"
-      className={className}
-      style={mergedStyle}
-    />
+      className={cn("size-8 rounded-md", className)}
+      style={{ ...mergedStyle, width: size, height: size }}
+    >
+      <AvatarFallback>{fallbackIcon}</AvatarFallback>
+    </Avatar>
   );
 }

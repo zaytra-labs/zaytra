@@ -1,54 +1,11 @@
 "use client";
 
-import { useMutation } from "@apollo/client/react";
-import { useCallback } from "react";
-import { UPDATE_PASSWORD_MUTATION } from "../graphql";
-import type {
-  ApiUserUpdatePasswordInput,
-  ApiUserUpdatePayload,
-  ApiGenericUserError,
-} from "@/graphql/types";
+import { pageSession } from "@/domains/auth/client";
 
-interface UpdatePasswordResult {
-  success: boolean;
-  userErrors: ApiGenericUserError[];
-}
-
-interface UseUpdatePasswordReturn {
-  updatePassword: (currentPassword: string, newPassword: string) => Promise<UpdatePasswordResult>;
-  loading: boolean;
-  error: Error | null;
-}
-
-/**
- * Hook for updating the current user's password.
- * Requires current password for verification.
- */
-export function useUpdatePassword(): UseUpdatePasswordReturn {
-  const [mutate, { loading, error }] = useMutation<
-    { userMutation: { userUpdate: ApiUserUpdatePayload } },
-    { input: ApiUserUpdatePasswordInput }
-  >(UPDATE_PASSWORD_MUTATION);
-
-  const updatePassword = useCallback(
-    async (currentPassword: string, newPassword: string): Promise<UpdatePasswordResult> => {
-      const result = await mutate({
-        variables: { input: { currentPassword, newPassword } },
-      });
-      const payload = result.data?.userMutation.userUpdate;
-      const operation = payload?.operationResults[0];
-
-      return {
-        success: operation?.applied ?? false,
-        userErrors: [...(payload?.userErrors ?? []), ...(operation?.errors ?? [])],
-      };
-    },
-    [mutate],
-  );
-
+export function useUpdatePassword() {
   return {
-    updatePassword,
-    loading,
-    error: error ?? null,
+    updatePassword: (currentPassword: string, newPassword: string) =>
+      pageSession.account("password/change", { currentPassword, newPassword }),
+    setPassword: (newPassword: string) => pageSession.account("password/set", { newPassword }),
   };
 }

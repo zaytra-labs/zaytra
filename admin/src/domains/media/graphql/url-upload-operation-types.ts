@@ -4,11 +4,11 @@ import type {
   ApiFileUploadFromUrlPayload,
 } from "@/graphql/types";
 export interface UploadFromUrlData {
-  mediaMutation: { fileUploadFromUrl: ApiFileUploadFromUrlPayload };
+  fileUploadFromUrl: ApiFileUploadFromUrlPayload;
 }
 export interface UploadFromUrlVariables {
   input: ApiFileUploadFromUrlInput;
 }
-export interface UploadFromUrlActivityData {
-  fileUploadFromUrlJobActivity: ApiFileUploadFromUrlJob | null;
+export interface UploadFromUrlJobData {
+  fileUploadFromUrlJob: ApiFileUploadFromUrlJob | null;
 }

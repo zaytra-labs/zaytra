@@ -74,7 +74,7 @@ describe("shared application auth rate limiter", () => {
     const limiter = new ApplicationAuthRateLimiter(store);
     await expect(
       limiter.assertPasswordSignIn({
-        applicationId: "app",
+        realmId: "app",
         normalizedEmail: "user@example.com",
         ip: "192.0.2.1",
         secret: "secret",
@@ -106,6 +106,23 @@ redisIntegration("shared Redis counters", () => {
         .filter((result) => !result.allowed)
         .every((result) => result.retryAfterSeconds! > 0 && result.retryAfterSeconds! <= 2),
     ).toBe(true);
+  });
+  it("SC-k4rl allows one of two simultaneous requests to different instances", async () => {
+    const stores = [0, 1].map(
+      () =>
+        new RedisApplicationAuthRateLimitAdapter(
+          process.env.IAM_RATE_LIMIT_TEST_URL!,
+          process.env.IAM_RATE_LIMIT_TEST_TOKEN!,
+        ),
+    );
+    for (let round = 0; round < 10; round += 1) {
+      const bucket = { key: `test-${crypto.randomUUID()}`, limit: 1, windowSeconds: 30 };
+      const results = await Promise.all(stores.map((store) => store.consume(bucket)));
+      expect(results.filter((result) => result.allowed)).toEqual([{ allowed: true }]);
+      const refused = results.find((result) => !result.allowed)!;
+      expect(refused.retryAfterSeconds).toBeGreaterThan(0);
+      expect(refused.retryAfterSeconds).toBeLessThanOrEqual(30);
+    }
   });
   it("SC-k4rq: peek does not create a counter, a denial does not extend the window", async () => {
     const store = new RedisApplicationAuthRateLimitAdapter(

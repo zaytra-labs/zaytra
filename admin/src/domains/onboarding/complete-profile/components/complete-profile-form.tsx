@@ -2,10 +2,8 @@
 
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
-import { Input, Button } from "antd";
-import { createStyles } from "antd-style";
 import { FormErrorBanner } from "@/ui-kit/form-error-banner";
-import { FormRow } from "zaytra/admin";
+import { Button, Input } from "zaytra/admin";
 import { RhfField } from "@/ui-kit/rhf-field";
 import {
   completeProfileSchema,
@@ -13,16 +11,9 @@ import {
 } from "../../schemas/complete-profile.schema";
 import { useIntl, FormattedMessage } from "react-intl";
 
-const useStyles = createStyles(({ token }) => ({
-  form: {
-    display: "flex",
-    flexDirection: "column",
-    gap: token.marginMD,
-  },
-  submitButton: {
-    marginTop: token.marginSM,
-  },
-}));
+const styles = {
+  form: "flex flex-col gap-6",
+};
 
 interface CompleteProfileFormProps {
   onSubmit: (values: CompleteProfileFormValues) => Promise<void>;
@@ -44,7 +35,6 @@ export function CompleteProfileForm({
   transportError,
 }: CompleteProfileFormProps) {
   const adminIntl = useIntl();
-  const { styles } = useStyles();
 
   const { control, handleSubmit } = useForm<CompleteProfileFormValues>({
     resolver: zodResolver(completeProfileSchema),
@@ -63,60 +53,53 @@ export function CompleteProfileForm({
         testId="complete-profile-error"
       />
 
-      <FormRow>
-        <RhfField
-          control={control}
-          name="firstName"
-          controlId="complete-profile-first-name"
-          label={<FormattedMessage id="admin.auth.completeProfile.completeProfileForm.firstName" />}
-          required
-        >
-          {({ field, status }) => (
-            <Input
-              {...field}
-              id="complete-profile-first-name"
-              data-testid="complete-profile-first-name-input"
-              placeholder={adminIntl.formatMessage({
-                id: "admin.auth.completeProfile.completeProfileForm.firstName",
-              })}
-              size="large"
-              status={status}
-              disabled={isLoading}
-            />
-          )}
-        </RhfField>
+      <RhfField
+        control={control}
+        name="firstName"
+        controlId="complete-profile-first-name"
+        label={<FormattedMessage id="admin.auth.completeProfile.completeProfileForm.firstName" />}
+        required
+      >
+        {({ field, status }) => (
+          <Input
+            aria-invalid={status === "error" || undefined}
+            {...field}
+            id="complete-profile-first-name"
+            data-testid="complete-profile-first-name-input"
+            placeholder={adminIntl.formatMessage({
+              id: "admin.auth.completeProfile.completeProfileForm.firstName",
+            })}
+            disabled={isLoading}
+          />
+        )}
+      </RhfField>
 
-        <RhfField
-          control={control}
-          name="lastName"
-          controlId="complete-profile-last-name"
-          label={<FormattedMessage id="admin.auth.completeProfile.completeProfileForm.lastName" />}
-          required
-        >
-          {({ field, status }) => (
-            <Input
-              {...field}
-              id="complete-profile-last-name"
-              data-testid="complete-profile-last-name-input"
-              placeholder={adminIntl.formatMessage({
-                id: "admin.auth.completeProfile.completeProfileForm.lastName",
-              })}
-              size="large"
-              status={status}
-              disabled={isLoading}
-            />
-          )}
-        </RhfField>
-      </FormRow>
+      <RhfField
+        control={control}
+        name="lastName"
+        controlId="complete-profile-last-name"
+        label={<FormattedMessage id="admin.auth.completeProfile.completeProfileForm.lastName" />}
+        required
+      >
+        {({ field, status }) => (
+          <Input
+            aria-invalid={status === "error" || undefined}
+            {...field}
+            id="complete-profile-last-name"
+            data-testid="complete-profile-last-name-input"
+            placeholder={adminIntl.formatMessage({
+              id: "admin.auth.completeProfile.completeProfileForm.lastName",
+            })}
+            disabled={isLoading}
+          />
+        )}
+      </RhfField>
 
       <Button
+        type="submit"
+        className="w-full"
         data-testid="complete-profile-submit-button"
-        type="primary"
-        htmlType="submit"
-        size="large"
-        block
         loading={isLoading}
-        className={styles.submitButton}
       >
         <FormattedMessage id="admin.auth.completeProfile.completeProfileForm.continue" />
       </Button>

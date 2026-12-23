@@ -17,16 +17,6 @@ enum ApplicationRegistrationMode {
 }
 
 """
-Consent policy supported by the current protocol version.
-"""
-enum ApplicationConsentMode {
-  """
-  Authorization requires explicit user consent when consent is applicable.
-  """
-  EXPLICIT
-}
-
-"""
 Stable identifier of a catalog-owned authentication method.
 """
 scalar ApplicationAuthMethodId
@@ -38,24 +28,6 @@ enum ApplicationAuthMethodCapability {
   SIGN_IN
   SIGN_UP
   PASSWORD_RESET
-}
-
-"""
-Allowed primary colors for hosted authentication UI.
-"""
-enum ApplicationAuthPrimaryColor {
-  BLUE
-  INDIGO
-  VIOLET
-  EMERALD
-}
-
-"""
-Allowed background colors for hosted authentication UI.
-"""
-enum ApplicationAuthBackgroundColor {
-  WHITE
-  SLATE
 }
 
 # ============================================================================
@@ -82,10 +54,7 @@ type ApplicationAuthConfiguration {
   Whether a verified email is required by the realm.
   """
   emailVerificationRequired: Boolean!
-  """
-  Read-only consent policy enforced by the protocol version.
-  """
-  consentMode: ApplicationConsentMode!
+
   """
   Access token lifetime in seconds.
   """
@@ -102,12 +71,9 @@ type ApplicationAuthConfiguration {
   Application session lifetime in seconds.
   """
   sessionTtlSeconds: Int!
+
   """
-  Hosted authentication UI branding.
-  """
-  branding: ApplicationAuthBranding!
-  """
-  Default locale for hosted authentication UI and messages.
+  Default locale for authentication messages.
   """
   defaultLocale: LocaleCode!
   """
@@ -119,7 +85,7 @@ type ApplicationAuthConfiguration {
   """
   trustedOrigins: [ApplicationAuthTrustedOrigin!]!
   """
-  Canonical OAuth 2.1 and OpenID Connect endpoint URLs.
+  Headless OAuth endpoint URLs.
   """
   protocolUrls: ApplicationAuthProtocolUrls!
   """
@@ -170,17 +136,6 @@ type ApplicationAuthMethod {
 }
 
 """
-Branding values used by the hosted authentication UI.
-"""
-type ApplicationAuthBranding {
-  displayName: String
-  headline: String
-  logoUrl: String
-  primaryColor: ApplicationAuthPrimaryColor
-  backgroundColor: ApplicationAuthBackgroundColor
-}
-
-"""
 An exact origin trusted by an application realm.
 """
 type ApplicationAuthTrustedOrigin {
@@ -201,13 +156,11 @@ Canonical OAuth 2.1 and OpenID Connect URLs for an application realm.
 """
 type ApplicationAuthProtocolUrls {
   issuer: String!
-  oidcDiscoveryUrl: String!
-  oauthAuthorizationServerMetadataUrl: String!
-  authorizationUrl: String!
+
   tokenUrl: String!
   jwksUrl: String!
   revocationUrl: String!
-  endSessionUrl: String!
+
   providerCallbackUrls: [ApplicationAuthProviderCallbackUrl!]!
 }
 
@@ -233,13 +186,17 @@ type ApplicationAuthEmailDeliveryConfiguration {
 Input for updating application authentication policy and presentation.
 """
 input ApplicationAuthUpdateInput {
+  """
+  Initial callback URLs for provisioning the confidential web client.
+  """
+  redirectUris: [String!]
   registrationMode: ApplicationRegistrationMode
   emailVerificationRequired: Boolean
   accessTokenTtlSeconds: Int
   idTokenTtlSeconds: Int
   refreshTokenTtlSeconds: Int
   sessionTtlSeconds: Int
-  branding: ApplicationAuthBrandingInput
+
   defaultLocale: LocaleCode
   trustedOrigins: [String!]
   emailDelivery: ApplicationAuthEmailDeliveryInput
@@ -258,17 +215,6 @@ Input for updating enabled capabilities of an authentication method.
 input ApplicationAuthMethodUpdateInput {
   methodId: ApplicationAuthMethodId!
   enabledCapabilities: [ApplicationAuthMethodCapability!]!
-}
-
-"""
-Branding values for the hosted authentication UI.
-"""
-input ApplicationAuthBrandingInput {
-  displayName: String
-  headline: String
-  logoUrl: String
-  primaryColor: ApplicationAuthPrimaryColor
-  backgroundColor: ApplicationAuthBackgroundColor
 }
 
 """

@@ -3,7 +3,7 @@ import { generateKeyPairSync, randomBytes } from "node:crypto";
 /**
  * Keys without which the platform does not start: the admin context signature, the application auth root
  * keys and the SMTP credentials encryption key. `zaytra create` generates them in the `.env` of a new
- * project so that `zaytra dev` starts without manual preparation; the values do not leave the project.
+ * project. The Admin launcher reads its cookie key only from the private Admin file or operator environment.
  */
 export function developmentSecrets(): Record<string, string> {
   const { privateKey, publicKey } = generateKeyPairSync("ed25519");
@@ -16,6 +16,9 @@ export function developmentSecrets(): Record<string, string> {
     ADMIN_CONTEXT_PUBLIC_KEYS: JSON.stringify({
       [kid]: publicKey.export({ type: "spki", format: "pem" }).toString(),
     }),
+    ADMIN_AUTH_CLIENT_SECRET: randomBytes(32).toString("base64url"),
+    ADMIN_AUTH_ACTIVE_COOKIE_KID: "local-cookie-v1",
+    ADMIN_AUTH_COOKIE_KEYS: JSON.stringify({ "local-cookie-v1": secret() }),
     IAM_APPLICATION_AUTH_ACTIVE_KEY_VERSION: "1",
     IAM_APPLICATION_AUTH_ROOT_KEYS: JSON.stringify({ 1: secret() }),
     SMTP_CREDENTIAL_MASTER_KEY: `base64:${secret()}`,

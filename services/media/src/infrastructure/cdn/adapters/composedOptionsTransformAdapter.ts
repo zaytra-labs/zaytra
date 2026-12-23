@@ -33,7 +33,7 @@ export function composedOptionsTransformAdapter(context: CdnAdapterContext): str
       return null;
     }
     const value = mapValue(transformConfig, field, String(rawValue));
-    return `${key}${compose.pairSeparator}${value}`;
+    return `${key}${compose.pairSeparator}${compose.placement === "path" ? encodeURIComponent(value) : value}`;
   }).filter((pair): pair is string => pair !== null);
 
   const optionsBlock = pairs.join(compose.itemSeparator);
@@ -44,15 +44,13 @@ export function composedOptionsTransformAdapter(context: CdnAdapterContext): str
     return url.toString();
   }
 
-  const base = new URL(context.configuration.baseUrl);
-  const pathPrefix = context.configuration.pathPrefix.replace(/^\/+|\/+$/g, "");
-  const encodedObjectPath = context.objectPath
-    .split("/")
-    .filter(Boolean)
-    .map(encodeURIComponent)
-    .join("/");
-
-  return `${base.origin}/${[pathPrefix, optionsBlock, encodedObjectPath]
-    .filter(Boolean)
-    .join("/")}`;
+  const url = new URL(context.url);
+  const object = context.objectPath.split("/").filter(Boolean).map(encodeURIComponent).join("/");
+  if (!url.pathname.endsWith("/" + object)) {
+    throw new Error("Invalid media path");
+  }
+  if (optionsBlock) {
+    url.pathname = url.pathname.slice(0, -object.length) + optionsBlock + "/" + object;
+  }
+  return url.toString();
 }

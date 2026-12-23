@@ -1,5 +1,5 @@
 ---
-title: Delivering Zaytra to customers as two packages with a fixed project structure
+title: Platform, CLI and application authentication packages
 status: accepted
 distribution: public
 related:
@@ -13,8 +13,7 @@ related:
 
 # Delivering Zaytra to customers
 
-The document describes the target state. The current implementation is still monorepo-based: the
-changes listed below are carried out in separate steps from the "Migration order" section.
+This decision describes the distribution contract. The migration order records the original rollout.
 
 ## Decision
 
@@ -38,6 +37,13 @@ Zaytra is delivered in a hybrid way:
   specs are delivered in `zaytra` and are read-only context for the specs of the customer product
   (the "Specifications" section).
 
+Customer applications that sign their users in to Zaytra IAM use a third package, `@zaytra/auth`
+(`packages/auth`): the browser client, the React components and the route handler of the IAM
+headless API. It is published on its own because it runs in the customer's application, not in the
+platform, and must use the application's React instead of the copy that `zaytra` pins for the admin
+shell. React is its optional peer dependency. The admin shell bundles `@zaytra/auth`, so a change to
+it is released together with a new `zaytra` version.
+
 The packages are versioned independently: `zaytra` depends on the exact `@zaytra/cli` version it
 works with, so a new CLI version is released with a new `zaytra` version, and a change to `zaytra`
 alone releases only `zaytra`. At startup the CLI checks that the installed `zaytra` requires its
@@ -59,29 +65,31 @@ version.
 
 ### Subpath exports
 
-| Export                  | Source in the monorepo                                                                                |
-| ----------------------- | ----------------------------------------------------------------------------------------------------- |
-| `zaytra/runtime`        | `packages/service-runtime`                                                                            |
-| `zaytra/workflow`       | `packages/workflow-runtime`                                                                           |
-| `zaytra/dbos`           | `packages/dbos` (DBOS SDK, otel, drizzle-datasource)                                                  |
-| `zaytra/config`         | `packages/service-config`                                                                             |
-| `zaytra/context`        | `packages/request-context`                                                                            |
-| `zaytra/rbac`           | `packages/rbac`                                                                                       |
-| `zaytra/events`         | `packages/event-contracts`                                                                            |
-| `zaytra/broker`         | `packages/broker-contracts`                                                                           |
-| `zaytra/graphql`        | `graphql-resolver`, `graphql-global-id`, `graphql-subscription-transport`, `graphql-admin-foundation` |
-| `zaytra/drizzle`        | `packages/drizzle-query`                                                                              |
-| `zaytra/cache`          | `packages/cache`                                                                                      |
-| `zaytra/observability`  | `packages/observability`                                                                              |
-| `zaytra/reference-data` | `packages/reference-data`                                                                             |
-| `zaytra/rich-text`      | `packages/rich-text`                                                                                  |
-| `zaytra/safe-http`      | `packages/safe-http`                                                                                  |
-| `zaytra/rate-limit`     | `packages/rate-limit`                                                                                 |
-| `zaytra/phone`          | `packages/phone`                                                                                      |
-| `zaytra/app-sdk`        | `packages/app-sdk`, `packages/app-graphql-runtime`                                                    |
-| `zaytra/admin`          | Admin SDK: extension contract, hooks, ui-kit, shared components (`admin-data-grid` and the like)      |
-| `zaytra/tsconfig`       | base `tsconfig.json` for a customer project                                                           |
-| `zaytra/eslint`         | lint rule config of the template (bans direct imports of DBOS and internal `zaytra` paths)            |
+| Export                  | Source in the monorepo                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------ |
+| `zaytra/service`        | `packages/service-framework`                                                                     |
+| `zaytra/limits`         | `packages/service-config` and `packages/service-runtime`                                         |
+| `zaytra/runtime`        | `packages/service-runtime`                                                                       |
+| `zaytra/workflow`       | `packages/workflow-runtime`                                                                      |
+| `zaytra/dbos`           | `packages/dbos` (DBOS SDK, otel, drizzle-datasource)                                             |
+| `zaytra/config`         | `packages/service-config`                                                                        |
+| `zaytra/context`        | `packages/request-context`                                                                       |
+| `zaytra/rbac`           | `packages/rbac`                                                                                  |
+| `zaytra/events`         | `packages/event-contracts`                                                                       |
+| `zaytra/broker`         | `packages/broker-contracts`                                                                      |
+| `zaytra/graphql`        | `graphql-resolver`, `graphql-global-id`, `graphql-admin-foundation`                              |
+| `zaytra/drizzle`        | `packages/drizzle-query`                                                                         |
+| `zaytra/cache`          | `packages/cache`                                                                                 |
+| `zaytra/observability`  | `packages/observability`                                                                         |
+| `zaytra/reference-data` | `packages/reference-data`                                                                        |
+| `zaytra/rich-text`      | `packages/rich-text`                                                                             |
+| `zaytra/safe-http`      | `packages/safe-http`                                                                             |
+| `zaytra/rate-limit`     | `packages/rate-limit`                                                                            |
+| `zaytra/phone`          | `packages/phone`                                                                                 |
+| `zaytra/app-sdk`        | `packages/app-sdk`, `packages/app-graphql-runtime`                                               |
+| `zaytra/admin`          | Admin SDK: extension contract, hooks, ui-kit, shared components (`admin-data-grid` and the like) |
+| `zaytra/tsconfig`       | base `tsconfig.json` for a customer project                                                      |
+| `zaytra/eslint`         | lint rule config of the template (bans direct imports of DBOS and internal `zaytra` paths)       |
 
 The table records the initial layout. The set of exports is a public API and changes only with a
 changelog entry and a codemod.
@@ -89,15 +97,15 @@ changelog entry and a codemod.
 Inside `zaytra`, but outside the exports (the `exports` field does not expose these paths, and the
 template lint rule forbids importing by file path):
 
-| Directory in `dist/`    | Source in the monorepo                                                                        | Loaded by                  |
-| ----------------------- | --------------------------------------------------------------------------------------------- | -------------------------- |
-| `dist/services/<name>/` | `services/<name>` (iam, audit, project, media, notifications, events, apps, workflow-control) | bootstrap                  |
-| `dist/apps/<code>/`     | built-in Apps (`apps/zaytra-smtp`)                                                            | `apps` service, CLI        |
-| `dist/bootstrap/`       | `services/bootstrap`                                                                          | bin `zaytra-runtime`       |
-| `dist/gateway/`         | `infra/federation`                                                                            | `zaytra gateway`, image    |
-| `dist/admin-shell/`     | `admin/` (Next standalone) with `admin-locales/*` and `editorjs-toolbar`                      | `zaytra admin`, image      |
-| `dist/graphql/`         | shared SDL (`packages/reference-data/graphql`, relay `Node`, shared scalars)                  | `zaytra codegen`, `schema` |
-| `dist/specs/`           | `specs/AGENTS.md`, `specs/schema/`, `specs/canonical/`, `specs/docs/AGENTS.md`, public docs   | `zaytra specs`             |
+| Directory in `dist/`    | Source in the monorepo                                                                                    | Loaded by                  |
+| ----------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------- |
+| `dist/services/<name>/` | `services/<name>` (iam, audit, billing, media, notifications, operations, events, apps, workflow-control) | bootstrap                  |
+| `dist/apps/<code>/`     | built-in Apps (`apps/zaytra-smtp`)                                                                        | `apps` service, CLI        |
+| `dist/bootstrap/`       | `services/bootstrap`                                                                                      | bin `zaytra-runtime`       |
+| `dist/gateway/`         | `infra/federation`                                                                                        | `zaytra gateway`, image    |
+| `dist/admin-shell/`     | `admin/` (Next standalone) with `admin-locales/*` and `editorjs-toolbar`                                  | `zaytra admin`, image      |
+| `dist/graphql/`         | shared SDL (`packages/reference-data/graphql`, relay `Node`, shared scalars)                              | `zaytra codegen`, `schema` |
+| `dist/specs/`           | `specs/AGENTS.md`, `specs/schema/`, `specs/canonical/`, `specs/docs/AGENTS.md`, public docs               | `zaytra specs`             |
 
 The code of platform services, their modules, repositories and workflows is not a public API: the
 customer extends them only with the mechanisms from the "How services are embedded" section. The
@@ -124,9 +132,9 @@ and `packages/cli` are part of `@zaytra/cli`.
 - The package includes the assets of platform services and Apps: migrations, GraphQL SDL,
   notification templates.
 - The admin shell is built in the monorepo into a Next standalone artifact and placed in
-  `dist/admin-shell/`. The customer does not need `next`. The customer gets `react`, `react-dom`,
-  `antd` and the other shared admin singletons at runtime from the shell; for types and building
-  remote modules they are installed by `@zaytra/cli`.
+  `dist/admin-shell/`. The customer does not need `next`. The customer gets `react`, `react-dom` and
+  the other shared admin singletons at runtime from the shell; for types and building remote modules
+  they are installed by `@zaytra/cli`.
 - The CLI builds customer code with `zaytra/*` and all singleton libraries (`graphql`, `@nestjs/*`,
   `drizzle-orm`, `reflect-metadata`) as external. Bundling any of them into the customer bundle
   creates a second instance and is a build error.
@@ -193,7 +201,7 @@ my-platform/
     system/                                 # platform specs, written by zaytra specs sync
   AGENTS.md                                 # created by zaytra create, links specs/AGENTS.md
   CLAUDE.md                                 # created by zaytra create, imports AGENTS.md
-  .githooks/pre-commit                      # specs checks before a commit
+  .githooks/{pre-commit,commit-msg}         # specs checks before a commit
   .zaytra/                                  # generated by the CLI, in .gitignore
 ```
 
@@ -220,7 +228,7 @@ Rules:
 
 ### Platform services
 
-Each platform service (`iam`, `audit`, `project`, `media`, `notifications`, `events`, `apps`,
+Each platform service (`iam`, `audit`, `media`, `notifications`, `events`, `apps`,
 `workflow-control`) is built inside `zaytra` in `dist/services/<name>/` together with its assets:
 migrations, GraphQL SDL, templates. Bootstrap contains a built-in table
 `<name> → () => import("../services/<name>/runtime.js")` with paths inside `dist/`. The customer
@@ -239,8 +247,8 @@ does not copy, edit or import the code of these services.
   `[[specs/docs/architecture/event-dispatch]]`.
 - The UI of platform entities is extended through admin slots (the "Admin" section), not by editing
   shell pages.
-- Example for `project`: a customer service stores its project data in its own tables by
-  `project_id`, adds fields via `extend type Project @key(fields: "id")`, reacts to
+- Example for the IAM `Project` entity: a customer service stores its project data in its own tables
+  by `project_id`, adds fields via `extend type Project @key(fields: "id")`, reacts to
   `projectCreated`, `projectUpdated`, `projectDeleted` via `@EventHandler` and shows its fields in a
   tab through a slot of the project page. There is no synchronous check with rejection before the
   write yet; when a scenario appears, it will be added as a registry in `contributions` that the
@@ -265,7 +273,8 @@ the registry. `runtimes` in `zaytra.yml` lists services by name regardless of th
 ```yaml
 runtimes:
   monolith:
-    services: [iam, project, media, notifications, audit, events, apps, workflow-control, billing]
+    services:
+      [iam, media, notifications, audit, events, apps, workflow-control, operations, billing]
     roles: [api, worker, scheduler]
 ```
 
@@ -288,8 +297,8 @@ singletons, origin and SHA-256 manifest verification, and localization by App sc
 
 The rejected option is rebuilding the shell on the customer side with a generated imports file. It
 gives SSR for all pages, but requires a `next build` of the whole admin on every customer deploy,
-shipping the shell as sources, pinning `next`, `react` and `antd` on the customer side, and turns
-shell internals into a public API.
+shipping the shell as sources, pinning `next`, `react` and the UI kit on the customer side, and
+turns shell internals into a public API.
 
 ### Layers
 
@@ -320,11 +329,13 @@ shell internals into a public API.
   kebab-case domain, which becomes a separate group), `modals` and named `slots`. The shell declares
   slots on the pages of platform entities, starting with `Project`, so that the UI is extended the
   same way as the backend through federation;
-- shared singletons: `react`, `react-dom`, `antd`, `antd-style`, `@ant-design/cssinjs`,
-  `@apollo/client`, `@apollo/client/react`, `ag-grid-react`, `ag-grid-community`, `react-intl`,
-  `react-hook-form` and `zaytra/admin` itself, so that the ui-kit and contexts exist in a single
-  instance. The list and versions live in `@zaytra/admin-contract` (`ADMIN_SHARED_MODULES`), which
-  is used by the shell and `zaytra admin build`. The shell pins the versions, and the descriptor's
+- shared singletons: `react`, `react-dom`, `@apollo/client`, `@apollo/client/react`,
+  `ag-grid-react`, `ag-grid-community`, `react-intl`, `react-hook-form` and `zaytra/admin` itself,
+  so that the ui-kit and contexts exist in a single instance. The UI kit is shadcn/ui on Radix
+  (`radix-ui`), bundled into `zaytra/admin`; its Tailwind stylesheet is built with the shell, so
+  remote modules use SDK components and inline layout rather than their own utility classes. The
+  list and versions live in `@zaytra/admin-contract` (`ADMIN_SHARED_MODULES`), which is used by the
+  shell and `zaytra admin build`. The shell pins the versions, and the descriptor's
   `sdkVersionRange` is checked at load time;
 - the source of `zaytra/admin` is `admin/src/sdk/`; it does not import `next/*` or shell modules
   (`@/*`), which is checked by a boundary test and the package build;
@@ -338,8 +349,8 @@ Only shell pages have SSR; remote pages are rendered on the client.
 The built shell cannot depend on values baked in at build time. Everything that is currently read
 from `NEXT_PUBLIC_*` (`GRAPHQL_ENDPOINT`, `ADMIN_APP_ASSET_ORIGINS`, Sentry, `ZAYTRA_ENVIRONMENT`,
 `ZAYTRA_VERSION`, observability), the shell reads at startup from `zaytra.yml` and env on the server
-and passes to the browser through a server component. Branding (name, logo, antd theme tokens) is
-set in `zaytra.yml`, without forking the shell.
+and passes to the browser through a server component. Branding (name, logo, theme tokens) is set in
+`zaytra.yml`, without forking the shell.
 
 ### GraphQL and locales
 
@@ -371,8 +382,8 @@ set in `zaytra.yml`, without forking the shell.
   the list of allowed origins `admin.asset_origins` from `zaytra.yml` is used.
 - The shell dependencies in the `zaytra` package are only the packages that the Next server loads
   from `node_modules` per the standalone trace (`next`, `react`, `react-dom`, instrumentation
-  hooks). The rest of the shell code, including antd and Apollo, is embedded in chunks and is not
-  included in the dependencies.
+  hooks). The rest of the shell code, including the UI kit and Apollo, is embedded in chunks and is
+  not included in the dependencies.
 
 ## Specifications
 
@@ -465,8 +476,12 @@ paths in both, sees the platform specs in `specs/system/`, and follows the workf
 update the spec together with the behaviour, run the checks.
 
 **The structure check.** `zaytra specs validate` checks the specs themselves: structure, IDs, links,
-composition, a test for every scenario of an accepted spec, managed files and `specs/system/` equal
-to the installed `zaytra`. In addition it requires:
+composition, managed files and `specs/system/` against the installed `zaytra`. Verification is
+optional. `zaytra specs record-results` writes it from test reports, and the local change check
+rejects a result written by hand. Only local verification checks for a link per scenario. CI runs
+structure and implementation checks without evaluating statuses. A failure before verification is
+`failed` and a regression is `degraded`. The validator neither runs tests nor propagates status
+through includes. It also requires:
 
 - every path in `implementation` to exist;
 - every service in `services/<name>/` and every App in `apps/<code>/` to have a composition spec in
@@ -474,22 +489,25 @@ to the installed `zaytra`. In addition it requires:
 
 **The change check.** `zaytra specs check-changes --base <ref>` compares the change with its base.
 It fails when a file listed in the `implementation` of a spec changed and that spec did not, and
-when a service or an App was added without its composition spec. A change that does not alter
-observable behaviour (a refactoring, a dependency bump) passes with an explicit opt-out: the
-`no-spec-change` label on the pull request in CI, or `--allow-unchanged` locally. The opt-out is
-visible in review, so skipping the spec is a decision, not an omission.
+when a service or an App was added without its composition spec. A commit that does not alter
+observable behaviour (a refactoring, a dependency bump) records it with the trailer
+`Spec-Unchanged: <spec-id> - <reason>`. There is no option or label that accepts a whole change:
+they left no record of the affected specs or the reason. A file with reasons in `specs/` was
+rejected too, because it would stay in the main branch after the behaviour changes. A reason in the
+commit belongs to one change, and the next change to the file needs a new one.
 
 **Where the checks run.**
 
-- A pre-commit hook in `.githooks/pre-commit` runs `zaytra specs validate` and
-  `zaytra specs check-changes --staged`, so an agent gets the error before it pushes. The
-  `postinstall` script of the root `package.json` sets `git config core.hooksPath .githooks`, so the
-  hook is active after the dependencies are installed (Yarn does not run `prepare` on install). In a
-  customer project the script is `zaytra setup`: it sets the hook path only when the project is the
-  top level of its own repository, writes only `specs/system/`, so an edit to the committed rules
-  still fails validation, and never fails the installation, for example in an image build.
-  `zaytra create` initialises git and sets the hook path itself, unless the directory is inside
-  another repository, which it leaves unchanged.
+- `.githooks/pre-commit` runs `zaytra specs validate`, and `.githooks/commit-msg` runs
+  `zaytra specs check-changes --staged` with the commit message, which a pre-commit hook does not
+  have yet, so an agent gets the error before it pushes. The `postinstall` script of the root
+  `package.json` sets `git config core.hooksPath .githooks`, so the hook is active after the
+  dependencies are installed (Yarn does not run `prepare` on install). In a customer project the
+  script is `zaytra setup`: it sets the hook path only when the project is the top level of its own
+  repository, writes only `specs/system/`, so an edit to the committed rules still fails validation,
+  and never fails the installation, for example in an image build. `zaytra create` initialises git
+  and sets the hook path itself, unless the directory is inside another repository, which it leaves
+  unchanged.
 - `zaytra validate` includes both checks, and CI runs it on every pull request, with the base branch
   as `--base`, after `zaytra specs sync --system-only`, since `specs/system/` is not committed; the
   committed rules and schema are compared, not rewritten. The change check reads the specs from the

@@ -54,7 +54,7 @@ Cloudflare and forwards HTTP to Traefik inside Swarm.
 
 ## 3. Container registry and images
 
-1. Create a private repository/package for the Zaytra runtime, for example in GHCR.
+1. Configure a container registry such as GHCR to keep the Zaytra runtime image private.
 2. Set up a pipeline that builds `deploy/images/runtime.Dockerfile` and publishes a versioned image.
 3. Before deploying, obtain an explicit version tag or a full digest. The `latest` tag is not
    allowed. For production, an immutable reference such as `ghcr.io/ORG/zaytra@sha256:...` is
@@ -71,9 +71,7 @@ the environment YAML. Mirroring into your own registry is acceptable for supply 
 limits or availability, but the framework does not require it.
 
 The runtime image must contain Node 22, production dependencies, the migrations CLI and prebuilt
-supergraph files in `/app/infra/federation`. Before production, the image must implement and wire up
-`ApplicationAuthRootKeyProvider`; `iamPlatformProviderReady: true` only confirms readiness and does
-not create a provider.
+supergraph files in `/app/infra/federation`.
 
 ## 4. PostgreSQL
 
@@ -84,15 +82,16 @@ For each environment, prepare two physically separate PostgreSQL databases:
    database and have privileges to run migrations.
 2. **DBOS database** — DBOS and Workflow Control system state. Create a separate database and a
    `DBOS_DATABASE_URL` credential with privileges to create and modify the `dbos` and
-   `workflow_control` schemas.
+   `workflow_runtime` and `workflow_control` schemas.
 
 Required:
 
 - enable TLS; the runtime uses `verify-full`;
 - use a certificate from a CA present in the runtime image, or add your CA to the image;
 - allow connections from all Swarm nodes;
-- set up backups, PITR, retention and a tested restore procedure manually — the framework does not
-  do this;
+- set up backups, PITR and retention manually — the framework does not do this. Follow
+  [framework/DATA_RETENTION.md](framework/DATA_RETENTION.md) for the terms and rehearse
+  [framework/RECOVERY.md](framework/RECOVERY.md);
 - set connection limits that account for all runtimes, gateways, workers and the migration.
 
 If PostgreSQL uses an IP allowlist, add the cluster node addresses before the first `deploy`.
@@ -125,10 +124,8 @@ COMMIT;
 Processes see the new epoch on the next journal read, clear L1 and the version lease, and switch to
 the L2 namespace of the new epoch. The `cache.tag_version_seq` sequence is not reset.
 
-`gateway-admin` caches the admin context with IAM tags and reads tag versions using the `PG*`
-variables of its environment. These variables must point to the same business database that IAM runs
-on: otherwise the gateway will not see IAM edits and will serve a stale admin context until the TTL
-expires.
+`gateway-admin` resolves the admin context through IAM on every request and has no database
+connection.
 
 ## 5. S3-compatible object storage
 
@@ -165,6 +162,7 @@ Minimal set of application secrets for the current example:
 | `ZAYTRA_WORKFLOW_ADMISSION_SECRET`      | cryptographically random shared workflow control secret |
 | `APPS_SECRET_MASTER_KEY`                | separate Apps encryption master key                     |
 | `ADMIN_CONTEXT_RESOLVER_INTERNAL_TOKEN` | random Admin resolver token                             |
+| `IAM_APPLICATION_AUTH_ROOT_KEYS`        | versioned IAM root keys, separate for each environment  |
 | `ADMIN_CONTEXT_PRIVATE_KEY`             | Ed25519 private key in PEM for the Admin context        |
 | `ADMIN_CONTEXT_PUBLIC_KEYS`             | JSON map `kid -> public PEM`                            |
 | `ZAYTRA_BROKER_TOKEN`                   | active broker token                                     |
@@ -176,9 +174,10 @@ multi-line PEM values without altering the line breaks. The secret binding names
 `secretsVersion` sets the default version for Docker secret names. For targeted rotation, set
 `version` in a specific binding: the other secrets and the tunnel keep the shared version.
 
-Production IAM additionally requires a versioned source of root keys for the platform
-`ApplicationAuthRootKeyProvider` and a tested rotation procedure. Merely putting development keys
-into Infisical does not lift the IAM production restriction.
+`IAM_APPLICATION_AUTH_ROOT_KEYS` is a JSON map of version to a base64-encoded 32-byte key.
+`IAM_APPLICATION_AUTH_ACTIVE_KEY_VERSION` in `env` selects the version that encrypts new records.
+IAM does not start without the active version or a version used by a stored record. Replace a
+version as described in [framework/KEY_ROTATION.md](framework/KEY_ROTATION.md).
 
 ## 7. Grafana Cloud
 

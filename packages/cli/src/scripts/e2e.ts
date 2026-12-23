@@ -1,7 +1,7 @@
 /**
  * Project E2E by convention, without its own configuration files:
  *
- * - scenarios are `e2e/**\/*.e2e.ts` (Playwright, `@playwright/test` in the project's devDependencies);
+ * - scenarios are `e2e/**\/*.spec.ts` (Playwright, `@playwright/test` in the project's devDependencies);
  * - GraphQL documents are `e2e/**\/*.graphql`, operation types are written to `e2e/__generated__/graphql.ts`
  *   from the project supergraph (`zaytra schema build`);
  * - `baseURL` is the admin gateway from the configuration (`ZAYTRA_E2E_BASE_URL` overrides it).
@@ -13,10 +13,9 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
 import { parseConfigYaml } from "@zaytra/service-config";
+import { E2E_DIR, E2E_IGNORE, E2E_TEST_MATCH } from "../e2e-conventions.js";
 import { getProject, supergraphPath, type Project } from "../project.js";
 
-export const E2E_DIR = "e2e";
-export const E2E_TEST_MATCH = "**/*.e2e.ts";
 export const E2E_GENERATED_FILE = `${E2E_DIR}/__generated__/graphql.ts`;
 
 export interface E2eTestOptions {
@@ -71,6 +70,7 @@ function writePlaywrightConfig(project: Project): string {
   const config = {
     testDir: e2eDir(project),
     testMatch: E2E_TEST_MATCH,
+    testIgnore: E2E_IGNORE,
     outputDir: join(directory, "results"),
     use: { baseURL: gatewayUrl(project) },
   };
@@ -78,8 +78,11 @@ function writePlaywrightConfig(project: Project): string {
   return file;
 }
 
-export async function runE2eTests(paths: readonly string[], options: E2eTestOptions) {
-  const project = getProject();
+export async function runE2eTests(
+  paths: readonly string[],
+  options: E2eTestOptions,
+  project = getProject(),
+) {
   const args = [playwrightCli(project), "test", "--config", writePlaywrightConfig(project)];
   args.push(...paths);
   if (options.grep) {

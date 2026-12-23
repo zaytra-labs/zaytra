@@ -2,7 +2,12 @@
 
 import { createContext, useContext, useEffect, useRef, Fragment, type ReactNode } from "react";
 import { usePathname } from "next/navigation";
-import { moduleRegistry, type SidebarItem, type DomainLayoutComponent } from "./registry";
+import {
+  moduleRegistry,
+  type AdminSurface,
+  type SidebarItem,
+  type DomainLayoutComponent,
+} from "./registry";
 import type { IModalStackDefinition } from "@/layouts/modals/types";
 import {
   registerModalStackItem,
@@ -13,7 +18,6 @@ import { modulesContext } from "./modules-context";
 import type { ParamData } from "path-to-regexp";
 import { ModalStack } from "@/layouts/modals";
 import { IntlScopeBoundary } from "@/localization/scope-boundary";
-import { ExtensionsHostProvider } from "@/domains/apps";
 import { RelationControlsProvider } from "@/layouts/filters";
 import { relationControls } from "./relation-controls";
 
@@ -48,9 +52,10 @@ export function SidebarRuntimeProviders() {
 
 interface ModalStackRegistrationProps {
   getModalStackItems?: () => IModalStackDefinition[];
+  surface: AdminSurface;
 }
 
-function ModalStackRegistration({ getModalStackItems }: ModalStackRegistrationProps) {
+function ModalStackRegistration({ getModalStackItems, surface }: ModalStackRegistrationProps) {
   const registeredRef = useRef(false);
 
   useEffect(() => {
@@ -59,12 +64,13 @@ function ModalStackRegistration({ getModalStackItems }: ModalStackRegistrationPr
     }
     registeredRef.current = true;
 
-    const items = getModalStackItems();
+    // Only the modals of this host's surface exist in its documents.
+    const items = getModalStackItems().filter((item) => (item.surface ?? "tenant") === surface);
     items.forEach((item) => {
       registerModalStackItem(item);
     });
     modalStackRegistry.markReady();
-  }, [getModalStackItems]);
+  }, [getModalStackItems, surface]);
 
   return null;
 }
@@ -77,6 +83,7 @@ interface ModuleProviderProps {
   children: ReactNode;
   sidebarItems: SidebarItem[];
   getModalStackItems?: () => IModalStackDefinition[];
+  surface?: AdminSurface;
 }
 
 /**
@@ -87,10 +94,11 @@ export function ModuleProvider({
   children,
   sidebarItems,
   getModalStackItems,
+  surface = "tenant",
 }: ModuleProviderProps) {
   return (
     <SidebarItemsContext.Provider value={sidebarItems}>
-      <ModalStackRegistration getModalStackItems={getModalStackItems} />
+      <ModalStackRegistration getModalStackItems={getModalStackItems} surface={surface} />
       {children}
     </SidebarItemsContext.Provider>
   );
@@ -103,12 +111,15 @@ export function ModuleProvider({
 /**
  * Resolves the domain layout component based on the pathname (client-side).
  */
-function resolveDomainLayout(pathname: string): {
+function resolveDomainLayout(
+  pathname: string,
+  surface: AdminSurface,
+): {
   Layout: DomainLayoutComponent | typeof Fragment;
   pathParams: ParamData;
   scopes: string[];
 } {
-  const matchResult = moduleRegistry.matchPath(pathname);
+  const matchResult = moduleRegistry.matchPath(pathname, surface);
 
   if (!matchResult) {
     return { Layout: Fragment, pathParams: {}, scopes: [] };
@@ -124,6 +135,8 @@ interface ClientLayoutResolverProps {
   children: ReactNode;
   sidebarItems: SidebarItem[];
   getModalStackItems?: () => IModalStackDefinition[];
+  /** Host surface of this document; the tenant Admin when omitted. */
+  surface?: AdminSurface;
 }
 
 /**
@@ -134,22 +147,25 @@ export function ClientLayoutResolver({
   children,
   sidebarItems,
   getModalStackItems,
+  surface = "tenant",
 }: ClientLayoutResolverProps) {
   const pathname = usePathname();
-  const { Layout: DomainLayout, pathParams, scopes } = resolveDomainLayout(pathname);
+  const { Layout: DomainLayout, pathParams, scopes } = resolveDomainLayout(pathname, surface);
 
   return (
-    <ModuleProvider sidebarItems={sidebarItems} getModalStackItems={getModalStackItems}>
+    <ModuleProvider
+      sidebarItems={sidebarItems}
+      getModalStackItems={getModalStackItems}
+      surface={surface}
+    >
       <PathParamsProvider pathParams={pathParams}>
         <IntlScopeBoundary scopes={scopes}>
-          <ExtensionsHostProvider>
-            <RelationControlsProvider controls={relationControls}>
-              <DomainLayout>
-                {children}
-                <ModalStack />
-              </DomainLayout>
-            </RelationControlsProvider>
-          </ExtensionsHostProvider>
+          <RelationControlsProvider controls={relationControls}>
+            <DomainLayout>
+              {children}
+              <ModalStack />
+            </DomainLayout>
+          </RelationControlsProvider>
         </IntlScopeBoundary>
       </PathParamsProvider>
     </ModuleProvider>

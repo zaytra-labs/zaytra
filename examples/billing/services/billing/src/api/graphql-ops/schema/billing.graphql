@@ -1,0 +1,51 @@
+type Query {
+  billingOverview: BillingOverview!
+  billingDirectory(cursor: ID): BillingPage!
+  billingAccount: BillingAccount
+}
+
+type Mutation {
+  billingReconcile(commandKey: String!): Boolean!
+}
+
+type BillingOverview {
+  accounts: Int!
+  monthlyMinor: String!
+  overdueMinor: String!
+  attention: Int!
+}
+
+type BillingPage {
+  items: [BillingAccount!]!
+  next: ID
+}
+
+type BillingAccount {
+  organizationId: ID!
+  customerId: ID
+  providerStatus: String!
+  profile: String
+  paidThrough: String
+  balanceMinor: String!
+  payoutMinor: String!
+  plans: [BillingPlan!]!
+  invoices: [BillingInvoice!]!
+  synchronized: Boolean!
+  review: [String!]!
+}
+
+type BillingPlan {
+  id: ID!
+  price: String!
+  monthlyMinor: Int!
+  active: Boolean!
+}
+
+type BillingInvoice {
+  id: ID!
+  subscriptionId: ID!
+  chargedAt: String!
+  through: String!
+  amountMinor: Int!
+  status: String!
+}

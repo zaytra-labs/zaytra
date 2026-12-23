@@ -50,7 +50,7 @@ Zaytra is a self-hosted SaaS backend. The platform already provides, so never re
 | Need                                                      | Platform piece                                                         |
 | --------------------------------------------------------- | ---------------------------------------------------------------------- |
 | Sign-up, sign-in, sessions, organizations, members, roles | `iam` service + admin shell (onboarding, workspace, profile)           |
-| Tenancy: organization → projects                          | `project` service; every request carries a selected project            |
+| Tenancy: organization → projects                          | `iam` owns projects and resolves the selected project                  |
 | Permissions                                               | RBAC (Casbin); you only contribute resources and grants                |
 | Audit trail                                               | `audit` service; you contribute audited event types                    |
 | Email/SMS                                                 | `notifications` service + `zaytra-smtp` App; you contribute templates  |
@@ -58,7 +58,12 @@ Zaytra is a self-hosted SaaS backend. The platform already provides, so never re
 | Durable background work, retries, schedules               | DBOS workflows, queues, `ServiceSchedule`                              |
 | Event bus                                                 | `events` service: typed public events, `@EventHandler`                 |
 | Admin UI shell (layout, auth, navigation, i18n)           | prebuilt Next shell; you add Module Federation pages                   |
-| Integrations (Stripe, Twilio, HubSpot...)                 | Apps platform (`zaytra add app`)                                       |
+| Organization subscriptions and credits                    | Built-in `billing` with optional Stripe or Paddle payments             |
+| Capacity and feature gates                                | `operations` profiles and `zaytra/limits`                              |
+| Integrations (Twilio, HubSpot...)                         | Apps platform (`zaytra add app`)                                       |
+
+Reserve the built-in service names, including `billing` and `operations`. For a separate product
+domain such as invoicing, choose a distinct name such as `sales`.
 
 Map the product onto this model before writing code:
 
@@ -69,7 +74,7 @@ Map the product onto this model before writing code:
   `manager`, `viewer`. You grant your resources to these roles; you do not invent new role names.
 - **End users of the customer** (subscribers, bookers, voters, ticket requesters) are not admin
   users. Serve them through a service's public HTTP listener (read models, forms, webhooks). If they
-  must sign in, use IAM application auth (contracts in
+  must sign in, use the application server with `@zaytra/auth` and IAM headless auth (contracts in
   `specs/system/canonical/services/iam/contract-application-headless-auth.md`); plan it as a later
   phase unless the prompt requires it.
 
@@ -96,7 +101,7 @@ It contains:
   in), system (schedules, integrations).
 - **Bounded contexts → services.** One service per cohesive aggregate family, usually 1 to 3 for an
   MVP. Name them in kebab-case, never colliding with platform names (`apps`, `audit`, `bootstrap`,
-  `events`, `iam`, `media`, `notifications`, `project`, `workflow-control`).
+  `events`, `iam`, `media`, `notifications`, `workflow-control`).
 - **Aggregates per service**: fields, ownership (every one project-scoped), invariants, lifecycle
   states, and which entities are owned children.
 - **Commands** (writes) and **queries** (reads) per aggregate. Writes go through durable workflows.
@@ -114,23 +119,41 @@ It contains:
 
 Keep the MVP small enough to finish and verify in one run: at most 3 services and 6 aggregates.
 
-## Phase 2. Create the project
+## Phase 2. Prepare the project
+
+### Create a new project only
+
+If the current directory already contains a Zaytra project (`zaytra.yml` and `package.json`), go
+directly to **Prepare every project**. Keep the project's framework version.
+
+For a new project, check both dist-tags because `latest` can point to an older release. Use
+`--no-install` so you can install with npm 11 (see K1 in `references/known-issues.md`).
 
 ```bash
-npx -y zaytra@latest create <project-dir> --no-install
+npm view zaytra dist-tags          # use the newest of latest and beta, or the version the user names
+npx -y zaytra@<version> create <project-dir> --no-install
 cd <project-dir>
-npx -y npm@11 install --no-audit --no-fund    # 5 to 10 minutes; postinstall syncs specs/system and the skills
-npx zaytra specs sync                         # rules and schema of the installed version
-npx zaytra codegen && npx zaytra schema build && npx zaytra admin codegen
-docker compose up -d                          # Postgres 18, Redis + REST, RustFS (S3), Mailpit
-npx zaytra db migrate                         # platform migrations
 ```
 
-`create` installs with the npm on `PATH`, which is npm 10 on Node 22 (`references/known-issues.md`,
-K1), so create without installing and install with npm 11; the next two lines are the steps `create`
-would run after its own installation. Use `zaytra@<version>` instead of `zaytra@latest` when the
-user names a version. The new project gets the skills of its own version in
-`.claude/skills/zaytra-*`; from then on follow that copy.
+### Prepare every project
+
+For both new and existing projects, install dependencies if missing. If the project already has
+dependencies but lacks the managed skills, run `npx zaytra skills sync`. Run the sync and generation
+steps below after a fresh install or when generated files are missing.
+
+```bash
+npx -y npm@11 install --no-audit --no-fund    # only if dependencies are missing
+npx zaytra specs sync
+npx zaytra codegen && npx zaytra schema build && npx zaytra admin codegen
+```
+
+Start the local infrastructure and apply pending platform migrations even when the user has already
+run `create`. The CLI prints these commands for the developer to run.
+
+```bash
+docker compose up -d
+npx zaytra db migrate
+```
 
 `create` and the installation write `AGENTS.md`, `CLAUDE.md`, `specs/AGENTS.md`,
 `specs/docs/AGENTS.md`, `.claude/skills/zaytra-*` and `specs/system/` (platform specs in
@@ -146,7 +169,7 @@ Then write `specs/docs/product.md` from Phase 1 and, for each important decision
 For each service, before code:
 
 1. `npx zaytra add service <name>` creates the service, registers it in `zaytra.yml` (port
-   from 10100) and writes the draft composition spec `specs/canonical/services/<name>/index.md`.
+   from 10100) and writes the composition spec `specs/canonical/services/<name>/index.md`.
 2. Write one feature spec per command or query family:
    `specs/canonical/services/<name>/<feature>.md`. Shape (validated by
    `specs/schema/spec.schema.json`):
@@ -156,13 +179,12 @@ For each service, before code:
 id: "m0c1" # 4 chars [a-z0-9], unique in the project
 type: feature # feature | contract | rule | shared | library | service | index
 title: "`monitorCreate` mutation"
-status: draft # draft | accepted | retired
 service: monitors
 owners:
   - monitors
 parent: "[[specs/canonical/services/monitors/index]]"
 implementation: # files that realise it; check-changes enforces co-changes
-  - services/monitors/src/workflows/MonitorCreateWorkflow.ts
+  - services/monitors/src/workflows/monitor-create/MonitorCreateWorkflow.ts
   - services/monitors/src/api/graphql-admin/schema/monitors.graphql
 includes: # rely on platform rules instead of restating them (see status note below)
   - spec: "zaytra:5085"
@@ -195,13 +217,8 @@ durable workflow, `zaytra:t9b6` tenant isolation (check IDs in `specs/system/`).
    Write the specs now, validate them at the end of Phase 4 (and until it passes). Use
    `npx zaytra specs compose <id>` to read the effective view.
 
-Status rules `specs validate` enforces for `accepted`:
-
-- Every scenario ID of an accepted spec (`SC-m0c1`) must appear in a test file of the project
-  (`{services,apps,packages,infra,e2e,admin}/**/*.{spec,test}.{ts,tsx}`), otherwise
-  `accepted scenario SC-... has no test link`. A spec without such tests stays `draft`.
-- An accepted spec may include only accepted specs of its own layer; platform specs (`zaytra:*`) may
-  be `draft`.
+Omit `status` on new specs. Requirements apply before tests exist. Each spec records its own results
+independently of local and `zaytra:` includes. See `specs/AGENTS.md` for the status rules.
 
 ## Phase 4. Implement each service
 
@@ -223,42 +240,41 @@ When all services build, run `npx zaytra specs validate` and fix it.
 
 Load `zaytra-admin-module`. One module per service:
 `npx zaytra add admin <service> --service <service>`, then `npx -y npm@11 install` (the command adds
-React, antd, Apollo, react-intl), then
+React, Apollo, react-intl), then
 `npx zaytra schema build && npx zaytra admin codegen && npx zaytra admin build`.
 
 ## Phase 6. Run and verify (mandatory)
 
-1. Start: `npx zaytra dev` (backend, all services) in one background process and
-   `ZAYTRA_MODE=edge npx zaytra-runtime` in another; the edge runtime serves the Admin GraphQL
-   gateway on http://localhost:4001/graphql and the admin panel on http://localhost:8080. Wait for
-   `✓ Ready` and `[<Service>] Server listening` in the dev log. After schema changes run
-   `npx zaytra schema build` and restart the edge runtime; after `admin build` restart `dev` (the
-   `apps` service reads admin descriptors once at startup). Check that the module is registered:
-   `{ adminExtensions { key module } }` lists `service:<service>`. Stop `dev` with Ctrl+C or
-   `pkill -f "zaytra dev"` (it stops its children too).
+1. Run `npx zaytra build` before starting edge. Start `npx zaytra dev` (backend, all services) in
+   one background process and `ZAYTRA_MODE=edge npx zaytra-runtime` in another; the edge runtime
+   serves the Admin GraphQL gateway on http://localhost:4001/graphql and the admin panel on
+   http://localhost:8080. Wait for `✓ Ready` and `[<Service>] Server listening` in the dev log.
+   After schema changes run `npx zaytra schema build` and restart the edge runtime; after
+   `admin build` restart `dev` (the `apps` service reads admin descriptors once at startup). Check
+   that the module is registered: `{ adminExtensions { key module } }` lists `service:<service>`.
+   Stop `dev` with Ctrl+C or `pkill -f "zaytra dev"` (it stops its children too).
 2. Smoke-test every command and query through the gateway, as a real tenant. Full procedure,
-   including members with project roles: `zaytra-smoke-testing`. Users on `example.com` are super
-   admins in the dev config (`iam.super_admin_domains`), so the tenant below can create a project
-   but proves nothing about roles. Create the tenant with the platform API, then call your
-   operations with the headers the gateway expects:
+   including members with project roles, is in `zaytra-smoke-testing`. A tenant owner creates
+   projects without operator access. Test role restrictions with a separate active platform account
+   whose email is verified. Create the tenant with the platform API and use the headers the gateway
+   expects.
 
-```bash
-G=http://localhost:4001/graphql; S=$(date +%s%N)
-gql() { curl -s "$G" -H 'content-type: application/json' "${@:2}" -d "$1"; }
-TOKEN=$(gql "{\"query\":\"mutation(\$i: UserSignUpInput!){ authMutation { signUp(input:\$i){ token { accessToken } userErrors { code message } } } }\",\"variables\":{\"i\":{\"email\":\"smoke-$S@example.com\",\"password\":\"Smoke!$S\"}}}" \
-  | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["authMutation"]["signUp"]["token"]["accessToken"])')
-ORG=$(gql "{\"query\":\"mutation(\$i: OrganizationCreateInput!){ organizationMutation { organizationCreate(input:\$i){ organization { id } userErrors { code message } } } }\",\"variables\":{\"i\":{\"name\":\"smoke-$S\",\"displayName\":\"Smoke\"}}}" \
-  -H "authorization: Bearer $TOKEN" | python3 -c 'import sys,json;print(json.load(sys.stdin)["data"]["organizationMutation"]["organizationCreate"]["organization"]["id"])')
-gql "{\"query\":\"mutation(\$i: ProjectCreateInput!){ projectMutation { projectCreate(input:\$i){ project { name } userErrors { code message } } } }\",\"variables\":{\"i\":{\"organizationId\":\"$ORG\",\"name\":\"smoke-$S\",\"displayName\":\"Smoke\",\"locales\":[\"en\"]}}}" \
-  -H "authorization: Bearer $TOKEN" -H "x-organization-id: $ORG"
-H=(-H "authorization: Bearer $TOKEN" -H "x-organization-id: $ORG" -H "x-project-name: smoke-$S")
-gql '{"query":"{ monitorsQuery { monitors { id name } } }"}' "${H[@]}"
+Use the `tenant` and `call` helpers from `zaytra-smoke-testing` in the same process. They start a
+Headless login through the local Admin server, which completes PKCE and keeps the refresh credential
+in a protected cookie. Keep the access token in memory.
+
+```python
+owner = tenant("smoke")
+try:
+    result = call(owner, "query SmokeMonitors { monitors(first: 10) { edges { node { id name } } totalCount } }")
+    assert not result.get("errors")
+finally:
+    owner["logout"]()
 ```
 
-Locale codes are lowercase (`en`). For every scenario in the specs, check the happy path, one user
-error, and that a second tenant does not see the first tenant's data. When a call returns
-`Internal server error`, read the edge runtime log: in development it carries the subgraph stack
-trace.
+For every scenario in the specs, check the happy path, one user error, and that a second tenant does
+not see the first tenant's data. When a call returns `Internal server error`, read the edge runtime
+log: in development it carries the subgraph stack trace.
 
 3. Check side effects: audit rows (`audit.audit_entries`), notification deliveries
    (`notifications.notification_deliveries` joined to `notifications.notification_occurrences` on
@@ -289,11 +305,15 @@ table in `zaytra-service` section 0:
    find the code that implements each one.
 2. Grep for the usual violations:
    - list fields that return `[X!]!` instead of a connection
-     (`grep -n ": \[" services/*/src/graphql/*.graphql`);
+     (`grep -n ": \[" services/*/src/api/graphql-admin/schema/*.graphql`);
    - repository queries without a `projectId` condition;
    - `new Date()`, `randomUUID()` or `fetch` in a workflow body outside a step;
    - writes before all inputs are validated;
-   - nested resolvers that query per parent row instead of using a DataLoader.
+   - workflows in a flat directory, direct repository access from workflows, external effects
+     without `@SideEffectStep` and child starts without `@ChildWorkflowStep`;
+   - resolver maps, direct construction of nested resolvers and keyed reads without a DataLoader;
+   - updates without separate ID and operations arguments, per-operation results or the shared
+     aggregate update base class.
 3. Fix the violations, re-run the affected Phase 6 checks (smoke at least), and keep a table
    `contract (id) → BR → status (ok / fixed / not applicable / open) → where in code` for the
    hand-over.
@@ -305,16 +325,20 @@ git add -A
 npx zaytra validate --staged        # specs validate + check-changes + ESLint + tsc
 ```
 
-Fix everything it reports. Never commit with `--no-verify`; the pre-commit hook runs the same spec
-checks. Promote specs from `draft` to `accepted` only for behaviour you verified in Phase 6 and
-whose scenarios each have a test that names the scenario ID. The project template has no test
-runner: unless the user asked for tests, leave the specs `draft` and say so in the hand-over. Re-run
-`npx zaytra specs validate` after changing any status.
+Fix everything it reports. Never commit with `--no-verify`; the git hooks run the same spec checks.
+A commit that changes the code of a spec but not its behaviour records
+`Spec-Unchanged: <spec-id> - <reason>` in the last paragraph of its message. Never write `verified`,
+`failed` or `degraded` by hand: `npx zaytra specs record-results <directory>` sets them from JSON
+test reports, and the hooks reject other changes. Use `retired` for withdrawn requirements.
+
+Only `verified` requires links from tests. Include each exact `SC-` ID in a `test` or `it` title or
+inline metadata. Project Playwright tests use `e2e/**/*.spec.ts`. Smoke checks alone do not supply
+these links. Report any gaps.
 
 ## Phase 8. Hand over
 
 Report, briefly: what the product does, services and their aggregates, how to run it
-(`docker compose up -d`, `npx zaytra db migrate`, `npx zaytra dev`,
+(`docker compose up -d`, `npx zaytra db migrate`, `npx zaytra build`, `npx zaytra dev`,
 `ZAYTRA_MODE=edge npx zaytra-runtime`, admin at http://localhost:8080), what you verified and how,
 the platform-contract table from Phase 6a, known gaps (out of scope, framework defects found during
 verification), and the next steps (email provider setup, end-user auth, deployment with

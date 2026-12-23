@@ -1,1 +1,7 @@
-export { Section, type SectionProps, type SectionTone } from "./section";
+export {
+  Section,
+  SectionVariantProvider,
+  type SectionProps,
+  type SectionTone,
+  type SectionVariant,
+} from "./section";

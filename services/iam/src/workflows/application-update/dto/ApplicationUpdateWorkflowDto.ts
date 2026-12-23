@@ -1,5 +1,5 @@
 import type { UserError } from "@zaytra/service-runtime";
-import type { IamRunScriptContext } from "../../../kernel/types.js";
+import type { IamOrganizationScriptContext } from "../../../kernel/types.js";
 import type { ApplicationAuthAdminManagementService } from "../../../services/ApplicationAuthAdminManagementService.js";
 import type { ApplicationOAuthClientManagementService } from "../../../services/ApplicationOAuthClientManagementService.js";
 
@@ -44,8 +44,8 @@ export type ApplicationUpdateOperation =
       readonly command: Parameters<AdminManagement["deleteProviderCredentials"]>[0];
     }
   | {
-      readonly type: "oauthClientCreate";
-      readonly command: Parameters<OAuthManagement["create"]>[0];
+      readonly type: "webClientProvision";
+      readonly command: Parameters<OAuthManagement["provisionWebClient"]>[0];
     }
   | {
       readonly type: "oauthClientUpdate";
@@ -56,16 +56,8 @@ export type ApplicationUpdateOperation =
       readonly command: Parameters<OAuthManagement["setEnabled"]>[0];
     }
   | {
-      readonly type: "oauthClientSkipConsentSet";
-      readonly command: Parameters<OAuthManagement["setSkipConsent"]>[0];
-    }
-  | {
       readonly type: "oauthClientSecretRotate";
       readonly command: Parameters<OAuthManagement["rotateSecret"]>[0];
-    }
-  | {
-      readonly type: "oauthClientArchive";
-      readonly command: Parameters<OAuthManagement["archive"]>[0];
     }
   | {
       readonly type: "userBlock" | "userUnblock";
@@ -85,7 +77,7 @@ export interface ApplicationUpdateWorkflowInput {
   readonly applicationId: string;
   readonly operations: readonly ApplicationUpdateOperation[];
   readonly actor: { readonly id: string; readonly requestId: string };
-  readonly context: IamRunScriptContext;
+  readonly context: IamOrganizationScriptContext;
 }
 
 export interface ApplicationUpdateOperationResult {

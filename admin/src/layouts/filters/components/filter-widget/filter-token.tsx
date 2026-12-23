@@ -1,7 +1,6 @@
 "use client";
 
 import { memo, useRef, useState } from "react";
-import { Button, ConfigProvider, Dropdown } from "antd";
 import { LuCheck as CheckOutlined, LuX as CloseOutlined } from "react-icons/lu";
 import { useIntl } from "react-intl";
 import type { FilterOperator, FilterScalar, IResolvedFilter } from "../../core/types";
@@ -17,7 +16,15 @@ import { FilterValueControl } from "./filter-value-control";
 import { FilterValueField } from "./filter-value-tags";
 import { filterStopProps } from "./filter-navigation";
 import { moveCaretToEnd } from "./move-caret-to-end";
-import { useStyles } from "./styles";
+import { filterStyles as styles } from "./styles";
+import {
+  Button,
+  cn,
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "zaytra/admin";
 
 const editableInput = (target: EventTarget): HTMLInputElement | null => {
   if (!(target instanceof Element)) {
@@ -53,9 +60,8 @@ export const FilterToken = memo(function FilterToken({
   tokenRef,
 }: IFilterTokenProps) {
   const intl = useIntl();
-  const { styles } = useStyles();
   const { schema } = filter;
-  const label = formatFilterPathLabel(schema, filter.parents);
+  const label = formatFilterPathLabel(schema, filter.parents, (id) => intl.formatMessage({ id }));
   const testId = schema.payloadKey || schema.key;
   const formatOperator = (operator: FilterOperator) => {
     const display = getOperatorDisplay(operator, schema.type, schema);
@@ -71,14 +77,15 @@ export const FilterToken = memo(function FilterToken({
   // A sole operator cannot be changed, so the button does not take part in navigation.
   const operatorButton = (
     <Button
+      variant="outline"
+      size="sm"
+      type="button"
+      className={cn(
+        styles.operatorButton,
+        isSymbolicOperator(filter.operator) && styles.symbolicOperator,
+      )}
       ref={operatorButtonRef}
       {...(operators.length > 1 ? filterStopProps : {})}
-      className={
-        isSymbolicOperator(filter.operator)
-          ? `${styles.operatorButton} ${styles.symbolicOperator}`
-          : styles.operatorButton
-      }
-      size="small"
       tabIndex={-1}
       onKeyDown={(event) => {
         if (event.key === "ArrowDown" && operators.length > 1) {
@@ -118,46 +125,37 @@ export const FilterToken = memo(function FilterToken({
         />
       </div>
       <div className={styles.tokenOperator}>
-        {/* No click wave: it highlights the operator with colorPrimary. */}
-        <ConfigProvider wave={{ disabled: true }}>
-          {operators.length > 1 ? (
-            <Dropdown
-              trigger={["click"]}
-              open={operatorMenuOpen}
-              onOpenChange={setOperatorMenuOpen}
-              autoFocus
-              menu={{
-                className: styles.operatorMenu,
-                selectedKeys: [filter.operator],
-                items: operators.map((operator) => ({
-                  key: operator,
-                  icon: (
-                    <CheckOutlined
-                      style={{ visibility: operator === filter.operator ? "visible" : "hidden" }}
-                    />
-                  ),
-                  label: (
-                    <span
-                      className={isSymbolicOperator(operator) ? styles.symbolicOperator : undefined}
-                    >
-                      {formatOperator(operator)}
-                    </span>
-                  ),
-                  onClick: () => {
+        {operators.length > 1 ? (
+          <DropdownMenu open={operatorMenuOpen} onOpenChange={setOperatorMenuOpen} modal={false}>
+            <DropdownMenuTrigger asChild>{operatorButton}</DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className={styles.operatorMenu}>
+              {operators.map((operator) => (
+                <DropdownMenuItem
+                  key={operator}
+                  data-menu-id={operator}
+                  data-selected={operator === filter.operator || undefined}
+                  className="data-[selected]:bg-accent"
+                  onSelect={() => {
                     setOperatorMenuOpen(false);
                     onChange(filter.id, { operator, value: getValueForOperator(filter, operator) });
-                    // The menu closes together with item focus; focus returns to the operator.
                     requestAnimationFrame(() => operatorButtonRef.current?.focus());
-                  },
-                })),
-              }}
-            >
-              {operatorButton}
-            </Dropdown>
-          ) : (
-            operatorButton
-          )}
-        </ConfigProvider>
+                  }}
+                >
+                  <CheckOutlined
+                    className={operator === filter.operator ? "visible" : "invisible"}
+                  />
+                  <span
+                    className={isSymbolicOperator(operator) ? styles.symbolicOperator : undefined}
+                  >
+                    {formatOperator(operator)}
+                  </span>
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          operatorButton
+        )}
       </div>
       <div
         className={styles.tokenValue}
@@ -195,20 +193,20 @@ export const FilterToken = memo(function FilterToken({
         )}
         {!schema.fixed && (
           <Button
-            variant="link"
-            color="default"
-            size="small"
-            {...filterStopProps}
+            variant="ghost"
+            size="icon-sm"
+            type="button"
             className={styles.removeButton}
-            styles={{ root: { minWidth: 0, paddingInline: 0, width: "auto" } }}
-            icon={<CloseOutlined />}
+            {...filterStopProps}
             aria-label={intl.formatMessage(
               { id: "admin.core.pickerField.remove" },
               { title: label },
             )}
             data-testid={`filter-badge-remove-${testId}`}
             onClick={() => onRemove(filter.id)}
-          />
+          >
+            <CloseOutlined />
+          </Button>
         )}
       </div>
     </div>

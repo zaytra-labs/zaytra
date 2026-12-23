@@ -21,6 +21,7 @@ export interface Logger {
  */
 export interface MediaKernelServices extends BaseKernelServices {
   readonly repository: Repository;
+  readonly storage: import("../infrastructure/S3Client.js").S3Client;
   readonly workflow: WorkflowRegistry;
 }
 

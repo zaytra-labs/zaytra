@@ -1,0 +1,20 @@
+query NotificationDraft($key: String!, $body: String!) {
+  notificationPreview(
+    input: {
+      key: $key
+      channel: EMAIL
+      locale: en
+      subjectTemplate: "Preview"
+      bodyTemplate: $body
+    }
+  ) {
+    preview {
+      html
+      subject
+    }
+    userErrors {
+      code
+      field
+    }
+  }
+}

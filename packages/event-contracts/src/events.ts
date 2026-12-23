@@ -1,57 +1,38 @@
 import type { AggregateMutationAudit, DomainEvent, EventContext } from "./types.js";
 
-/** Payload part of every event that carries an audit envelope for Audit. */
-export interface AuditedPayload {
-  audit: AggregateMutationAudit;
-}
-
 // ---------------------------------------------------------------------------------------------
 // Public events: a stable contract for handlers outside the publishing service.
 // ---------------------------------------------------------------------------------------------
 
 export interface ProjectCreatedEvent extends DomainEvent<
   "projectCreated",
-  AuditedPayload & {
+  {
     projectId: string;
     organizationId: string;
     name: string;
     displayName: string;
-    defaultLocale: string;
-    /** Locales created with the project; all active. */
-    locales: readonly string[];
   }
 > {}
 
 export interface ProjectUpdatedEvent extends DomainEvent<
   "projectUpdated",
-  AuditedPayload & {
+  {
     projectId: string;
   }
 > {}
 
 export interface ProjectDeletedEvent extends DomainEvent<
   "projectDeleted",
-  AuditedPayload & {
+  {
     projectId: string;
     organizationId: string;
   }
 > {}
 
-/** Published after a locale operation committed; carries the full locale set of the project. */
-export interface ProjectLocalesUpdatedEvent extends DomainEvent<
-  "projectLocalesUpdated",
-  {
-    projectId: string;
-    locales: ReadonlyArray<{ code: string; isActive: boolean }>;
-    defaultLocale: string;
-  }
-> {}
-
 export interface OrganizationUpdatedEvent extends DomainEvent<
   "organizationUpdated",
-  AuditedPayload & {
-    /** Equals `organizationId`: organization settings are audited in the organization scope. */
-    projectId: string;
+  {
+    affectedUserIds: readonly string[];
     organizationId: string;
   }
 > {}
@@ -104,7 +85,7 @@ export interface ApplicationUserDeletedEvent extends DomainEvent<
 
 export interface FileCreatedEvent extends DomainEvent<
   "fileCreated",
-  AuditedPayload & {
+  {
     fileId: string;
     projectId: string;
   }
@@ -112,7 +93,7 @@ export interface FileCreatedEvent extends DomainEvent<
 
 export interface FileUpdatedEvent extends DomainEvent<
   "fileUpdated",
-  AuditedPayload & {
+  {
     fileId: string;
     projectId: string;
     /** Operation types of the update that changed the file. */
@@ -123,7 +104,7 @@ export interface FileUpdatedEvent extends DomainEvent<
 /** The file is soft-deleted; references to it must be released. */
 export interface FileDeletedEvent extends DomainEvent<
   "fileDeleted",
-  AuditedPayload & {
+  {
     fileId: string;
     projectId: string;
   }
@@ -139,7 +120,7 @@ export interface FileHardDeletedEvent extends DomainEvent<
 
 export interface AppInstallationCreatedEvent extends DomainEvent<
   "appInstallationCreated",
-  AuditedPayload & {
+  {
     projectId: string;
     appInstallationId: string;
   }
@@ -147,7 +128,7 @@ export interface AppInstallationCreatedEvent extends DomainEvent<
 
 export interface AppInstallationUpdatedEvent extends DomainEvent<
   "appInstallationUpdated",
-  AuditedPayload & {
+  {
     projectId: string;
     appInstallationId: string;
   }
@@ -155,7 +136,7 @@ export interface AppInstallationUpdatedEvent extends DomainEvent<
 
 export interface AppInstallationDeletedEvent extends DomainEvent<
   "appInstallationDeleted",
-  AuditedPayload & {
+  {
     projectId: string;
     appInstallationId: string;
   }
@@ -167,10 +148,80 @@ export interface AppInstallationDeletedEvent extends DomainEvent<
  * framework API.
  */
 export interface PublicEventMap {
+  "organization.holdChanged": DomainEvent<
+    "organization.holdChanged",
+    {
+      organizationId: string;
+      source: "OPERATOR" | "BILLING";
+      active: boolean;
+      effectiveSuspended: boolean;
+      reason: string;
+      generation: number;
+      changedAt: string;
+    }
+  >;
+  "organization.deletionRequested": DomainEvent<
+    "organization.deletionRequested",
+    {
+      organizationId: string;
+      requestId: string;
+      ownerUserId: string;
+      cutoffAt: string;
+      purgeDeadlineAt: string;
+      lifecycleGeneration: number;
+    }
+  >;
+  "organization.restored": DomainEvent<
+    "organization.restored",
+    {
+      organizationId: string;
+      requestId: string;
+      restoredAt: string;
+      lifecycleGeneration: number;
+    }
+  >;
+  "organization.purged": DomainEvent<
+    "organization.purged",
+    {
+      organizationId: string;
+      requestId: string;
+      purgedAt: string;
+      lifecycleGeneration: number;
+    }
+  >;
+  "organization.activated": DomainEvent<
+    "organization.activated",
+    {
+      organizationId: string;
+      handle: string;
+      ownerUserId: string;
+      activatedAt: string;
+      initialProfileCode: string;
+    }
+  >;
+  "organization.ownerChanged": DomainEvent<
+    "organization.ownerChanged",
+    {
+      organizationId: string;
+      previousOwnerUserId: string;
+      newOwnerUserId: string;
+      changedAt: string;
+    }
+  >;
+  "operations.entitlementsApplied": DomainEvent<
+    "operations.entitlementsApplied",
+    {
+      organizationId: string;
+      commandKey: string;
+      profileCode: string;
+      profileVersion: string;
+      externalRef: string | null;
+      effectiveAt: string;
+    }
+  >;
   projectCreated: ProjectCreatedEvent;
   projectUpdated: ProjectUpdatedEvent;
   projectDeleted: ProjectDeletedEvent;
-  projectLocalesUpdated: ProjectLocalesUpdatedEvent;
   organizationUpdated: OrganizationUpdatedEvent;
   applicationUserCreated: ApplicationUserCreatedEvent;
   applicationUserUpdated: ApplicationUserUpdatedEvent;
@@ -202,6 +253,8 @@ export type ZaytraEvent = PublicEventMap[EventType];
 
 /** Input of the `events.emit` workflow before the broker adds the trusted `source`. */
 export interface EventEmitParams<TType extends string = string, TPayload = unknown> {
+  /** Kept outside the integration payload. Events routes this only to Audit. */
+  audit?: AggregateMutationAudit;
   eventType: TType;
   payload: TPayload;
   context: Omit<EventContext, "correlationId"> & { correlationId?: string };

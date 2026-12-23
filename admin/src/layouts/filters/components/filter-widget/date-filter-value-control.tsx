@@ -1,15 +1,19 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import dayjs from "dayjs";
-import { DatePicker, Flex, theme } from "antd";
+import customParseFormat from "dayjs/plugin/customParseFormat";
 import { LuArrowRight } from "react-icons/lu";
 import { useIntl } from "react-intl";
+import { Calendar, Input, Popover, PopoverAnchor, PopoverContent, cn } from "zaytra/admin";
+import { getDatePickerLocale } from "@/localization/date-locale";
 import type { FilterScalar } from "../../core/types";
 import { isRelativeDatePreset, relativeDatePresets } from "../../core/relative-date-presets";
 import { FilterOptionsDropdown } from "./filter-options-dropdown";
 import { FilterFieldStop } from "./filter-field-stop";
-import { EMPTY_VALUE_PLACEHOLDER, fieldRootStyle, useStyles } from "./styles";
+import { EMPTY_VALUE_PLACEHOLDER, fieldInputClass, filterStyles as styles } from "./styles";
+
+dayjs.extend(customParseFormat);
 
 /** Calendar date format in the filter state and the URL. */
 export const FILTER_DATE_FORMAT = "YYYY-MM-DD";
@@ -42,8 +46,6 @@ export function DateFilterValueControl({
   onSubmit?: () => void;
 }) {
   const intl = useIntl();
-  const { styles } = useStyles();
-  const { token } = theme.useToken();
   const selected = value[0];
   const preset = isRelativeDatePreset(selected) ? selected : undefined;
   const absoluteDate = typeof selected === "string" && !preset ? dayjs(selected) : null;
@@ -55,41 +57,15 @@ export function DateFilterValueControl({
   if (absoluteDate?.isValid() || (absoluteRequested && !preset)) {
     return (
       <FilterFieldStop>
-        <DatePicker
-          data-filter-editable-value=""
-          tabIndex={-1}
-          data-testid="filter-absolute-date"
-          size="small"
-          suffixIcon={null}
-          allowClear={false}
-          format={pattern}
-          variant="borderless"
-          classNames={{ root: styles.valueField }}
-          // The nested input stretches to the full field width by default; the width follows the content.
-          // Same height as the other value fields: the picker's padding increases it to the token height.
-          styles={{
-            root: { ...fieldRootStyle, height: token.controlHeightSM, paddingBlock: 0 },
-            input: {
-              color: token.colorPrimary,
-              fieldSizing: "content",
-              width: "auto",
-              minWidth: 16,
-              textAlign: "center",
-            },
-          }}
+        <AbsoluteDateInput
+          pattern={pattern}
+          locale={intl.locale}
+          value={absoluteDate?.isValid() ? absoluteDate.toDate() : null}
           autoFocus={autoFocus || absoluteRequested}
           open={calendarOpen}
           onOpenChange={setCalendarOpen}
-          onKeyDown={(event) => {
-            // Escape closes the calendar instead of selecting the token.
-            if (event.key === "Escape" && calendarOpen) {
-              event.stopPropagation();
-            }
-          }}
-          placeholder={EMPTY_VALUE_PLACEHOLDER}
-          value={absoluteDate?.isValid() ? absoluteDate : null}
           onChange={(date) => {
-            onChange(date ? [date.format(FILTER_DATE_FORMAT)] : []);
+            onChange(date ? [dayjs(date).format(FILTER_DATE_FORMAT)] : []);
             if (date) {
               onSubmit?.();
             }
@@ -116,10 +92,10 @@ export function DateFilterValueControl({
           {
             key: ABSOLUTE_OPTION,
             label: (
-              <Flex gap="small" align="center">
+              <div className="flex gap-2 items-center">
                 {intl.formatMessage({ id: "admin.core.filters.datePresets.absoluteDate" })}
                 <LuArrowRight aria-hidden="true" />
-              </Flex>
+              </div>
             ),
             onClick: () => {
               setAbsoluteRequested(true);
@@ -137,5 +113,108 @@ export function DateFilterValueControl({
         onSubmit={onSubmit}
       />
     </span>
+  );
+}
+
+/**
+ * Exact date of the filter: typed in the locale's field order or picked in the calendar that opens
+ * below the field. The width follows the text, like the other value fields.
+ */
+function AbsoluteDateInput({
+  pattern,
+  locale,
+  value,
+  autoFocus,
+  open,
+  onOpenChange,
+  onChange,
+}: {
+  pattern: string;
+  locale: string;
+  value: Date | null;
+  autoFocus?: boolean;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onChange: (date: Date | null) => void;
+}) {
+  const formatted = value ? dayjs(value).format(pattern) : "";
+  const [text, setText] = useState(formatted);
+  useEffect(() => setText(formatted), [formatted]);
+
+  const commit = () => {
+    if (text.trim() === "") {
+      if (value) {
+        onChange(null);
+      }
+      return;
+    }
+    const parsed = dayjs(text, pattern, true);
+    if (parsed.isValid()) {
+      if (!value || !parsed.isSame(value, "day")) {
+        onChange(parsed.toDate());
+      }
+    } else {
+      setText(formatted);
+    }
+  };
+
+  return (
+    <Popover open={open} onOpenChange={onOpenChange}>
+      <PopoverAnchor asChild>
+        <Input
+          data-filter-editable-value=""
+          data-testid="filter-absolute-date"
+          tabIndex={-1}
+          className={cn(
+            fieldInputClass,
+            styles.valueField,
+            styles.autoWidthInput,
+            "h-6 text-center",
+          )}
+          autoFocus={autoFocus}
+          placeholder={EMPTY_VALUE_PLACEHOLDER}
+          value={text}
+          onChange={({ target }) => setText(target.value)}
+          onFocus={() => onOpenChange(true)}
+          onClick={() => onOpenChange(true)}
+          onBlur={commit}
+          onKeyDown={(event) => {
+            if (event.key === "Enter") {
+              event.preventDefault();
+              commit();
+              onOpenChange(false);
+            }
+            // Escape closes the calendar instead of selecting the token.
+            if (event.key === "Escape" && open) {
+              event.stopPropagation();
+              onOpenChange(false);
+            }
+          }}
+        />
+      </PopoverAnchor>
+      <PopoverContent
+        align="start"
+        className="w-auto p-0"
+        onOpenAutoFocus={(event) => event.preventDefault()}
+        onCloseAutoFocus={(event) => event.preventDefault()}
+        onMouseDown={(event) => event.preventDefault()}
+        onInteractOutside={(event) => {
+          if ((event.target as HTMLElement | null)?.closest("[data-filter-editable-value]")) {
+            event.preventDefault();
+          }
+        }}
+      >
+        <Calendar
+          mode="single"
+          locale={getDatePickerLocale(locale)}
+          selected={value ?? undefined}
+          defaultMonth={value ?? undefined}
+          onSelect={(date) => {
+            onOpenChange(false);
+            onChange(date ?? null);
+          }}
+        />
+      </PopoverContent>
+    </Popover>
   );
 }

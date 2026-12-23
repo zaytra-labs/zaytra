@@ -43,7 +43,18 @@ export { LocaleCode };
 
 export type Mutation = {
   __typename?: 'Mutation';
-  notificationsMutation: NotificationsMutation;
+  notificationConfigurationUpdate: NotificationConfigurationUpdatePayload;
+  notificationSendTest: NotificationSendTestPayload;
+};
+
+
+export type MutationNotificationConfigurationUpdateArgs = {
+  operations: NotificationConfigurationUpdateInput;
+};
+
+
+export type MutationNotificationSendTestArgs = {
+  input: NotificationTestMessageInput;
 };
 
 /**
@@ -133,12 +144,20 @@ export type NotificationDefinition = {
   activeChannels: Array<NotificationChannel>;
   allowedChannels: Array<NotificationChannel>;
   audience: NotificationAudience;
+  channelSettings: Array<NotificationChannelSetting>;
   defaultChannels: Array<NotificationChannel>;
   enabled: Scalars['Boolean']['output'];
   key: Scalars['String']['output'];
   optional: Scalars['Boolean']['output'];
+  template: NotificationEffectiveTemplate;
   title: Scalars['String']['output'];
   variables: Array<NotificationTemplateVariable>;
+};
+
+
+export type NotificationDefinitionTemplateArgs = {
+  channel: NotificationChannel;
+  locale: LocaleCode;
 };
 
 export type NotificationDefinitionOperationInput = {
@@ -261,48 +280,6 @@ export type NotificationWorkflowPayload = {
   workflowId: Scalars['String']['output'];
 };
 
-export type NotificationsMutation = {
-  __typename?: 'NotificationsMutation';
-  notificationConfigurationUpdate: NotificationConfigurationUpdatePayload;
-  notificationPreview: NotificationPreviewPayload;
-  notificationSendTest: NotificationSendTestPayload;
-};
-
-
-export type NotificationsMutationNotificationConfigurationUpdateArgs = {
-  operations: NotificationConfigurationUpdateInput;
-};
-
-
-export type NotificationsMutationNotificationPreviewArgs = {
-  input: NotificationPreviewInput;
-};
-
-
-export type NotificationsMutationNotificationSendTestArgs = {
-  input: NotificationTestMessageInput;
-};
-
-export type NotificationsQuery = {
-  __typename?: 'NotificationsQuery';
-  channelSettings: Array<NotificationChannelSetting>;
-  definitions: Array<NotificationDefinition>;
-  staffRecipients: Array<StaffNotificationRecipient>;
-  template: NotificationEffectiveTemplate;
-};
-
-
-export type NotificationsQueryChannelSettingsArgs = {
-  key: Scalars['String']['input'];
-};
-
-
-export type NotificationsQueryTemplateArgs = {
-  channel: NotificationChannel;
-  key: Scalars['String']['input'];
-  locale: LocaleCode;
-};
-
 /** Relay pagination metadata shared with existing Admin subgraphs. */
 export type PageInfo = {
   __typename?: 'PageInfo';
@@ -318,7 +295,19 @@ export type PageInfo = {
 
 export type Query = {
   __typename?: 'Query';
-  notificationsQuery: NotificationsQuery;
+  notificationDefinitions: Array<NotificationDefinition>;
+  notificationPreview: NotificationPreviewPayload;
+  notificationStaffRecipients: Array<StaffNotificationRecipient>;
+};
+
+
+export type QueryNotificationDefinitionsArgs = {
+  key?: InputMaybe<Scalars['String']['input']>;
+};
+
+
+export type QueryNotificationPreviewArgs = {
+  input: NotificationPreviewInput;
 };
 
 export type StaffNotificationRecipient = {
@@ -500,8 +489,6 @@ export type ResolversTypes = ResolversObject<{
   NotificationTemplateVariable: ResolverTypeWrapper<NotificationTemplateVariable>;
   NotificationTestMessageInput: NotificationTestMessageInput;
   NotificationWorkflowPayload: ResolverTypeWrapper<NotificationWorkflowPayload>;
-  NotificationsMutation: ResolverTypeWrapper<NotificationsMutation>;
-  NotificationsQuery: ResolverTypeWrapper<NotificationsQuery>;
   PageInfo: ResolverTypeWrapper<PageInfo>;
   Query: ResolverTypeWrapper<{}>;
   StaffNotificationRecipient: ResolverTypeWrapper<StaffNotificationRecipient>;
@@ -553,8 +540,6 @@ export type ResolversParentTypes = ResolversObject<{
   NotificationTemplateVariable: NotificationTemplateVariable;
   NotificationTestMessageInput: NotificationTestMessageInput;
   NotificationWorkflowPayload: NotificationWorkflowPayload;
-  NotificationsMutation: NotificationsMutation;
-  NotificationsQuery: NotificationsQuery;
   PageInfo: PageInfo;
   Query: {};
   StaffNotificationRecipient: StaffNotificationRecipient;
@@ -597,7 +582,8 @@ export interface JsonScalarConfig extends GraphQLScalarTypeConfig<ResolversTypes
 export type LocaleCodeResolvers = EnumResolverSignature<{ ak?: any, am?: any, ar?: any, as?: any, az?: any, be?: any, bg?: any, bm?: any, bn?: any, bo?: any, br?: any, bs?: any, ca?: any, ce?: any, ckb?: any, cs?: any, cy?: any, da?: any, de?: any, dz?: any, ee?: any, el?: any, en?: any, eo?: any, es?: any, et?: any, eu?: any, fa?: any, ff?: any, fi?: any, fil?: any, fo?: any, fr?: any, fy?: any, ga?: any, gd?: any, gl?: any, gu?: any, gv?: any, ha?: any, he?: any, hi?: any, hr?: any, hu?: any, hy?: any, ia?: any, id?: any, ig?: any, ii?: any, is?: any, it?: any, ja?: any, jv?: any, ka?: any, ki?: any, kk?: any, kl?: any, km?: any, kn?: any, ko?: any, ks?: any, ku?: any, kw?: any, ky?: any, lb?: any, lg?: any, ln?: any, lo?: any, lt?: any, lu?: any, lv?: any, mg?: any, mi?: any, mk?: any, ml?: any, mn?: any, mr?: any, ms?: any, mt?: any, my?: any, nb?: any, nd?: any, ne?: any, nl?: any, nn?: any, no?: any, om?: any, or?: any, os?: any, pa?: any, pl?: any, ps?: any, pt_BR?: any, pt_PT?: any, qu?: any, rm?: any, rn?: any, ro?: any, ru?: any, rw?: any, sa?: any, sc?: any, sd?: any, se?: any, sg?: any, si?: any, sk?: any, sl?: any, sn?: any, so?: any, sq?: any, sr?: any, su?: any, sv?: any, sw?: any, ta?: any, te?: any, tg?: any, th?: any, ti?: any, tk?: any, to?: any, tr?: any, tt?: any, ug?: any, uk?: any, ur?: any, uz?: any, vi?: any, wo?: any, xh?: any, yi?: any, yo?: any, zh_CN?: any, zh_TW?: any, zu?: any }, ResolversTypes['LocaleCode']>;
 
 export type MutationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Mutation'] = ResolversParentTypes['Mutation']> = ResolversObject<{
-  notificationsMutation?: Resolver<ResolversTypes['NotificationsMutation'], ParentType, ContextType>;
+  notificationConfigurationUpdate?: Resolver<ResolversTypes['NotificationConfigurationUpdatePayload'], ParentType, ContextType, RequireFields<MutationNotificationConfigurationUpdateArgs, 'operations'>>;
+  notificationSendTest?: Resolver<ResolversTypes['NotificationSendTestPayload'], ParentType, ContextType, RequireFields<MutationNotificationSendTestArgs, 'input'>>;
 }>;
 
 export type NodeResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Node'] = ResolversParentTypes['Node']> = ResolversObject<{
@@ -644,10 +630,12 @@ export type NotificationDefinitionResolvers<ContextType = ServiceContext, Parent
   activeChannels?: Resolver<Array<ResolversTypes['NotificationChannel']>, ParentType, ContextType>;
   allowedChannels?: Resolver<Array<ResolversTypes['NotificationChannel']>, ParentType, ContextType>;
   audience?: Resolver<ResolversTypes['NotificationAudience'], ParentType, ContextType>;
+  channelSettings?: Resolver<Array<ResolversTypes['NotificationChannelSetting']>, ParentType, ContextType>;
   defaultChannels?: Resolver<Array<ResolversTypes['NotificationChannel']>, ParentType, ContextType>;
   enabled?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   key?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   optional?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  template?: Resolver<ResolversTypes['NotificationEffectiveTemplate'], ParentType, ContextType, RequireFields<NotificationDefinitionTemplateArgs, 'channel' | 'locale'>>;
   title?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   variables?: Resolver<Array<ResolversTypes['NotificationTemplateVariable']>, ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
@@ -730,21 +718,6 @@ export type NotificationWorkflowPayloadResolvers<ContextType = ServiceContext, P
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
-export type NotificationsMutationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['NotificationsMutation'] = ResolversParentTypes['NotificationsMutation']> = ResolversObject<{
-  notificationConfigurationUpdate?: Resolver<ResolversTypes['NotificationConfigurationUpdatePayload'], ParentType, ContextType, RequireFields<NotificationsMutationNotificationConfigurationUpdateArgs, 'operations'>>;
-  notificationPreview?: Resolver<ResolversTypes['NotificationPreviewPayload'], ParentType, ContextType, RequireFields<NotificationsMutationNotificationPreviewArgs, 'input'>>;
-  notificationSendTest?: Resolver<ResolversTypes['NotificationSendTestPayload'], ParentType, ContextType, RequireFields<NotificationsMutationNotificationSendTestArgs, 'input'>>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type NotificationsQueryResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['NotificationsQuery'] = ResolversParentTypes['NotificationsQuery']> = ResolversObject<{
-  channelSettings?: Resolver<Array<ResolversTypes['NotificationChannelSetting']>, ParentType, ContextType, RequireFields<NotificationsQueryChannelSettingsArgs, 'key'>>;
-  definitions?: Resolver<Array<ResolversTypes['NotificationDefinition']>, ParentType, ContextType>;
-  staffRecipients?: Resolver<Array<ResolversTypes['StaffNotificationRecipient']>, ParentType, ContextType>;
-  template?: Resolver<ResolversTypes['NotificationEffectiveTemplate'], ParentType, ContextType, RequireFields<NotificationsQueryTemplateArgs, 'channel' | 'key' | 'locale'>>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
 export type PageInfoResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['PageInfo'] = ResolversParentTypes['PageInfo']> = ResolversObject<{
   endCursor?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   hasNextPage?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
@@ -754,7 +727,9 @@ export type PageInfoResolvers<ContextType = ServiceContext, ParentType extends R
 }>;
 
 export type QueryResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Query'] = ResolversParentTypes['Query']> = ResolversObject<{
-  notificationsQuery?: Resolver<ResolversTypes['NotificationsQuery'], ParentType, ContextType>;
+  notificationDefinitions?: Resolver<Array<ResolversTypes['NotificationDefinition']>, ParentType, ContextType, Partial<QueryNotificationDefinitionsArgs>>;
+  notificationPreview?: Resolver<ResolversTypes['NotificationPreviewPayload'], ParentType, ContextType, RequireFields<QueryNotificationPreviewArgs, 'input'>>;
+  notificationStaffRecipients?: Resolver<Array<ResolversTypes['StaffNotificationRecipient']>, ParentType, ContextType>;
 }>;
 
 export type StaffNotificationRecipientResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['StaffNotificationRecipient'] = ResolversParentTypes['StaffNotificationRecipient']> = ResolversObject<{
@@ -819,8 +794,6 @@ export type Resolvers<ContextType = ServiceContext> = ResolversObject<{
   NotificationTemplateUpdatePayload?: NotificationTemplateUpdatePayloadResolvers<ContextType>;
   NotificationTemplateVariable?: NotificationTemplateVariableResolvers<ContextType>;
   NotificationWorkflowPayload?: NotificationWorkflowPayloadResolvers<ContextType>;
-  NotificationsMutation?: NotificationsMutationResolvers<ContextType>;
-  NotificationsQuery?: NotificationsQueryResolvers<ContextType>;
   PageInfo?: PageInfoResolvers<ContextType>;
   Query?: QueryResolvers<ContextType>;
   StaffNotificationRecipient?: StaffNotificationRecipientResolvers<ContextType>;

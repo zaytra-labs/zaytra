@@ -84,7 +84,7 @@ function buildAdminSdkDeclarations(rootDir: string, distDir: string): void {
       2,
     ),
   );
-  // React, antd and Apollo types are taken from `admin/node_modules`.
+  // React, Apollo and UI kit types are taken from `admin/node_modules`.
   execFileSync(join(rootDir, "admin/node_modules/.bin/tsc"), ["-p", tsconfig], {
     cwd: join(rootDir, "admin"),
     stdio: "inherit",

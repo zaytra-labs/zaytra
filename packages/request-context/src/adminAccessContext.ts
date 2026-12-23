@@ -1,9 +1,25 @@
+import {
+  ADMIN_CONTEXT_VERSION,
+  ADMIN_CONTEXT_MAX_LENGTH,
+  ADMIN_CONTEXT_MAX_TRIPLES,
+  adminContextSubject,
+  compactPermissions,
+  expandAdminContext,
+} from "./adminContextCodec.js";
+export {
+  ADMIN_CONTEXT_VERSION,
+  ADMIN_CONTEXT_MAX_LENGTH,
+  ADMIN_CONTEXT_MAX_GRANTS,
+  adminContextSubject,
+  encodeAdminContext,
+} from "./adminContextCodec.js";
 import { createPublicKey, verify as verifySignature, type KeyObject } from "node:crypto";
 import {
   adminContextAllows as evaluateAdminContextPermission,
   authorizeAdminContext as evaluateAdminContextAuthorization,
   validateAuthorizeInput,
-  type Action,
+  parseAdminGrant,
+  type AdminGrant,
   type AdminAuthorizationPermission,
   type AdminContextAuthorizeInput as RbacAdminContextAuthorizeInput,
 } from "@zaytra/rbac";
@@ -16,13 +32,15 @@ export const ADMIN_CONTEXT_TOKEN_TYPE = "zaytra-admin-context+jwt";
 
 export type AdminPermission = AdminAuthorizationPermission;
 
+export type { AdminGrant } from "@zaytra/rbac";
+
 export interface ResolvedAdminAccessContext {
+  readonly grant: AdminGrant;
   readonly user: ContextUser;
   readonly sessionId: string;
   readonly organizationId: string | null;
   readonly project: ContextProject | null;
   readonly permissions: readonly AdminPermission[];
-  readonly isSiteAdmin: boolean;
   readonly isOrganizationOwner: boolean;
 }
 
@@ -34,7 +52,7 @@ export interface AdminContextClaims extends ResolvedAdminAccessContext {
   readonly iat: number;
   readonly exp: number;
   readonly tokenUse: "admin_context";
-  readonly schemaVersion: 1;
+  readonly schemaVersion: typeof ADMIN_CONTEXT_VERSION;
 }
 
 export type AdminContextAuthorizeInput = RbacAdminContextAuthorizeInput;
@@ -69,7 +87,7 @@ export class AdminContextVerifier {
   }
 
   verify(compactJws: string): AdminContextClaims {
-    if (compactJws.length > 16_384) {
+    if (compactJws.length > ADMIN_CONTEXT_MAX_LENGTH) {
       throw new Error("Admin context is too large");
     }
     const parts = compactJws.split(".");
@@ -102,19 +120,16 @@ export function parseResolvedAdminAccessContext(value: unknown): ResolvedAdminAc
     throw new Error("Invalid admin context resolver response");
   }
   const user = parseUser(value.user);
+  const grant = parseAdminGrant(value.grant);
   const sessionId = requiredString(value, "sessionId", 1_024);
   const organizationId = nullableString(value.organizationId, 255);
   const project = value.project === null ? null : parseProject(value.project);
-  const isSiteAdmin = requiredBoolean(value, "isSiteAdmin");
   const isOrganizationOwner = requiredBoolean(value, "isOrganizationOwner");
-  if (!Array.isArray(value.permissions) || value.permissions.length > 256) {
+  if (!Array.isArray(value.permissions) || value.permissions.length > ADMIN_CONTEXT_MAX_TRIPLES) {
     throw new Error("Invalid admin context resolver response");
   }
   const permissions = value.permissions.map(parsePermission);
-  const permissionKeys = permissions.map(permissionKey);
-  if (new Set(permissionKeys).size !== permissionKeys.length) {
-    throw new Error("Invalid admin context resolver response");
-  }
+  compactPermissions(permissions);
 
   if (project) {
     if (
@@ -135,17 +150,17 @@ export function parseResolvedAdminAccessContext(value: unknown): ResolvedAdminAc
 
   return Object.freeze({
     user,
+    grant,
     sessionId,
     organizationId,
     project,
     permissions: Object.freeze(permissions),
-    isSiteAdmin,
     isOrganizationOwner,
   });
 }
 
 export function adminContextAllows(
-  context: Pick<AdminContextClaims, "permissions" | "isSiteAdmin" | "isOrganizationOwner">,
+  context: Pick<AdminContextClaims, "permissions" | "isOrganizationOwner">,
   input: {
     readonly domain: string;
     readonly resource: string;
@@ -200,16 +215,23 @@ function validateClaims(value: Record<string, unknown>, tolerance: number): Admi
     !value.jti ||
     typeof value.iat !== "number" ||
     typeof value.exp !== "number" ||
+    !Number.isSafeInteger(value.iat) ||
+    !Number.isSafeInteger(value.exp) ||
+    value.exp <= value.iat ||
     value.iat > now + tolerance ||
     value.exp <= now - tolerance ||
     value.exp - value.iat > 65 ||
     value.tokenUse !== "admin_context" ||
-    value.schemaVersion !== 1
+    value.schemaVersion !== ADMIN_CONTEXT_VERSION
   ) {
     throw new Error("Invalid admin context claims");
   }
-  const resolved = parseResolvedAdminAccessContext(value);
-  if (value.sub !== `user:${resolved.user.id}`) {
+  const resolved = parseResolvedAdminAccessContext(expandAdminContext(value));
+  if (
+    resolved.grant.expiresAt <= Date.now() ||
+    value.exp * 1000 > resolved.grant.expiresAt ||
+    value.sub !== adminContextSubject(resolved.user.id)
+  ) {
     throw new Error("Invalid admin context subject");
   }
   return Object.freeze({
@@ -220,7 +242,7 @@ function validateClaims(value: Record<string, unknown>, tolerance: number): Admi
     iat: value.iat,
     exp: value.exp,
     tokenUse: "admin_context",
-    schemaVersion: 1,
+    schemaVersion: ADMIN_CONTEXT_VERSION,
     ...resolved,
   });
 }
@@ -239,13 +261,13 @@ function parsePermission(value: unknown): AdminPermission {
     resource: value.resource,
     action: value.action,
   });
-  if (!validated.success) {
+  if (!validated.success || validated.data.domain !== value.domain) {
     throw new Error("Invalid admin context permission");
   }
   return Object.freeze({
     domain: validated.data.domain,
     resource: validated.data.resource,
-    action: validated.data.action as Action,
+    action: validated.data.action,
   });
 }
 
@@ -259,7 +281,8 @@ function parseUser(value: unknown): ContextUser {
   }
   return Object.freeze({
     id: requiredString(value, "id", 255),
-    name: requiredString(value, "name", 1_024),
+    // An authenticated owner can create the first organization before onboarding.
+    name: value.name === "" ? "" : requiredString(value, "name", 1_024),
     ...(email ? { email } : {}),
   });
 }
@@ -268,59 +291,13 @@ function parseProject(value: unknown): ContextProject {
   if (!isRecord(value)) {
     throw new Error("Invalid admin context project");
   }
-  const email = value.email;
-  const locales = value.locales;
-  if (
-    (email !== null && (typeof email !== "string" || !email || email.length > 320)) ||
-    !Array.isArray(locales) ||
-    locales.length === 0 ||
-    locales.length > 100 ||
-    !locales.every(
-      (locale) => typeof locale === "string" && locale.length > 0 && locale.length <= 255,
-    ) ||
-    new Set(locales).size !== locales.length
-  ) {
-    throw new Error("Invalid admin context project");
-  }
   const project = {
     id: requiredString(value, "id", 255),
-    name: requiredString(value, "name", 255),
-    displayName: requiredString(value, "displayName", 1_024),
+    name: requiredString(value, "name", 63),
+    displayName: requiredString(value, "displayName", 255),
     organizationId: requiredString(value, "organizationId", 255),
-    timezone: requiredString(value, "timezone", 255),
-    email,
-    defaultLocale: requiredString(value, "defaultLocale", 255),
-    locales: Object.freeze([...locales] as string[]),
   };
-  if (!project.locales.includes(project.defaultLocale)) {
-    throw new Error("Invalid admin context project");
-  }
   return Object.freeze(project);
-}
-
-function requiredInteger(
-  value: Record<string, unknown>,
-  key: string,
-  minimum: number,
-  maximum: number,
-): number {
-  const current = value[key];
-  if (
-    !Number.isSafeInteger(current) ||
-    (current as number) < minimum ||
-    (current as number) > maximum
-  ) {
-    throw new Error("Invalid admin context project");
-  }
-  return current as number;
-}
-
-function permissionKey(permission: {
-  readonly domain: string;
-  readonly resource: string;
-  readonly action: string;
-}): string {
-  return `${permission.domain}\0${permission.resource}\0${permission.action}`;
 }
 
 function requiredString(value: Record<string, unknown>, key: string, maxLength: number): string {

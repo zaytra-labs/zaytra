@@ -1,9 +1,10 @@
 "use client";
 
-import { Alert, Flex } from "antd";
 import type { ReactNode } from "react";
 import { FormattedMessage } from "react-intl";
 import { LocalizedMessage } from "@/localization";
+import { LuCircleX } from "react-icons/lu";
+import { Alert, AlertTitle, AlertDescription } from "zaytra/admin";
 
 export interface IFormErrorBannerProps {
   /** Transport error: network, 5xx, exception */
@@ -28,23 +29,25 @@ export function FormErrorBanner({
   }
 
   return (
-    <Flex vertical gap={8}>
+    <div className="flex flex-col gap-2">
       {transport ? (
-        <Alert
-          type="error"
-          showIcon
-          data-testid={`${testId}-transport`}
-          title={<FormattedMessage id="admin.core.form.error.transportTitle" />}
-          description={<LocalizedMessage value={transport} />}
-        />
+        <Alert variant="destructive" data-testid={`${testId}-transport`}>
+          <LuCircleX />
+          <AlertTitle>
+            <FormattedMessage id="admin.core.form.error.transportTitle" />
+          </AlertTitle>
+          <AlertDescription>
+            <LocalizedMessage value={transport} />
+          </AlertDescription>
+        </Alert>
       ) : null}
       {global.length > 0 ? (
-        <Alert
-          type="error"
-          showIcon
-          data-testid={`${testId}-global`}
-          title={<FormattedMessage id="admin.core.form.error.rejectedTitle" />}
-          description={
+        <Alert variant="destructive" data-testid={`${testId}-global`}>
+          <LuCircleX />
+          <AlertTitle>
+            <FormattedMessage id="admin.core.form.error.rejectedTitle" />
+          </AlertTitle>
+          <AlertDescription>
             <ul style={{ margin: 0, paddingInlineStart: 16 }}>
               {global.map((message, index) => (
                 <li key={`${index}-${message}`}>
@@ -52,9 +55,9 @@ export function FormErrorBanner({
                 </li>
               ))}
             </ul>
-          }
-        />
+          </AlertDescription>
+        </Alert>
       ) : null}
-    </Flex>
+    </div>
   );
 }

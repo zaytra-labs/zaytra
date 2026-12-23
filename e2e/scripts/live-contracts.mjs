@@ -54,11 +54,36 @@ for (const manifest of manifests) {
   manifest.workflows.forEach((name) => workflows.add(name));
 }
 assert.ok(Object.keys(actions).length > 0);
+for (const name of [
+  "organizationFieldsUpdate",
+  "ownershipTransfer",
+  "memberInvite",
+  "memberRemove",
+  "memberRoleChange",
+  "memberAccessRemove",
+  "assignRole",
+  "createRoles",
+  "roleCreate",
+  "roleUpdate",
+  "roleDelete",
+]) {
+  assert.ok(!workflows.has("iam." + name), "SC-ou50 removed workflow " + name);
+  assert.ok(!Object.hasOwn(actions, "iam." + name));
+}
+for (const name of [
+  "organizationUpdate",
+  "organizationCreate",
+  "organizationDelete",
+  "projectCreate",
+  "projectUpdate",
+  "projectDelete",
+])
+  assert.ok(workflows.has("iam." + name), name);
 await snapshot(
   "broker.json",
   JSON.stringify(stable({ actions, workflows: [...workflows].sort() }), null, 2) + "\n",
 );
-for (const database of ["portal", "zaytra_dbos"]) {
+for (const database of ["business", "zaytra_dbos"]) {
   const dump = execFileSync(
     "docker",
     [

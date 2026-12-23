@@ -269,7 +269,7 @@ describe("server enforcement", () => {
     });
   });
 
-  it("rejects before execution in every entrypoint", async () => {
+  it("SC-goiw: rejects before execution in every entrypoint", async () => {
     const db = { execute: vi.fn(async () => []) };
     await expect(taskQuery.execute(db, { where: tooMany })).rejects.toThrow(
       WhereLimitExceededError,
@@ -297,7 +297,7 @@ describe("server enforcement", () => {
     expect(db.execute).not.toHaveBeenCalled();
   });
 
-  it("checks every limit kind on the server", () => {
+  it("SC-d09r SC-noii: checks every limit kind on the server", () => {
     expect(() => taskQuery.getSql({ where: conditions(101) as never })).toThrow(
       /Too many field conditions: 101 > 100/,
     );

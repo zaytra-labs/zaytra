@@ -1,3 +1,4 @@
+import { readyOrganization } from "./organization/organizationReadiness.js";
 import {
   createQuery,
   createRelayQuery,
@@ -6,7 +7,7 @@ import {
 } from "@zaytra/drizzle-query";
 import type { TransactionManager } from "@zaytra/service-runtime";
 import { ReadOnly } from "@zaytra/service-runtime";
-import { and, eq, inArray, isNull } from "drizzle-orm";
+import { and, eq, inArray, or, sql } from "drizzle-orm";
 import type { Database } from "../infrastructure/db/database.js";
 import { BaseRepository } from "./BaseRepository.js";
 import { application, applicationAuthConfiguration, organization } from "./models/index.js";
@@ -86,7 +87,19 @@ export class ApplicationRepository extends BaseRepository {
     if (keys.length === 0) {
       return [];
     }
-    const ids = [...new Set(keys.map(({ id }) => id))];
+    const groups = new Map<string | null, Set<string>>();
+    for (const { id, organizationId } of keys) {
+      const group = organizationId ?? null;
+      const ids = groups.get(group) ?? new Set<string>();
+      ids.add(id);
+      groups.set(group, ids);
+    }
+    const byScope = [...groups].map(([organizationId, ids]) =>
+      and(
+        organizationId === null ? undefined : eq(application.organizationId, organizationId),
+        inArray(application.id, [...ids]),
+      ),
+    );
     const rows = await this.connection
       .select(applicationAdminSelection)
       .from(application)
@@ -95,64 +108,73 @@ export class ApplicationRepository extends BaseRepository {
         eq(applicationAuthConfiguration.applicationId, application.id),
       )
       .innerJoin(organization, eq(organization.id, application.organizationId))
-      .where(and(inArray(application.id, ids), isNull(organization.deletedAt)));
-    const allowedKeys = new Set(
-      keys.map(({ id, organizationId }) => `${organizationId ?? "*"}:${id}`),
-    );
-    return rows
-      .filter(
-        (row) =>
-          allowedKeys.has(`*:${row.id}`) || allowedKeys.has(`${row.organizationId}:${row.id}`),
-      )
-      .map(mapApplicationAdminRow);
+      .where(and(or(...byScope), readyOrganization));
+    return rows.map(mapApplicationAdminRow);
   }
 
   @ReadOnly()
   async getConnection(input: ApplicationConnectionInput): Promise<ApplicationConnectionResult> {
-    const [activeOrganization] = await this.connection
-      .select({ id: organization.id })
-      .from(organization)
-      .where(and(eq(organization.id, input.organizationId), isNull(organization.deletedAt)))
-      .limit(1);
-    if (!activeOrganization) {
-      return {
+    const [page] = await this.getConnections([input]);
+    if (page instanceof Error) {
+      throw page;
+    }
+    return page!;
+  }
+
+  @ReadOnly()
+  async getConnections(
+    inputs: readonly ApplicationConnectionInput[],
+  ): Promise<(ApplicationConnectionResult | Error)[]> {
+    const maintenance = await this.connection.execute(
+      sql`SELECT FROM iam.instance_settings WHERE maintenance LIMIT 1`,
+    );
+    if (maintenance.rows.length) {
+      return inputs.map(() => ({
         edges: [],
+        totalCount: 0,
         pageInfo: {
           hasNextPage: false,
           hasPreviousPage: false,
           startCursor: null,
           endCursor: null,
         },
-        totalCount: 0,
-      };
+      }));
     }
-
-    const { organizationId, where, orderBy, ...pagination } = input;
-    const queryScope: ApplicationRelayInput["where"] = {
-      _and: [{ organizationId: { _eq: organizationId } }],
-    };
-    const executeInput: ApplicationRelayInput = {
-      ...pagination,
-      where,
-      scope: queryScope,
-      orderBy: orderBy ?? [
-        { field: "createdAt", direction: "desc" },
-        { field: "id", direction: "asc" },
-      ],
-    };
-    const [result, totalCount] = await Promise.all([
-      applicationRelayQuery.execute(this.connection, executeInput),
-      applicationRelayQuery.count(this.connection, { where, scope: queryScope }),
-    ]);
-
-    return {
-      edges: result.edges.map((edge) => ({
-        cursor: edge.cursor,
-        nodeId: edge.node.id,
+    const ready = createQuery(organization).subquery({
+      select: "id",
+      where: {
+        deletedAt: { _is: null },
+        provisioning: { _eq: false },
+        lifecycleState: { _eq: "ACTIVE" },
+        suspended: { _eq: false },
+      },
+    });
+    const pages = await applicationRelayQuery.executeConnections(
+      this.connection,
+      inputs.map(({ organizationId, orderBy, ...pagination }) => ({
+        withCount: true,
+        input: {
+          ...pagination,
+          select: ["id"],
+          scope: { organizationId: { _eq: organizationId, _in: ready } },
+          orderBy: orderBy?.length
+            ? orderBy
+            : [
+                { field: "createdAt", direction: "desc" },
+                { field: "id", direction: "asc" },
+              ],
+        },
       })),
-      pageInfo: result.pageInfo,
-      totalCount,
-    };
+    );
+    return pages.map((page) =>
+      page instanceof Error
+        ? page
+        : {
+            edges: page.edges.map(({ cursor, node }) => ({ cursor, nodeId: node.id })),
+            pageInfo: page.pageInfo,
+            totalCount: page.totalCount!,
+          },
+    );
   }
 }
 

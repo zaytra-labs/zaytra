@@ -9,18 +9,13 @@ extend type User @key(fields: "id", resolvable: false) {
 }
 
 type Query {
-  auditQuery: AuditQuery!
-}
-
-type Mutation {
-  auditMutation: AuditMutation!
-}
-
-"""
-Project-scoped access to the audit trail and administrative activity.
-"""
-type AuditQuery {
-  auditEntry(id: ID!): AuditEntry
+  organizationAuditEntries(
+    first: Int
+    after: String
+    last: Int
+    before: String
+    where: AuditEntryWhereInput
+  ): AuditEntryConnection!
   auditEntries(
     first: Int
     after: String
@@ -28,14 +23,7 @@ type AuditQuery {
     before: String
     where: AuditEntryWhereInput
   ): AuditEntryConnection!
-  timeline(
-    targetId: ID!
-    first: Int
-    after: String
-    last: Int
-    before: String
-  ): AuditEntryConnection!
-  activityLog(
+  auditActivityLog(
     entityId: ID!
     first: Int
     after: String
@@ -44,11 +32,12 @@ type AuditQuery {
   ): AuditActivityConnection!
 }
 
-type AuditMutation {
-  commentCreate(input: AuditCommentCreateInput!): AuditCommentCreatePayload!
+type Mutation {
+  auditCommentCreate(input: AuditCommentCreateInput!): AuditCommentCreatePayload!
 }
 
 input AuditCommentCreateInput {
+  clientMutationId: ID!
   entityId: ID!
   message: String!
 }
@@ -65,11 +54,17 @@ type GenericUserError implements UserError @shareable {
 }
 
 input AuditEntryWhereInput {
+  sourceService: String
+  eventType: String
+  correlationId: String
+  aggregateType: String
   aggregateId: ID
   targetId: ID
   actorId: ID
   actions: [AuditAction!]
   commands: [String!]
+  historyFrom: DateTime
+  historyBefore: DateTime
   occurredFrom: DateTime
   occurredTo: DateTime
 }
@@ -95,7 +90,9 @@ type AuditEntry implements Node @key(fields: "id") {
   recordedAt: DateTime!
   action: AuditAction!
   command: String!
-  payload: JSON!
+  scope: String!
+  commandId: String!
+  groupId: String!
   aggregate: AuditTarget!
   actor: AuditActor!
   operations: [AuditOperation!]!
@@ -116,6 +113,7 @@ type AuditEntryEdge {
 union AuditActivityItem = AuditEntry | AuditComment
 
 type AuditActivityConnection {
+  canComment: Boolean!
   edges: [AuditActivityEdge!]!
   pageInfo: PageInfo!
   totalCount: Int!

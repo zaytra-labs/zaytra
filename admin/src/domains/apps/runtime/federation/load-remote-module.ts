@@ -84,7 +84,7 @@ export function loadExtensionModule(
 ): Promise<RemoteModule> {
   // `contentHash` in the key: a new module build is loaded again without reloading the shell.
   const { name, manifestUrl, contentHash } = descriptor.remote;
-  const cacheKey = `${name}:${manifestUrl}:${contentHash}:${module}`;
+  const cacheKey = `${descriptor.scope}:${name}:${manifestUrl}:${contentHash}:${module}`;
   const current = loadedModules.get(cacheKey);
   if (current) {
     return current;

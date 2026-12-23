@@ -4,17 +4,6 @@ import { formatAdminMessage } from "@/localization";
 
 import { useCallback, useMemo, useState, CSSProperties, ReactNode } from "react";
 import {
-  Badge,
-  Button,
-  Typography,
-  Tooltip,
-  Dropdown,
-  Flex,
-  Space,
-  theme,
-  type MenuProps,
-} from "antd";
-import {
   LuPlus as PlusOutlined,
   LuTrash2 as DeleteOutlined,
   LuStar as StarOutlined,
@@ -28,7 +17,19 @@ import {
   LuPencil as EditOutlined,
 } from "react-icons/lu";
 import { FeaturedBadge } from "@/ui-kit/featured-badge";
-import { EmptyState } from "zaytra/admin";
+import {
+  cn,
+  EmptyState,
+  Button,
+  Text,
+  Tooltip,
+  TooltipTrigger,
+  TooltipContent,
+  Section,
+  ActionMenu,
+  type ActionMenuItem,
+  CountBadge,
+} from "zaytra/admin";
 import {
   DndContext,
   KeyboardSensor,
@@ -49,27 +50,17 @@ import {
   useSortable,
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
-import { Section } from "zaytra/admin";
 import { useUploadMediaModal } from "@/domains/media/modals";
 import { MediaPreview } from "@/domains/media/components/media-preview";
-import { useStyles } from "./styles";
+import { mediaGalleryStyles as styles } from "./styles";
 import type { IMediaGalleryProps, ViewMode } from "./types";
 import type { ApiFile } from "@/graphql/types";
+import { useFormatBytes } from "@/shared/hooks/use-format-bytes";
 import { useIntl, FormattedMessage } from "react-intl";
 
 // ============================================================================
 // Helpers
 // ============================================================================
-
-const formatFileSize = (bytes: number): string => {
-  if (bytes === 0) {
-    return "0 B";
-  }
-  const k = 1024;
-  const sizes = ["B", "KB", "MB", "GB"];
-  const i = Math.floor(Math.log(bytes) / Math.log(k));
-  return parseFloat((bytes / Math.pow(k, i)).toFixed(1)) + " " + sizes[i];
-};
 
 const getFileName = (file: ApiFile): string => file.originalName || file.id;
 const getFileSize = (file: ApiFile): number => Number(file.sizeBytes) || 0;
@@ -109,7 +100,7 @@ interface ISortableGridItemProps {
   selected: boolean;
   onSelectedChange: (id: string, selected: boolean) => void;
   badge?: ReactNode;
-  customMenuItems?: MenuProps["items"];
+  customMenuItems?: ActionMenuItem[];
   onEditItem?: (item: ApiFile, index: number) => void;
   editItemLabel: string;
 }
@@ -130,8 +121,8 @@ const SortableGridItem = ({
   onEditItem,
   editItemLabel,
 }: ISortableGridItemProps) => {
+  const formatBytes = useFormatBytes();
   const adminIntl = useIntl();
-  const { styles, cx } = useStyles();
   const {
     attributes,
     listeners,
@@ -186,7 +177,7 @@ const SortableGridItem = ({
   };
 
   const name = getFileName(item);
-  const domainItems: MenuProps["items"] = [
+  const domainItems: ActionMenuItem[] = [
     ...(onEditItem
       ? [
           {
@@ -200,7 +191,7 @@ const SortableGridItem = ({
       : []),
     ...(customMenuItems ?? []),
   ];
-  const actionItems: MenuProps["items"] = [
+  const actionItems: ActionMenuItem[] = [
     ...(onPreview
       ? [
           {
@@ -255,7 +246,7 @@ const SortableGridItem = ({
       style={style}
       {...listeners}
       {...attributes}
-      className={cx(
+      className={cn(
         styles.mediaItem,
         selected && !selectionMode && styles.mediaItemSelected,
         isDragging && styles.mediaItemDragging,
@@ -269,17 +260,13 @@ const SortableGridItem = ({
       <MediaThumbnail item={item} className={styles.mediaImage} />
 
       {actionItems.length > 0 && (
-        <div className={cx(styles.mediaActions, "media-actions")}>
-          <Dropdown
-            menu={{
-              items: actionItems,
-            }}
-            trigger={["click"]}
-          >
+        <div className={cn(styles.mediaActions, "media-actions")}>
+          <ActionMenu items={actionItems}>
             <Button
-              size="small"
-              shape="circle"
-              icon={<MoreOutlined />}
+              variant="outline"
+              size="icon-sm"
+              type="button"
+              className="rounded-full"
               aria-label={adminIntl.formatMessage(
                 {
                   id: "admin.media.entityMediaGallery.actionsForValue0",
@@ -289,13 +276,15 @@ const SortableGridItem = ({
               data-testid={`entity-media-actions-button-${item.id}`}
               onPointerDown={(e) => e.stopPropagation()}
               onClick={(e) => e.stopPropagation()}
-            />
-          </Dropdown>
+            >
+              <MoreOutlined />
+            </Button>
+          </ActionMenu>
         </div>
       )}
 
       <div className={styles.fileInfo}>
-        {name} - {formatFileSize(getFileSize(item))}
+        {name} - {formatBytes(getFileSize(item))}
       </div>
     </div>
   );
@@ -321,7 +310,7 @@ interface ISortableListItemProps {
   selectionAction?: "add" | "remove";
   sortableDisabled?: boolean;
   listMeta?: ReactNode;
-  customMenuItems?: MenuProps["items"];
+  customMenuItems?: ActionMenuItem[];
   onEditItem?: (item: ApiFile, index: number) => void;
   editItemLabel: string;
 }
@@ -346,8 +335,8 @@ const SortableListItem = ({
   onEditItem,
   editItemLabel,
 }: ISortableListItemProps) => {
+  const formatBytes = useFormatBytes();
   const adminIntl = useIntl();
-  const { styles, cx } = useStyles();
   const { attributes, listeners, setNodeRef, transform, transition, isDragging } = useSortable({
     id: item.id,
     disabled: sortableDisabled,
@@ -362,7 +351,7 @@ const SortableListItem = ({
   const ext = getFileExt(item);
   const showRemoveButton = selectionMode ? selectionAction === "remove" : allowDelete;
   const showAddButton = selectionMode && selectionAction === "add";
-  const domainItems: MenuProps["items"] = [
+  const domainItems: ActionMenuItem[] = [
     ...(onEditItem
       ? [
           {
@@ -383,7 +372,7 @@ const SortableListItem = ({
       style={style}
       {...listeners}
       {...attributes}
-      className={cx(
+      className={cn(
         styles.listItem,
         selected && !selectionMode && styles.listItemSelected,
         selectionMode && styles.listItemSelectionMode,
@@ -400,143 +389,163 @@ const SortableListItem = ({
       </div>
 
       <div className={styles.listItemInfo}>
-        <Typography.Text className={styles.listItemName}>{name}</Typography.Text>
+        <Text className={styles.listItemName}>{name}</Text>
         <div className={styles.listItemMeta}>
-          <span>{formatFileSize(getFileSize(item))}</span>
+          <span>{formatBytes(getFileSize(item))}</span>
           {ext && <span>{ext}</span>}
           {listMeta}
           {isFeatured && (
-            <Typography.Text type="success" style={{ fontSize: 12 }}>
+            <Text tone="success" style={{ fontSize: 12 }}>
               <StarFilled style={{ marginRight: 4 }} />
               {featuredLabel}
-            </Typography.Text>
+            </Text>
           )}
         </div>
       </div>
 
       <div className={styles.listItemActions}>
         {domainItems.length > 0 && (
-          <Dropdown menu={{ items: domainItems }} trigger={["click"]}>
+          <ActionMenu items={domainItems}>
             <Button
-              size="small"
-              type="text"
-              icon={<MoreOutlined />}
+              variant="ghost"
+              size="icon-sm"
+              type="button"
               aria-label={editItemLabel}
               data-testid={`entity-media-actions-button-${item.id}`}
               onPointerDown={(event) => event.stopPropagation()}
               onClick={(event) => event.stopPropagation()}
-            />
-          </Dropdown>
+            >
+              <MoreOutlined />
+            </Button>
+          </ActionMenu>
         )}
         {onPreview && (
-          <Tooltip
-            title={adminIntl.formatMessage({
-              id: "admin.media.entityMediaGallery.preview",
-            })}
-          >
-            <Button
-              size="small"
-              type="text"
-              icon={<EyeOutlined />}
-              aria-label={adminIntl.formatMessage(
-                {
-                  id: "admin.media.entityMediaGallery.previewValue0",
-                },
-                { value0: name },
-              )}
-              data-testid={`entity-media-preview-button-${item.id}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onPreview(item, index);
-              }}
-            />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                type="button"
+                aria-label={adminIntl.formatMessage(
+                  {
+                    id: "admin.media.entityMediaGallery.previewValue0",
+                  },
+                  { value0: name },
+                )}
+                data-testid={`entity-media-preview-button-${item.id}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onPreview(item, index);
+                }}
+              >
+                <EyeOutlined />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {adminIntl.formatMessage({
+                id: "admin.media.entityMediaGallery.preview",
+              })}
+            </TooltipContent>
           </Tooltip>
         )}
 
         {allowSetFeatured && !isFeatured && !showAddButton && (
-          <Tooltip
-            title={adminIntl.formatMessage({
-              id: "admin.media.entityMediaGallery.setAsFeatured",
-            })}
-          >
-            <Button
-              size="small"
-              type="text"
-              icon={<StarOutlined />}
-              aria-label={adminIntl.formatMessage(
-                {
-                  id: "admin.media.entityMediaGallery.setValue0AsFeatured",
-                },
-                { value0: name },
-              )}
-              data-testid={`entity-media-set-featured-button-${item.id}`}
-              onClick={(e) => {
-                e.stopPropagation();
-                onSetFeatured(item);
-              }}
-            />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                type="button"
+                aria-label={adminIntl.formatMessage(
+                  {
+                    id: "admin.media.entityMediaGallery.setValue0AsFeatured",
+                  },
+                  { value0: name },
+                )}
+                data-testid={`entity-media-set-featured-button-${item.id}`}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSetFeatured(item);
+                }}
+              >
+                <StarOutlined />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {adminIntl.formatMessage({
+                id: "admin.media.entityMediaGallery.setAsFeatured",
+              })}
+            </TooltipContent>
           </Tooltip>
         )}
 
         {showRemoveButton && (
-          <Tooltip
-            title={
-              selectionMode
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                type="button"
+                aria-label={adminIntl.formatMessage(
+                  {
+                    id: "admin.media.entityMediaGallery.value0Value1",
+                  },
+                  { value0: selectionMode ? "Remove" : "Delete", value1: name },
+                )}
+                data-testid={`entity-media-delete-button-${item.id}`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  if (selectionMode) {
+                    onSelectedChange(item.id, false);
+                  } else {
+                    onDelete(item.id);
+                  }
+                }}
+              >
+                <DeleteOutlined />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {selectionMode
                 ? adminIntl.formatMessage({
                     id: "admin.media.entityMediaGallery.remove",
                   })
                 : adminIntl.formatMessage({
                     id: "admin.media.entityMediaGallery.delete",
-                  })
-            }
-          >
-            <Button
-              size="small"
-              type="text"
-              icon={<DeleteOutlined />}
-              aria-label={adminIntl.formatMessage(
-                {
-                  id: "admin.media.entityMediaGallery.value0Value1",
-                },
-                { value0: selectionMode ? "Remove" : "Delete", value1: name },
-              )}
-              data-testid={`entity-media-delete-button-${item.id}`}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                if (selectionMode) {
-                  onSelectedChange(item.id, false);
-                } else {
-                  onDelete(item.id);
-                }
-              }}
-            />
+                  })}
+            </TooltipContent>
           </Tooltip>
         )}
 
         {showAddButton && (
-          <Tooltip
-            title={adminIntl.formatMessage({
-              id: "admin.media.entityMediaGallery.add",
-            })}
-          >
-            <Button
-              size="small"
-              type="text"
-              icon={<PlusOutlined />}
-              aria-label={adminIntl.formatMessage(
-                {
-                  id: "admin.media.entityMediaGallery.addValue0",
-                },
-                { value0: name },
-              )}
-              data-testid={`entity-media-add-button-${item.id}`}
-              onPointerDown={(e) => e.stopPropagation()}
-              onClick={(e) => {
-                e.stopPropagation();
-                onSelectedChange(item.id, true);
-              }}
-            />
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <Button
+                variant="ghost"
+                size="icon-sm"
+                type="button"
+                aria-label={adminIntl.formatMessage(
+                  {
+                    id: "admin.media.entityMediaGallery.addValue0",
+                  },
+                  { value0: name },
+                )}
+                data-testid={`entity-media-add-button-${item.id}`}
+                onPointerDown={(e) => e.stopPropagation()}
+                onClick={(e) => {
+                  e.stopPropagation();
+                  onSelectedChange(item.id, true);
+                }}
+              >
+                <PlusOutlined />
+              </Button>
+            </TooltipTrigger>
+            <TooltipContent>
+              {adminIntl.formatMessage({
+                id: "admin.media.entityMediaGallery.add",
+              })}
+            </TooltipContent>
           </Tooltip>
         )}
       </div>
@@ -555,7 +564,7 @@ interface IListItemPreviewProps {
 }
 
 const ListItemPreview = ({ item, isFeatured, featuredLabel }: IListItemPreviewProps) => {
-  const { styles } = useStyles();
+  const formatBytes = useFormatBytes();
   const name = getFileName(item);
   const ext = getFileExt(item);
 
@@ -563,7 +572,7 @@ const ListItemPreview = ({ item, isFeatured, featuredLabel }: IListItemPreviewPr
     <div
       className={styles.listItem}
       style={{
-        boxShadow: "var(--ant-box-shadow-secondary)",
+        boxShadow: "0 10px 15px -3px rgb(0 0 0 / 0.1), 0 4px 6px -4px rgb(0 0 0 / 0.1)",
         cursor: "grabbing",
       }}
     >
@@ -574,15 +583,15 @@ const ListItemPreview = ({ item, isFeatured, featuredLabel }: IListItemPreviewPr
         <MediaThumbnail item={item} className={styles.listItemImage} />
       </div>
       <div className={styles.listItemInfo}>
-        <Typography.Text className={styles.listItemName}>{name}</Typography.Text>
+        <Text className={styles.listItemName}>{name}</Text>
         <div className={styles.listItemMeta}>
-          <span>{formatFileSize(getFileSize(item))}</span>
+          <span>{formatBytes(getFileSize(item))}</span>
           {ext && <span>{ext}</span>}
           {isFeatured && (
-            <Typography.Text type="success" style={{ fontSize: 12 }}>
+            <Text tone="success" style={{ fontSize: 12 }}>
               <StarFilled style={{ marginRight: 4 }} />
               {featuredLabel}
-            </Typography.Text>
+            </Text>
           )}
         </div>
       </div>
@@ -626,8 +635,6 @@ export const MediaGallery = ({
   const adminIntl = useIntl();
   const featuredLabel = formatAdminMessage(adminIntl, featuredLabelMessage);
   const editItemLabel = formatAdminMessage(adminIntl, editItemLabelMessage);
-  const { styles } = useStyles();
-  const { token } = theme.useToken();
   const { push: openUploadModal } = useUploadMediaModal();
   const [internalViewMode, setInternalViewMode] = useState<ViewMode>("grid");
   const [activeId, setActiveId] = useState<string | null>(null);
@@ -766,57 +773,74 @@ export const MediaGallery = ({
     }
 
     return (
-      <Flex justify="flex-end" align="center" gap={8} style={{ marginBottom: 12 }}>
+      <div className="flex gap-2 items-center justify-end" style={{ marginBottom: 12 }}>
         {canAddMedia && showUploadButtonInHeader ? (
-          <Button size="small" icon={<UploadOutlined />} onClick={handleOpenUploadModal}>
+          <Button variant="outline" size="sm" type="button" onClick={handleOpenUploadModal}>
+            <UploadOutlined />
             <FormattedMessage id="admin.media.entityMediaGallery.upload" />
           </Button>
         ) : null}
         {showViewSwitcher && (
-          <Space.Compact size="small">
+          <div className="flex">
             <Button
-              type={viewMode === "grid" ? "primary" : "default"}
-              icon={<AppstoreOutlined />}
+              variant={viewMode === "grid" ? "default" : "outline"}
+              size="icon-sm"
+              type="button"
+              className="rounded-r-none"
+              aria-pressed={viewMode === "grid"}
               aria-label={adminIntl.formatMessage({
                 id: "admin.media.entityMediaGallery.gridView",
               })}
               data-testid="entity-media-grid-view-button"
               onClick={() => setViewMode("grid")}
-            />
+            >
+              <AppstoreOutlined />
+            </Button>
             <Button
-              type={viewMode === "list" ? "primary" : "default"}
-              icon={<UnorderedListOutlined />}
+              variant={viewMode === "list" ? "default" : "outline"}
+              size="icon-sm"
+              type="button"
+              className="-ml-px rounded-l-none"
+              aria-pressed={viewMode === "list"}
               aria-label={adminIntl.formatMessage({
                 id: "admin.media.entityMediaGallery.listView",
               })}
               data-testid="entity-media-list-view-button"
               onClick={() => setViewMode("list")}
-            />
-          </Space.Compact>
+            >
+              <UnorderedListOutlined />
+            </Button>
+          </div>
         )}
-      </Flex>
+      </div>
     );
   };
 
   return (
     <Section
       title={title}
-      extra={title ? <Badge count={value.length} showZero color={token.colorPrimary} /> : undefined}
+      extra={title ? <CountBadge count={value.length} showZero /> : undefined}
       actions={
         headerExtra || canAddMedia ? (
-          <Flex align="center" gap={8}>
+          <div className="flex gap-2 items-center">
             {headerExtra}
             {canAddMedia && (
-              <Tooltip title={addMediaLabel}>
-                <Button
-                  size="small"
-                  icon={<PlusOutlined />}
-                  aria-label={addMediaLabel}
-                  onClick={handleOpenUploadModal}
-                />
+              <Tooltip>
+                <TooltipTrigger asChild>
+                  <Button
+                    variant="outline"
+                    size="icon-sm"
+                    type="button"
+                    aria-label={addMediaLabel}
+                    onClick={handleOpenUploadModal}
+                  >
+                    <PlusOutlined />
+                  </Button>
+                </TooltipTrigger>
+                <TooltipContent>{addMediaLabel}</TooltipContent>
               </Tooltip>
             )}
-          </Flex>
+          </div>
         ) : undefined
       }
     >
@@ -842,15 +866,15 @@ export const MediaGallery = ({
               }
             }}
           >
-            <Flex align="center" justify="center" vertical>
+            <div className="flex flex-col items-center justify-center">
               <UploadOutlined className={styles.draggerIcon} />
-              <Typography.Text strong className={styles.draggerTitle}>
+              <Text strong className={styles.draggerTitle}>
                 <FormattedMessage id="admin.media.entityMediaGallery.uploadMedia" />
-              </Typography.Text>
-              <Typography.Text type="secondary">
+              </Text>
+              <Text tone="secondary">
                 <FormattedMessage id="admin.media.entityMediaGallery.clickToUploadImagesOrVideos" />
-              </Typography.Text>
-            </Flex>
+              </Text>
+            </div>
           </div>
         )}
 
@@ -903,9 +927,9 @@ export const MediaGallery = ({
                     }}
                   >
                     <PlusOutlined className={styles.uploadIcon} />
-                    <Typography.Text className={styles.uploadText}>
+                    <Text className={styles.uploadText}>
                       <FormattedMessage id="admin.media.entityMediaGallery.upload" />
-                    </Typography.Text>
+                    </Text>
                   </div>
                 </div>
               )}
@@ -931,9 +955,9 @@ export const MediaGallery = ({
         {hasMedia && viewMode === "list" && selectionMode && (
           <div className={styles.listContainer}>
             <div className={styles.listSection}>
-              <Typography.Text type="secondary" className={styles.listSectionTitle}>
+              <Text tone="secondary" className={styles.listSectionTitle}>
                 <FormattedMessage id="admin.media.entityMediaGallery.active" />
-              </Typography.Text>
+              </Text>
               {selectedItems.length > 0 ? (
                 <SortableContext
                   items={selectedItems.map((it) => it.id)}
@@ -964,17 +988,17 @@ export const MediaGallery = ({
                 </SortableContext>
               ) : (
                 <div className={styles.emptySelectionState}>
-                  <Typography.Text type="secondary">
+                  <Text tone="secondary">
                     <FormattedMessage id="admin.media.entityMediaGallery.noActiveMediaSelected" />
-                  </Typography.Text>
+                  </Text>
                 </div>
               )}
             </div>
 
             <div className={styles.listSection}>
-              <Typography.Text type="secondary" className={styles.listSectionTitle}>
+              <Text tone="secondary" className={styles.listSectionTitle}>
                 <FormattedMessage id="admin.media.entityMediaGallery.available" />
-              </Typography.Text>
+              </Text>
               {unselectedItems.length > 0 ? (
                 <SortableContext
                   items={unselectedItems.map((it) => it.id)}
@@ -1006,9 +1030,9 @@ export const MediaGallery = ({
                 </SortableContext>
               ) : (
                 <div className={styles.emptySelectionState}>
-                  <Typography.Text type="secondary">
+                  <Text tone="secondary">
                     <FormattedMessage id="admin.media.entityMediaGallery.allMediaSelected" />
-                  </Typography.Text>
+                  </Text>
                 </div>
               )}
             </div>

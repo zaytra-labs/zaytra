@@ -9,6 +9,10 @@ SELECT
   entries."actor_id",
   entries."action",
   entries."command",
+  entries."source_service",
+  entries."event_type",
+  entries."correlation_id",
+  entries."history_at",
   entries."occurred_at",
   targets."target_type",
   targets."target_id"

@@ -5,6 +5,7 @@ import type {
   NotificationDefinitionKey,
   PreviewNotificationResult,
 } from "@zaytra/broker-contracts";
+import { KernelError } from "@zaytra/service-runtime";
 import type { TemplateRepository } from "../../repositories/templates/TemplateRepository.js";
 import {
   createDefaultTemplateManifest,
@@ -51,7 +52,7 @@ export class NotificationTemplateRenderer {
   ) {
     this.defaults = createDefaultTemplateManifest(definitions);
     for (const template of this.defaults.values()) {
-      const issues = this.validateSources({
+      const issues = this.validateSourcesStructured({
         key: template.key,
         channel: template.channel,
         subjectTemplate: template.subjectTemplate,
@@ -61,8 +62,11 @@ export class NotificationTemplateRenderer {
       if (issues.length > 0) {
         throw new Error(
           `Invalid default template ${template.key}/${template.channel}: ${issues
-            .map((issue) => `${issue.code}@${issue.line}:${issue.column}`)
-            .join(", ")}`,
+            .map(
+              (issue) =>
+                `${issue.code} in ${issue.field} at ${issue.line}:${issue.column}: ${issue.message}`,
+            )
+            .join("; ")}`,
         );
       }
     }
@@ -123,16 +127,10 @@ export class NotificationTemplateRenderer {
     data: Record<string, unknown>;
     recipientLocale?: string;
     eventLocale?: string;
-    projectDefaultLocale?: string;
   }): Promise<RenderedNotification> {
     // Materialized data was checked against the contract once, before it was stored.
     const { data } = input;
-    const locales = unique([
-      input.recipientLocale,
-      input.eventLocale,
-      input.projectDefaultLocale,
-      "en",
-    ]);
+    const locales = unique([input.recipientLocale, input.eventLocale, "en"]);
     const selected = await this.resolveTemplate(input.key, input.channel, locales);
     return this.renderSources({
       key: input.key,
@@ -173,17 +171,13 @@ export class NotificationTemplateRenderer {
         plainTextTemplate: input.plainTextTemplate,
       });
       if (issues.length > 0) {
-        throw new Error(
-          issues
-            .map((issue) => `${issue.code}@${issue.line}:${issue.column} ${issue.message}`)
-            .join("; "),
-        );
+        throw new KernelError("Notification template is invalid", "INVALID_TEMPLATE", { issues });
       }
       const rendered = this.renderSources({
         key: input.key,
         channel: input.channel,
         data,
-        locale: input.locale ?? input.project.defaultLocale,
+        locale: input.locale ?? "en",
         subjectTemplate: input.subjectTemplate,
         bodyTemplate: input.bodyTemplate,
         plainTextTemplate: input.plainTextTemplate,
@@ -205,7 +199,6 @@ export class NotificationTemplateRenderer {
       channel: input.channel,
       data,
       recipientLocale: input.locale,
-      projectDefaultLocale: input.project.defaultLocale,
     });
     return {
       subject: rendered.subject,
@@ -397,11 +390,8 @@ export class NotificationTemplateRenderer {
           templateRevision: active.revision.revision,
         };
       }
-    }
-    for (const locale of locales) {
-      const fallback =
-        this.defaults.get(templateId(key, channel, locale)) ??
-        this.defaults.get(templateId(key, channel, "en"));
+      // Prefer a default in the requested language to a revision in a fallback language.
+      const fallback = this.defaults.get(templateId(key, channel, locale));
       if (fallback) {
         return {
           locale: fallback.locale,

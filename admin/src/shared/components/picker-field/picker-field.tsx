@@ -1,7 +1,5 @@
 "use client";
 
-import { Avatar, Button, Flex, Input, Tag } from "antd";
-import { createStyles } from "antd-style";
 import { LuX } from "react-icons/lu";
 import { useIntl } from "react-intl";
 import { useEntityPicker } from "@/shared/components/entity-picker-modal/hooks/use-entity-picker";
@@ -10,25 +8,14 @@ import type {
   PickerEntityType,
 } from "@/shared/components/entity-picker-modal/types";
 
-const useStyles = createStyles(({ token }) => ({
-  tags: {
-    display: "flex",
-    flexWrap: "wrap",
-    gap: token.marginXXS,
-  },
-  tag: {
-    margin: 0,
-  },
-  tagsError: {
-    padding: token.paddingXXS,
-    border: `1px solid ${token.colorError}`,
-    borderRadius: token.borderRadius,
-  },
-  main: {
-    flex: 1,
-    minWidth: 0,
-  },
-}));
+import { cn, Badge, Button, Avatar, AvatarImage, Input } from "zaytra/admin";
+
+const styles = {
+  tags: "flex flex-wrap gap-1",
+  tag: "m-0",
+  tagsError: "p-1 border border-destructive rounded-md",
+  main: "flex-1 min-w-0",
+};
 
 export interface PickerFieldProps<T extends IPickableEntity = IPickableEntity> {
   /** Entity type from the `EntityPickerModal` config registry */
@@ -48,7 +35,7 @@ export interface PickerFieldProps<T extends IPickableEntity = IPickableEntity> {
   maxSelection?: number;
   queryMeta?: unknown;
   disabled?: boolean;
-  /** antd status for highlighting an error from `RhfField` */
+  /** Error highlighting from `RhfField` */
   status?: "error" | "warning";
   ariaLabel?: string;
   /** Input field id for `FieldLabel htmlFor` */
@@ -77,7 +64,6 @@ export function PickerField<T extends IPickableEntity = IPickableEntity>({
   testId,
 }: PickerFieldProps<T>) {
   const intl = useIntl();
-  const { styles, cx } = useStyles();
   const { openPicker } = useEntityPicker<T>({
     entityType,
     selectionMode,
@@ -95,66 +81,86 @@ export function PickerField<T extends IPickableEntity = IPickableEntity>({
   });
 
   return (
-    <Flex gap={8} align="flex-start" data-testid={testId}>
+    <div className="flex gap-2 items-start" data-testid={testId}>
       <div className={styles.main}>
         {selectionMode === "single" ? (
-          <Input
-            readOnly
-            disabled={disabled}
-            id={id}
-            status={status}
-            aria-label={ariaLabel}
-            value={value[0]?.title ?? ""}
-            placeholder={placeholder}
-            prefix={
-              value[0]?.image ? <Avatar size={20} shape="square" src={value[0].image} /> : undefined
-            }
-            allowClear={clearable && hasValue && !disabled ? { clearIcon: <LuX /> } : false}
-            onClear={() => onChange([])}
-            onClick={disabled ? undefined : openPicker}
-            onKeyDown={(event) => {
-              if (!disabled && (event.key === "Enter" || event.key === " ")) {
-                event.preventDefault();
-                openPicker();
-              }
-            }}
-            data-testid={testId ? `${testId}-input` : undefined}
-          />
+          <div className="relative">
+            {value[0]?.image ? (
+              <Avatar className="pointer-events-none absolute top-1/2 left-2.5 size-5 -translate-y-1/2 rounded-md">
+                <AvatarImage src={value[0].image} />
+              </Avatar>
+            ) : null}
+            <Input
+              readOnly
+              disabled={disabled}
+              id={id}
+              aria-invalid={status === "error" || undefined}
+              aria-label={ariaLabel}
+              value={value[0]?.title ?? ""}
+              placeholder={placeholder}
+              className={cn(
+                "cursor-pointer",
+                value[0]?.image && "pl-9",
+                clearable && hasValue && !disabled && "pr-8",
+              )}
+              onClick={disabled ? undefined : openPicker}
+              onKeyDown={(event) => {
+                if (!disabled && (event.key === "Enter" || event.key === " ")) {
+                  event.preventDefault();
+                  openPicker();
+                }
+              }}
+              data-testid={testId ? `${testId}-input` : undefined}
+            />
+            {clearable && hasValue && !disabled ? (
+              <button
+                type="button"
+                className="absolute top-1/2 right-2 flex size-5 -translate-y-1/2 items-center justify-center rounded-sm text-muted-foreground hover:text-foreground"
+                aria-label={intl.formatMessage(
+                  { id: "admin.core.pickerField.remove" },
+                  { title: value[0]?.title ?? "" },
+                )}
+                onClick={() => onChange([])}
+              >
+                <LuX className="size-3.5" />
+              </button>
+            ) : null}
+          </div>
         ) : (
           <div
             role="group"
             aria-label={ariaLabel}
-            className={cx(styles.tags, hasValue && status === "error" && styles.tagsError)}
+            className={cn(styles.tags, hasValue && status === "error" && styles.tagsError)}
           >
             {hasValue ? (
               value.map((entity) => (
-                <Tag
+                <Badge
                   key={entity.id}
-                  className={styles.tag}
-                  closable={clearable && !disabled}
-                  closeIcon={
-                    <LuX
-                      role="img"
+                  variant="outline"
+                  className={cn(styles.tag, "h-6 font-normal")}
+                >
+                  {entity.title}
+                  {clearable && !disabled ? (
+                    <button
+                      type="button"
+                      className="-mr-1 rounded-sm text-muted-foreground hover:text-foreground"
                       aria-label={intl.formatMessage(
                         { id: "admin.core.pickerField.remove" },
                         { title: entity.title },
                       )}
-                    />
-                  }
-                  onClose={(event) => {
-                    event.preventDefault();
-                    onChange(value.filter((item) => item.id !== entity.id));
-                  }}
-                >
-                  {entity.title}
-                </Tag>
+                      onClick={() => onChange(value.filter((item) => item.id !== entity.id))}
+                    >
+                      <LuX className="size-3" />
+                    </button>
+                  ) : null}
+                </Badge>
               ))
             ) : (
               <Input
+                aria-invalid={status === "error" || undefined}
                 readOnly
                 disabled={disabled}
                 id={id}
-                status={status}
                 aria-label={ariaLabel}
                 placeholder={placeholder}
                 onClick={disabled ? undefined : openPicker}
@@ -164,12 +170,14 @@ export function PickerField<T extends IPickableEntity = IPickableEntity>({
         )}
       </div>
       <Button
+        variant="outline"
+        type="button"
         disabled={disabled}
         onClick={openPicker}
         data-testid={testId ? `${testId}-open` : undefined}
       >
         {buttonLabel}
       </Button>
-    </Flex>
+    </div>
   );
 }

@@ -6,7 +6,6 @@
 OAuth client confidentiality classification.
 """
 enum ApplicationOAuthClientType {
-  PUBLIC
   CONFIDENTIAL
 }
 
@@ -22,7 +21,6 @@ enum ApplicationOAuthClientEnvironment {
 Token endpoint authentication method enforced by IAM.
 """
 enum ApplicationOAuthTokenEndpointAuthMethod {
-  NONE
   CLIENT_SECRET_BASIC
 }
 
@@ -41,7 +39,6 @@ type ApplicationOAuthClient implements Node {
   clientType: ApplicationOAuthClientType!
   environment: ApplicationOAuthClientEnvironment!
   redirectUris: [String!]!
-  postLogoutRedirectUris: [String!]!
   """
   Read-only resource audience inherited from the application.
   """
@@ -60,13 +57,7 @@ type ApplicationOAuthClient implements Node {
   """
   requirePkce: Boolean!
   protocolPolicyVersion: Int!
-  skipConsent: Boolean!
-  """
-  Read-only. Whether the client may call the headless sign-in API. Set only for
-  the service-managed web client; not configurable through this API.
-  """
-  headlessEnabled: Boolean!
-  enableEndSession: Boolean!
+
   disabled: Boolean!
   archived: Boolean!
   revision: Int!
@@ -135,27 +126,12 @@ input ApplicationOAuthClientOrderByInput {
 # ============================================================================
 
 """
-Input for creating an OAuth client with fixed protocol policy.
-"""
-input ApplicationOAuthClientCreateInput {
-  name: String!
-  clientType: ApplicationOAuthClientType!
-  environment: ApplicationOAuthClientEnvironment!
-  redirectUris: [String!]!
-  postLogoutRedirectUris: [String!]
-  skipConsent: Boolean
-  enableEndSession: Boolean
-}
-
-"""
 Input for updating mutable OAuth client metadata.
 """
 input ApplicationOAuthClientUpdateInput {
   name: String
   environment: ApplicationOAuthClientEnvironment
   redirectUris: [String!]
-  postLogoutRedirectUris: [String!]
-  enableEndSession: Boolean
 }
 
 """
@@ -165,29 +141,19 @@ input ApplicationOAuthClientEnabledSetInput {
   enabled: Boolean!
 }
 
-"""
-Input for changing first-party consent bypass policy.
-"""
-input ApplicationOAuthClientSkipConsentSetInput {
-  skipConsent: Boolean!
-}
-
 enum ApplicationOAuthClientOperationAction {
-  CREATE
   UPDATE
   SET_ENABLED
-  SET_SKIP_CONSENT
+
   ROTATE_SECRET
-  ARCHIVE
 }
 
 input ApplicationOAuthClientOperationInput {
   action: ApplicationOAuthClientOperationAction!
   clientId: String
-  create: ApplicationOAuthClientCreateInput
+
   update: ApplicationOAuthClientUpdateInput
   enabled: Boolean
-  skipConsent: Boolean
 }
 
 # ============================================================================
@@ -199,18 +165,6 @@ Result of changing an OAuth client.
 """
 type ApplicationOAuthClientPayload {
   client: ApplicationOAuthClient
-  userErrors: [GenericUserError!]!
-}
-
-"""
-Result of creating an OAuth client.
-"""
-type ApplicationOAuthClientCreatePayload {
-  client: ApplicationOAuthClient
-  """
-  One-time plaintext secret for a confidential client; otherwise null.
-  """
-  clientSecret: String
   userErrors: [GenericUserError!]!
 }
 

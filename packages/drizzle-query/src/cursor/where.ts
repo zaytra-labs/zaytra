@@ -37,13 +37,13 @@ function setPathCondition(
   for (let i = 0; i < segments.length - 1; i++) {
     const segment = segments[i];
     const existing = cursor[segment];
-    if (typeof existing === "object" && existing !== null && !Array.isArray(existing)) {
-      cursor = existing as Record<string, unknown>;
-    } else {
-      const next: Record<string, unknown> = {};
-      cursor[segment] = next;
-      cursor = next;
-    }
+    // A comparison and its NULL branch may share a prefix. Copy only the path we write.
+    const next =
+      typeof existing === "object" && existing !== null && !Array.isArray(existing)
+        ? { ...existing }
+        : {};
+    cursor[segment] = next;
+    cursor = next;
   }
 
   cursor[segments[segments.length - 1]] = filter;
@@ -101,7 +101,7 @@ export function buildCursorWhereInput<F extends FieldsDef = FieldsDef>(
         orConditions.push(condition as NestedWhereInput<F>);
       }
     } else {
-      const comparison = structuredClone(condition);
+      const comparison = { ...condition };
       setPathCondition(comparison, seekValue.field, { [operator]: decodedValue });
       orConditions.push(comparison as NestedWhereInput<F>);
       if (nullsAfter) {

@@ -1,3 +1,4 @@
+import { LimitsService } from "@zaytra/service-config";
 import { describe, expect, it } from "@jest/globals";
 import { Cache, CacheSession, MemoryCacheStore } from "@zaytra/cache";
 import { ContextStore, type ServiceContext } from "../context.js";
@@ -5,6 +6,7 @@ import { ContextStore, type ServiceContext } from "../context.js";
 const context = (projectId: string) =>
   ({
     service: "demo",
+    limits: new LimitsService("demo"),
     kind: "action" as const,
     requestId: "request",
     requestTimestamp: 0,
@@ -21,6 +23,7 @@ describe("ContextStore cache scope", () => {
     const cache = new Cache(new MemoryCacheStore(), { mode: "on" });
     const query = {
       service: "demo",
+      limits: new LimitsService("demo"),
       name: "read",
       scope: "project" as const,
       version: 1,

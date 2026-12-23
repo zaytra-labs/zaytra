@@ -18,7 +18,7 @@ export class DependencyScope {
     return this.failure === null && this.versions.size <= this.maxDeps;
   }
   conflict = false;
-  /** The first reason for incompleteness. */
+  /** Transaction reads take precedence over the first ordinary failure. */
   private failure: string | null = null;
   get reason() {
     return this.failure ?? (this.versions.size > this.maxDeps ? "too-many-deps" : null);
@@ -63,7 +63,10 @@ export class DependencyScope {
     }
   }
   markIncomplete(reason: string) {
-    this.failure ??= reason;
+    // Even an already incomplete fill must lose request memoization on a transaction read.
+    if (reason === "transaction" || this.failure === null) {
+      this.failure = reason;
+    }
   }
   expireAt(time: number) {
     this.u = Math.min(this.u, time);

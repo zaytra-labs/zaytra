@@ -99,10 +99,10 @@ type PolicyDecorator = <T>(
  * admission by declaration, and is stored in metadata: the workflow declaration is built from it.
  *
  * @example
- * class AssignRoleWorkflow extends BrokerWorkflows {
- *   @Workflow("assignRole")
+ * class UpdateProfileWorkflow extends BrokerWorkflows {
+ *   @Workflow("updateProfile")
  *   @Policy({ resource: "org.roles", action: "write", organizationPath: "organizationId" })
- *   async run(input: AssignRoleInput) { ... }
+ *   async run(input: UpdateProfileInput) { ... }
  * }
  */
 export function Policy(options: WorkflowPolicyDeclaration): PolicyDecorator;
@@ -265,7 +265,13 @@ export async function authorizePoliciesWithIam<TParams>(
     return;
   }
   const authorization = context.authorization;
-  if (!authorization || authorization.kind !== "admin") {
+  if (
+    !authorization ||
+    authorization.kind !== "tenant" ||
+    context.scope.kind !== "organization" ||
+    context.scope.organizationId !== authorization.organizationId ||
+    context.scope.projectId !== authorization.projectId
+  ) {
     throw workflowAuthorizationMissingError(
       resolveAuthorizeParams(target, params, policies[0], {}),
     );
@@ -406,6 +412,7 @@ function workflowScopeMatches(
   authorization: NonNullable<WorkflowExecutionContext["authorization"]>,
 ): boolean {
   if (
+    authorization.kind !== "tenant" ||
     input.subject !== authorization.subject ||
     input.organizationId !== authorization.organizationId
   ) {

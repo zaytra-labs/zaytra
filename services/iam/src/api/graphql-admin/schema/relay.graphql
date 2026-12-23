@@ -43,6 +43,14 @@ input StringFilter {
   """
   _containsi: String
   """
+  Matches text without the supplied substring using case-sensitive comparison.
+  """
+  _notContains: String
+  """
+  Matches text without the supplied substring using case-insensitive comparison.
+  """
+  _notContainsi: String
+  """
   Matches text beginning with the supplied prefix using case-sensitive comparison.
   """
   _startsWith: String
@@ -50,6 +58,14 @@ input StringFilter {
   Matches text beginning with the supplied prefix using case-insensitive comparison.
   """
   _startsWithi: String
+  """
+  Matches text ending with the supplied suffix using case-sensitive comparison.
+  """
+  _endsWith: String
+  """
+  Matches text ending with the supplied suffix using case-insensitive comparison.
+  """
+  _endsWithi: String
 }
 
 """

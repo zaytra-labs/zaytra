@@ -9,7 +9,13 @@ import {
   SelectionChangedEvent,
   RowDoubleClickedEvent,
 } from "ag-grid-community";
-import { useFilters, FilterWidget, buildFilterWhere } from "@/layouts/filters";
+import {
+  AddFilterButton,
+  buildFilterWhere,
+  FilterWidget,
+  useFilters,
+  type IFilterWidgetHandle,
+} from "@/layouts/filters";
 import { CursorPagination } from "@/ui-kit/cursor-pagination";
 import { useAgGridTheme } from "@/hooks";
 import { useFiles } from "@/domains/media/hooks";
@@ -21,7 +27,6 @@ import {
 } from "@/shared/components/entity-picker-modal/configs/media-picker-config";
 import type { ApiFile, ApiFileWhereInput } from "@/graphql/types";
 import { useIntl } from "react-intl";
-import { useStyles } from "./upload-media-modal.styles";
 
 ModuleRegistry.registerModules([AllCommunityModule, RowSelectionModule]);
 
@@ -66,8 +71,8 @@ export function MediaLibraryTab({
   onSelectedIdsChange,
   filesCache,
 }: IMediaLibraryTabProps) {
+  const filterRef = useRef<IFilterWidgetHandle>(null);
   const adminIntl = useIntl();
-  const { styles } = useStyles();
   const agGridTheme = useAgGridTheme();
   const gridRef = useRef<AgGridReact<IMediaPickerEntity>>(null);
   const [isGridReady, setIsGridReady] = useState(false);
@@ -220,10 +225,11 @@ export function MediaLibraryTab({
   );
 
   return (
-    <div className={styles.library} data-testid="upload-media-library">
+    <div className="flex flex-col gap-3" data-testid="upload-media-library">
       {/* Toolbar with filters */}
-      <div className={styles.libraryToolbar}>
+      <div className="flex flex-wrap items-start gap-2">
         <FilterWidget
+          ref={filterRef}
           {...widgetProps}
           logicalOperators
           error={filterError?.message}
@@ -239,45 +245,44 @@ export function MediaLibraryTab({
             },
           }}
         />
+        <AddFilterButton widget={filterRef} />
       </div>
 
       {/* AG Grid */}
-      <div className={styles.libraryGrid}>
-        <AgGridReact<IMediaPickerEntity>
-          ref={gridRef}
-          theme={agGridTheme}
-          rowData={transformedData}
-          columnDefs={localizedColumns}
-          getRowId={(params) => mediaPickerConfig.getRowId(params.data)}
-          rowHeight={52}
-          headerHeight={40}
-          rowSelection={{
-            mode: selectionMode === "single" ? "singleRow" : "multiRow",
-            checkboxes: true,
-            headerCheckbox: selectionMode === "multi",
-            enableClickSelection: true,
-            enableSelectionWithoutKeys: true,
-          }}
-          selectionColumnDef={{
-            cellStyle: { display: "flex", alignItems: "center" },
-          }}
-          suppressCellFocus
-          suppressMovableColumns
-          onSelectionChanged={handleSelectionChanged}
-          onGridReady={handleGridReady}
-          onRowDoubleClicked={handleRowDoubleClicked}
-          rowStyle={{ cursor: "pointer" }}
-          loading={loading}
-          defaultColDef={{
-            resizable: false,
-            sortable: false,
-            cellStyle: { display: "flex", alignItems: "center" },
-          }}
-        />
-      </div>
+      <AgGridReact<IMediaPickerEntity>
+        domLayout="autoHeight"
+        ref={gridRef}
+        theme={agGridTheme}
+        rowData={transformedData}
+        columnDefs={localizedColumns}
+        getRowId={(params) => mediaPickerConfig.getRowId(params.data)}
+        rowHeight={52}
+        headerHeight={40}
+        rowSelection={{
+          mode: selectionMode === "single" ? "singleRow" : "multiRow",
+          checkboxes: true,
+          headerCheckbox: selectionMode === "multi",
+          enableClickSelection: true,
+          enableSelectionWithoutKeys: true,
+        }}
+        selectionColumnDef={{
+          cellStyle: { display: "flex", alignItems: "center" },
+        }}
+        suppressCellFocus
+        suppressMovableColumns
+        onSelectionChanged={handleSelectionChanged}
+        onGridReady={handleGridReady}
+        onRowDoubleClicked={handleRowDoubleClicked}
+        rowStyle={{ cursor: "pointer" }}
+        loading={loading}
+        defaultColDef={{
+          resizable: false,
+          sortable: false,
+          cellStyle: { display: "flex", alignItems: "center" },
+        }}
+      />
 
       {/* Pagination */}
-      {/* The column gap and tab padding provide the spacing: the pagination's own padding would double it */}
       <CursorPagination
         style={{ padding: 0 }}
         total={totalCount}

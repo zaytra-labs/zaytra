@@ -8,7 +8,7 @@ CREATE TABLE "media"."s3_objects" (
   "etag" varchar(64),
   "storage_class" varchar(32) DEFAULT 'STANDARD' NOT NULL,
   CONSTRAINT "s3_objects_file_id_files_id_fk" FOREIGN KEY ("file_id") REFERENCES "media"."files" ("id") ON DELETE CASCADE ON UPDATE NO ACTION,
-  CONSTRAINT "s3_objects_asset_group_id_asset_groups_id_fk" FOREIGN KEY ("asset_group_id") REFERENCES "media"."asset_groups" ("id") ON DELETE CASCADE ON UPDATE NO ACTION,
+  CONSTRAINT "s3_objects_asset_group_id_asset_groups_id_fk" FOREIGN KEY ("asset_group_id") REFERENCES "media"."asset_groups" ("id") ON DELETE RESTRICT ON UPDATE NO ACTION,
   CONSTRAINT "s3_objects_bucket_id_buckets_id_fk" FOREIGN KEY ("bucket_id") REFERENCES "media"."buckets" ("id") ON DELETE RESTRICT ON UPDATE NO ACTION
 );
 

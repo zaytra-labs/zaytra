@@ -5,7 +5,7 @@ export interface Dependencies {
   d: [CacheTag, string][];
   u: number;
   complete: boolean;
-  /** The first reason for incompleteness; `null` or absent for a complete entry. */
+  /** The first failure, overridden by a transaction read; `null` or absent for a complete entry. */
   r?: string | null;
 }
 export interface CacheEntry<T = unknown> extends Dependencies {
@@ -13,6 +13,7 @@ export interface CacheEntry<T = unknown> extends Dependencies {
   conflict?: boolean;
 }
 export interface CacheContext {
+  instanceId?: string;
   organizationId?: string;
   projectId?: string;
   locale?: string;
@@ -31,6 +32,8 @@ export interface CachedQuery<A> {
    * Source policy: the reason to bypass all levels, computed before reading the cache and versions.
    */
   uncachedReason?: (args: A) => string | undefined;
+  /** A query may reject a hit after normal freshness checks. Rejected values must be reloaded. */
+  compatibleHit?: (args: A, value: unknown, coverage: Readonly<Dependencies>) => boolean;
   l1?: { maxBytes: number };
   /**
    * Process L1 only, without a copy of the value in Redis. A `localOnly` request without tags does
@@ -145,7 +148,10 @@ export const ABSENT_TAG_VERSION = "0";
 export function compareVersions(a: string, b: string): number {
   const x = BigInt(a);
   const y = BigInt(b);
-  return x === y ? 0 : x > y ? 1 : -1;
+  if (x === y) {
+    return 0;
+  }
+  return x > y ? 1 : -1;
 }
 export function maxVersion(a: string, b: string | undefined): string {
   return b === undefined || compareVersions(a, b) >= 0 ? a : b;

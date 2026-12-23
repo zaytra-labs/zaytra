@@ -154,6 +154,8 @@ CREATE TABLE "iam"."casbin_rule" (
 		UNIQUE NULLS NOT DISTINCT ("ptype", "v0", "v1", "v2", "v3", "v4", "v5")
 );
 CREATE TABLE "iam"."organization" (
+ lifecycle_state text DEFAULT 'ACTIVE' NOT NULL CHECK (lifecycle_state IN ('PROVISIONING','ACTIVE','CANCELLING','CANCELLED')),
+ provision_id text, initial_profile text,
 	"id" uuid PRIMARY KEY DEFAULT gen_random_uuid() NOT NULL,
 	"name" varchar(128) NOT NULL,
 	"display_name" varchar(256) NOT NULL,
@@ -259,7 +261,7 @@ CREATE INDEX "idx_casbin_rule_org" ON "iam"."casbin_rule" USING btree ("organiza
 CREATE INDEX "idx_casbin_rule_v0" ON "iam"."casbin_rule" USING btree ("v0");
 CREATE INDEX "idx_casbin_rule_v1" ON "iam"."casbin_rule" USING btree ("v1");
 CREATE INDEX "idx_casbin_rule_org_domain" ON "iam"."casbin_rule" USING btree ("organization_id","v1");
-CREATE UNIQUE INDEX "idx_organization_name" ON "iam"."organization" USING btree ("name");
+CREATE UNIQUE INDEX "idx_organization_name" ON "iam"."organization" USING btree ("name") WHERE lifecycle_state <> 'CANCELLED';
 CREATE INDEX "idx_org_member_org" ON "iam"."organization_member" USING btree ("organization_id");
 CREATE INDEX "idx_org_member_user" ON "iam"."organization_member" USING btree ("user_id");
 CREATE UNIQUE INDEX "idx_org_member_unique" ON "iam"."organization_member" USING btree ("organization_id","user_id");

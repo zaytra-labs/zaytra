@@ -1,3 +1,5 @@
+import { attachAuthorizationMetrics } from "./authorization.js";
+import { setAuthorizationMetricSink } from "@zaytra/rbac";
 import { attachCacheMetrics } from "./cache.js";
 import { setCacheMetricSink } from "@zaytra/cache";
 import {
@@ -36,20 +38,28 @@ export function createObservabilityRuntime(options: {
       return ready;
     },
     init() {
-      if (disposed) throw new Error("Observability runtime has been disposed");
-      if (!enabled || registry) return;
-      if (owner) throw new Error("Observability already has a process owner");
+      if (disposed) {
+        throw new Error("Observability runtime has been disposed");
+      }
+      if (!enabled || registry) {
+        return;
+      }
+      if (owner) {
+        throw new Error("Observability already has a process owner");
+      }
       owner = identity;
       try {
         registry = createMetricRegistry();
         metrics = createMetrics(registry);
         attachCacheMetrics(registry);
+        attachAuthorizationMetrics(registry);
         registry.init();
         for (const role of roles) {
           metrics.runtimeInfo.set({ role, version: options.version, commit: options.commit }, 1);
           metrics.runtimeReady.set({ role }, ready ? 1 : 0);
         }
       } catch (error) {
+        setAuthorizationMetricSink(undefined);
         registry?.dispose();
         registry = undefined;
         metrics = undefined;
@@ -59,24 +69,35 @@ export function createObservabilityRuntime(options: {
     },
     setReady(value: boolean) {
       ready = !disposed && value;
-      for (const role of roles) metrics?.runtimeReady.set({ role }, ready ? 1 : 0);
+      for (const role of roles) {
+        metrics?.runtimeReady.set({ role }, ready ? 1 : 0);
+      }
     },
     async exposition() {
-      if (!registry || disposed) return undefined;
+      if (!registry || disposed) {
+        return undefined;
+      }
       return {
         contentType: registry.registry.contentType,
         body: await registry.registry.metrics(),
       };
     },
     dispose() {
-      if (disposed) return;
+      if (disposed) {
+        return;
+      }
       disposed = true;
-      setCacheMetricSink(() => {});
+      if (owner === identity) {
+        setAuthorizationMetricSink(undefined);
+        setCacheMetricSink(() => {});
+      }
       ready = false;
       registry?.dispose();
       registry = undefined;
       metrics = undefined;
-      if (owner === identity) owner = undefined;
+      if (owner === identity) {
+        owner = undefined;
+      }
     },
   };
 }

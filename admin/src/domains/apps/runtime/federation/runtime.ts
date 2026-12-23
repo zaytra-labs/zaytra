@@ -2,9 +2,6 @@
 
 import * as React from "react";
 import * as ReactDom from "react-dom";
-import * as Antd from "antd";
-import * as AntdStyle from "antd-style";
-import * as AntdCssInJs from "@ant-design/cssinjs";
 import * as ApolloClient from "@apollo/client";
 import * as ApolloClientReact from "@apollo/client/react";
 import * as AgGridReact from "ag-grid-react";
@@ -21,9 +18,6 @@ let runtimePromise: Promise<ModuleFederation> | null = null;
 const SHARED_LIBRARIES: Record<AdminSharedModule, Record<string, unknown>> = {
   react: React,
   "react-dom": ReactDom,
-  antd: Antd,
-  "antd-style": AntdStyle,
-  "@ant-design/cssinjs": AntdCssInJs,
   "@apollo/client": ApolloClient,
   "@apollo/client/react": ApolloClientReact,
   "ag-grid-react": AgGridReact,

@@ -1,20 +1,13 @@
 "use client";
 
-import { Input, Select } from "antd";
 import { useMemo, type ReactNode } from "react";
 import { useIntl } from "react-intl";
 import { z } from "zod";
-import {
-  ModalFrame,
-  useModalForm,
-  type IModalFormResult,
-  type ModalFormSuccessMessage,
-  type ModalFrameSize,
-  type SubmitKind,
-} from "@/layouts/modals";
+import { ModalFrame, useModalForm, type ModalFrameSize, type SubmitKind } from "@/layouts/modals";
 import { FormErrorBanner } from "@/ui-kit/form-error-banner";
-import { FormRow } from "zaytra/admin";
+import { FormRow, SelectField, Textarea } from "zaytra/admin";
 import { RhfField } from "@/ui-kit/rhf-field";
+import type { FormSuccessMessage, IServerFormResult } from "@/ui-kit/server-form";
 
 /** Preset reason: `value` is a stable code, `label` is already translated text */
 export interface IReasonPreset {
@@ -56,12 +49,12 @@ export interface IReasonDialogProps {
   /** Dangerous action (cancellation, archiving): red button */
   danger?: boolean;
   submitDisabled?: boolean;
-  successMessage?: ModalFormSuccessMessage<IReasonDialogResult>;
+  successMessage?: FormSuccessMessage<IReasonDialogResult>;
   size?: ModalFrameSize;
   /** Business errors are returned as `userErrors`; an exception is shown as a transport error */
   onSubmit: (
     result: IReasonDialogResult,
-  ) => Promise<IModalFormResult | void> | IModalFormResult | void;
+  ) => Promise<IServerFormResult | void> | IServerFormResult | void;
   /** testid prefix of the fields: `<testId>-preset`, `<testId>-comment` */
   testId?: string;
 }
@@ -124,7 +117,7 @@ export function ReasonDialog({
     schema,
     defaultValues: { preset: null, comment: "" },
     submitKind,
-    successMessage: successMessage as ModalFormSuccessMessage<IReasonDialogFormValues> | undefined,
+    successMessage: successMessage as FormSuccessMessage<IReasonDialogFormValues> | undefined,
     onSubmit: ({ preset, comment }) =>
       onSubmit({
         preset,
@@ -150,12 +143,15 @@ export function ReasonDialog({
             required={required}
           >
             {({ field, status }) => (
-              <Select
-                {...field}
+              <SelectField
+                invalid={status === "error"}
+                name={field.name}
+                ref={field.ref}
+                value={field.value ?? undefined}
+                onBlur={field.onBlur}
+                disabled={field.disabled}
                 allowClear
-                status={status}
-                style={{ width: "100%" }}
-                options={presets?.map(({ value, label: optionLabel }) => ({
+                options={(presets ?? []).map(({ value, label: optionLabel }) => ({
                   value,
                   label: optionLabel,
                 }))}
@@ -175,12 +171,11 @@ export function ReasonDialog({
           required={required && !hasPresets}
         >
           {({ field, status }) => (
-            <Input.TextArea
+            <Textarea
+              aria-invalid={status === "error" || undefined}
               {...field}
-              status={status}
               rows={rows}
               maxLength={maxLength}
-              showCount
               placeholder={
                 placeholder ??
                 intl.formatMessage({

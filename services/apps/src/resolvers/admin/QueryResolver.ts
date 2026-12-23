@@ -1,38 +1,34 @@
 import { GlobalIdEntity, type GlobalIdType } from "@zaytra/graphql-global-id";
-import { ApolloQuery, TypePolicy } from "@zaytra/graphql-resolver";
+import { TypePolicy } from "@zaytra/graphql-resolver";
 import { AppsType } from "./AppsType.js";
 import { resolveAdminExtensions } from "../../admin-extensions/AdminExtensionCatalog.js";
 import type {
-  AppsQueryAppDefinitionArgs,
-  AppsQueryAppsArgs,
-  AppsQueryAppInstallationArgs,
-  AppsQueryAppLifecycleOperationArgs,
+  QueryAppsArgs,
+  QueryAppInstallationArgs,
 } from "../../api/graphql-admin/generated/types.js";
 
-@ApolloQuery
 export class QueryResolver extends AppsType<Record<string, never>> {
-  appsQuery() {
-    return this.resolvers.appsQuery({});
-  }
-
-  /**
-   * Admin extensions of the current project. The field is outside `appsQuery`: the namespace
-   * requires `project.apps:read`, while a service UI is visible according to its own
-   * `requiredPermissions`.
-   */
+  /** Extensions have their own permissions, independent of catalog access. */
   async adminExtensions() {
     if (!this.$ctx.hasUser) {
       return [];
     }
-    const project = this.$ctx.project;
+    const claims = this.$ctx.adminContext;
+    const project = this.$ctx.hasProject ? this.$ctx.project : undefined;
+    const organizationId = project?.organizationId ?? claims?.organizationId;
+    if (!organizationId) {
+      return [];
+    }
     const { loaders } = this.$ctx;
     const descriptors = await resolveAdminExtensions(this.$ctx.adminExtensions, {
+      scope: project ? "project" : "organization",
+      isOwner: claims?.isOrganizationOwner === true,
       authorize: ({ resource, action }) =>
         this.authProvider.authorize({
           resource,
           action,
-          organizationId: project.organizationId,
-          domain: resource.startsWith("org.") ? "org" : `project:${project.id}`,
+          organizationId,
+          domain: resource.startsWith("org.") ? "org" : `project:${project!.id}`,
         }),
       installation: async (appCode) => {
         const installation = await loaders.installationByAppCode.load(appCode);
@@ -65,14 +61,7 @@ export class QueryResolver extends AppsType<Record<string, never>> {
   domain: (resolver) => `project:${resolver.$ctx.project.id}`,
 })
 export class AppsQueryResolver extends AppsType<Record<string, never>> {
-  appDefinition(args: AppsQueryAppDefinitionArgs) {
-    const appCode = args.code;
-    return appCode && this.$ctx.runtimes.get(appCode)
-      ? this.resolvers.appDefinition(appCode)
-      : null;
-  }
-
-  apps(args: AppsQueryAppsArgs = {}) {
+  apps(args: QueryAppsArgs = {}) {
     return this.resolvers.appConnection({
       first: args.first ?? undefined,
       after: args.after ?? undefined,
@@ -83,22 +72,13 @@ export class AppsQueryResolver extends AppsType<Record<string, never>> {
     });
   }
 
-  async appInstallation(args: AppsQueryAppInstallationArgs) {
+  async appInstallation(args: QueryAppInstallationArgs) {
     const id = this.safeDecodeId(args.id, GlobalIdEntity.AppInstallation);
     if (!id) {
       return null;
     }
     const installation = await this.$ctx.loaders.installation.load(id);
     return installation ? this.resolvers.appInstallation(installation.id) : null;
-  }
-
-  async appLifecycleOperation(args: AppsQueryAppLifecycleOperationArgs) {
-    const id = this.safeDecodeId(args.id, GlobalIdEntity.AppLifecycleOperation);
-    if (!id) {
-      return null;
-    }
-    const operation = await this.$ctx.loaders.lifecycleOperation.load(id);
-    return operation ? this.resolvers.appLifecycleOperation(operation.id) : null;
   }
 
   private safeDecodeId(globalId: string, expectedType: GlobalIdType): string | null {

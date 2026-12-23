@@ -1,5 +1,5 @@
 import type { FastifyPluginAsync } from "fastify";
-import { AdminExtensionDefinitionSchema } from "@zaytra/admin-contract";
+import { AppExtensionDefinitionSchema } from "@zaytra/admin-contract";
 import { z } from "zod";
 
 const appCodePattern = /^[a-z][a-z0-9]*(?:-[a-z0-9]+)*$/;
@@ -63,18 +63,20 @@ const AppWorkflowDeclarationSchema = z
   .strict()
   .superRefine((workflow, context) => {
     const queued = workflow.execution === "queued";
-    if (queued !== Boolean(workflow.queue && workflow.group))
+    if (queued !== Boolean(workflow.queue && workflow.group)) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["queue"],
         message: "Queued workflows need a queue and group; direct workflows have neither",
       });
-    if (!queued && workflow.partition)
+    }
+    if (!queued && workflow.partition) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["partition"],
         message: "Direct workflows are not partitioned",
       });
+    }
   });
 
 export type AppWorkflowDeclaration = z.infer<typeof AppWorkflowDeclarationSchema>;
@@ -151,27 +153,29 @@ export const AppManifestV2Schema = z
      * of a project App (`apps/<code>/admin/`) is built by `zaytra admin build`, and this field is
      * not set for it.
      */
-    admin: AdminExtensionDefinitionSchema.optional(),
+    admin: AppExtensionDefinitionSchema.optional(),
   })
   .strict();
 
 export const AppManifestSchema = z
   .discriminatedUnion("schemaVersion", [AppManifestV1Schema, AppManifestV2Schema])
   .superRefine((manifest, context) => {
-    if (manifest.http.public !== Boolean(manifest.lifecycle.endpointChangedAction))
+    if (manifest.http.public !== Boolean(manifest.lifecycle.endpointChangedAction)) {
       context.addIssue({
         code: z.ZodIssueCode.custom,
         path: ["lifecycle", "endpointChangedAction"],
         message: "HTTP surface requires an endpoint changed action",
       });
+    }
     for (const key of ["installWorkflow", "updateWorkflow", "uninstallWorkflow"] as const) {
       const workflow = manifest.lifecycle[key];
-      if (workflow && !Object.hasOwn(manifest.workflows, workflow))
+      if (workflow && !Object.hasOwn(manifest.workflows, workflow)) {
         context.addIssue({
           code: z.ZodIssueCode.custom,
           path: ["lifecycle", key],
           message: `Lifecycle workflow "${workflow}" must be declared in workflows`,
         });
+      }
     }
   });
 
@@ -550,7 +554,6 @@ export interface AppGraphQLHandlerContext {
       readonly resource: string;
       readonly action: string;
     }[];
-    readonly isSiteAdmin: boolean;
     readonly isOrganizationOwner: boolean;
   }>;
 }
@@ -614,8 +617,9 @@ export interface ZaytraAppDefinition {
 
 export function defineApp(definition: ZaytraAppDefinition): ZaytraAppDefinition {
   AppManifestSchema.parse(definition.manifest);
-  if (definition.manifest.http.public !== Boolean(definition.http))
+  if (definition.manifest.http.public !== Boolean(definition.http)) {
     throw new Error("APP_HTTP_DEFINITION_MISMATCH");
+  }
   return Object.freeze(definition);
 }
 
@@ -643,8 +647,9 @@ export function requireAppDatabaseClient(
     !client ||
     typeof client !== "object" ||
     typeof (client as { query?: unknown }).query !== "function"
-  )
+  ) {
     throw new TypeError("APP_DATABASE_CLIENT_REQUIRED");
+  }
   return client as AppDatabaseClient;
 }
 
@@ -679,8 +684,9 @@ export interface AppHttpRequestContext {
 /** Access the host request context without relying on Fastify declaration merging. */
 export function getAppHttpContext(request: object): AppHttpRequestContext {
   const context = (request as { appHttp?: AppHttpRequestContext }).appHttp;
-  if (!context || !context.signal || typeof context.deadlineAt !== "string")
+  if (!context || !context.signal || typeof context.deadlineAt !== "string") {
     throw new TypeError("APP_HTTP_CONTEXT_REQUIRED");
+  }
   return context;
 }
 export interface AppEndpointChangedInput {

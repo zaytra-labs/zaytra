@@ -59,10 +59,11 @@ export class AppsNestService implements OnModuleInit, OnModuleDestroy {
         isReady: () => this.runtimeHost.isReady(),
       });
     }
-    if (serviceHasRole("apps", "api"))
+    if (serviceHasRole("apps", "api")) {
       await this.graphqlIngress.start({ admin: service.ports?.app_admin_graphql }, (surface) =>
         runtimeServerExtensions({ service: "apps", surface }),
       );
+    }
   }
 
   async onModuleDestroy() {

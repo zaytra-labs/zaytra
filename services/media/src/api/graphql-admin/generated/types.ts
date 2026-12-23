@@ -45,219 +45,6 @@ export type BooleanFilter = {
   _neq?: InputMaybe<Scalars['Boolean']['input']>;
 };
 
-/** A bucket represents an S3 storage bucket for a project. */
-export type Bucket = {
-  __typename?: 'Bucket';
-  /** S3 bucket name. */
-  bucketName: Scalars['String']['output'];
-  /** The date and time when the bucket was created. */
-  createdAt: Scalars['DateTime']['output'];
-  /** Custom endpoint URL (for S3-compatible storage). */
-  endpointUrl: Maybe<Scalars['String']['output']>;
-  /** The globally unique ID of the bucket. */
-  id: Scalars['ID']['output'];
-  /** Priority for bucket selection. */
-  priority: Scalars['Int']['output'];
-  /** AWS region. */
-  region: Scalars['String']['output'];
-  /** Bucket status (active, archived, etc). */
-  status: Scalars['String']['output'];
-  /** The date and time when the bucket was last updated. */
-  updatedAt: Scalars['DateTime']['output'];
-};
-
-/** Input for creating a bucket. */
-export type BucketCreateInput = {
-  /** S3 bucket name (must be unique). */
-  bucketName: Scalars['String']['input'];
-  /** Custom endpoint URL (for S3-compatible storage). */
-  endpointUrl?: InputMaybe<Scalars['String']['input']>;
-  /** Priority for bucket selection (default: 0). */
-  priority?: InputMaybe<Scalars['Int']['input']>;
-  /** AWS region (default: us-east-1). */
-  region?: InputMaybe<Scalars['String']['input']>;
-  /** Bucket status (default: active). */
-  status?: InputMaybe<Scalars['String']['input']>;
-};
-
-/** Payload for bucket creation. */
-export type BucketCreatePayload = {
-  __typename?: 'BucketCreatePayload';
-  /** The created bucket. */
-  bucket: Maybe<Bucket>;
-  /**
-   * Validation and business errors reported by the mutation. An empty list indicates that no such
-   * errors were reported.
-   */
-  userErrors: Array<GenericUserError>;
-};
-
-export type CdnAdapterCapabilities = {
-  __typename?: 'CdnAdapterCapabilities';
-  signingModes: Array<Scalars['String']['output']>;
-  transformStrategies: Array<Scalars['String']['output']>;
-};
-
-export type CdnConfiguration = Node & {
-  __typename?: 'CdnConfiguration';
-  baseUrl: Scalars['String']['output'];
-  createdAt: Scalars['DateTime']['output'];
-  enabled: Scalars['Boolean']['output'];
-  id: Scalars['ID']['output'];
-  isDefault: Scalars['Boolean']['output'];
-  name: Scalars['String']['output'];
-  pathPrefix: Scalars['String']['output'];
-  provider: Scalars['String']['output'];
-  providerConfig: Scalars['JSON']['output'];
-  secretRef: Maybe<Scalars['String']['output']>;
-  signingMode: Scalars['String']['output'];
-  transformConfig: Scalars['JSON']['output'];
-  transformStrategy: Scalars['String']['output'];
-  updatedAt: Scalars['DateTime']['output'];
-  urlTemplate: Maybe<Scalars['String']['output']>;
-};
-
-export type CdnConfigurationCreateInput = {
-  baseUrl: Scalars['String']['input'];
-  enabled?: InputMaybe<Scalars['Boolean']['input']>;
-  name: Scalars['String']['input'];
-  pathPrefix?: InputMaybe<Scalars['String']['input']>;
-  provider: Scalars['String']['input'];
-  providerConfig?: InputMaybe<Scalars['JSON']['input']>;
-  secretRef?: InputMaybe<Scalars['String']['input']>;
-  signingMode?: InputMaybe<Scalars['String']['input']>;
-  transformConfig?: InputMaybe<Scalars['JSON']['input']>;
-  transformStrategy?: InputMaybe<Scalars['String']['input']>;
-  urlTemplate?: InputMaybe<Scalars['String']['input']>;
-};
-
-export type CdnConfigurationCreatePayload = {
-  __typename?: 'CdnConfigurationCreatePayload';
-  configuration: Maybe<CdnConfiguration>;
-  userErrors: Array<GenericUserError>;
-};
-
-export type CdnConfigurationDeletePayload = {
-  __typename?: 'CdnConfigurationDeletePayload';
-  deletedConfigurationId: Maybe<Scalars['ID']['output']>;
-  userErrors: Array<GenericUserError>;
-};
-
-export type CdnConfigurationFieldsInput = {
-  baseUrl?: InputMaybe<Scalars['String']['input']>;
-  enabled?: InputMaybe<Scalars['Boolean']['input']>;
-  isDefault?: InputMaybe<Scalars['Boolean']['input']>;
-  name?: InputMaybe<Scalars['String']['input']>;
-  pathPrefix?: InputMaybe<Scalars['String']['input']>;
-  provider?: InputMaybe<Scalars['String']['input']>;
-  providerConfig?: InputMaybe<Scalars['JSON']['input']>;
-  secretRef?: InputMaybe<Scalars['String']['input']>;
-  signingMode?: InputMaybe<Scalars['String']['input']>;
-  transformConfig?: InputMaybe<Scalars['JSON']['input']>;
-  transformStrategy?: InputMaybe<Scalars['String']['input']>;
-  urlTemplate?: InputMaybe<Scalars['String']['input']>;
-};
-
-export enum CdnConfigurationLifecycleAction {
-  SetDefault = 'SET_DEFAULT'
-}
-
-export type CdnConfigurationLifecycleOperationInput = {
-  action: CdnConfigurationLifecycleAction;
-};
-
-export type CdnConfigurationOperationResult = {
-  __typename?: 'CdnConfigurationOperationResult';
-  applied: Scalars['Boolean']['output'];
-  entityId: Maybe<Scalars['ID']['output']>;
-  errors: Array<GenericUserError>;
-  routingRule: Maybe<CdnRoutingRule>;
-  type: CdnConfigurationOperationType;
-};
-
-export enum CdnConfigurationOperationType {
-  Fields = 'FIELDS',
-  Lifecycle = 'LIFECYCLE',
-  RoutingRule = 'ROUTING_RULE'
-}
-
-export type CdnConfigurationTestInput = {
-  configuration: CdnConfigurationCreateInput;
-  objectPath: Scalars['String']['input'];
-  transform?: InputMaybe<ImageTransformInput>;
-};
-
-export type CdnConfigurationTestPayload = {
-  __typename?: 'CdnConfigurationTestPayload';
-  preview: Maybe<CdnDeliveryPreview>;
-  userErrors: Array<GenericUserError>;
-};
-
-export type CdnConfigurationUpdateInput = {
-  fields?: InputMaybe<CdnConfigurationFieldsInput>;
-  lifecycle?: InputMaybe<CdnConfigurationLifecycleOperationInput>;
-  routingRules?: InputMaybe<Array<CdnRoutingRuleOperationInput>>;
-};
-
-export type CdnConfigurationUpdatePayload = {
-  __typename?: 'CdnConfigurationUpdatePayload';
-  configuration: Maybe<CdnConfiguration>;
-  operationResults: Array<CdnConfigurationOperationResult>;
-  userErrors: Array<GenericUserError>;
-};
-
-export type CdnDeliveryPreview = {
-  __typename?: 'CdnDeliveryPreview';
-  configuration: Maybe<CdnConfiguration>;
-  fallback: Scalars['Boolean']['output'];
-  originUrl: Scalars['String']['output'];
-  routingRule: Maybe<CdnRoutingRule>;
-  url: Scalars['String']['output'];
-  userErrors: Array<GenericUserError>;
-};
-
-export type CdnRoutingRule = Node & {
-  __typename?: 'CdnRoutingRule';
-  conditions: Scalars['JSON']['output'];
-  configuration: CdnConfiguration;
-  createdAt: Scalars['DateTime']['output'];
-  enabled: Scalars['Boolean']['output'];
-  id: Scalars['ID']['output'];
-  name: Scalars['String']['output'];
-  priority: Scalars['Int']['output'];
-  transformOverrides: Scalars['JSON']['output'];
-  updatedAt: Scalars['DateTime']['output'];
-};
-
-export type CdnRoutingRuleCreateInput = {
-  conditions?: InputMaybe<Scalars['JSON']['input']>;
-  enabled?: InputMaybe<Scalars['Boolean']['input']>;
-  name: Scalars['String']['input'];
-  priority?: InputMaybe<Scalars['Int']['input']>;
-  transformOverrides?: InputMaybe<Scalars['JSON']['input']>;
-};
-
-export enum CdnRoutingRuleOperationAction {
-  Create = 'CREATE',
-  Delete = 'DELETE',
-  Update = 'UPDATE'
-}
-
-export type CdnRoutingRuleOperationInput = {
-  action: CdnRoutingRuleOperationAction;
-  create?: InputMaybe<CdnRoutingRuleCreateInput>;
-  routingRuleId?: InputMaybe<Scalars['ID']['input']>;
-  update?: InputMaybe<CdnRoutingRuleUpdateInput>;
-};
-
-export type CdnRoutingRuleUpdateInput = {
-  conditions?: InputMaybe<Scalars['JSON']['input']>;
-  enabled?: InputMaybe<Scalars['Boolean']['input']>;
-  name?: InputMaybe<Scalars['String']['input']>;
-  priority?: InputMaybe<Scalars['Int']['input']>;
-  transformOverrides?: InputMaybe<Scalars['JSON']['input']>;
-};
-
 /** Filter operators for DateTime fields */
 export type DateTimeFilter = {
   /** Between range (inclusive) */
@@ -404,9 +191,15 @@ export type FileCreateExternalInput = {
   width?: InputMaybe<Scalars['Int']['input']>;
 };
 
-/** Payload for external file creation. */
-export type FileCreateExternalPayload = {
-  __typename?: 'FileCreateExternalPayload';
+/** Choose a multipart upload or an external reference. An external reference is never downloaded. */
+export type FileCreateInput = {
+  external?: InputMaybe<FileCreateExternalInput>;
+  upload?: InputMaybe<FileUploadInput>;
+};
+
+/** Result of creating a project file. */
+export type FileCreatePayload = {
+  __typename?: 'FileCreatePayload';
   /** The created file. */
   file: Maybe<File>;
   /**
@@ -421,6 +214,8 @@ export type FileDeletePayload = {
   __typename?: 'FileDeletePayload';
   /** The ID of the deleted file. */
   deletedFileId: Maybe<Scalars['ID']['output']>;
+  /** Active usage when references prevent the file from moving to trash. */
+  usage: Maybe<FileUsageSummary>;
   /**
    * Validation and business errors reported by the mutation. An empty list indicates that no such
    * errors were reported.
@@ -488,12 +283,6 @@ export type FileOrderByInput = {
 
 /** Fields available for sorting File */
 export enum FileOrderField {
-  /** Sort by altText */
-  AltText = 'altText',
-  /** Sort by assetGroupId */
-  AssetGroupId = 'assetGroupId',
-  /** Sort by contentHash */
-  ContentHash = 'contentHash',
   /** Sort by createdAt */
   CreatedAt = 'createdAt',
   /** Sort by durationMs */
@@ -504,38 +293,22 @@ export enum FileOrderField {
   Height = 'height',
   /** Sort by id */
   Id = 'id',
-  /** Sort by idempotencyKey */
-  IdempotencyKey = 'idempotencyKey',
   /** Sort by isProcessed */
   IsProcessed = 'isProcessed',
   /** Sort by mediaType */
   MediaType = 'mediaType',
-  /** Sort by meta */
-  Meta = 'meta',
   /** Sort by mimeType */
   MimeType = 'mimeType',
   /** Sort by originalName */
   OriginalName = 'originalName',
-  /** Sort by previewFileId */
-  PreviewFileId = 'previewFileId',
-  /** Sort by processedAt */
-  ProcessedAt = 'processedAt',
-  /** Sort by processingError */
-  ProcessingError = 'processingError',
   /** Sort by processingStatus */
   ProcessingStatus = 'processingStatus',
   /** Sort by provider */
   Provider = 'provider',
   /** Sort by sizeBytes */
   SizeBytes = 'sizeBytes',
-  /** Sort by sourceUrl */
-  SourceUrl = 'sourceUrl',
-  /** Sort by thumbhash */
-  Thumbhash = 'thumbhash',
   /** Sort by updatedAt */
   UpdatedAt = 'updatedAt',
-  /** Sort by url */
-  Url = 'url',
   /** Sort by width */
   Width = 'width'
 }
@@ -695,12 +468,6 @@ export type FileWhereInput = {
   _not?: InputMaybe<FileWhereInput>;
   /** Logical OR of multiple conditions */
   _or?: InputMaybe<Array<FileWhereInput>>;
-  /** Filter by altText */
-  altText?: InputMaybe<StringFilter>;
-  /** Filter by assetGroupId */
-  assetGroupId?: InputMaybe<IdFilter>;
-  /** Filter by contentHash */
-  contentHash?: InputMaybe<StringFilter>;
   /** Filter by createdAt */
   createdAt?: InputMaybe<DateTimeFilter>;
   /** Filter by durationMs */
@@ -711,38 +478,22 @@ export type FileWhereInput = {
   height?: InputMaybe<IntFilter>;
   /** Filter by id */
   id?: InputMaybe<IdFilter>;
-  /** Filter by idempotencyKey */
-  idempotencyKey?: InputMaybe<StringFilter>;
   /** Filter by isProcessed */
   isProcessed?: InputMaybe<BooleanFilter>;
   /** Filter by mediaType */
   mediaType?: InputMaybe<StringFilter>;
-  /** Filter by meta */
-  meta?: InputMaybe<StringFilter>;
   /** Filter by mimeType */
   mimeType?: InputMaybe<StringFilter>;
   /** Filter by originalName */
   originalName?: InputMaybe<StringFilter>;
-  /** Filter by previewFileId */
-  previewFileId?: InputMaybe<IdFilter>;
-  /** Filter by processedAt */
-  processedAt?: InputMaybe<DateTimeFilter>;
-  /** Filter by processingError */
-  processingError?: InputMaybe<StringFilter>;
   /** Filter by processingStatus */
   processingStatus?: InputMaybe<StringFilter>;
   /** Filter by provider */
   provider?: InputMaybe<StringFilter>;
   /** Filter by sizeBytes */
   sizeBytes?: InputMaybe<IntFilter>;
-  /** Filter by sourceUrl */
-  sourceUrl?: InputMaybe<StringFilter>;
-  /** Filter by thumbhash */
-  thumbhash?: InputMaybe<StringFilter>;
   /** Filter by updatedAt */
   updatedAt?: InputMaybe<DateTimeFilter>;
-  /** Filter by url */
-  url?: InputMaybe<StringFilter>;
   /** Filter by related usage */
   usage?: InputMaybe<FileUsageWhereInput>;
   /** Filter by width */
@@ -877,140 +628,12 @@ export type MediaDimensions = {
   width: Scalars['Int']['output'];
 };
 
-export type MediaMutation = {
-  __typename?: 'MediaMutation';
-  bucketCreate: BucketCreatePayload;
-  cdnConfigurationCreate: CdnConfigurationCreatePayload;
-  cdnConfigurationDelete: CdnConfigurationDeletePayload;
-  cdnConfigurationTest: CdnConfigurationTestPayload;
-  cdnConfigurationUpdate: CdnConfigurationUpdatePayload;
-  fileCreateExternal: FileCreateExternalPayload;
-  fileDelete: FileDeletePayload;
-  fileUpdate: FileUpdatePayload;
-  fileUpload: FileUploadPayload;
-  fileUploadFromUrl: FileUploadFromUrlPayload;
-  fileUploadPrivateEvidence: PrivateEvidenceUploadPayload;
-};
-
-
-export type MediaMutationBucketCreateArgs = {
-  input: BucketCreateInput;
-};
-
-
-export type MediaMutationCdnConfigurationCreateArgs = {
-  input: CdnConfigurationCreateInput;
-};
-
-
-export type MediaMutationCdnConfigurationDeleteArgs = {
-  cdnConfigurationId: Scalars['ID']['input'];
-};
-
-
-export type MediaMutationCdnConfigurationTestArgs = {
-  input: CdnConfigurationTestInput;
-};
-
-
-export type MediaMutationCdnConfigurationUpdateArgs = {
-  cdnConfigurationId: Scalars['ID']['input'];
-  operations: CdnConfigurationUpdateInput;
-};
-
-
-export type MediaMutationFileCreateExternalArgs = {
-  input: FileCreateExternalInput;
-};
-
-
-export type MediaMutationFileDeleteArgs = {
-  fileId: Scalars['ID']['input'];
-  permanent?: Scalars['Boolean']['input'];
-};
-
-
-export type MediaMutationFileUpdateArgs = {
-  fileId: Scalars['ID']['input'];
-  operations: FileUpdateInput;
-};
-
-
-export type MediaMutationFileUploadArgs = {
-  input: FileUploadInput;
-};
-
-
-export type MediaMutationFileUploadFromUrlArgs = {
-  input: FileUploadFromUrlInput;
-};
-
-
-export type MediaMutationFileUploadPrivateEvidenceArgs = {
-  input: FileUploadInput;
-};
-
 export enum MediaProcessingStatus {
   Failed = 'FAILED',
   Pending = 'PENDING',
   Processing = 'PROCESSING',
   Ready = 'READY'
 }
-
-export type MediaQuery = {
-  __typename?: 'MediaQuery';
-  /** Registered transform strategies and signing modes that can be selected in CDN configuration. */
-  cdnAdapterCapabilities: CdnAdapterCapabilities;
-  /** Resolve and inspect the CDN route for a current-project file. */
-  cdnDeliveryPreview: CdnDeliveryPreview;
-  /** Returns a file by ID. */
-  file: Maybe<File>;
-  fileUploadFromUrlJob: Maybe<FileUploadFromUrlJob>;
-  /**
-   * Returns files owned by the selected project, with filtering, sorting, and cursor pagination. The
-   * state argument controls whether active files, deleted files, or both are included. A project without
-   * a media asset group returns an empty connection.
-   */
-  files: FileConnection;
-  /** Media delivery settings for the current project. */
-  mediaSettings: Maybe<MediaSettings>;
-};
-
-
-export type MediaQueryCdnDeliveryPreviewArgs = {
-  configurationId?: InputMaybe<Scalars['ID']['input']>;
-  country?: InputMaybe<Scalars['String']['input']>;
-  fileId: Scalars['ID']['input'];
-  transform?: InputMaybe<ImageTransformInput>;
-};
-
-
-export type MediaQueryFileArgs = {
-  id: Scalars['ID']['input'];
-};
-
-
-export type MediaQueryFileUploadFromUrlJobArgs = {
-  id: Scalars['ID']['input'];
-};
-
-
-export type MediaQueryFilesArgs = {
-  after?: InputMaybe<Scalars['String']['input']>;
-  before?: InputMaybe<Scalars['String']['input']>;
-  first?: InputMaybe<Scalars['Int']['input']>;
-  last?: InputMaybe<Scalars['Int']['input']>;
-  orderBy?: InputMaybe<Array<FileOrderByInput>>;
-  state?: InputMaybe<FileStateScope>;
-  where?: InputMaybe<FileWhereInput>;
-};
-
-export type MediaSettings = {
-  __typename?: 'MediaSettings';
-  assetGroupId: Scalars['ID']['output'];
-  cdnConfigurations: Array<CdnConfiguration>;
-  cdnRoutingRules: Array<CdnRoutingRule>;
-};
 
 export type MediaSource = {
   __typename?: 'MediaSource';
@@ -1049,8 +672,40 @@ export enum MediaType {
 
 export type Mutation = {
   __typename?: 'Mutation';
-  mediaMutation: MediaMutation;
+  fileCreate: FileCreatePayload;
+  fileDelete: FileDeletePayload;
+  fileUpdate: FileUpdatePayload;
+  fileUploadFromUrl: FileUploadFromUrlPayload;
+  /** Uploads an image that the selected organization can use as its logo. Requires org.profile:write. */
+  organizationLogoUpload: FileUploadPayload;
   profileAvatarUpload: FileUploadPayload;
+};
+
+
+export type MutationFileCreateArgs = {
+  input: FileCreateInput;
+};
+
+
+export type MutationFileDeleteArgs = {
+  fileId: Scalars['ID']['input'];
+  permanent?: Scalars['Boolean']['input'];
+};
+
+
+export type MutationFileUpdateArgs = {
+  fileId: Scalars['ID']['input'];
+  operations: FileUpdateInput;
+};
+
+
+export type MutationFileUploadFromUrlArgs = {
+  input: FileUploadFromUrlInput;
+};
+
+
+export type MutationOrganizationLogoUploadArgs = {
+  input: FileUploadInput;
 };
 
 
@@ -1081,15 +736,38 @@ export type PageInfo = {
   startCursor: Maybe<Scalars['String']['output']>;
 };
 
-export type PrivateEvidenceUploadPayload = {
-  __typename?: 'PrivateEvidenceUploadPayload';
-  fileId: Maybe<Scalars['ID']['output']>;
-  userErrors: Array<GenericUserError>;
-};
-
 export type Query = {
   __typename?: 'Query';
-  mediaQuery: MediaQuery;
+  /** Returns a file by ID. */
+  file: Maybe<File>;
+  fileUploadFromUrlJob: Maybe<FileUploadFromUrlJob>;
+  /**
+   * Returns files owned by the selected project, with filtering, sorting, and cursor pagination. The
+   * state argument controls whether active files, deleted files, or both are included. A project without
+   * a media asset group returns an empty connection.
+   */
+  files: FileConnection;
+};
+
+
+export type QueryFileArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
+export type QueryFileUploadFromUrlJobArgs = {
+  id: Scalars['ID']['input'];
+};
+
+
+export type QueryFilesArgs = {
+  after?: InputMaybe<Scalars['String']['input']>;
+  before?: InputMaybe<Scalars['String']['input']>;
+  first?: InputMaybe<Scalars['Int']['input']>;
+  last?: InputMaybe<Scalars['Int']['input']>;
+  orderBy?: InputMaybe<Array<FileOrderByInput>>;
+  state?: InputMaybe<FileStateScope>;
+  where?: InputMaybe<FileWhereInput>;
 };
 
 /** S3-specific file data. */
@@ -1141,17 +819,6 @@ export type StringFilter = {
   _startsWith?: InputMaybe<Scalars['String']['input']>;
   /** Starts with (case-insensitive) */
   _startsWithi?: InputMaybe<Scalars['String']['input']>;
-};
-
-export type Subscription = {
-  __typename?: 'Subscription';
-  /** The current snapshot and subsequent changes; completes after COMPLETED. */
-  fileUploadFromUrlJobActivity: Maybe<FileUploadFromUrlJob>;
-};
-
-
-export type SubscriptionFileUploadFromUrlJobActivityArgs = {
-  id: Scalars['ID']['input'];
 };
 
 /** Expected mutation error displayable to an authorized Admin user. */
@@ -1246,7 +913,7 @@ export type DirectiveResolverFn<TResult = {}, TParent = {}, TContext = {}, TArgs
 
 /** Mapping of interface types */
 export type ResolversInterfaceTypes<_RefType extends Record<string, unknown>> = ResolversObject<{
-  Node: ( CdnConfiguration ) | ( CdnRoutingRule ) | ( File );
+  Node: ( File );
   UserError: ( GenericUserError );
 }>;
 
@@ -1255,41 +922,19 @@ export type ResolversTypes = ResolversObject<{
   BigInt: ResolverTypeWrapper<Scalars['BigInt']['output']>;
   BooleanFilter: BooleanFilter;
   Boolean: ResolverTypeWrapper<Scalars['Boolean']['output']>;
-  Bucket: ResolverTypeWrapper<Bucket>;
-  String: ResolverTypeWrapper<Scalars['String']['output']>;
-  ID: ResolverTypeWrapper<Scalars['ID']['output']>;
-  Int: ResolverTypeWrapper<Scalars['Int']['output']>;
-  BucketCreateInput: BucketCreateInput;
-  BucketCreatePayload: ResolverTypeWrapper<BucketCreatePayload>;
-  CdnAdapterCapabilities: ResolverTypeWrapper<CdnAdapterCapabilities>;
-  CdnConfiguration: ResolverTypeWrapper<CdnConfiguration>;
-  CdnConfigurationCreateInput: CdnConfigurationCreateInput;
-  CdnConfigurationCreatePayload: ResolverTypeWrapper<CdnConfigurationCreatePayload>;
-  CdnConfigurationDeletePayload: ResolverTypeWrapper<CdnConfigurationDeletePayload>;
-  CdnConfigurationFieldsInput: CdnConfigurationFieldsInput;
-  CdnConfigurationLifecycleAction: CdnConfigurationLifecycleAction;
-  CdnConfigurationLifecycleOperationInput: CdnConfigurationLifecycleOperationInput;
-  CdnConfigurationOperationResult: ResolverTypeWrapper<CdnConfigurationOperationResult>;
-  CdnConfigurationOperationType: CdnConfigurationOperationType;
-  CdnConfigurationTestInput: CdnConfigurationTestInput;
-  CdnConfigurationTestPayload: ResolverTypeWrapper<CdnConfigurationTestPayload>;
-  CdnConfigurationUpdateInput: CdnConfigurationUpdateInput;
-  CdnConfigurationUpdatePayload: ResolverTypeWrapper<CdnConfigurationUpdatePayload>;
-  CdnDeliveryPreview: ResolverTypeWrapper<CdnDeliveryPreview>;
-  CdnRoutingRule: ResolverTypeWrapper<CdnRoutingRule>;
-  CdnRoutingRuleCreateInput: CdnRoutingRuleCreateInput;
-  CdnRoutingRuleOperationAction: CdnRoutingRuleOperationAction;
-  CdnRoutingRuleOperationInput: CdnRoutingRuleOperationInput;
-  CdnRoutingRuleUpdateInput: CdnRoutingRuleUpdateInput;
   DateTime: ResolverTypeWrapper<Scalars['DateTime']['output']>;
   DateTimeFilter: DateTimeFilter;
   Decimal: ResolverTypeWrapper<Scalars['Decimal']['output']>;
   Email: ResolverTypeWrapper<Scalars['Email']['output']>;
   ExternalMediaData: ResolverTypeWrapper<ExternalMediaData>;
+  String: ResolverTypeWrapper<Scalars['String']['output']>;
   File: ResolverTypeWrapper<File>;
+  Int: ResolverTypeWrapper<Scalars['Int']['output']>;
+  ID: ResolverTypeWrapper<Scalars['ID']['output']>;
   FileConnection: ResolverTypeWrapper<FileConnection>;
   FileCreateExternalInput: FileCreateExternalInput;
-  FileCreateExternalPayload: ResolverTypeWrapper<FileCreateExternalPayload>;
+  FileCreateInput: FileCreateInput;
+  FileCreatePayload: ResolverTypeWrapper<FileCreatePayload>;
   FileDeletePayload: ResolverTypeWrapper<FileDeletePayload>;
   FileEdge: ResolverTypeWrapper<FileEdge>;
   FileFieldsUpdateInput: FileFieldsUpdateInput;
@@ -1329,10 +974,7 @@ export type ResolversTypes = ResolversObject<{
   JSON: ResolverTypeWrapper<Scalars['JSON']['output']>;
   LocaleCode: LocaleCode;
   MediaDimensions: ResolverTypeWrapper<MediaDimensions>;
-  MediaMutation: ResolverTypeWrapper<MediaMutation>;
   MediaProcessingStatus: MediaProcessingStatus;
-  MediaQuery: ResolverTypeWrapper<MediaQuery>;
-  MediaSettings: ResolverTypeWrapper<MediaSettings>;
   MediaSource: ResolverTypeWrapper<MediaSource>;
   MediaSourceOperationAction: MediaSourceOperationAction;
   MediaSourceOperationInput: MediaSourceOperationInput;
@@ -1341,12 +983,10 @@ export type ResolversTypes = ResolversObject<{
   Mutation: ResolverTypeWrapper<{}>;
   Node: ResolverTypeWrapper<ResolversInterfaceTypes<ResolversTypes>['Node']>;
   PageInfo: ResolverTypeWrapper<PageInfo>;
-  PrivateEvidenceUploadPayload: ResolverTypeWrapper<PrivateEvidenceUploadPayload>;
   Query: ResolverTypeWrapper<{}>;
   S3ObjectData: ResolverTypeWrapper<S3ObjectData>;
   SortDirection: SortDirection;
   StringFilter: StringFilter;
-  Subscription: ResolverTypeWrapper<{}>;
   URL: ResolverTypeWrapper<Scalars['URL']['output']>;
   Upload: ResolverTypeWrapper<Scalars['Upload']['output']>;
   UserError: ResolverTypeWrapper<ResolversInterfaceTypes<ResolversTypes>['UserError']>;
@@ -1357,38 +997,19 @@ export type ResolversParentTypes = ResolversObject<{
   BigInt: Scalars['BigInt']['output'];
   BooleanFilter: BooleanFilter;
   Boolean: Scalars['Boolean']['output'];
-  Bucket: Bucket;
-  String: Scalars['String']['output'];
-  ID: Scalars['ID']['output'];
-  Int: Scalars['Int']['output'];
-  BucketCreateInput: BucketCreateInput;
-  BucketCreatePayload: BucketCreatePayload;
-  CdnAdapterCapabilities: CdnAdapterCapabilities;
-  CdnConfiguration: CdnConfiguration;
-  CdnConfigurationCreateInput: CdnConfigurationCreateInput;
-  CdnConfigurationCreatePayload: CdnConfigurationCreatePayload;
-  CdnConfigurationDeletePayload: CdnConfigurationDeletePayload;
-  CdnConfigurationFieldsInput: CdnConfigurationFieldsInput;
-  CdnConfigurationLifecycleOperationInput: CdnConfigurationLifecycleOperationInput;
-  CdnConfigurationOperationResult: CdnConfigurationOperationResult;
-  CdnConfigurationTestInput: CdnConfigurationTestInput;
-  CdnConfigurationTestPayload: CdnConfigurationTestPayload;
-  CdnConfigurationUpdateInput: CdnConfigurationUpdateInput;
-  CdnConfigurationUpdatePayload: CdnConfigurationUpdatePayload;
-  CdnDeliveryPreview: CdnDeliveryPreview;
-  CdnRoutingRule: CdnRoutingRule;
-  CdnRoutingRuleCreateInput: CdnRoutingRuleCreateInput;
-  CdnRoutingRuleOperationInput: CdnRoutingRuleOperationInput;
-  CdnRoutingRuleUpdateInput: CdnRoutingRuleUpdateInput;
   DateTime: Scalars['DateTime']['output'];
   DateTimeFilter: DateTimeFilter;
   Decimal: Scalars['Decimal']['output'];
   Email: Scalars['Email']['output'];
   ExternalMediaData: ExternalMediaData;
+  String: Scalars['String']['output'];
   File: File;
+  Int: Scalars['Int']['output'];
+  ID: Scalars['ID']['output'];
   FileConnection: FileConnection;
   FileCreateExternalInput: FileCreateExternalInput;
-  FileCreateExternalPayload: FileCreateExternalPayload;
+  FileCreateInput: FileCreateInput;
+  FileCreatePayload: FileCreatePayload;
   FileDeletePayload: FileDeletePayload;
   FileEdge: FileEdge;
   FileFieldsUpdateInput: FileFieldsUpdateInput;
@@ -1416,20 +1037,15 @@ export type ResolversParentTypes = ResolversObject<{
   IntFilter: IntFilter;
   JSON: Scalars['JSON']['output'];
   MediaDimensions: MediaDimensions;
-  MediaMutation: MediaMutation;
-  MediaQuery: MediaQuery;
-  MediaSettings: MediaSettings;
   MediaSource: MediaSource;
   MediaSourceOperationInput: MediaSourceOperationInput;
   MediaSourceValuesInput: MediaSourceValuesInput;
   Mutation: {};
   Node: ResolversInterfaceTypes<ResolversParentTypes>['Node'];
   PageInfo: PageInfo;
-  PrivateEvidenceUploadPayload: PrivateEvidenceUploadPayload;
   Query: {};
   S3ObjectData: S3ObjectData;
   StringFilter: StringFilter;
-  Subscription: {};
   URL: Scalars['URL']['output'];
   Upload: Scalars['Upload']['output'];
   UserError: ResolversInterfaceTypes<ResolversParentTypes>['UserError'];
@@ -1438,106 +1054,6 @@ export type ResolversParentTypes = ResolversObject<{
 export interface BigIntScalarConfig extends GraphQLScalarTypeConfig<ResolversTypes['BigInt'], any> {
   name: 'BigInt';
 }
-
-export type BucketResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Bucket'] = ResolversParentTypes['Bucket']> = ResolversObject<{
-  bucketName?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
-  createdAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
-  endpointUrl?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
-  id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
-  priority?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
-  region?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
-  status?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
-  updatedAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type BucketCreatePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['BucketCreatePayload'] = ResolversParentTypes['BucketCreatePayload']> = ResolversObject<{
-  bucket?: Resolver<Maybe<ResolversTypes['Bucket']>, ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type CdnAdapterCapabilitiesResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['CdnAdapterCapabilities'] = ResolversParentTypes['CdnAdapterCapabilities']> = ResolversObject<{
-  signingModes?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
-  transformStrategies?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type CdnConfigurationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['CdnConfiguration'] = ResolversParentTypes['CdnConfiguration']> = ResolversObject<{
-  baseUrl?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
-  createdAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
-  enabled?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
-  id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
-  isDefault?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
-  name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
-  pathPrefix?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
-  provider?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
-  providerConfig?: Resolver<ResolversTypes['JSON'], ParentType, ContextType>;
-  secretRef?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
-  signingMode?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
-  transformConfig?: Resolver<ResolversTypes['JSON'], ParentType, ContextType>;
-  transformStrategy?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
-  updatedAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
-  urlTemplate?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type CdnConfigurationCreatePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['CdnConfigurationCreatePayload'] = ResolversParentTypes['CdnConfigurationCreatePayload']> = ResolversObject<{
-  configuration?: Resolver<Maybe<ResolversTypes['CdnConfiguration']>, ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type CdnConfigurationDeletePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['CdnConfigurationDeletePayload'] = ResolversParentTypes['CdnConfigurationDeletePayload']> = ResolversObject<{
-  deletedConfigurationId?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type CdnConfigurationOperationResultResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['CdnConfigurationOperationResult'] = ResolversParentTypes['CdnConfigurationOperationResult']> = ResolversObject<{
-  applied?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
-  entityId?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
-  errors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  routingRule?: Resolver<Maybe<ResolversTypes['CdnRoutingRule']>, ParentType, ContextType>;
-  type?: Resolver<ResolversTypes['CdnConfigurationOperationType'], ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type CdnConfigurationTestPayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['CdnConfigurationTestPayload'] = ResolversParentTypes['CdnConfigurationTestPayload']> = ResolversObject<{
-  preview?: Resolver<Maybe<ResolversTypes['CdnDeliveryPreview']>, ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type CdnConfigurationUpdatePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['CdnConfigurationUpdatePayload'] = ResolversParentTypes['CdnConfigurationUpdatePayload']> = ResolversObject<{
-  configuration?: Resolver<Maybe<ResolversTypes['CdnConfiguration']>, ParentType, ContextType>;
-  operationResults?: Resolver<Array<ResolversTypes['CdnConfigurationOperationResult']>, ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type CdnDeliveryPreviewResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['CdnDeliveryPreview'] = ResolversParentTypes['CdnDeliveryPreview']> = ResolversObject<{
-  configuration?: Resolver<Maybe<ResolversTypes['CdnConfiguration']>, ParentType, ContextType>;
-  fallback?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
-  originUrl?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
-  routingRule?: Resolver<Maybe<ResolversTypes['CdnRoutingRule']>, ParentType, ContextType>;
-  url?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type CdnRoutingRuleResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['CdnRoutingRule'] = ResolversParentTypes['CdnRoutingRule']> = ResolversObject<{
-  conditions?: Resolver<ResolversTypes['JSON'], ParentType, ContextType>;
-  configuration?: Resolver<ResolversTypes['CdnConfiguration'], ParentType, ContextType>;
-  createdAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
-  enabled?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
-  id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
-  name?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
-  priority?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
-  transformOverrides?: Resolver<ResolversTypes['JSON'], ParentType, ContextType>;
-  updatedAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
 
 export interface DateTimeScalarConfig extends GraphQLScalarTypeConfig<ResolversTypes['DateTime'], any> {
   name: 'DateTime';
@@ -1600,7 +1116,7 @@ export type FileConnectionResolvers<ContextType = ServiceContext, ParentType ext
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
-export type FileCreateExternalPayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['FileCreateExternalPayload'] = ResolversParentTypes['FileCreateExternalPayload']> = ResolversObject<{
+export type FileCreatePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['FileCreatePayload'] = ResolversParentTypes['FileCreatePayload']> = ResolversObject<{
   file?: Resolver<Maybe<ResolversTypes['File']>, ParentType, ContextType>;
   userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
@@ -1608,6 +1124,7 @@ export type FileCreateExternalPayloadResolvers<ContextType = ServiceContext, Par
 
 export type FileDeletePayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['FileDeletePayload'] = ResolversParentTypes['FileDeletePayload']> = ResolversObject<{
   deletedFileId?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
+  usage?: Resolver<Maybe<ResolversTypes['FileUsageSummary']>, ParentType, ContextType>;
   userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
@@ -1700,38 +1217,6 @@ export type MediaDimensionsResolvers<ContextType = ServiceContext, ParentType ex
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
-export type MediaMutationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['MediaMutation'] = ResolversParentTypes['MediaMutation']> = ResolversObject<{
-  bucketCreate?: Resolver<ResolversTypes['BucketCreatePayload'], ParentType, ContextType, RequireFields<MediaMutationBucketCreateArgs, 'input'>>;
-  cdnConfigurationCreate?: Resolver<ResolversTypes['CdnConfigurationCreatePayload'], ParentType, ContextType, RequireFields<MediaMutationCdnConfigurationCreateArgs, 'input'>>;
-  cdnConfigurationDelete?: Resolver<ResolversTypes['CdnConfigurationDeletePayload'], ParentType, ContextType, RequireFields<MediaMutationCdnConfigurationDeleteArgs, 'cdnConfigurationId'>>;
-  cdnConfigurationTest?: Resolver<ResolversTypes['CdnConfigurationTestPayload'], ParentType, ContextType, RequireFields<MediaMutationCdnConfigurationTestArgs, 'input'>>;
-  cdnConfigurationUpdate?: Resolver<ResolversTypes['CdnConfigurationUpdatePayload'], ParentType, ContextType, RequireFields<MediaMutationCdnConfigurationUpdateArgs, 'cdnConfigurationId' | 'operations'>>;
-  fileCreateExternal?: Resolver<ResolversTypes['FileCreateExternalPayload'], ParentType, ContextType, RequireFields<MediaMutationFileCreateExternalArgs, 'input'>>;
-  fileDelete?: Resolver<ResolversTypes['FileDeletePayload'], ParentType, ContextType, RequireFields<MediaMutationFileDeleteArgs, 'fileId' | 'permanent'>>;
-  fileUpdate?: Resolver<ResolversTypes['FileUpdatePayload'], ParentType, ContextType, RequireFields<MediaMutationFileUpdateArgs, 'fileId' | 'operations'>>;
-  fileUpload?: Resolver<ResolversTypes['FileUploadPayload'], ParentType, ContextType, RequireFields<MediaMutationFileUploadArgs, 'input'>>;
-  fileUploadFromUrl?: Resolver<ResolversTypes['FileUploadFromUrlPayload'], ParentType, ContextType, RequireFields<MediaMutationFileUploadFromUrlArgs, 'input'>>;
-  fileUploadPrivateEvidence?: Resolver<ResolversTypes['PrivateEvidenceUploadPayload'], ParentType, ContextType, RequireFields<MediaMutationFileUploadPrivateEvidenceArgs, 'input'>>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type MediaQueryResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['MediaQuery'] = ResolversParentTypes['MediaQuery']> = ResolversObject<{
-  cdnAdapterCapabilities?: Resolver<ResolversTypes['CdnAdapterCapabilities'], ParentType, ContextType>;
-  cdnDeliveryPreview?: Resolver<ResolversTypes['CdnDeliveryPreview'], ParentType, ContextType, RequireFields<MediaQueryCdnDeliveryPreviewArgs, 'fileId'>>;
-  file?: Resolver<Maybe<ResolversTypes['File']>, ParentType, ContextType, RequireFields<MediaQueryFileArgs, 'id'>>;
-  fileUploadFromUrlJob?: Resolver<Maybe<ResolversTypes['FileUploadFromUrlJob']>, ParentType, ContextType, RequireFields<MediaQueryFileUploadFromUrlJobArgs, 'id'>>;
-  files?: Resolver<ResolversTypes['FileConnection'], ParentType, ContextType, RequireFields<MediaQueryFilesArgs, 'state'>>;
-  mediaSettings?: Resolver<Maybe<ResolversTypes['MediaSettings']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type MediaSettingsResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['MediaSettings'] = ResolversParentTypes['MediaSettings']> = ResolversObject<{
-  assetGroupId?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
-  cdnConfigurations?: Resolver<Array<ResolversTypes['CdnConfiguration']>, ParentType, ContextType>;
-  cdnRoutingRules?: Resolver<Array<ResolversTypes['CdnRoutingRule']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
 export type MediaSourceResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['MediaSource'] = ResolversParentTypes['MediaSource']> = ResolversObject<{
   createdAt?: Resolver<ResolversTypes['DateTime'], ParentType, ContextType>;
   format?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
@@ -1742,12 +1227,16 @@ export type MediaSourceResolvers<ContextType = ServiceContext, ParentType extend
 }>;
 
 export type MutationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Mutation'] = ResolversParentTypes['Mutation']> = ResolversObject<{
-  mediaMutation?: Resolver<ResolversTypes['MediaMutation'], ParentType, ContextType>;
+  fileCreate?: Resolver<ResolversTypes['FileCreatePayload'], ParentType, ContextType, RequireFields<MutationFileCreateArgs, 'input'>>;
+  fileDelete?: Resolver<ResolversTypes['FileDeletePayload'], ParentType, ContextType, RequireFields<MutationFileDeleteArgs, 'fileId' | 'permanent'>>;
+  fileUpdate?: Resolver<ResolversTypes['FileUpdatePayload'], ParentType, ContextType, RequireFields<MutationFileUpdateArgs, 'fileId' | 'operations'>>;
+  fileUploadFromUrl?: Resolver<ResolversTypes['FileUploadFromUrlPayload'], ParentType, ContextType, RequireFields<MutationFileUploadFromUrlArgs, 'input'>>;
+  organizationLogoUpload?: Resolver<ResolversTypes['FileUploadPayload'], ParentType, ContextType, RequireFields<MutationOrganizationLogoUploadArgs, 'input'>>;
   profileAvatarUpload?: Resolver<ResolversTypes['FileUploadPayload'], ParentType, ContextType, RequireFields<MutationProfileAvatarUploadArgs, 'input'>>;
 }>;
 
 export type NodeResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Node'] = ResolversParentTypes['Node']> = ResolversObject<{
-  __resolveType: TypeResolveFn<'CdnConfiguration' | 'CdnRoutingRule' | 'File', ParentType, ContextType>;
+  __resolveType: TypeResolveFn<'File', ParentType, ContextType>;
   id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
 }>;
 
@@ -1759,14 +1248,10 @@ export type PageInfoResolvers<ContextType = ServiceContext, ParentType extends R
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
-export type PrivateEvidenceUploadPayloadResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['PrivateEvidenceUploadPayload'] = ResolversParentTypes['PrivateEvidenceUploadPayload']> = ResolversObject<{
-  fileId?: Resolver<Maybe<ResolversTypes['ID']>, ParentType, ContextType>;
-  userErrors?: Resolver<Array<ResolversTypes['GenericUserError']>, ParentType, ContextType>;
-  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
 export type QueryResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Query'] = ResolversParentTypes['Query']> = ResolversObject<{
-  mediaQuery?: Resolver<ResolversTypes['MediaQuery'], ParentType, ContextType>;
+  file?: Resolver<Maybe<ResolversTypes['File']>, ParentType, ContextType, RequireFields<QueryFileArgs, 'id'>>;
+  fileUploadFromUrlJob?: Resolver<Maybe<ResolversTypes['FileUploadFromUrlJob']>, ParentType, ContextType, RequireFields<QueryFileUploadFromUrlJobArgs, 'id'>>;
+  files?: Resolver<ResolversTypes['FileConnection'], ParentType, ContextType, RequireFields<QueryFilesArgs, 'state'>>;
 }>;
 
 export type S3ObjectDataResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['S3ObjectData'] = ResolversParentTypes['S3ObjectData']> = ResolversObject<{
@@ -1775,10 +1260,6 @@ export type S3ObjectDataResolvers<ContextType = ServiceContext, ParentType exten
   objectKey?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   storageClass?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
-}>;
-
-export type SubscriptionResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Subscription'] = ResolversParentTypes['Subscription']> = ResolversObject<{
-  fileUploadFromUrlJobActivity?: SubscriptionResolver<Maybe<ResolversTypes['FileUploadFromUrlJob']>, "fileUploadFromUrlJobActivity", ParentType, ContextType, RequireFields<SubscriptionFileUploadFromUrlJobActivityArgs, 'id'>>;
 }>;
 
 export interface UrlScalarConfig extends GraphQLScalarTypeConfig<ResolversTypes['URL'], any> {
@@ -1798,24 +1279,13 @@ export type UserErrorResolvers<ContextType = ServiceContext, ParentType extends 
 
 export type Resolvers<ContextType = ServiceContext> = ResolversObject<{
   BigInt?: GraphQLScalarType;
-  Bucket?: BucketResolvers<ContextType>;
-  BucketCreatePayload?: BucketCreatePayloadResolvers<ContextType>;
-  CdnAdapterCapabilities?: CdnAdapterCapabilitiesResolvers<ContextType>;
-  CdnConfiguration?: CdnConfigurationResolvers<ContextType>;
-  CdnConfigurationCreatePayload?: CdnConfigurationCreatePayloadResolvers<ContextType>;
-  CdnConfigurationDeletePayload?: CdnConfigurationDeletePayloadResolvers<ContextType>;
-  CdnConfigurationOperationResult?: CdnConfigurationOperationResultResolvers<ContextType>;
-  CdnConfigurationTestPayload?: CdnConfigurationTestPayloadResolvers<ContextType>;
-  CdnConfigurationUpdatePayload?: CdnConfigurationUpdatePayloadResolvers<ContextType>;
-  CdnDeliveryPreview?: CdnDeliveryPreviewResolvers<ContextType>;
-  CdnRoutingRule?: CdnRoutingRuleResolvers<ContextType>;
   DateTime?: GraphQLScalarType;
   Decimal?: GraphQLScalarType;
   Email?: GraphQLScalarType;
   ExternalMediaData?: ExternalMediaDataResolvers<ContextType>;
   File?: FileResolvers<ContextType>;
   FileConnection?: FileConnectionResolvers<ContextType>;
-  FileCreateExternalPayload?: FileCreateExternalPayloadResolvers<ContextType>;
+  FileCreatePayload?: FileCreatePayloadResolvers<ContextType>;
   FileDeletePayload?: FileDeletePayloadResolvers<ContextType>;
   FileEdge?: FileEdgeResolvers<ContextType>;
   FileOperationResult?: FileOperationResultResolvers<ContextType>;
@@ -1830,17 +1300,12 @@ export type Resolvers<ContextType = ServiceContext> = ResolversObject<{
   JSON?: GraphQLScalarType;
   LocaleCode?: LocaleCodeResolvers;
   MediaDimensions?: MediaDimensionsResolvers<ContextType>;
-  MediaMutation?: MediaMutationResolvers<ContextType>;
-  MediaQuery?: MediaQueryResolvers<ContextType>;
-  MediaSettings?: MediaSettingsResolvers<ContextType>;
   MediaSource?: MediaSourceResolvers<ContextType>;
   Mutation?: MutationResolvers<ContextType>;
   Node?: NodeResolvers<ContextType>;
   PageInfo?: PageInfoResolvers<ContextType>;
-  PrivateEvidenceUploadPayload?: PrivateEvidenceUploadPayloadResolvers<ContextType>;
   Query?: QueryResolvers<ContextType>;
   S3ObjectData?: S3ObjectDataResolvers<ContextType>;
-  Subscription?: SubscriptionResolvers<ContextType>;
   URL?: GraphQLScalarType;
   Upload?: GraphQLScalarType;
   UserError?: UserErrorResolvers<ContextType>;

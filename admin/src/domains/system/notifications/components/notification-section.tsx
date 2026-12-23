@@ -1,90 +1,105 @@
 "use client";
 
-import { Switch } from "antd";
-import type { ApiGenericUserError, ApiNotificationDefinition } from "@/graphql/types";
-import { ItemTile, ItemTileDivider } from "@/ui-kit/item-tile";
-import { Section } from "zaytra/admin";
-import { useToast } from "zaytra/admin";
-import { useIntl } from "react-intl";
-
-export type NotificationDefinitionSummary = Pick<
-  ApiNotificationDefinition,
-  "key" | "title" | "optional" | "enabled" | "allowedChannels" | "variables"
->;
+import { FormattedMessage, useIntl } from "react-intl";
+import type { ApiNotificationDefinition, NotificationAudience } from "@/graphql/types";
+import { DataTable, ErrorState, Section, Switch, Text, useToast } from "zaytra/admin";
+import type { useNotificationSettings } from "../hooks";
+import { useNotificationTemplateModal } from "../modals";
 
 export interface NotificationSectionProps {
+  audience: NotificationAudience;
   title: string;
-  definitions: NotificationDefinitionSummary[];
-  updatingKeys: ReadonlySet<string>;
-  onOpen: (definition: NotificationDefinitionSummary) => void;
-  onToggle: (
-    definition: NotificationDefinitionSummary,
-    enabled: boolean,
-  ) => Promise<{ userErrors: ApiGenericUserError[] }>;
+  description: string;
+  settings: ReturnType<typeof useNotificationSettings>;
 }
 
 /** Definitions are declared by services: the section lists them in API order. */
 export function NotificationSection({
+  audience,
   title,
-  definitions,
-  updatingKeys,
-  onOpen,
-  onToggle,
+  description,
+  settings,
 }: NotificationSectionProps) {
-  const adminIntl = useIntl();
+  const intl = useIntl();
   const toast = useToast();
+  const { push: openTemplateModal } = useNotificationTemplateModal();
+  const definitions = settings.definitions.filter((item) => item.audience === audience);
+  const label = (id: string) =>
+    intl.formatMessage({ id: `admin.system.notifications.notificationSection.${id}` });
 
-  const toggle = async (definition: NotificationDefinitionSummary, enabled: boolean) => {
+  const toggle = async (definition: Pick<ApiNotificationDefinition, "key" | "enabled">) => {
     try {
-      const result = await onToggle(definition, enabled);
-      toast.userErrors(
-        result.userErrors,
-        "admin.system.notifications.notificationSection.toggleFailed",
-      );
+      const { userErrors } = await settings.setDefinitionEnabled(definition, !definition.enabled);
+      toast.userErrors(userErrors, "admin.system.notifications.notificationSection.toggleFailed");
     } catch {
       toast.error("admin.system.notifications.notificationSection.toggleFailed");
     }
   };
 
   return (
-    <Section flush title={title}>
-      {definitions.map((definition, index) => {
-        const updating = updatingKeys.has(definition.key);
-
-        return (
-          <div key={definition.key}>
-            <ItemTile
-              variant="row"
-              ariaLabel={adminIntl.formatMessage(
-                {
-                  id: "admin.system.domains.system.notifications.components.notification.section.open.item",
-                },
-                { item: definition.title },
-              )}
-              control={
+    <Section variant="plain" title={title} description={description}>
+      {settings.error ? (
+        <ErrorState
+          title={label("unableToLoad")}
+          description={settings.error.message}
+          onRetry={() => void settings.refetch()}
+          testId="notification-page-error"
+        />
+      ) : null}
+      {settings.error && !definitions.length ? null : (
+        <DataTable
+          label={title}
+          rows={definitions}
+          rowKey={(definition) => definition.key}
+          loading={settings.loading}
+          empty={label("empty")}
+          onRowClick={(definition) =>
+            openTemplateModal({
+              definitionKey: definition.key,
+              title: definition.title,
+              allowedChannels: definition.allowedChannels,
+              variables: definition.variables,
+              onSaved: async () => {
+                await settings.refetch();
+              },
+            })
+          }
+          columns={[
+            {
+              key: "notification",
+              label: label("notification"),
+              className: "w-[34%]",
+              render: (definition) => <Text strong>{definition.title}</Text>,
+            },
+            {
+              key: "key",
+              label: label("key"),
+              className: "w-[46%]",
+              render: (definition) => <code className="font-mono text-xs">{definition.key}</code>,
+            },
+            {
+              key: "enabled",
+              label: label("enabled"),
+              render: (definition) =>
                 definition.optional ? (
                   <Switch
-                    aria-label={adminIntl.formatMessage(
-                      {
-                        id: "admin.system.domains.system.notifications.components.notification.section.enable.item",
-                      },
+                    checked={definition.enabled}
+                    disabled={settings.updatingKeys.has(definition.key)}
+                    onCheckedChange={() => void toggle(definition)}
+                    aria-label={intl.formatMessage(
+                      { id: "admin.system.notifications.notificationSection.enableItem" },
                       { item: definition.title },
                     )}
-                    checked={definition.enabled}
-                    disabled={updating}
-                    loading={updating}
-                    onChange={(enabled) => void toggle(definition, enabled)}
                   />
-                ) : undefined
-              }
-              description={definition.key}
-              onClick={() => onOpen(definition)}
-              title={definition.title}
-            />
-            {index < definitions.length - 1 ? <ItemTileDivider /> : null}
-          </div>
-        );
-      })}
+                ) : (
+                  <Text tone="secondary">
+                    <FormattedMessage id="admin.system.notifications.notificationSection.required" />
+                  </Text>
+                ),
+            },
+          ]}
+        />
+      )}
     </Section>
   );
 }
