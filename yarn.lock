@@ -12900,7 +12900,7 @@ __metadata:
     "@zaytra/service-runtime": "workspace:*"
     dataloader: "npm:^2.2.3"
     drizzle-orm: "npm:^0.45.2"
-    entities: "npm:^6.0.1"
+    entities: "npm:^9.0.0"
     fastify: "npm:^5.12.8"
     graphql: "npm:^16.9.0"
     handlebars: "npm:^4.7.10"
@@ -15490,7 +15490,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"entities@npm:^6.0.0, entities@npm:^6.0.1":
+"entities@npm:^6.0.0":
   version: 6.0.1
   resolution: "entities@npm:6.0.1"
   checksum: 10/62af1307202884349d2867f0aac5c60d8b57102ea0b0e768b16246099512c28e239254ad772d6834e7e14cb1b6f153fc3d0c031934e3183b086c86d3838d874a
@@ -24198,7 +24198,7 @@ __metadata:
     cron: "npm:3.2.1"
     dataloader: "npm:^2.2.3"
     dotenv: "npm:^16.4.5"
-    entities: "npm:^6.0.1"
+    entities: "npm:^9.0.0"
     eslint: "npm:^9.24.0"
     fastify: "npm:^5.12.8"
     file-type: "npm:^21.1.1"

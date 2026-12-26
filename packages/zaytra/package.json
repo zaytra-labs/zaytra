@@ -179,7 +179,7 @@
     "cron": "3.2.1",
     "dataloader": "^2.2.3",
     "dotenv": "^16.4.5",
-    "entities": "^6.0.1",
+    "entities": "^9.0.0",
     "fastify": "^5.12.8",
     "file-type": "^21.1.1",
     "graphql-depth-limit": "^1.1.0",
