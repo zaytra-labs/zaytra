@@ -1393,7 +1393,7 @@ __metadata:
     "@opentelemetry/api": "npm:^1.9.0"
     "@opentelemetry/api-logs": "npm:^0.219.0"
     "@opentelemetry/context-async-hooks": "npm:^2.8.0"
-    "@opentelemetry/core": "npm:^2.8.0"
+    "@opentelemetry/core": "npm:^3.2.0"
     "@opentelemetry/exporter-logs-otlp-proto": "npm:^0.219.0"
     "@opentelemetry/exporter-trace-otlp-proto": "npm:^0.219.0"
     "@opentelemetry/sdk-logs": "npm:^0.219.0"
@@ -6238,7 +6238,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@opentelemetry/core@npm:2.11.0, @opentelemetry/core@npm:^2.8.0":
+"@opentelemetry/core@npm:2.11.0":
   version: 2.11.0
   resolution: "@opentelemetry/core@npm:2.11.0"
   dependencies:
@@ -6279,6 +6279,17 @@ __metadata:
   peerDependencies:
     "@opentelemetry/api": ">=1.10.0 <1.11.0"
   checksum: 10/60cb7779ad97583f374730b8c58785ad79177466fdef238e0be61035826d92fe4dc83abde8d8ea989f3d72cbe8cd27fd507805314db5f3067701073260e3f873
+  languageName: node
+  linkType: hard
+
+"@opentelemetry/core@npm:^3.2.0":
+  version: 3.2.0
+  resolution: "@opentelemetry/core@npm:3.2.0"
+  dependencies:
+    "@opentelemetry/semantic-conventions": "npm:^1.29.0"
+  peerDependencies:
+    "@opentelemetry/api": ">=1.10.0 <1.11.0"
+  checksum: 10/db6b514f6a6dffe8ed8395221bac87363dca37891bd18b7d63dd0687fcb5570c122db47ca016caaa5edde7c6314f767b3a30c4d50beb3254675d137dda732691
   languageName: node
   linkType: hard
 
@@ -24174,7 +24185,7 @@ __metadata:
     "@nestjs/schedule": "npm:^12.0.4"
     "@opentelemetry/api": "npm:^1.9.0"
     "@opentelemetry/context-async-hooks": "npm:^2.8.0"
-    "@opentelemetry/core": "npm:^2.8.0"
+    "@opentelemetry/core": "npm:^3.2.0"
     "@opentelemetry/exporter-logs-otlp-proto": "npm:^0.219.0"
     "@opentelemetry/exporter-trace-otlp-proto": "npm:^0.219.0"
     "@opentelemetry/sdk-logs": "npm:^0.219.0"
