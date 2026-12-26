@@ -2,6 +2,7 @@
 id: "entx"
 type: contract
 title: Technical profiles and assignments
+status: verified
 service: operations
 parent: "[[specs/canonical/services/operations/index]]"
 owners:

@@ -2,6 +2,7 @@
 id: "5723"
 type: feature
 title: "Admin API query `Organization.applications`"
+status: verified
 service: iam
 owners:
   - iam

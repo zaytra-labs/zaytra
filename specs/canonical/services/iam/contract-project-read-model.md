@@ -2,6 +2,7 @@
 id: "m8kp"
 type: feature
 title: "`Project` read model contract in the Admin API"
+status: verified
 service: iam
 owners:
   - iam

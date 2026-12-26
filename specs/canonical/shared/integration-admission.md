@@ -2,6 +2,7 @@
 id: "b4ad"
 type: shared
 title: Integration mutation admission
+status: verified
 owners:
   - service-runtime
   - operations

@@ -2,6 +2,7 @@
 id: "zx00"
 type: shared
 title: Platform integration contracts
+status: verified
 owners:
   - bootstrap
   - iam

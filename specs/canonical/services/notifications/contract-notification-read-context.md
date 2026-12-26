@@ -2,6 +2,7 @@
 id: "l90t"
 type: feature
 title: "Read access to notification settings and previews"
+status: verified
 service: notifications
 owners:
   - notifications

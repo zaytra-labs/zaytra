@@ -2,6 +2,7 @@
 id: "gvgx"
 type: shared
 title: Resource limits
+status: verified
 owners:
   - platform
 related:

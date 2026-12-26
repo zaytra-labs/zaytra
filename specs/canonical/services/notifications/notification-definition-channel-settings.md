@@ -2,6 +2,7 @@
 id: "u4un"
 type: feature
 title: "Channel settings of a notification definition"
+status: verified
 service: notifications
 owners:
   - notifications
