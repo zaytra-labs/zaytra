@@ -256,7 +256,7 @@ try {
     await ready(`http://127.0.0.1:${assignment.health_port}/ready`, child);
   }
   if (sandbox) {
-    Object.assign(env, await sandbox.listen(config.services.billing.webhook.port, directory));
+    Object.assign(env, await sandbox.listen(config.services.billing.webhook.port));
   }
   if (!scheduleClock) {
     env.E2E_ADMISSION_CLOCK = resolve(directory, databases.business + ".clock");
