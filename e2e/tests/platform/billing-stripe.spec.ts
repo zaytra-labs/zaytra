@@ -99,54 +99,73 @@ zaytraTest(
   },
 );
 
-for (const [method, reason] of [
-  ["pm_card_chargeCustomerFail", "a declined card"],
-  ["pm_card_authenticationRequired", "a card that asks for 3-D Secure"],
-] as const) {
-  zaytraTest(
-    {
-      sc: ["SC-t7c2", "SC-v5h2"],
-      surface: "Mutation.billingPlanChange",
-      aspect: "error",
-      title: `an upgrade with ${reason} waits for the payment`,
-    },
-    async ({ request, endpoints }) => {
-      const owner = await billingOwner(request, endpoints);
-      await owner.paidSeats(2);
-      // The renewal is near, so the seats are updated while the upgrade is unpaid.
-      const sub = await owner.subscribe(basic, 2, { renewsAt: Date.now() + 60 * MINUTE });
-      await owner.expectPlan(basic, limits.basic);
-      await sub.payWith(method);
-      const result = await owner.changePlan(business);
-      expect(result.status).toBe("PENDING");
-      expect(result.url).toMatch(/^https:\/\/invoice\.stripe\.com\//);
+async function expectPendingUpgrade(
+  owner: Awaited<ReturnType<typeof billingOwner>>,
+  method: string,
+) {
+  await owner.paidSeats(2);
+  // The renewal is near, so the seats are updated while the upgrade is unpaid.
+  const sub = await owner.subscribe(basic, 2, { renewsAt: Date.now() + 60 * MINUTE });
+  await owner.expectPlan(basic, limits.basic);
+  await sub.payWith(method);
+  const result = await owner.changePlan(business);
+  expect(result.status).toBe("PENDING");
+  expect(result.url).toMatch(/^https:\/\/invoice\.stripe\.com\//);
 
-      const unpaid = async () => (await owner.account()).subscriptions[0]!.unpaidUpgrade;
-      await expect.poll(async () => (await unpaid())?.price, { timeout: 60_000 }).toBe(business);
-      const link = await owner.invoice((await unpaid())!.invoice);
-      expect(link).toMatch(/^https:\/\/invoice\.stripe\.com\//);
+  const unpaid = async () => (await owner.account()).subscriptions[0]!.unpaidUpgrade;
+  await expect.poll(async () => (await unpaid())?.price, { timeout: 60_000 }).toBe(business);
+  const link = await owner.invoice((await unpaid())!.invoice);
+  expect(link).toMatch(/^https:\/\/invoice\.stripe\.com\//);
 
-      // Another change would replace the upgrade and leave its invoice open.
-      await expect(owner.changePlan(null)).rejects.toThrow("UPGRADE_UNPAID");
-      await expect(owner.changePlan(retired)).rejects.toThrow("UPGRADE_UNPAID");
-      expect(await owner.changePlan(business)).toMatchObject({ status: "PENDING" });
-      const open = (await sub.invoices()).filter(({ status }) => status === "open");
-      expect(open).toHaveLength(1);
+  // Another change would replace the upgrade and leave its invoice open.
+  await expect(owner.changePlan(null)).rejects.toThrow("UPGRADE_UNPAID");
+  await expect(owner.changePlan(retired)).rejects.toThrow("UPGRADE_UNPAID");
+  expect(await owner.changePlan(business)).toMatchObject({ status: "PENDING" });
+  const open = (await sub.invoices()).filter(({ status }) => status === "open");
+  expect(open).toHaveLength(1);
 
-      // A new number of seats must not replace the update that waits for its payment.
-      await owner.paidSeats(4);
-      await owner.synchronize();
-      const waiting = await sub.live();
-      expect(waiting.pending_update).not.toBeNull();
-      expect(waiting.items.data[0]).toMatchObject({ price: { id: basic }, quantity: 2 });
-      expect(await owner.projectLimit()).toBe(limits.basic);
+  // A new number of seats must not replace the update that waits for its payment.
+  await owner.paidSeats(4);
+  await owner.synchronize();
+  const waiting = await sub.live();
+  expect(waiting.pending_update).not.toBeNull();
+  expect(waiting.items.data[0]).toMatchObject({ price: { id: basic }, quantity: 2 });
+  expect(await owner.projectLimit()).toBe(limits.basic);
 
-      await sub.payOpenInvoice();
-      await owner.expectPlan(business, limits.business);
-      await expect.poll(unpaid, { timeout: 60_000 }).toBeNull();
-    },
-  );
+  await sub.payOpenInvoice();
+  await owner.expectPlan(business, limits.business);
+  await expect.poll(unpaid, { timeout: 60_000 }).toBeNull();
 }
+
+zaytraTest(
+  {
+    sc: ["SC-t7c2", "SC-v5h2"],
+    surface: "Mutation.billingPlanChange",
+    aspect: "error",
+    title: "an upgrade with a declined card waits for the payment",
+  },
+  async ({ request, endpoints }) => {
+    await expectPendingUpgrade(
+      await billingOwner(request, endpoints),
+      "pm_card_chargeCustomerFail",
+    );
+  },
+);
+
+zaytraTest(
+  {
+    sc: ["SC-t7c2", "SC-v5h2"],
+    surface: "Mutation.billingPlanChange",
+    aspect: "error",
+    title: "an upgrade with a card that asks for 3-D Secure waits for the payment",
+  },
+  async ({ request, endpoints }) => {
+    await expectPendingUpgrade(
+      await billingOwner(request, endpoints),
+      "pm_card_authenticationRequired",
+    );
+  },
+);
 
 zaytraTest(
   {

@@ -11612,6 +11612,11 @@ export function validateServiceDeclarations(config: Config, declarations: readon
 export function validateTerm(d: LimitDeclaration, input: unknown): LimitTerm;
 
 // @public
+export function validateWorkflowPartition(service: string, workflow: Extract<WorkflowDeclaration, {
+    execution: "queued";
+}>, queue: QueueDeclaration): void;
+
+// @public
 export class ValidationError extends Error {
     constructor(errors: UserError__runtime[], zodError?: ZodError | undefined);
     // (undocumented)
