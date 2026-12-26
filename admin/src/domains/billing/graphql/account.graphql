@@ -3,11 +3,14 @@ query BillingOverview {
     ownerName
     email
     provider
+    providerName
+    uniqueEmail
     sandbox
     connected
     credits
     platform
     overdue
+    graceEndsAt
     needsReview
     checkoutMismatch
     awaitingDelivery
@@ -16,14 +19,26 @@ query BillingOverview {
       label
       kind
       price
+      priority
+      perSeat
       availableForCheckout
     }
     subscriptions {
       id
       status
       prices
+      quantity
       endsAt
       cancelAtEnd
+      scheduled {
+        price
+        at
+        canKeep
+      }
+      unpaidUpgrade {
+        price
+        invoice
+      }
     }
     purchases {
       id
@@ -40,16 +55,17 @@ mutation StartBillingCheckout(
   $requestId: ID!
   $orgName: String!
   $billingEmail: String
+  $expectedQuantity: Int
 ) {
   billingCheckout(
     price: $price
     requestId: $requestId
     orgName: $orgName
     billingEmail: $billingEmail
+    expectedQuantity: $expectedQuantity
   ) {
     url
     checkoutId
-    transactionId
     clientToken
     sandbox
   }
@@ -71,6 +87,8 @@ query BillingPricing {
     description
     features
     featured
+    perSeat
+    quantity
     quote {
       amount
       currency
@@ -82,4 +100,42 @@ query BillingPricing {
 
 query BillingCheckoutResult($checkoutId: ID!, $price: String!, $requestId: ID!) {
   billingCheckoutResult(checkoutId: $checkoutId, price: $price, requestId: $requestId)
+}
+
+query BillingPendingCheckout {
+  billingPendingCheckout {
+    requestId
+    price
+    session {
+      url
+      checkoutId
+      clientToken
+      sandbox
+    }
+  }
+}
+
+query BillingDebts {
+  billingDebts {
+    id
+    amount
+    currency
+    createdAt
+    url
+  }
+}
+
+query BillingInvoice($purchaseId: ID!) {
+  billingInvoice(purchaseId: $purchaseId)
+}
+
+mutation ChangeBillingPlan($price: String, $requestId: ID!) {
+  billingPlanChange(price: $price, requestId: $requestId) {
+    status
+    url
+  }
+}
+
+mutation KeepBillingPlan($requestId: ID!) {
+  billingPlanKeep(requestId: $requestId)
 }

@@ -8,7 +8,8 @@ import { POSTGRES_PORT, STAND_SUFFIX, standPort } from "./stand.ts";
 /** Every port of the configuration, but not a duration. */
 const CONFIG_PORT = /(?<=(?<!_ms): ?|:)1[1-8]\d{3}\b/g;
 
-export function environment(topology) {
+/** `configure` changes the configuration of the stand before any process reads it. */
+export function environment(topology, configure) {
   if (!["monolith", "distributed"].includes(topology)) {
     throw new Error("Unknown topology");
   }
@@ -53,6 +54,7 @@ export function environment(topology) {
       },
     };
   }
+  configure?.(config);
   const runtimeConfigs = {};
   for (const runtime of Object.keys(config.runtimes)) {
     const runtimeConfig = structuredClone(config);

@@ -13,6 +13,19 @@ const admin = buildSchema(
 );
 const ops = buildSchema(read("../src/api/graphql-ops/schema/billing.graphql"));
 const account = parse(read("../../../admin/src/domains/billing/graphql/account.graphql"));
+// Product pages call these operations. The Admin view uses the provider portal instead.
+const product = parse(`
+  query PendingCheckout {
+    billingPendingCheckout { requestId price quantity createdAt session { url checkoutId } }
+  }
+  query Debts { billingDebts { id amount currency createdAt url } }
+  query Invoice($purchaseId: ID!) { billingInvoice(purchaseId: $purchaseId) }
+  mutation ChangePlan($price: String, $requestId: ID!) {
+    billingPlanChange(price: $price, requestId: $requestId) { status effectiveAt url }
+  }
+  query Scheduled { billingAccount { subscriptions { scheduled { price at canKeep } } } }
+  mutation KeepPlan($requestId: ID!) { billingPlanKeep(requestId: $requestId) }
+`);
 const operator = parse(
   [...read("../../../admin/src/domains/billing/operator.tsx").matchAll(/gql`([^`]+)`/g)]
     .map((match) => match[1])
@@ -26,12 +39,19 @@ for (const [surface, operation] of Object.entries({
   "Mutation.billingCheckout": "StartBillingCheckout",
   "Mutation.billingPortal": "OpenBillingPortal",
   "Mutation.billingRefresh": "RefreshBilling",
+  "Query.billingPendingCheckout": "PendingCheckout",
+  "Query.billingDebts": "Debts",
+  "Query.billingInvoice": "Invoice",
+  "Mutation.billingPlanChange": "ChangePlan",
+  "Mutation.billingPlanKeep": "KeepPlan",
   "ops:Query.operatorBillingAccount": "BillingOperatorAccount",
   "ops:Mutation.billingReconcile": "RequestBillingSync",
 })) {
   zaytraTest({ surface: surface, title: operation }, () => {
     const isOps = surface.startsWith("ops:");
-    const definition = getOperationAST(isOps ? operator : account, operation);
+    const definition = isOps
+      ? getOperationAST(operator, operation)
+      : (getOperationAST(account, operation) ?? getOperationAST(product, operation));
     assert.ok(definition, "Missing client operation " + operation);
     const [root, field] = surface.replace(/^ops:/, "").split(".");
     assert.equal(definition.operation, root.toLowerCase());

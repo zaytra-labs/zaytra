@@ -17,6 +17,9 @@ implementation:
   - admin/src/domains/apps/runtime/extension-page.tsx
   - admin/src/domains/apps/runtime/service-slots.tsx
   - admin/src/domains/apps/runtime/workspace-extensions.tsx
+  - admin/src/domains/apps/runtime/extensions-host-provider.tsx
+  - admin/src/domains/apps/runtime/host/create-sdk.ts
+  - admin/src/sdk/ui/confirm/use-confirm.tsx
   - admin/src/sdk/context.tsx
   - admin/src/sdk/contracts.ts
   - admin/src/sdk/index.ts
@@ -169,3 +172,30 @@ the shell.
 A user has opened a service module page, and the build's manifest is in the browser cache. The
 module is rebuilt and rolled out with a new `contentHash`. After the page is reloaded, the module
 opens with the new build's code, and the integrity check passes.
+
+### BR-ax81 — Module navigation and dialogs retain their local context
+
+An explicit empty navigation path must match only the module root. The active link and breadcrumb
+must agree. Confirmation dialogs must resolve module text with the caller's message catalog and
+preserve the shell's default labels.
+
+#### SC-ax81 — A module declares a home page and calendar
+
+Opening the calendar selects only its link and shows its label in the breadcrumb. Returning to the
+module root selects the home link.
+
+#### SC-ax82 — A confirmation uses module messages
+
+A module passes translated JSX for its title, content and action. The dialog displays those
+translations and the shell's localized cancel label.
+
+### BR-ax83 — Modules can check the current user's permission
+
+The SDK must check the requested resource and action with IAM on the current organization or
+project. App installation scopes must not grant user permissions. A pending, stale or failed check
+must not show protected actions. The decision must not authorize later operations.
+
+#### SC-ax83 — A stale grant arrives after a different permission was selected
+
+The module asks for write access, then switches to an admin action. A late write grant does not
+enable the admin action. A failed request keeps the action hidden.

@@ -1,7 +1,7 @@
 "use client";
 
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode } from "react";
-import { useIntl } from "react-intl";
+import { RawIntlProvider, useIntl } from "react-intl";
 import { LuCircleAlert, LuCircleCheck, LuX } from "react-icons/lu";
 
 import { Alert, AlertTitle } from "../shadcn/alert";
@@ -270,9 +270,29 @@ export function ConfirmProvider({ children }: { children: ReactNode }) {
  * must not be disabled silently.
  */
 export function useConfirm(): ConfirmFn {
+  const intl = useIntl();
   const confirm = useContext(ConfirmContext);
+  const localized = useCallback<ConfirmFn>(
+    (options) => {
+      // The host mounts the dialog outside the module. Preserve the caller's catalog for its nodes.
+      const wrap = (node: ReactNode) =>
+        node == null || typeof node === "boolean" ? (
+          node
+        ) : (
+          <RawIntlProvider value={intl}>{node}</RawIntlProvider>
+        );
+      return confirm!({
+        ...options,
+        title: wrap(options.title),
+        content: wrap(options.content),
+        okText: wrap(options.okText),
+        cancelText: wrap(options.cancelText),
+      });
+    },
+    [confirm, intl],
+  );
   if (!confirm) {
     throw new Error("useConfirm() must be used within ConfirmProvider");
   }
-  return confirm;
+  return localized;
 }

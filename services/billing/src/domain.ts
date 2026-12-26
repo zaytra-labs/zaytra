@@ -27,6 +27,17 @@ const override = z.strictObject({
     }),
   ]),
 });
+const loopback = ["localhost", "127.0.0.1", "[::1]"];
+// A trusted browser destination. Requests may only select one of the configured values.
+const address = z
+  .string()
+  .url()
+  .refine((value) => {
+    const url = new URL(value);
+    return (
+      url.protocol === "https:" || (url.protocol === "http:" && loopback.includes(url.hostname))
+    );
+  });
 const presentation = {
   description: z.string().trim().min(1).max(400).optional(),
   features: z.array(z.string().trim().min(1).max(200)).max(20).default([]),
@@ -44,6 +55,8 @@ const plan = z.discriminatedUnion("kind", [
     overrides: z.array(override).optional(),
     effectiveAt: instant.optional(),
     priority: z.number().int().nonnegative(),
+    // The product's quantityAction decides how many units an organization pays for.
+    perSeat: z.boolean().optional(),
   }),
   z.object({
     kind: z.literal("credits"),
@@ -58,18 +71,31 @@ export const settings = z
   .object({
     instance: id,
     account: id,
-    provider: z.enum(["stripe", "paddle"]),
+    // The name of an adapter in providers/index.ts.
+    provider: code,
     environment: z.enum(["sandbox", "production"]),
     platform: z.enum(["detached", "broker"]).default("detached"),
-    returnUrl: z
+    returnUrl: address,
+    returnUrls: z
+      .array(
+        address.refine((value) => {
+          const url = new URL(value);
+          return !url.username && !url.password && !url.hash;
+        }),
+      )
+      .max(20)
+      .optional(),
+    quantityAction: z
       .string()
-      .url()
-      .refine((value) => {
-        const url = new URL(value);
-        return (
-          url.protocol === "https:" || (url.protocol === "http:" && url.hostname === "localhost")
-        );
-      }),
+      .regex(/^[a-z][a-z0-9-]*\.[A-Za-z][A-Za-z0-9]*$/)
+      .optional(),
+    overdue: z
+      .strictObject({
+        graceDays: z.int().min(0).max(60),
+        action: z.enum(["hold", "free"]),
+      })
+      .optional(),
+    automaticTax: z.boolean().optional(),
     freeProfileCode: code.optional(),
     freeProfileVersionId: z.uuid().optional(),
     plans: z.array(plan).min(1),
@@ -77,6 +103,12 @@ export const settings = z
   .superRefine((config, ctx) => {
     if (new Set(config.plans.map((p) => p.price)).size !== config.plans.length) {
       ctx.addIssue({ code: "custom", message: "Prices must be unique" });
+    }
+    if (
+      !config.quantityAction &&
+      config.plans.some((p) => p.kind === "subscription" && p.perSeat)
+    ) {
+      ctx.addIssue({ code: "custom", message: "A per-seat price requires quantityAction" });
     }
     // Replacing a price must not force a change to the profile or its precedence.
     if (!!config.freeProfileCode === !!config.freeProfileVersionId) {
@@ -119,6 +151,15 @@ export const settings = z
   });
 export type Config = z.infer<typeof settings>;
 export type Plan = Config["plans"][number];
+export type SubscriptionPlan = Extract<Plan, { kind: "subscription" }>;
+export function subscriptionPlans(config: Config) {
+  return new Map(
+    config.plans.flatMap((p) => (p.kind === "subscription" ? [[p.price, p] as const] : [])),
+  );
+}
+export function freeProfile(config: Config) {
+  return config.freeProfileVersionId ?? config.freeProfileCode!;
+}
 export function checkoutPlan(config: Config, price: string) {
   return config.plans.find((p) => p.price === price && p.availableForCheckout);
 }
@@ -154,8 +195,12 @@ export type Snapshot = {
     id: string;
     status: "active" | "trialing" | "past_due" | "unpaid" | "paused" | "canceled" | "pending";
     prices: string[];
+    // Same order as prices.
+    quantities?: number[];
     endsAt: string | null;
     cancelAtEnd: boolean;
+    // The provider applies this upgrade once its invoice is paid.
+    unpaidUpgrade?: { price: string; invoice: string };
   }[];
   overdue: boolean;
   purchases: Purchase[];
@@ -167,10 +212,10 @@ export type Quote = {
   interval: string | null;
   frequency: number | null;
 };
-export type CheckoutStatus = "SUCCESS" | "PENDING" | "CANCELED";
+export type CheckoutStatus = "SUCCESS" | "PENDING" | "CANCELED" | "FAILED";
 export type Session =
   | { url: string; checkoutId: string }
-  | { transactionId: string; clientToken: string; sandbox: boolean };
+  | { checkoutId: string; transactionId: string; clientToken: string; sandbox: boolean };
 export type Debt = {
   id: string;
   amountMinor: number;
@@ -198,7 +243,7 @@ export function evaluate(c: Config, snapshot: Snapshot, previous: PurchaseReview
   const plans = new Map(c.plans.map((p) => [p.price, p]));
   const review = new Set<string>();
   let priority = -1;
-  let selected: Extract<Plan, { kind: "subscription" }> | undefined;
+  let selected: SubscriptionPlan | undefined;
   let managed = false;
   for (const sub of snapshot.subscriptions) {
     if (["canceled", "paused"].includes(sub.status)) {
@@ -271,9 +316,7 @@ export function evaluate(c: Config, snapshot: Snapshot, previous: PurchaseReview
     purchaseReviews,
     managed,
     selected,
-    profile: selected
-      ? (selected.profileVersionId ?? selected.profileCode!)
-      : (c.freeProfileVersionId ?? c.freeProfileCode!),
+    profile: selected ? (selected.profileVersionId ?? selected.profileCode!) : freeProfile(c),
     hold: snapshot.overdue || snapshot.subscriptions.some((s) => s.status === "past_due"),
     review: [...review],
     grants,

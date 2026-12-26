@@ -38,6 +38,20 @@ beforeEach(() => {
 afterEach(() => rmSync(rootDir, { recursive: true, force: true }));
 
 describe("collectDependencies", () => {
+  it("pins the gateway plugins to the versions tested with the platform", () => {
+    const gateway = "@graphql-hive/gateway";
+    const importer = workspace("gateway", { [gateway]: "3.0.1" });
+    const expected = {
+      [gateway]: "3.0.1",
+      "@graphql-hive/plugin-aws-sigv4": "3.0.0",
+      "@graphql-hive/plugin-opentelemetry": "2.0.1",
+      "@graphql-mesh/plugin-prometheus": "3.0.1",
+    };
+    for (const [name, version] of Object.entries(expected)) install(rootDir, name, version);
+    const result = collectDependencies(rootDir, [{ specifier: gateway, importer }]);
+    assert.deepEqual(result.dependencies, expected);
+  });
+
   it("takes the ranges of the importing workspaces, resolutions and the peer range", () => {
     const importer = workspace("a", { lib: "^1.0.0", pinned: "^1.0.0", graphql: "^16.9.0" });
     install(rootDir, "lib", "1.2.0");

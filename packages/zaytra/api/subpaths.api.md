@@ -711,6 +711,7 @@ validateDeploymentMode
 validateRuntimeTopology
 validateServiceDeclarations
 validateTerm
+validateWorkflowPartition
 workflowApplicationName
 workflowConductorKey
 type WorkflowDeclaration

@@ -1,6 +1,7 @@
 import { analyzeService, isGeneratedService } from "./service-generation/analyze.js";
-import { existsSync, readdirSync } from "node:fs";
-import { basename, join, sep } from "node:path";
+import { hash } from "node:crypto";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join, sep } from "node:path";
 import { getProject, importSourceModule, type Project } from "./project.js";
 import type { ProjectUnit, ProjectUnitKind } from "./project-units.js";
 
@@ -97,23 +98,30 @@ export function migrationsSchemaName(unit: { kind: ProjectUnitKind; name: string
   return unit.kind === "app" ? `app_${name}` : name;
 }
 
-/** A service's migration DB is declared in its runtime declaration; Apps migrate into the apps service DB. */
-export async function readMigrationsDatabase(unit: {
-  kind: ProjectUnitKind;
-  path: string;
-}): Promise<"service" | "workflows"> {
-  if (unit.kind === "service" && existsSync(join(unit.path, "src/service.ts"))) {
-    return (
-      analyzeService({ ...unit, name: basename(unit.path) }).declaration.migrations?.database ??
-      "service"
-    );
+/** Read build metadata without executing generated customer services. */
+export async function readUnitDeclaration(unit: ProjectUnit) {
+  if (isGeneratedService(unit)) {
+    return analyzeService(unit);
   }
   const declarationPath = join(unit.path, SERVICE_DECLARATION);
   if (unit.kind === "app" || !existsSync(declarationPath)) {
-    return "service";
+    return undefined;
   }
+  // Dev reuses the process across edits. Reload changed declarations without reloading dependencies.
+  const revision = hash("sha256", readFileSync(declarationPath));
   const module = await importSourceModule<{
-    runtimeDeclaration?: { migrations?: { database?: "service" | "workflows" } };
-  }>(declarationPath);
-  return module.runtimeDeclaration?.migrations?.database ?? "service";
+    runtimeDeclaration?: import("@zaytra/service-config/platform").PlatformServiceDeclaration;
+  }>(declarationPath, revision);
+  const declaration = module.runtimeDeclaration;
+  if (!declaration) {
+    return undefined;
+  }
+  return {
+    declaration,
+    workflows: declaration.workflows.map(({ name, className }) => ({
+      name: className,
+      workflow: name,
+      file: declarationPath,
+    })),
+  };
 }

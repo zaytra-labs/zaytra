@@ -7,6 +7,7 @@ import {
   type PlatformManifestUnit,
   type ProjectManifest,
 } from "@zaytra/service-config/platform";
+import { workflowClassRegistry } from "./service-generation/workflow-classes.js";
 import { subgraphName } from "./federation-names.js";
 import { getProject, type Project } from "./project.js";
 import { discoverProjectUnits, type ProjectUnit } from "./project-units.js";
@@ -17,7 +18,7 @@ import {
   MIGRATIONS_DIR,
   hasAdminSubgraph,
   migrationsSchemaName,
-  readMigrationsDatabase,
+  readUnitDeclaration,
   sharedSchemaFiles,
   unitBuildDir,
 } from "./unit-conventions.js";
@@ -32,39 +33,51 @@ export interface BuiltUnit {
 async function manifestUnits(
   units: readonly BuiltUnit[],
   manifestDir: string,
+  platformManifest?: string,
 ): Promise<{
   services: Record<string, PlatformManifestUnit>;
   apps: Record<string, PlatformManifestUnit>;
 }> {
   const path = (target: string) => relative(manifestDir, target).split(sep).join("/");
-  const entries = await Promise.all(
-    units.map(async ({ unit, entry, assets }): Promise<[ProjectUnit, PlatformManifestUnit]> => [
-      unit,
-      {
-        entry: path(entry),
-        assets: path(assets),
-        ...(existsSync(join(unit.path, MIGRATIONS_DIR))
-          ? {
-              migrations: {
-                dir: path(join(assets, DIST_MIGRATIONS_DIR)),
-                schema: migrationsSchemaName(unit),
-                database: await readMigrationsDatabase(unit),
-              },
-            }
-          : {}),
-        ...(unit.kind === "service" && existsSync(join(unit.path, "src/api/graphql-ops/schema"))
-          ? { opsSubgraph: { name: unit.name + "-ops", schema: path(join(assets, "schema-ops")) } }
-          : {}),
-        ...(hasAdminSubgraph(unit.path)
-          ? {
-              subgraph: {
-                name: subgraphName(unit, "admin"),
-                schema: path(join(assets, DIST_SCHEMA_DIR)),
-              },
-            }
-          : {}),
-      },
-    ]),
+  // Dev builds go directly through the manifest, including services with a handwritten runtime.
+  const register = workflowClassRegistry(manifestDir, platformManifest);
+  const metadata = await Promise.all(units.map(({ unit }) => readUnitDeclaration(unit)));
+  const entries = units.map(
+    ({ unit, entry, assets }, index): [ProjectUnit, PlatformManifestUnit] => {
+      const { declaration, workflows = [] } = metadata[index] ?? {};
+      register(workflows);
+      const workflowClasses = workflows.map(({ name }) => name).toSorted();
+      return [
+        unit,
+        {
+          entry: path(entry),
+          assets: path(assets),
+          ...(workflowClasses.length ? { workflowClasses } : {}),
+          ...(existsSync(join(unit.path, MIGRATIONS_DIR))
+            ? {
+                migrations: {
+                  dir: path(join(assets, DIST_MIGRATIONS_DIR)),
+                  schema: migrationsSchemaName(unit),
+                  database: declaration?.migrations?.database ?? "service",
+                },
+              }
+            : {}),
+          ...(unit.kind === "service" && existsSync(join(unit.path, "src/api/graphql-ops/schema"))
+            ? {
+                opsSubgraph: { name: unit.name + "-ops", schema: path(join(assets, "schema-ops")) },
+              }
+            : {}),
+          ...(hasAdminSubgraph(unit.path)
+            ? {
+                subgraph: {
+                  name: subgraphName(unit, "admin"),
+                  schema: path(join(assets, DIST_SCHEMA_DIR)),
+                },
+              }
+            : {}),
+        },
+      ];
+    },
   );
   const byKind = (kind: ProjectUnit["kind"]) =>
     Object.fromEntries(
@@ -96,8 +109,12 @@ export async function createPlatformManifest(
 export async function createProjectManifest(
   units: readonly BuiltUnit[],
   manifestDir: string,
+  platformManifest?: string,
 ): Promise<ProjectManifest> {
-  return ProjectManifestSchema.parse({ version: 1, ...(await manifestUnits(units, manifestDir)) });
+  return ProjectManifestSchema.parse({
+    version: 1,
+    ...(await manifestUnits(units, manifestDir, platformManifest)),
+  });
 }
 
 /** Shared SDL (`foundation.graphql` and reference enums) into one directory. */
@@ -136,7 +153,10 @@ export async function writeUnitsManifest(project: Project = getProject()): Promi
       console.warn(`⚠️  Not built yet, left out of the units manifest: ${missingNames}`);
     }
     const built = units.filter((unit) => !missing.includes(unit));
-    writeJsonFile(project.projectManifest, await createProjectManifest(built, project.buildDir));
+    writeJsonFile(
+      project.projectManifest,
+      await createProjectManifest(built, project.buildDir, project.platformManifest),
+    );
     return project.projectManifest;
   }
   if (missing.length > 0) {

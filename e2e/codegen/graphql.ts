@@ -682,8 +682,20 @@ export type AuthorizeInput = {
 
 export enum BillingCheckoutStatus {
   Canceled = "CANCELED",
+  Failed = "FAILED",
   Pending = "PENDING",
   Success = "SUCCESS",
+}
+
+export enum BillingPlanChangeStatus {
+  /** The plan is current now and its difference is paid. */
+  Applied = "APPLIED",
+  /** The payment was declined and the current plan stays. */
+  Failed = "FAILED",
+  /** The current plan stays until the invoice at url is paid. */
+  Pending = "PENDING",
+  /** The new plan starts at effectiveAt. */
+  Scheduled = "SCHEDULED",
 }
 
 /** Filter operators for Boolean fields */

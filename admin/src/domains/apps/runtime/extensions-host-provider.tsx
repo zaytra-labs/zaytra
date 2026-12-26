@@ -1,5 +1,10 @@
 "use client";
 
+import { decodeGlobalIdByType } from "@zaytra/graphql-global-id/codec";
+import { GlobalIdEntity } from "@zaytra/graphql-global-id/core";
+import { useProject } from "@/domains/workspace/hooks/use-project";
+import { useWorkspace } from "@/domains/workspace/hooks/use-workspace";
+import { useSession } from "@/domains/auth";
 import { toast } from "sonner";
 import { useApolloClient } from "@apollo/client/react";
 import { useRouter } from "next/navigation";
@@ -83,7 +88,7 @@ function pagePattern(descriptor: AdminExtensionDescriptor, path = ""): string {
 }
 
 /** Sidebar items: explicit module navigation, plus one item per page that has none. */
-function sidebarContributions(active: readonly ActiveExtension[]) {
+export function sidebarContributions(active: readonly Pick<ActiveExtension, "descriptor">[]) {
   const byParent = new Map<string, SidebarItem[]>();
   const add = (parent: string, item: SidebarItem) =>
     byParent.set(parent, [...(byParent.get(parent) ?? []), item]);
@@ -119,7 +124,7 @@ function sidebarContributions(active: readonly ActiveExtension[]) {
         icon,
         order: item.order,
         path: pagePattern(descriptor, item.path),
-        activePaths: item.path ? [] : [`${pagePattern(descriptor)}{/*path}`],
+        activePaths: [],
       });
     }
   }
@@ -152,6 +157,12 @@ function sidebarContributions(active: readonly ActiveExtension[]) {
  */
 export function ExtensionsHostProvider({ children }: { children: ReactNode }) {
   const adminIntl = useIntl();
+  const { user } = useSession();
+  const organizationId = useWorkspace().organization?.id;
+  const project = useProject();
+  const projectId = project && decodeGlobalIdByType(project.id, GlobalIdEntity.Project);
+  const selection = JSON.stringify([user?.id, organizationId, projectId]);
+  const activeSelection = useRef<string | null>(null);
   const router = useRouter();
   const client = useApolloClient();
   const path = usePathParams();
@@ -178,6 +189,7 @@ export function ExtensionsHostProvider({ children }: { children: ReactNode }) {
         const previous = previousByKey.get(descriptor.key);
         const canReuse =
           previous &&
+          activeSelection.current === selection &&
           previous.sdk.context.scope === "project" &&
           previous.sdk.context.orgName === orgName &&
           previous.sdk.context.projectName === projectName &&
@@ -219,6 +231,7 @@ export function ExtensionsHostProvider({ children }: { children: ReactNode }) {
             grantedScopes: descriptor.grantedScopes,
           },
           scope,
+          projectTarget: organizationId && projectId ? { organizationId, projectId } : undefined,
           modals: createExtensionModalApi(descriptor, owner),
           navigation: {
             openPath: (pathInPage) => router.push(pagePath(pathInPage)),
@@ -235,11 +248,12 @@ export function ExtensionsHostProvider({ children }: { children: ReactNode }) {
             },
           },
           graphql: {
-            query: async (document, variables) => {
+            query: async (document, variables, options) => {
               const result = await client.query({
                 query: document,
                 variables: variables as Record<string, unknown>,
-                fetchPolicy: "network-only",
+                fetchPolicy: options?.fresh ? "no-cache" : "network-only",
+                ...(options?.fresh ? { context: { queryDeduplication: false } } : {}),
               });
               return result.data;
             },
@@ -272,6 +286,7 @@ export function ExtensionsHostProvider({ children }: { children: ReactNode }) {
         scope.dispose();
       });
 
+      activeSelection.current = selection;
       activeRef.current = active;
       extensionRegistry.replace(active);
       slotRegistry.replace(
@@ -304,7 +319,7 @@ export function ExtensionsHostProvider({ children }: { children: ReactNode }) {
       ]);
       setSidebarChildren(SIDEBAR_ROOT_KEY, sidebar.domains);
     },
-    [adminIntl, client, path, router, setSidebarChildren],
+    [adminIntl, client, path, router, setSidebarChildren, organizationId, projectId, selection],
   );
 
   const resetExtensions = useCallback(() => {

@@ -39,31 +39,60 @@ export type BillingAccount = {
   connected: Scalars['Boolean']['output'];
   credits: Scalars['String']['output'];
   email: Maybe<Scalars['String']['output']>;
+  /** When the configured overdue action takes effect. */
+  graceEndsAt: Maybe<Scalars['String']['output']>;
   needsReview: Scalars['Boolean']['output'];
   overdue: Scalars['Boolean']['output'];
+  overdueSince: Maybe<Scalars['String']['output']>;
   ownerName: Maybe<Scalars['String']['output']>;
   plans: Array<BillingPlan>;
   platform: Scalars['String']['output'];
   provider: Scalars['String']['output'];
+  /** The name of the provider to show to the owner. */
+  providerName: Scalars['String']['output'];
   purchases: Array<BillingPurchase>;
   sandbox: Scalars['Boolean']['output'];
   subscriptions: Array<BillingSubscription>;
   syncedAt: Maybe<Scalars['String']['output']>;
+  /** The provider needs another billing email for each organization. */
+  uniqueEmail: Scalars['Boolean']['output'];
 };
 
 export enum BillingCheckoutStatus {
   Canceled = 'CANCELED',
+  Failed = 'FAILED',
   Pending = 'PENDING',
   Success = 'SUCCESS'
 }
+
+export type BillingDebt = {
+  __typename?: 'BillingDebt';
+  amount: Scalars['String']['output'];
+  createdAt: Scalars['String']['output'];
+  currency: Scalars['String']['output'];
+  id: Scalars['ID']['output'];
+  url: Maybe<Scalars['String']['output']>;
+};
 
 export type BillingOffer = {
   __typename?: 'BillingOffer';
   description: Maybe<Scalars['String']['output']>;
   featured: Scalars['Boolean']['output'];
   features: Array<Scalars['String']['output']>;
+  perSeat: Scalars['Boolean']['output'];
   price: Scalars['String']['output'];
+  /** Units a checkout would charge now. The quote is the price of one unit. */
+  quantity: Scalars['Int']['output'];
   quote: Maybe<BillingQuote>;
+};
+
+export type BillingPendingCheckout = {
+  __typename?: 'BillingPendingCheckout';
+  createdAt: Scalars['String']['output'];
+  price: Scalars['String']['output'];
+  quantity: Scalars['Int']['output'];
+  requestId: Scalars['ID']['output'];
+  session: BillingSession;
 };
 
 export type BillingPlan = {
@@ -71,16 +100,45 @@ export type BillingPlan = {
   availableForCheckout: Scalars['Boolean']['output'];
   kind: Scalars['String']['output'];
   label: Scalars['String']['output'];
+  perSeat: Scalars['Boolean']['output'];
   price: Scalars['String']['output'];
+  /** Rank of a subscription plan. A change to a higher rank is an upgrade. Null for credits. */
+  priority: Maybe<Scalars['Int']['output']>;
 };
+
+export type BillingPlanChange = {
+  __typename?: 'BillingPlanChange';
+  effectiveAt: Maybe<Scalars['String']['output']>;
+  status: BillingPlanChangeStatus;
+  url: Maybe<Scalars['String']['output']>;
+};
+
+export enum BillingPlanChangeStatus {
+  /** The plan is current now and its difference is paid. */
+  Applied = 'APPLIED',
+  /** The payment was declined and the current plan stays. */
+  Failed = 'FAILED',
+  /** The current plan stays until the invoice at url is paid. */
+  Pending = 'PENDING',
+  /** The new plan starts at effectiveAt. */
+  Scheduled = 'SCHEDULED'
+}
 
 export type BillingPurchase = {
   __typename?: 'BillingPurchase';
   amount: Scalars['String']['output'];
   currency: Scalars['String']['output'];
   id: Scalars['ID']['output'];
+  lines: Array<BillingPurchaseLine>;
   paidAt: Maybe<Scalars['String']['output']>;
   refunded: Scalars['String']['output'];
+};
+
+export type BillingPurchaseLine = {
+  __typename?: 'BillingPurchaseLine';
+  label: Maybe<Scalars['String']['output']>;
+  price: Scalars['String']['output'];
+  quantity: Scalars['Int']['output'];
 };
 
 export type BillingQuote = {
@@ -89,6 +147,15 @@ export type BillingQuote = {
   currency: Scalars['String']['output'];
   frequency: Maybe<Scalars['Int']['output']>;
   interval: Maybe<Scalars['String']['output']>;
+};
+
+export type BillingScheduledChange = {
+  __typename?: 'BillingScheduledChange';
+  at: Scalars['String']['output'];
+  /** False when the provider no longer sells the current price, so the change cannot be removed. */
+  canKeep: Scalars['Boolean']['output'];
+  /** Null when the subscription ends. */
+  price: Maybe<Scalars['String']['output']>;
 };
 
 export type BillingSession = {
@@ -106,7 +173,18 @@ export type BillingSubscription = {
   endsAt: Maybe<Scalars['String']['output']>;
   id: Scalars['ID']['output'];
   prices: Array<Scalars['String']['output']>;
+  quantity: Scalars['Int']['output'];
+  scheduled: Maybe<BillingScheduledChange>;
   status: Scalars['String']['output'];
+  unpaidUpgrade: Maybe<BillingUnpaidUpgrade>;
+};
+
+/** An upgrade that starts once its invoice is paid. */
+export type BillingUnpaidUpgrade = {
+  __typename?: 'BillingUnpaidUpgrade';
+  /** Pass it to billingInvoice for a link to pay. */
+  invoice: Scalars['ID']['output'];
+  price: Scalars['String']['output'];
 };
 
 export { LocaleCode };
@@ -114,6 +192,13 @@ export { LocaleCode };
 export type Mutation = {
   __typename?: 'Mutation';
   billingCheckout: BillingSession;
+  /**
+   * Move the active subscription to another price. A higher plan charges the difference for the current
+   * period and starts once it is paid. Without a price the subscription ends with the paid period.
+   */
+  billingPlanChange: BillingPlanChange;
+  /** Remove a scheduled plan change. Returns false when nothing was scheduled. */
+  billingPlanKeep: Scalars['Boolean']['output'];
   billingPortal: BillingSession;
   billingRefresh: Scalars['Boolean']['output'];
 };
@@ -121,14 +206,28 @@ export type Mutation = {
 
 export type MutationBillingCheckoutArgs = {
   billingEmail?: InputMaybe<Scalars['String']['input']>;
+  expectedQuantity?: InputMaybe<Scalars['Int']['input']>;
   orgName?: InputMaybe<Scalars['String']['input']>;
   price: Scalars['String']['input'];
+  requestId: Scalars['ID']['input'];
+  returnTo?: InputMaybe<Scalars['String']['input']>;
+};
+
+
+export type MutationBillingPlanChangeArgs = {
+  price?: InputMaybe<Scalars['String']['input']>;
+  requestId: Scalars['ID']['input'];
+};
+
+
+export type MutationBillingPlanKeepArgs = {
   requestId: Scalars['ID']['input'];
 };
 
 
 export type MutationBillingPortalArgs = {
   orgName?: InputMaybe<Scalars['String']['input']>;
+  returnTo?: InputMaybe<Scalars['String']['input']>;
 };
 
 /**
@@ -158,6 +257,12 @@ export type Query = {
   __typename?: 'Query';
   billingAccount: Maybe<BillingAccount>;
   billingCheckoutResult: BillingCheckoutStatus;
+  /** Overdue invoices with links to pay them at the provider. */
+  billingDebts: Array<BillingDebt>;
+  /** A fresh provider link to the invoice of a purchase or of an unpaid upgrade. */
+  billingInvoice: Maybe<Scalars['String']['output']>;
+  /** The current owner's latest checkout that can still be paid. */
+  billingPendingCheckout: Maybe<BillingPendingCheckout>;
   billingPricing: Array<BillingOffer>;
 };
 
@@ -166,6 +271,11 @@ export type QueryBillingCheckoutResultArgs = {
   checkoutId: Scalars['ID']['input'];
   price: Scalars['String']['input'];
   requestId: Scalars['ID']['input'];
+};
+
+
+export type QueryBillingInvoiceArgs = {
+  purchaseId: Scalars['ID']['input'];
 };
 
 /** Expected mutation error displayable to an authorized Admin user. */
@@ -260,14 +370,21 @@ export type ResolversTypes = ResolversObject<{
   Boolean: ResolverTypeWrapper<Scalars['Boolean']['output']>;
   String: ResolverTypeWrapper<Scalars['String']['output']>;
   BillingCheckoutStatus: BillingCheckoutStatus;
-  BillingOffer: ResolverTypeWrapper<BillingOffer>;
-  BillingPlan: ResolverTypeWrapper<BillingPlan>;
-  BillingPurchase: ResolverTypeWrapper<BillingPurchase>;
+  BillingDebt: ResolverTypeWrapper<BillingDebt>;
   ID: ResolverTypeWrapper<Scalars['ID']['output']>;
-  BillingQuote: ResolverTypeWrapper<BillingQuote>;
+  BillingOffer: ResolverTypeWrapper<BillingOffer>;
   Int: ResolverTypeWrapper<Scalars['Int']['output']>;
+  BillingPendingCheckout: ResolverTypeWrapper<BillingPendingCheckout>;
+  BillingPlan: ResolverTypeWrapper<BillingPlan>;
+  BillingPlanChange: ResolverTypeWrapper<BillingPlanChange>;
+  BillingPlanChangeStatus: BillingPlanChangeStatus;
+  BillingPurchase: ResolverTypeWrapper<BillingPurchase>;
+  BillingPurchaseLine: ResolverTypeWrapper<BillingPurchaseLine>;
+  BillingQuote: ResolverTypeWrapper<BillingQuote>;
+  BillingScheduledChange: ResolverTypeWrapper<BillingScheduledChange>;
   BillingSession: ResolverTypeWrapper<BillingSession>;
   BillingSubscription: ResolverTypeWrapper<BillingSubscription>;
+  BillingUnpaidUpgrade: ResolverTypeWrapper<BillingUnpaidUpgrade>;
   DateTime: ResolverTypeWrapper<Scalars['DateTime']['output']>;
   Decimal: ResolverTypeWrapper<Scalars['Decimal']['output']>;
   Email: ResolverTypeWrapper<Scalars['Email']['output']>;
@@ -287,14 +404,20 @@ export type ResolversParentTypes = ResolversObject<{
   BillingAccount: BillingAccount;
   Boolean: Scalars['Boolean']['output'];
   String: Scalars['String']['output'];
-  BillingOffer: BillingOffer;
-  BillingPlan: BillingPlan;
-  BillingPurchase: BillingPurchase;
+  BillingDebt: BillingDebt;
   ID: Scalars['ID']['output'];
-  BillingQuote: BillingQuote;
+  BillingOffer: BillingOffer;
   Int: Scalars['Int']['output'];
+  BillingPendingCheckout: BillingPendingCheckout;
+  BillingPlan: BillingPlan;
+  BillingPlanChange: BillingPlanChange;
+  BillingPurchase: BillingPurchase;
+  BillingPurchaseLine: BillingPurchaseLine;
+  BillingQuote: BillingQuote;
+  BillingScheduledChange: BillingScheduledChange;
   BillingSession: BillingSession;
   BillingSubscription: BillingSubscription;
+  BillingUnpaidUpgrade: BillingUnpaidUpgrade;
   DateTime: Scalars['DateTime']['output'];
   Decimal: Scalars['Decimal']['output'];
   Email: Scalars['Email']['output'];
@@ -317,16 +440,29 @@ export type BillingAccountResolvers<ContextType = ServiceContext, ParentType ext
   connected?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   credits?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   email?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  graceEndsAt?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   needsReview?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   overdue?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  overdueSince?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   ownerName?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   plans?: Resolver<Array<ResolversTypes['BillingPlan']>, ParentType, ContextType>;
   platform?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   provider?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  providerName?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   purchases?: Resolver<Array<ResolversTypes['BillingPurchase']>, ParentType, ContextType>;
   sandbox?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   subscriptions?: Resolver<Array<ResolversTypes['BillingSubscription']>, ParentType, ContextType>;
   syncedAt?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  uniqueEmail?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
+}>;
+
+export type BillingDebtResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['BillingDebt'] = ResolversParentTypes['BillingDebt']> = ResolversObject<{
+  amount?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  createdAt?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  currency?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
+  url?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
@@ -334,8 +470,19 @@ export type BillingOfferResolvers<ContextType = ServiceContext, ParentType exten
   description?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   featured?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   features?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
+  perSeat?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   price?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  quantity?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   quote?: Resolver<Maybe<ResolversTypes['BillingQuote']>, ParentType, ContextType>;
+  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
+}>;
+
+export type BillingPendingCheckoutResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['BillingPendingCheckout'] = ResolversParentTypes['BillingPendingCheckout']> = ResolversObject<{
+  createdAt?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  price?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  quantity?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  requestId?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
+  session?: Resolver<ResolversTypes['BillingSession'], ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
@@ -343,7 +490,16 @@ export type BillingPlanResolvers<ContextType = ServiceContext, ParentType extend
   availableForCheckout?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   kind?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   label?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  perSeat?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
   price?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  priority?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
+  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
+}>;
+
+export type BillingPlanChangeResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['BillingPlanChange'] = ResolversParentTypes['BillingPlanChange']> = ResolversObject<{
+  effectiveAt?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  status?: Resolver<ResolversTypes['BillingPlanChangeStatus'], ParentType, ContextType>;
+  url?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
@@ -351,8 +507,16 @@ export type BillingPurchaseResolvers<ContextType = ServiceContext, ParentType ex
   amount?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   currency?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
+  lines?: Resolver<Array<ResolversTypes['BillingPurchaseLine']>, ParentType, ContextType>;
   paidAt?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   refunded?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
+}>;
+
+export type BillingPurchaseLineResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['BillingPurchaseLine'] = ResolversParentTypes['BillingPurchaseLine']> = ResolversObject<{
+  label?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  price?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  quantity?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
@@ -361,6 +525,13 @@ export type BillingQuoteResolvers<ContextType = ServiceContext, ParentType exten
   currency?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   frequency?: Resolver<Maybe<ResolversTypes['Int']>, ParentType, ContextType>;
   interval?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
+  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
+}>;
+
+export type BillingScheduledChangeResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['BillingScheduledChange'] = ResolversParentTypes['BillingScheduledChange']> = ResolversObject<{
+  at?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  canKeep?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
+  price?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
@@ -378,7 +549,16 @@ export type BillingSubscriptionResolvers<ContextType = ServiceContext, ParentTyp
   endsAt?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType>;
   id?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
   prices?: Resolver<Array<ResolversTypes['String']>, ParentType, ContextType>;
+  quantity?: Resolver<ResolversTypes['Int'], ParentType, ContextType>;
+  scheduled?: Resolver<Maybe<ResolversTypes['BillingScheduledChange']>, ParentType, ContextType>;
   status?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
+  unpaidUpgrade?: Resolver<Maybe<ResolversTypes['BillingUnpaidUpgrade']>, ParentType, ContextType>;
+  __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
+}>;
+
+export type BillingUnpaidUpgradeResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['BillingUnpaidUpgrade'] = ResolversParentTypes['BillingUnpaidUpgrade']> = ResolversObject<{
+  invoice?: Resolver<ResolversTypes['ID'], ParentType, ContextType>;
+  price?: Resolver<ResolversTypes['String'], ParentType, ContextType>;
   __isTypeOf?: IsTypeOfResolverFn<ParentType, ContextType>;
 }>;
 
@@ -402,6 +582,8 @@ export type LocaleCodeResolvers = EnumResolverSignature<{ ak?: any, am?: any, ar
 
 export type MutationResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Mutation'] = ResolversParentTypes['Mutation']> = ResolversObject<{
   billingCheckout?: Resolver<ResolversTypes['BillingSession'], ParentType, ContextType, RequireFields<MutationBillingCheckoutArgs, 'price' | 'requestId'>>;
+  billingPlanChange?: Resolver<ResolversTypes['BillingPlanChange'], ParentType, ContextType, RequireFields<MutationBillingPlanChangeArgs, 'requestId'>>;
+  billingPlanKeep?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType, RequireFields<MutationBillingPlanKeepArgs, 'requestId'>>;
   billingPortal?: Resolver<ResolversTypes['BillingSession'], ParentType, ContextType, Partial<MutationBillingPortalArgs>>;
   billingRefresh?: Resolver<ResolversTypes['Boolean'], ParentType, ContextType>;
 }>;
@@ -422,6 +604,9 @@ export type PageInfoResolvers<ContextType = ServiceContext, ParentType extends R
 export type QueryResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Query'] = ResolversParentTypes['Query']> = ResolversObject<{
   billingAccount?: Resolver<Maybe<ResolversTypes['BillingAccount']>, ParentType, ContextType>;
   billingCheckoutResult?: Resolver<ResolversTypes['BillingCheckoutStatus'], ParentType, ContextType, RequireFields<QueryBillingCheckoutResultArgs, 'checkoutId' | 'price' | 'requestId'>>;
+  billingDebts?: Resolver<Array<ResolversTypes['BillingDebt']>, ParentType, ContextType>;
+  billingInvoice?: Resolver<Maybe<ResolversTypes['String']>, ParentType, ContextType, RequireFields<QueryBillingInvoiceArgs, 'purchaseId'>>;
+  billingPendingCheckout?: Resolver<Maybe<ResolversTypes['BillingPendingCheckout']>, ParentType, ContextType>;
   billingPricing?: Resolver<Array<ResolversTypes['BillingOffer']>, ParentType, ContextType>;
 }>;
 
@@ -439,12 +624,18 @@ export type UserErrorResolvers<ContextType = ServiceContext, ParentType extends 
 export type Resolvers<ContextType = ServiceContext> = ResolversObject<{
   BigInt?: GraphQLScalarType;
   BillingAccount?: BillingAccountResolvers<ContextType>;
+  BillingDebt?: BillingDebtResolvers<ContextType>;
   BillingOffer?: BillingOfferResolvers<ContextType>;
+  BillingPendingCheckout?: BillingPendingCheckoutResolvers<ContextType>;
   BillingPlan?: BillingPlanResolvers<ContextType>;
+  BillingPlanChange?: BillingPlanChangeResolvers<ContextType>;
   BillingPurchase?: BillingPurchaseResolvers<ContextType>;
+  BillingPurchaseLine?: BillingPurchaseLineResolvers<ContextType>;
   BillingQuote?: BillingQuoteResolvers<ContextType>;
+  BillingScheduledChange?: BillingScheduledChangeResolvers<ContextType>;
   BillingSession?: BillingSessionResolvers<ContextType>;
   BillingSubscription?: BillingSubscriptionResolvers<ContextType>;
+  BillingUnpaidUpgrade?: BillingUnpaidUpgradeResolvers<ContextType>;
   DateTime?: GraphQLScalarType;
   Decimal?: GraphQLScalarType;
   Email?: GraphQLScalarType;

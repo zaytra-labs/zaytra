@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { evaluate } from "../src/domain.js";
+import { paddlePlan } from "../src/providers/paddle-sync.js";
+import { stripePlan } from "../src/providers/stripe-sync.js";
 import { collectHistory, type HistoryPage, type HistoryRequest } from "../src/providers/history.js";
 import { reconcileOwnership } from "../src/ownership.js";
 import { paddleProvider } from "../src/providers/paddle.js";
@@ -43,7 +45,7 @@ test("SC-b9t6 pending first payments are independent from a delinquent renewal",
       },
     };
     const stripe = stripeProvider(config, "sk_test_fixture", "secret", sdk as never);
-    const data = await collectHistory("stripe", (r) => stripe.readPage("customer", r));
+    const data = await collectHistory(stripePlan, (r) => stripe.readPage("customer", r));
     const result = evaluate(config, data);
     assert.equal(result.hold, hold);
     if (status === "active") {
@@ -110,15 +112,15 @@ test("SC-z3k8 replay reuses completed pages and accounts for a late refund on th
     checkpoints.set(key, result);
     return result;
   };
-  await assert.rejects(collectHistory("stripe", read), /interrupted/);
-  const data = await collectHistory("stripe", read);
+  await assert.rejects(collectHistory(stripePlan, read), /interrupted/);
+  const data = await collectHistory(stripePlan, read);
   const result = evaluate(config, data);
   assert.equal(firstPageReads, 1);
   assert.equal(result.grants.length, 101);
   assert.deepEqual(result.fullRefunds, ["old"]);
   assert.deepEqual(result.review, []);
   assert.equal(result.profile, "v2");
-  assert.deepEqual(await collectHistory("stripe", read), data);
+  assert.deepEqual(await collectHistory(stripePlan, read), data);
 });
 
 test("SC-v4q8 missing Paddle notification is recovered by the original transaction ID", async () => {
@@ -145,7 +147,7 @@ test("SC-v4q8 missing Paddle notification is recovered by the original transacti
     "test_fixture",
     sdk as never,
   );
-  const history = await collectHistory("paddle", (r) => paddle.readPage("original", r), ["inv1"]);
+  const history = await collectHistory(paddlePlan, (r) => paddle.readPage("original", r), ["inv1"]);
   const links = [{ id: "inv1", key: "key", customer: "original", closed: false, mismatch: false }];
   const result = reconcileOwnership("original", history, links);
   assert.equal(result.mismatch, true);

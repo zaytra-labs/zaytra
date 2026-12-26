@@ -3,6 +3,8 @@ import { test } from "node:test";
 import { stripeProvider } from "../src/providers/stripe.js";
 import { paddleProvider } from "../src/providers/paddle.js";
 import { evaluate, creditReviews } from "../src/domain.js";
+import { paddlePlan } from "../src/providers/paddle-sync.js";
+import { stripePlan } from "../src/providers/stripe-sync.js";
 import { collectHistory } from "../src/providers/history.js";
 import { config } from "./fixture.js";
 
@@ -76,7 +78,7 @@ test("Stripe keeps distinct bindings with the same email, reads every line and r
     checkoutId: "cs_test_checkout",
   });
   assert.equal(await provider.portal("mine", config.returnUrl), "https://example.test/manage");
-  const history = await collectHistory("stripe", (page) => provider.readPage("mine", page));
+  const history = await collectHistory(stripePlan, (page) => provider.readPage("mine", page));
   const state = evaluate(config, history);
   assert.equal(state.hold, true);
   assert.equal(state.profile, "v2");
@@ -148,12 +150,13 @@ test("Paddle rejects unrelated customers, reuses an open transaction and ignores
   );
   await assert.rejects(provider.customer("mine", "owner@example.test"));
   assert.deepEqual(await provider.checkout("mine", config.plans[1]!, "key", { kind: "recover" }), {
+    checkoutId: "open",
     transactionId: "open",
     sandbox: true,
     clientToken: "test_fixture",
   });
   assert.equal(await provider.portal("mine", config.returnUrl), "https://example.test/manage");
-  const snapshot = await collectHistory("paddle", (page) => provider.readPage("mine", page));
+  const snapshot = await collectHistory(paddlePlan, (page) => provider.readPage("mine", page));
   assert.equal(snapshot.purchases.length, 1);
   assert.equal(snapshot.purchases[0]?.paidAt, "2026-01-06T09:00:00.000Z");
   assert.equal(evaluate(config, snapshot).profile, "v2");
@@ -184,7 +187,7 @@ test("Paddle grants packs paid from customer balance and compares refunds to the
   };
   const paddle = { ...config, provider: "paddle" as const };
   const provider = paddleProvider(paddle, "fixture", "secret", "test_fixture", sdk as never);
-  const history = await collectHistory("paddle", (page) => provider.readPage("customer", page));
+  const history = await collectHistory(paddlePlan, (page) => provider.readPage("customer", page));
   assert.equal(history.purchases[0]?.paidAt, null);
   const state = evaluate(paddle, history);
   assert.deepEqual(state.grants, [
@@ -276,6 +279,7 @@ test("Paddle adapter creates a Paddle transaction for the bound customer with a 
   );
   const customer = await provider.customer("binding", "owner@example.test");
   assert.deepEqual(await provider.checkout(customer, config.plans[1]!, "key", { kind: "new" }), {
+    checkoutId: "txn",
     transactionId: "txn",
     sandbox: true,
     clientToken: "test_fixture",
@@ -294,16 +298,22 @@ test("Provider webhook dispatch and Zaytra refund notifications share the same i
     },
   } as never);
   for (const type of ["checkout.session.completed", "invoice.voided", "charge.refunded"]) {
-    assert.deepEqual((await stripe.verify(Buffer.from(type), "signature")).event, {
-      id: "evt",
-      type,
-      customer: "customer",
-    });
+    assert.deepEqual(
+      (await stripe.verify(Buffer.from(type), { "stripe-signature": "signature" })).event,
+      {
+        id: "evt",
+        type,
+        customer: "customer",
+      },
+    );
   }
-  assert.deepEqual(await stripe.verify(Buffer.from("ignored"), "signature"), {
-    status: 204,
-    event: null,
-  });
+  assert.deepEqual(
+    await stripe.verify(Buffer.from("ignored"), { "stripe-signature": "signature" }),
+    {
+      status: 204,
+      event: null,
+    },
+  );
   const paddle = paddleProvider(
     { ...config, provider: "paddle" },
     "fixture",
@@ -327,19 +337,25 @@ test("Provider webhook dispatch and Zaytra refund notifications share the same i
     } as never,
   );
   for (const type of ["transaction.completed", "adjustment.updated", "transaction.past_due"]) {
-    assert.deepEqual((await paddle.verify(Buffer.from(type), "signature")).event, {
-      id: "evt",
-      type,
-      customer: "customer",
-      transactionId: "txn",
-      change: { kind: "purchase", id: "txn" },
-      checkoutKey: "checkout",
-    });
+    assert.deepEqual(
+      (await paddle.verify(Buffer.from(type), { "paddle-signature": "signature" })).event,
+      {
+        id: "evt",
+        type,
+        customer: "customer",
+        transactionId: "txn",
+        change: { kind: "purchase", id: "txn" },
+        checkoutKey: "checkout",
+      },
+    );
   }
-  assert.deepEqual(await paddle.verify(Buffer.from("ignored"), "signature"), {
-    status: 200,
-    event: null,
-  });
+  assert.deepEqual(
+    await paddle.verify(Buffer.from("ignored"), { "paddle-signature": "signature" }),
+    {
+      status: 200,
+      event: null,
+    },
+  );
 });
 
 test("SC-d3p8 prices and payment confirmation use the issued customer and checkout", async () => {

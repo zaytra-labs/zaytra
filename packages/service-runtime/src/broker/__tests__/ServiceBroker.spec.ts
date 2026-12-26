@@ -13,7 +13,8 @@ import {
   Policy,
 } from "../../decorators/Authorize";
 import { ZodSchema } from "../../decorators/ZodSchema";
-import type { BrokerAdminContext } from "../WorkflowAuthorization";
+import { eventWorkflowContext, type BrokerAdminContext } from "../WorkflowAuthorization";
+import { emitEvent } from "../emitEvent";
 
 const grant = {
   id: "018f8f6d-7980-7000-9000-000000000001",
@@ -176,6 +177,60 @@ describe("ServiceBroker", () => {
     await expect(broker.callEvent("reports.eventHandler", {}, "documents")).rejects.toThrow(
       "Only events service can dispatch event broker calls",
     );
+  });
+
+  it("SC-m0a1 reports the missing event scope before starting and accepts the parent's scope", async () => {
+    const registry = new ActionRegistry();
+    registry.register("iam.verifyWorkflowScope", async () => ({ status: "allowed" }));
+    const start = jest.fn(async () => ({
+      workflowId: "event",
+      getResult: async () => ({ eventId: "accepted" }),
+    }));
+    const broker = new ServiceBroker(registry, { serviceName: "documents" }, {
+      instanceId: "test",
+      getDescriptor: () => ({
+        declaration: {
+          name: "events.emit",
+          authorization: "tenant",
+          policies: [],
+          serviceAccess: { callers: "registered", scope: "event" },
+        },
+      }),
+      start,
+    } as never);
+    const organizationId = tenantScope.organizationId;
+    const event = {
+      eventType: "projectUpdated" as const,
+      payload: { projectId: "p1" },
+      context: { organizationId },
+      subject: { type: "project", id: "p1" },
+      emitKey: "project:p1",
+    };
+    const idempotency = {
+      source: "workflow" as const,
+      workflowId: "parent",
+      stepId: "emit",
+      callId: "p1",
+      organizationId,
+    };
+    await expect(emitEvent(broker, event, idempotency)).rejects.toMatchObject({
+      message: "Access denied: workflow:run: Workflow input does not match the verified scope",
+      errors: [
+        {
+          code: "FORBIDDEN",
+          message: "Workflow input does not match the verified scope",
+          field: null,
+        },
+      ],
+    });
+    expect(start).not.toHaveBeenCalled();
+    const parent = { callerService: "documents", scope: tenantScope };
+    await expect(
+      emitEvent(broker, event, idempotency, {
+        workflowContext: eventWorkflowContext(organizationId, parent),
+      }),
+    ).resolves.toEqual({ eventId: "accepted" });
+    expect(start).toHaveBeenCalledTimes(1);
   });
 
   it("assigns event source from broker identity instead of workflow payload", async () => {
@@ -576,6 +631,10 @@ describe("ServiceBroker", () => {
       );
       if (status === "denied") {
         await expect(attempt).rejects.toBeInstanceOf(AuthorizationError);
+        await expect(attempt).rejects.toMatchObject({
+          message: "Access denied: workflow:run: Workflow authorization denied",
+          errors: [{ code: "FORBIDDEN", message: "Workflow authorization denied", field: null }],
+        });
       } else {
         await expect(attempt).rejects.toMatchObject({
           code: "AUTH_UNAVAILABLE",

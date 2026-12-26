@@ -7,10 +7,15 @@ owners:
   - billing
 api:
   - Mutation.billingCheckout
+  - Mutation.billingPlanChange
+  - Mutation.billingPlanKeep
   - Mutation.billingPortal
   - Mutation.billingRefresh
   - Query.billingAccount
   - Query.billingCheckoutResult
+  - Query.billingDebts
+  - Query.billingInvoice
+  - Query.billingPendingCheckout
   - Query.billingPricing
   - ops:Mutation.billingReconcile
   - ops:Query.operatorBillingAccount
@@ -19,16 +24,29 @@ implementation:
   - services/billing/src/service.ts
   - services/billing/src/domain.ts
   - services/billing/src/store.ts
+  - services/billing/src/application/checkout.ts
+  - services/billing/src/application/plan-change.ts
   - services/billing/src/application/reconciliation.ts
+  - services/billing/src/application/scheduled.ts
+  - services/billing/src/application/seats.ts
   - services/billing/src/persistence/ledger.ts
   - services/billing/src/persistence/checkouts.ts
+  - services/billing/src/providers/index.ts
+  - services/billing/src/providers/contract.ts
   - services/billing/src/providers/history.ts
   - services/billing/src/providers/stripe-sync.ts
   - services/billing/src/providers/paddle-sync.ts
   - services/billing/src/platform.ts
   - services/billing/src/providers/stripe.ts
   - services/billing/src/providers/paddle.ts
+  - services/billing/src/providers/stripe-subscriptions.ts
+  - services/billing/src/providers/paddle-subscriptions.ts
   - admin/src/domains/billing/page.tsx
+  - admin/src/domains/billing/account-page.tsx
+  - admin/src/domains/billing/attention.tsx
+  - admin/src/domains/billing/plan-change.ts
+  - admin/src/domains/billing/provider-link.ts
+  - admin/src/domains/billing/pricing-page.tsx
 related:
   - "[[specs/canonical/services/iam/contract-tenant-lifecycle]]"
   - "[[specs/canonical/services/operations/contract-entitlements]]"
@@ -46,10 +64,12 @@ organization. Customer identity must include deployment, merchant, environment a
 Billing must preserve the customer selected for a checkout. A transaction or subscription associated
 with a different customer must be flagged for review and must not grant credits or access to either
 organization. Hosted return links must lead to the initiating organization workspace on the
-configured Admin origin. Before the first checkout the owner must be able to select a separate
-billing email for the organization. Repeating an attempt with an uncertain result must recover the
-original transaction or report that the result is still unknown. The owner view must report an
-overdue payment, a payment under review and a pending platform confirmation separately.
+configured Admin origin unless the request selects one of the additional return addresses in the
+configuration. Any other requested address must be rejected before a provider session is created.
+Before the first checkout the owner must be able to select a separate billing email for the
+organization. Repeating an attempt with an uncertain result must recover the original transaction or
+report that the result is still unknown. The owner view must report an overdue payment, a payment
+under review and a pending platform confirmation separately.
 
 #### SC-p7x3 — One contact owns two organizations
 
@@ -69,21 +89,120 @@ webhook retry or a later reconciliation of organization B cannot assign this pur
 An owner opens checkout without a selected project. Completion, cancellation and return from the
 portal lead back to the selected organization workspace.
 
+#### SC-c5w3 — Return to a product page
+
+A product page starts checkout and the portal with an address listed in the configuration. The owner
+returns to that page from both. The same request with an address outside the list, or with a changed
+path or query, is refused and no payment page opens.
+
 ### BR-d3p8 — Owner pricing and checkout result
 
 The account must show the organization's subscription state and credit balance. The pricing view
 must use the provider's amount, currency and billing period for each available offer. A missing
-quote must disable purchase of that offer. Existing subscribers must be directed to the provider
-portal for subscription management. The return view must show success only after the provider
-confirms the checkout for the owner's request and organization customer. The return view must return
-to the account four seconds after showing a result.
+quote must disable purchase of that offer. An organization with a current subscription must not be
+able to start another subscription checkout. In Admin a subscriber must be able to change the plan,
+end the subscription, remove a scheduled change, open the invoice of a payment and pay an open
+invoice. Payment details, and a subscription that Billing cannot change, must lead to the provider
+portal. The owner must be able to continue the latest checkout that can still be paid. Starting
+another subscription checkout must first close every earlier one that can still be paid. A payment
+that is still processing must refuse the new checkout, and an ended subscription must not. A closed
+attempt must be reported as such, so the owner can start a new one. A declined payment must be
+reported separately from an unconfirmed one. The return view must show success only after the
+provider confirms the checkout for the owner's request and organization customer. The return view
+must return to the account four seconds after showing a result.
 
 #### SC-d3p8 — Returning from payment
 
 An owner selects an offer with a provider quote. Returning with a successful checkout for that
 customer and request shows confirmation and requests synchronization. A mismatched checkout cannot
 produce a success message. An unconfirmed payment shows a pending result. Canceling shows the
-cancellation result. In each case the owner returns to the Billing tab of the organization page.
+cancellation result. A declined delayed payment shows a failed result. In each case the owner
+returns to the Billing tab of the organization page.
+
+#### SC-e6v4 — Continue or replace an unfinished checkout
+
+An owner leaves the payment page without paying and later continues the same attempt with the same
+amount. When the owner starts a checkout for another plan instead, the first page can no longer be
+paid. If the first page was paid in the meantime, the second checkout is refused. An attempt is not
+offered again once the organization has a subscription. A new owner cannot see the previous owner's
+attempt.
+
+#### SC-m4v7 — Subscribe again on the same day
+
+An owner pays for a subscription, ends it at once and chooses a plan again within a day. The new
+payment page opens.
+
+### BR-v5h2 — One change at a time
+
+Checkouts, plan changes and seat updates of one organization must not overlap. A request that waits
+too long must be refused without a change. A seat update must never replace the current price or
+cancel an upgrade that waits for its payment.
+
+#### SC-v5h2 — Two tabs and a renewal
+
+An owner starts two checkouts at the same time. One payment page stays payable. Later the owner
+upgrades while Billing updates the seats before a renewal. The new plan and the invoice of an unpaid
+upgrade remain.
+
+### BR-q4m9 — Paid seats
+
+For a per-seat price Billing must take the number of units from the product's configured server
+action. The browser must not be able to set that number. Repeating a checkout attempt must keep its
+original number. When the owner confirmed a number other than the one of the attempt, checkout must
+be refused before a payment page opens. Changes in the number of seats must affect the charge from
+the next period only.
+
+#### SC-q4m9 — Three paid members
+
+The product reports three paid members. The owner sees and confirms three seats, and the payment
+page charges three units. A fourth member joins during the period and nothing is charged. The next
+renewal charges four units. A checkout confirmed for three seats after the fourth member joined is
+refused.
+
+### BR-t7c2 — Plan change
+
+The owner must be able to move an active subscription to another price with the same billing period.
+A higher plan must charge the prorated difference and start only after it is paid. A lower plan or
+the end of the subscription must start with the next period, and until then the organization must
+keep the terms it paid for. The account must show the scheduled plan and its date. The owner must be
+able to remove the scheduled change. An upgrade that waits for its payment must stay visible with
+its invoice until it is paid or dropped. A further change must be refused while one is scheduled or
+while an upgrade waits for its payment. A refused request must leave the subscription as it was.
+Repeating a request must not charge twice or create a second invoice. The paid terms and the number
+of paid seats must stay until the period ends, also while a change is being removed, has failed or
+is applied by the provider after its request failed. The account must show whether the change can be
+removed, because the provider may no longer sell the current price. An upgrade must be refused when
+the payment method cannot confirm the charge at once.
+
+#### SC-n6d3 — Paid seats and an archived price
+
+An organization that paid for ten seats schedules a plan with a flat price. The account shows ten
+seats until the period ends, and removing the change restores them. When the current price is
+archived at the provider, the account shows that the change is final and refuses its removal. When
+the owner also cancels that subscription in the provider portal, the cancellation stays.
+
+#### SC-t7c2 — Upgrade, downgrade and change of mind
+
+An owner upgrades and pays the prorated difference, then receives the higher terms. When the payment
+is incomplete, the old terms stay and the owner receives a link to the unpaid invoice, also when
+they come back to the account later. Until then another change is refused, and requesting the same
+upgrade again leads to the same invoice. A declined payment without such a link also leaves the old
+terms. The owner later schedules the lower plan. The higher terms remain until the period ends, the
+renewal charges the lower price and the lower terms follow. This also holds when the request to the
+provider timed out and the change arrived later: the account shows it as scheduled. Removing the
+schedule before that date leaves the subscription unchanged.
+
+### BR-r2k6 — Invoices and debts
+
+The owner must be able to open the provider's invoice of a recorded purchase and to pay an existing
+overdue invoice. Billing must request the link for the organization's own customer each time and
+must not create a new charge. The payment history must include the purchased prices and quantities.
+
+#### SC-r2k6 — Open an old invoice and pay a debt
+
+An owner opens the invoice of a past purchase and receives a working provider link. A purchase of
+another organization is refused. After a failed renewal the owner opens the overdue invoice and pays
+it, and no second invoice appears.
 
 ### BR-w9r2 — Payment effects
 
@@ -110,9 +229,9 @@ profile and only the replacement price is available for new purchases.
 
 #### SC-b9t6 — First payment still in progress
 
-An organization with an active plan starts a new subscription. Its first invoice awaits customer
-confirmation after one attempt. Billing shows no debt unless a separate overdue obligation exists.
-For an invoice paid days after issue, the owner sees the collection date.
+A second subscription is created at the provider for an organization with an active plan. Its first
+invoice awaits customer confirmation after one attempt. Billing shows no debt unless a separate
+overdue obligation exists. For an invoice paid days after issue, the owner sees the collection date.
 
 #### SC-z3k8 — Interrupted history reconciliation
 
@@ -172,6 +291,20 @@ conflicts with a permanent operator exception and waits for review. After resolu
 assignment is accepted. A lagging service keeps the account awaiting delivery until installation is
 confirmed. A partial refund for a credit pack remains under review while a separate overdue
 subscription triggers a billing hold. Settling the debt allows the hold to be released.
+
+### BR-g5n8 — Overdue period
+
+The installation must be able to set a number of days during which an overdue organization keeps its
+terms, and to choose between a billing hold and the free profile afterwards. Without this setting
+the hold must apply immediately. The period must start when Billing first records the debt and must
+end when the debt is settled. The account must show the debt and the end of the period throughout.
+
+#### SC-g5n8 — Seven days to pay
+
+An installation allows seven days and then the free profile. A renewal fails. The organization works
+on its paid plan for seven days and sees the final date. On the eighth day it receives the free
+profile without a hold. After payment the paid profile returns, and a later debt starts a new period
+of seven days.
 
 ### BR-u2m7 — Lifecycle and restricted owner recovery
 

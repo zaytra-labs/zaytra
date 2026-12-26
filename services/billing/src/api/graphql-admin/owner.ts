@@ -1,4 +1,6 @@
 import type { ServiceContext } from "@zaytra/service-framework";
+import type { Config } from "../../domain.js";
+import { refuse } from "../../refusal.js";
 
 export function owner(ctx: ServiceContext) {
   const claims = ctx.adminContext;
@@ -12,6 +14,20 @@ export function owner(ctx: ServiceContext) {
     throw Error("Billing requires the current organization owner");
   }
   return { org: claims.organizationId, email: claims.user.email, actor: claims.user.id };
+}
+
+// The request can only select an address from the configuration, never supply its own.
+export function returnAddress(
+  config: Pick<Config, "returnUrl" | "returnUrls">,
+  returnTo: string | null | undefined,
+  orgName: string | null | undefined,
+) {
+  if (returnTo == null) {
+    return billingReturnUrl(config.returnUrl, orgName);
+  }
+  const requested = URL.canParse(returnTo) ? new URL(returnTo).href : null;
+  const allowed = config.returnUrls?.map((url) => new URL(url).href) ?? [];
+  return allowed.find((url) => url === requested) ?? refuse("RETURN_ADDRESS_NOT_ALLOWED");
 }
 
 // The organization slug is a navigation hint. Only the gateway claims select the billing account.

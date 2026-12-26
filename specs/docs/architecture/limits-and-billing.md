@@ -10,8 +10,8 @@ tags:
 # Limits and customer billing
 
 Operations publishes technical profiles and reports installation progress. Each resource owner
-decides whether to admit a write using its local policy. Provisioning, quotas, the operator API
-and tenant recovery work without a billing adapter.
+decides whether to admit a write using its local policy. Provisioning, quotas, the operator API and
+tenant recovery work without a billing adapter.
 
 ## Choose a limit
 
@@ -108,11 +108,11 @@ usage.
 
 ## Built-in Billing
 
-Billing ships in the platform package. The default project runs it with payments off. The
-database, Admin and Ops APIs are available without merchant credentials. The webhook listener
-has no payment routes until a provider is configured. Existing projects can add the following
-service and assign `billing` to API, worker and scheduler runtimes. Merge the payment block into
-the existing service in a new project. Match `instance` to `workflows.instance_id`.
+Billing ships in the platform package. The default project runs it with payments off. The database,
+Admin and Ops APIs are available without merchant credentials. The webhook listener has no payment
+routes until a provider is configured. Existing projects can add the following service and assign
+`billing` to API, worker and scheduler runtimes. Merge the payment block into the existing service
+in a new project. Match `instance` to `workflows.instance_id`.
 
 ```yaml
 services:
@@ -140,8 +140,8 @@ services:
           price: "${BILLING_CREDITS_PRICE}"
 ```
 
-For Paddle set `provider: paddle` and add `https://cdn.paddle.com` to `admin.asset_origins`.
-Allow that script origin at the reverse proxy too. Keep the webhook port separate from GraphQL.
+For Paddle set `provider: paddle` and add `https://cdn.paddle.com` to `admin.asset_origins`. Allow
+that script origin at the reverse proxy too. Keep the webhook port separate from GraphQL.
 
 ## Merchant setup
 
@@ -160,16 +160,73 @@ environment variables to the project. Keep API keys and webhook secrets on the s
 
 Use `zaytra db migrate` before starting Billing. Forward the provider's raw POST request to
 `/billing/webhooks/stripe` or `/billing/webhooks/paddle` on the webhook port. When recovery is
-enabled, route `/billing/recovery/:token` from the Admin origin to the same port with path
-logging disabled. Set `services.billing.payments.platform: broker` only after granting both IAM
-and Operations access. Detached accounting is the default.
+enabled, route `/billing/recovery/:token` from the Admin origin to the same port with path logging
+disabled. Set `services.billing.payments.platform: broker` only after granting both IAM and
+Operations access. Detached accounting is the default.
 
 The owner can choose the organization billing email before the first checkout. Use separate
 addresses for separate Paddle accounts. A verified webhook refreshes affected payments. The
-fifteen-minute sweep checks open debts, subscriptions and pending checkouts. Billing audits
-the full history on first use and every 24 hours to catch missed refunds. An operator can
-request an earlier audit. A partial refund for a known credit pack requires review and leaves
-unrelated subscription management available.
+fifteen-minute sweep checks open debts, subscriptions and pending checkouts. Billing audits the full
+history on first use and every 24 hours to catch missed refunds. An operator can request an earlier
+audit. A partial refund for a known credit pack requires review and leaves unrelated subscription
+management available.
+
+## Seats, plan changes and overdue payments
+
+Add these fields to `services.billing.payments` when the product has its own billing page.
+
+```yaml
+returnUrls:
+  - https://app.example.com/settings/billing
+quantityAction: members.billableSeats
+overdue: { graceDays: 7, action: free }
+plans:
+  - kind: subscription
+    label: Basic
+    priority: 1
+    profileCode: basic
+    perSeat: true
+    price: "${BILLING_BASIC_PRICE}"
+```
+
+- `returnUrls` lists the exact addresses that `billingCheckout` and `billingPortal` accept in
+  `returnTo`. Stripe adds `billing` and `billingRequest` to the checkout address. Treat them as a
+  hint and read the state from Billing. Paddle checkout stays on the page that opened it.
+- `quantityAction` names a server action of the product. Billing calls it with `{ organizationId }`
+  and expects `{ quantity }`, an integer of at least 1. Restrict the action with `allowCaller` to
+  `ctx.caller.service === "billing"`. Raise the maximum quantity of a Paddle price above its default
+  of 100 when needed.
+- `billingPricing` returns the price of one unit and the current `quantity`. Pass the number shown
+  to the owner as `expectedQuantity`. Billing updates the number at the provider within two hours
+  before renewal, without a charge for the current period.
+- `billingPendingCheckout` returns the attempt the owner can continue.
+- `billingPlanChange` moves the subscription to another price of the same period. A higher priority
+  charges the prorated difference to the saved payment method and starts once it is paid. `PENDING`
+  returns the invoice `url` to finish the payment, `FAILED` means a declined payment. The current
+  plan stays in both cases. While Stripe waits for the payment, `subscriptions.unpaidUpgrade` holds
+  the new price and the invoice for `billingInvoice`. Until it is paid or dropped, the same request
+  returns the same invoice and any other change is refused. A lower priority starts at renewal. Omit
+  `price` to end the subscription with the period. `billingPlanKeep` removes the scheduled change.
+  `scheduled.canKeep` is false when the current price is archived at the provider and the change is
+  final. Stripe upgrades need a payment method that confirms at once, such as a card. Bank debits
+  are refused with `PAYMENT_METHOD_UNSUPPORTED`.
+- Checkouts, plan changes and seat updates of an organization run one at a time. A request waits up
+  to ten seconds and is then refused with `BILLING_BUSY`. Repeat it with the same `requestId`. After
+  any other refusal of a checkout use a new one.
+- `billingDebts` and `billingInvoice` return provider links. Request them when the owner opens an
+  invoice, because the links expire.
+- `overdue` keeps the paid terms for `graceDays`. Afterwards `hold` suspends the organization and
+  `free` assigns the free profile. Without the setting the hold applies at once. Set the retry
+  period of the provider to at least the same length.
+- `automaticTax: false` turns off Stripe Tax for merchants that have not configured it.
+
+The gateway returns refusals as `BAD_USER_INPUT` with one of these messages: `BILLING_BUSY`,
+`SUBSCRIPTION_EXISTS`, `CHECKOUT_COMPLETED`, `CHECKOUT_CLOSED`, `QUANTITY_CHANGED`,
+`RETURN_ADDRESS_NOT_ALLOWED`, `PLAN_CHANGE_SCHEDULED`, `UPGRADE_UNPAID`, `PLAN_CHANGE_UNAVAILABLE`,
+`PLAN_PERIOD_DIFFERS` or `PAYMENT_METHOD_UNSUPPORTED`. The Stripe key needs write access to Checkout
+Sessions, Subscriptions and customer portal sessions and read access to Customers, Payment Methods,
+Invoices, Invoice Payments and PaymentIntents. The Paddle key needs write access to subscriptions
+and transactions.
 
 ## Connect a billing service
 
@@ -190,8 +247,9 @@ complete payload and its key before dispatch. Recover an uncertain result with t
 before choosing the next one. Reconcile renewal instants against the inclusive deletion cutoff and
 exclusive matching restore time, even on reversed event delivery. Hold uncertain renewals for review
 if lifecycle history is incomplete. Store the price with each charge so that a later price change
-cannot alter paid coverage. The example in `examples/billing` yields after six inconclusive attempts.
-The next notice or reconciliation scan resumes the saved command before processing new decisions.
+cannot alter paid coverage. The example in `examples/billing` yields after six inconclusive
+attempts. The next notice or reconciliation scan resumes the saved command before processing new
+decisions.
 
 Integration calls to `iam.setHold`, `iam.clearHold` and `operations.applyEntitlements` share a
 deployment budget, including pending and queued work. The proposed starting value for

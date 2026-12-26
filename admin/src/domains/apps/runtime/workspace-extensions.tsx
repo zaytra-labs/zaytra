@@ -42,10 +42,11 @@ export function WorkspaceExtensions({
   );
   const graphql = useMemo<ServiceGraphql>(
     () => ({
-      query: async (query, variables) =>
+      query: async (query, variables, options) =>
         (
           await client.query({
             query,
+            ...(options?.fresh ? { context: { queryDeduplication: false } } : {}),
             variables: variables as Record<string, unknown>,
             fetchPolicy: "no-cache",
           })

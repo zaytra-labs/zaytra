@@ -82,8 +82,14 @@ function rebuildUnit(unit: ProjectUnit, project: Project): Promise<boolean> {
     if (!result.success) {
       return false;
     }
-    await writeUnitsManifest(project);
-    return true;
+    try {
+      await writeUnitsManifest(project);
+      return true;
+    } catch (error) {
+      // Keep watching so a corrected declaration can be rebuilt without restarting dev.
+      console.error(`Failed to update the manifest for ${unit.name}:`, error);
+      return false;
+    }
   });
 }
 
@@ -95,6 +101,10 @@ function scheduleRebuild(key: string, task: () => Promise<boolean>) {
       rebuildTimers.delete(key);
       if (await task()) {
         scheduleRestart();
+      } else if (restartTimeout) {
+        // A previous successful edit may still have a restart queued.
+        clearTimeout(restartTimeout);
+        restartTimeout = null;
       }
     }, 150),
   );

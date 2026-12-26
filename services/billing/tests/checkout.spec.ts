@@ -72,7 +72,7 @@ for (const kind of ["credits", "subscription"] as const) {
     }
     await expect(
       page.getByRole("heading", {
-        name: /Payment Successful|Payment confirmation pending/,
+        name: /Payment successful|Payment confirmation pending/,
       }),
     ).toBeVisible({ timeout: 90000 });
     await expect(page.getByRole("heading", { name: "Account Information" })).toBeVisible({
@@ -85,9 +85,9 @@ for (const kind of ["credits", "subscription"] as const) {
       await expect(
         page.locator('[data-status="active"],[data-status="trialing"]').first(),
       ).toContainText("Pro", { timeout: 90000 });
-      await page.getByRole("button", { name: "View pricing" }).click();
-      await expect(page.getByRole("button", { name: "Manage Subscription" }).first()).toBeVisible();
-      await page.getByRole("button", { name: "← Account", exact: true }).click();
+      await page.getByRole("button", { name: "Change plan" }).click();
+      await expect(offer.getByRole("button", { name: "Current plan" })).toBeDisabled();
+      await page.getByRole("button", { name: "Account", exact: true }).click();
     }
     const popup = page.waitForEvent("popup");
     await page.getByRole("button", { name: "Manage Payment Details" }).click();

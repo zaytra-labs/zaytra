@@ -4,6 +4,18 @@ type Query {
   billingAccount: BillingAccount
   billingPricing: [BillingOffer!]!
   billingCheckoutResult(checkoutId: ID!, price: String!, requestId: ID!): BillingCheckoutStatus!
+  """
+  The current owner's latest checkout that can still be paid.
+  """
+  billingPendingCheckout: BillingPendingCheckout
+  """
+  Overdue invoices with links to pay them at the provider.
+  """
+  billingDebts: [BillingDebt!]!
+  """
+  A fresh provider link to the invoice of a purchase or of an unpaid upgrade.
+  """
+  billingInvoice(purchaseId: ID!): String
 }
 
 type Mutation {
@@ -12,8 +24,25 @@ type Mutation {
     requestId: ID!
     orgName: String
     billingEmail: String
+    """
+    One of the configured returnUrls. The organization workspace in Admin by default.
+    """
+    returnTo: String
+    """
+    The number of seats shown to the owner. A different current number refuses the checkout.
+    """
+    expectedQuantity: Int
   ): BillingSession!
-  billingPortal(orgName: String): BillingSession!
+  billingPortal(orgName: String, returnTo: String): BillingSession!
+  """
+  Move the active subscription to another price. A higher plan charges the difference for the current
+  period and starts once it is paid. Without a price the subscription ends with the paid period.
+  """
+  billingPlanChange(price: String, requestId: ID!): BillingPlanChange!
+  """
+  Remove a scheduled plan change. Returns false when nothing was scheduled.
+  """
+  billingPlanKeep(requestId: ID!): Boolean!
   billingRefresh: Boolean!
 }
 
@@ -21,12 +50,55 @@ enum BillingCheckoutStatus {
   SUCCESS
   CANCELED
   PENDING
+  FAILED
+}
+enum BillingPlanChangeStatus {
+  """
+  The plan is current now and its difference is paid.
+  """
+  APPLIED
+  """
+  The new plan starts at effectiveAt.
+  """
+  SCHEDULED
+  """
+  The current plan stays until the invoice at url is paid.
+  """
+  PENDING
+  """
+  The payment was declined and the current plan stays.
+  """
+  FAILED
+}
+type BillingPlanChange {
+  status: BillingPlanChangeStatus!
+  effectiveAt: String
+  url: String
+}
+type BillingPendingCheckout {
+  requestId: ID!
+  price: String!
+  quantity: Int!
+  createdAt: String!
+  session: BillingSession!
+}
+type BillingDebt {
+  id: ID!
+  amount: String!
+  currency: String!
+  createdAt: String!
+  url: String
 }
 type BillingOffer {
   price: String!
   description: String
   features: [String!]!
   featured: Boolean!
+  perSeat: Boolean!
+  """
+  Units a checkout would charge now. The quote is the price of one unit.
+  """
+  quantity: Int!
   quote: BillingQuote
 }
 type BillingQuote {
@@ -46,11 +118,24 @@ type BillingAccount {
   email: String
   ownerName: String
   provider: String!
+  """
+  The name of the provider to show to the owner.
+  """
+  providerName: String!
+  """
+  The provider needs another billing email for each organization.
+  """
+  uniqueEmail: Boolean!
   sandbox: Boolean!
   connected: Boolean!
   platform: String!
   credits: String!
   overdue: Boolean!
+  overdueSince: String
+  """
+  When the configured overdue action takes effect.
+  """
+  graceEndsAt: String
   needsReview: Boolean!
   checkoutMismatch: Boolean!
   awaitingDelivery: Boolean!
@@ -63,14 +148,43 @@ type BillingPlan {
   price: String!
   label: String!
   kind: String!
+  """
+  Rank of a subscription plan. A change to a higher rank is an upgrade. Null for credits.
+  """
+  priority: Int
+  perSeat: Boolean!
   availableForCheckout: Boolean!
 }
 type BillingSubscription {
   id: ID!
   status: String!
   prices: [String!]!
+  quantity: Int!
   endsAt: String
   cancelAtEnd: Boolean!
+  scheduled: BillingScheduledChange
+  unpaidUpgrade: BillingUnpaidUpgrade
+}
+"""
+An upgrade that starts once its invoice is paid.
+"""
+type BillingUnpaidUpgrade {
+  price: String!
+  """
+  Pass it to billingInvoice for a link to pay.
+  """
+  invoice: ID!
+}
+type BillingScheduledChange {
+  """
+  Null when the subscription ends.
+  """
+  price: String
+  at: String!
+  """
+  False when the provider no longer sells the current price, so the change cannot be removed.
+  """
+  canKeep: Boolean!
 }
 type BillingPurchase {
   id: ID!
@@ -78,4 +192,10 @@ type BillingPurchase {
   currency: String!
   paidAt: String
   refunded: String!
+  lines: [BillingPurchaseLine!]!
+}
+type BillingPurchaseLine {
+  price: String!
+  label: String
+  quantity: Int!
 }

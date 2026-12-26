@@ -5,6 +5,7 @@ import {
   jsonb,
   boolean,
   bigint,
+  integer,
   numeric,
   timestamp,
   primaryKey,
@@ -15,6 +16,7 @@ import {
 } from "drizzle-orm/pg-core";
 import type { Snapshot, Purchase, PurchaseReviews, Change } from "../domain.js";
 import type { Command } from "../platform.js";
+import type { PlanChange } from "../application/scheduled.js";
 
 export const billingSchema = pgSchema("billing");
 const time = (name: string) => timestamp(name, { withTimezone: true });
@@ -40,6 +42,10 @@ export const accounts = billingSchema.table(
     synchronized: boolean("synchronized").notNull().default(false),
     desiredProfile: text("desired_profile"),
     overdue: boolean("overdue").notNull().default(false),
+    overdueSince: time("overdue_since"),
+    planChange: jsonb("plan_change").$type<PlanChange>(),
+    lease: text("lease"),
+    leaseUntil: time("lease_until"),
     revision: bigint("revision", { mode: "bigint" }).notNull().default(0n),
     pending: jsonb("pending").$type<Command>(),
     syncedAt: time("synced_at"),
@@ -55,12 +61,16 @@ export const checkouts = billingSchema.table(
   "checkouts",
   {
     scope: text("scope").notNull(),
+    // The checkout at the provider: a hosted session or, for Paddle, a transaction.
     transactionId: text("transaction_id"),
     price: text("price").notNull(),
     checkoutKey: text("checkout_key").notNull(),
     customer: text("customer").notNull(),
     closed: boolean("closed").notNull().default(false),
     mismatch: boolean("mismatch").notNull().default(false),
+    requestId: text("request_id"),
+    quantity: integer("quantity").notNull().default(1),
+    createdAt: time("created_at").notNull().defaultNow(),
   },
   (t) => [
     primaryKey({ columns: [t.scope, t.checkoutKey] }),
@@ -70,6 +80,7 @@ export const checkouts = billingSchema.table(
       foreignColumns: [accounts.scope, accounts.customer],
     }),
     index("checkouts_by_customer").on(t.scope, t.customer),
+    check("checkouts_quantity_check", sql`${t.quantity} > 0`),
   ],
 );
 

@@ -1625,31 +1625,60 @@ export type ApiBillingAccount = {
   connected: Scalars["Boolean"]["output"];
   credits: Scalars["String"]["output"];
   email?: Maybe<Scalars["String"]["output"]>;
+  /** When the configured overdue action takes effect. */
+  graceEndsAt?: Maybe<Scalars["String"]["output"]>;
   needsReview: Scalars["Boolean"]["output"];
   overdue: Scalars["Boolean"]["output"];
+  overdueSince?: Maybe<Scalars["String"]["output"]>;
   ownerName?: Maybe<Scalars["String"]["output"]>;
   plans: Array<ApiBillingPlan>;
   platform: Scalars["String"]["output"];
   provider: Scalars["String"]["output"];
+  /** The name of the provider to show to the owner. */
+  providerName: Scalars["String"]["output"];
   purchases: Array<ApiBillingPurchase>;
   sandbox: Scalars["Boolean"]["output"];
   subscriptions: Array<ApiBillingSubscription>;
   syncedAt?: Maybe<Scalars["String"]["output"]>;
+  /** The provider needs another billing email for each organization. */
+  uniqueEmail: Scalars["Boolean"]["output"];
 };
 
 export enum BillingCheckoutStatus {
   Canceled = "CANCELED",
+  Failed = "FAILED",
   Pending = "PENDING",
   Success = "SUCCESS",
 }
+
+export type ApiBillingDebt = {
+  __typename?: "BillingDebt";
+  amount: Scalars["String"]["output"];
+  createdAt: Scalars["String"]["output"];
+  currency: Scalars["String"]["output"];
+  id: Scalars["ID"]["output"];
+  url?: Maybe<Scalars["String"]["output"]>;
+};
 
 export type ApiBillingOffer = {
   __typename?: "BillingOffer";
   description?: Maybe<Scalars["String"]["output"]>;
   featured: Scalars["Boolean"]["output"];
   features: Array<Scalars["String"]["output"]>;
+  perSeat: Scalars["Boolean"]["output"];
   price: Scalars["String"]["output"];
+  /** Units a checkout would charge now. The quote is the price of one unit. */
+  quantity: Scalars["Int"]["output"];
   quote?: Maybe<ApiBillingQuote>;
+};
+
+export type ApiBillingPendingCheckout = {
+  __typename?: "BillingPendingCheckout";
+  createdAt: Scalars["String"]["output"];
+  price: Scalars["String"]["output"];
+  quantity: Scalars["Int"]["output"];
+  requestId: Scalars["ID"]["output"];
+  session: ApiBillingSession;
 };
 
 export type ApiBillingPlan = {
@@ -1657,16 +1686,45 @@ export type ApiBillingPlan = {
   availableForCheckout: Scalars["Boolean"]["output"];
   kind: Scalars["String"]["output"];
   label: Scalars["String"]["output"];
+  perSeat: Scalars["Boolean"]["output"];
   price: Scalars["String"]["output"];
+  /** Rank of a subscription plan. A change to a higher rank is an upgrade. Null for credits. */
+  priority?: Maybe<Scalars["Int"]["output"]>;
 };
+
+export type ApiBillingPlanChange = {
+  __typename?: "BillingPlanChange";
+  effectiveAt?: Maybe<Scalars["String"]["output"]>;
+  status: BillingPlanChangeStatus;
+  url?: Maybe<Scalars["String"]["output"]>;
+};
+
+export enum BillingPlanChangeStatus {
+  /** The plan is current now and its difference is paid. */
+  Applied = "APPLIED",
+  /** The payment was declined and the current plan stays. */
+  Failed = "FAILED",
+  /** The current plan stays until the invoice at url is paid. */
+  Pending = "PENDING",
+  /** The new plan starts at effectiveAt. */
+  Scheduled = "SCHEDULED",
+}
 
 export type ApiBillingPurchase = {
   __typename?: "BillingPurchase";
   amount: Scalars["String"]["output"];
   currency: Scalars["String"]["output"];
   id: Scalars["ID"]["output"];
+  lines: Array<ApiBillingPurchaseLine>;
   paidAt?: Maybe<Scalars["String"]["output"]>;
   refunded: Scalars["String"]["output"];
+};
+
+export type ApiBillingPurchaseLine = {
+  __typename?: "BillingPurchaseLine";
+  label?: Maybe<Scalars["String"]["output"]>;
+  price: Scalars["String"]["output"];
+  quantity: Scalars["Int"]["output"];
 };
 
 export type ApiBillingQuote = {
@@ -1675,6 +1733,15 @@ export type ApiBillingQuote = {
   currency: Scalars["String"]["output"];
   frequency?: Maybe<Scalars["Int"]["output"]>;
   interval?: Maybe<Scalars["String"]["output"]>;
+};
+
+export type ApiBillingScheduledChange = {
+  __typename?: "BillingScheduledChange";
+  at: Scalars["String"]["output"];
+  /** False when the provider no longer sells the current price, so the change cannot be removed. */
+  canKeep: Scalars["Boolean"]["output"];
+  /** Null when the subscription ends. */
+  price?: Maybe<Scalars["String"]["output"]>;
 };
 
 export type ApiBillingSession = {
@@ -1692,7 +1759,18 @@ export type ApiBillingSubscription = {
   endsAt?: Maybe<Scalars["String"]["output"]>;
   id: Scalars["ID"]["output"];
   prices: Array<Scalars["String"]["output"]>;
+  quantity: Scalars["Int"]["output"];
+  scheduled?: Maybe<ApiBillingScheduledChange>;
   status: Scalars["String"]["output"];
+  unpaidUpgrade?: Maybe<ApiBillingUnpaidUpgrade>;
+};
+
+/** An upgrade that starts once its invoice is paid. */
+export type ApiBillingUnpaidUpgrade = {
+  __typename?: "BillingUnpaidUpgrade";
+  /** Pass it to billingInvoice for a link to pay. */
+  invoice: Scalars["ID"]["output"];
+  price: Scalars["String"]["output"];
 };
 
 /** Filter operators for Boolean fields */
@@ -2716,6 +2794,13 @@ export type ApiMutation = {
   applicationUpdate: ApiApplicationUpdatePayload;
   auditCommentCreate: ApiAuditCommentCreatePayload;
   billingCheckout: ApiBillingSession;
+  /**
+   * Move the active subscription to another price. A higher plan charges the difference for the current
+   * period and starts once it is paid. Without a price the subscription ends with the paid period.
+   */
+  billingPlanChange: ApiBillingPlanChange;
+  /** Remove a scheduled plan change. Returns false when nothing was scheduled. */
+  billingPlanKeep: Scalars["Boolean"]["output"];
   billingPortal: ApiBillingSession;
   billingRefresh: Scalars["Boolean"]["output"];
   fileCreate: ApiFileCreatePayload;
@@ -2787,13 +2872,25 @@ export type ApiMutationAuditCommentCreateArgs = {
 
 export type ApiMutationBillingCheckoutArgs = {
   billingEmail?: InputMaybe<Scalars["String"]["input"]>;
+  expectedQuantity?: InputMaybe<Scalars["Int"]["input"]>;
   orgName?: InputMaybe<Scalars["String"]["input"]>;
   price: Scalars["String"]["input"];
+  requestId: Scalars["ID"]["input"];
+  returnTo?: InputMaybe<Scalars["String"]["input"]>;
+};
+
+export type ApiMutationBillingPlanChangeArgs = {
+  price?: InputMaybe<Scalars["String"]["input"]>;
+  requestId: Scalars["ID"]["input"];
+};
+
+export type ApiMutationBillingPlanKeepArgs = {
   requestId: Scalars["ID"]["input"];
 };
 
 export type ApiMutationBillingPortalArgs = {
   orgName?: InputMaybe<Scalars["String"]["input"]>;
+  returnTo?: InputMaybe<Scalars["String"]["input"]>;
 };
 
 export type ApiMutationFileCreateArgs = {
@@ -3506,6 +3603,12 @@ export type ApiQuery = {
   authorizationCheck: ApiAuthorizePayload;
   billingAccount?: Maybe<ApiBillingAccount>;
   billingCheckoutResult: BillingCheckoutStatus;
+  /** Overdue invoices with links to pay them at the provider. */
+  billingDebts: Array<ApiBillingDebt>;
+  /** A fresh provider link to the invoice of a purchase or of an unpaid upgrade. */
+  billingInvoice?: Maybe<Scalars["String"]["output"]>;
+  /** The current owner's latest checkout that can still be paid. */
+  billingPendingCheckout?: Maybe<ApiBillingPendingCheckout>;
   billingPricing: Array<ApiBillingOffer>;
   /** Returns the current project from context. */
   currentProject?: Maybe<ApiProject>;
@@ -3577,6 +3680,10 @@ export type ApiQueryBillingCheckoutResultArgs = {
   checkoutId: Scalars["ID"]["input"];
   price: Scalars["String"]["input"];
   requestId: Scalars["ID"]["input"];
+};
+
+export type ApiQueryBillingInvoiceArgs = {
+  purchaseId: Scalars["ID"]["input"];
 };
 
 export type ApiQueryFileArgs = {

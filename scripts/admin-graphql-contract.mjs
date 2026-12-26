@@ -53,8 +53,8 @@ function contract(path, field, entry) {
 }
 
 for (const [root, count] of [
-  ["Query", 27],
-  ["Mutation", 29],
+  ["Query", 30],
+  ["Mutation", 31],
 ]) {
   const fields = definitions.get(root).fields;
   assert.equal(fields.length, count, root);

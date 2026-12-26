@@ -13,6 +13,13 @@ tags:
 [[specs/canonical/shared/deployment-artifacts]] (BR-dp8a); distribution decisions:
 [[specs/docs/adrs/framework-distribution]].
 
+## `zaytra env init`
+
+After installing dependencies in a fresh clone, run `npx zaytra env init` before starting local
+infrastructure. It creates missing `.env` and `.env.admin` files using the same generator as
+`create`. Existing files stay private and unchanged. Restore the original secrets before using an
+existing database with encrypted data. Initialization does not recover old keys.
+
 ## `zaytra create <directory>`
 
 ```bash

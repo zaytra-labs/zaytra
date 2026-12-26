@@ -2741,7 +2741,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-hive/plugin-aws-sigv4@npm:^3.0.0":
+"@graphql-hive/plugin-aws-sigv4@npm:3.0.0, @graphql-hive/plugin-aws-sigv4@npm:^3.0.0":
   version: 3.0.0
   resolution: "@graphql-hive/plugin-aws-sigv4@npm:3.0.0"
   dependencies:
@@ -2756,7 +2756,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-hive/plugin-opentelemetry@npm:^2.0.1":
+"@graphql-hive/plugin-opentelemetry@npm:2.0.1, @graphql-hive/plugin-opentelemetry@npm:^2.0.1":
   version: 2.0.1
   resolution: "@graphql-hive/plugin-opentelemetry@npm:2.0.1"
   dependencies:
@@ -3136,7 +3136,7 @@ __metadata:
   languageName: node
   linkType: hard
 
-"@graphql-mesh/plugin-prometheus@npm:^3.0.1":
+"@graphql-mesh/plugin-prometheus@npm:3.0.1, @graphql-mesh/plugin-prometheus@npm:^3.0.1":
   version: 3.0.1
   resolution: "@graphql-mesh/plugin-prometheus@npm:3.0.1"
   dependencies:
@@ -13162,6 +13162,7 @@ __metadata:
     oxlint: "npm:^1.79.0"
     prettier: "npm:^3.9.6"
     sharp: "npm:^0.35.5"
+    stripe: "npm:18.1.0"
     tsx: "npm:^4.20.6"
   languageName: unknown
   linkType: soft
@@ -24167,6 +24168,9 @@ __metadata:
     "@fastify/rate-limit": "npm:^11.3.0"
     "@graphql-hive/gateway": "npm:3.0.1"
     "@graphql-hive/gateway-runtime": "npm:3.0.1"
+    "@graphql-hive/plugin-aws-sigv4": "npm:3.0.0"
+    "@graphql-hive/plugin-opentelemetry": "npm:2.0.1"
+    "@graphql-mesh/plugin-prometheus": "npm:3.0.1"
     "@nestjs/schedule": "npm:^12.0.4"
     "@opentelemetry/api": "npm:^1.9.0"
     "@opentelemetry/context-async-hooks": "npm:^2.8.0"

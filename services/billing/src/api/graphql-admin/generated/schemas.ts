@@ -10,4 +10,6 @@ export const definedNonNullAnySchema = z.any().refine((v) => isDefinedNonNullAny
 
 export const BillingCheckoutStatusSchema: z.ZodType<types.BillingCheckoutStatus, types.BillingCheckoutStatus> = z.enum(types.BillingCheckoutStatus);
 
+export const BillingPlanChangeStatusSchema: z.ZodType<types.BillingPlanChangeStatus, types.BillingPlanChangeStatus> = z.enum(types.BillingPlanChangeStatus);
+
 export const LocaleCodeSchema: z.ZodType<types.LocaleCode, types.LocaleCode> = z.enum(types.LocaleCode);

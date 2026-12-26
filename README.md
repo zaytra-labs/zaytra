@@ -84,10 +84,9 @@ See the [full quickstart](https://zaytra.com/docs/start/quickstart/) to add your
 
 ## Coding agents
 
-New projects include `AGENTS.md`, `CLAUDE.md` and skills under `.claude/skills/`. Run
-`npx zaytra specs sync` after upgrading to refresh `specs/system/`. Give your agent the
-[documentation index](https://zaytra.com/llms.txt) or the
-[full text](https://zaytra.com/llms-full.txt).
+New projects include `AGENTS.md` and `CLAUDE.md`. Run `npx zaytra specs sync` after upgrading to
+refresh `specs/system/`. Give your agent the [documentation index](https://zaytra.com/llms.txt) or
+the [full text](https://zaytra.com/llms-full.txt).
 
 ## Documentation
 

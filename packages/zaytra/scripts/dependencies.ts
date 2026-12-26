@@ -156,6 +156,17 @@ export function collectDependencies(
       `Dependencies of zaytra are inconsistent:\n  - ${[...new Set(errors)].join("\n  - ")}`,
     );
   }
+  // Keep the gateway plugins on the tested Fusion Runtime 2 family. Newer plugin
+  // patches pull in Fusion Runtime 3.0.18 and unpublished workspace: references.
+  if (dependencies["@graphql-hive/gateway"]) {
+    for (const plugin of [
+      "@graphql-hive/plugin-aws-sigv4",
+      "@graphql-hive/plugin-opentelemetry",
+      "@graphql-mesh/plugin-prometheus",
+    ]) {
+      dependencies[plugin] = installedVersion(plugin, join(rootDir, "package.json"));
+    }
+  }
   return { dependencies, peerDependencies };
 }
 

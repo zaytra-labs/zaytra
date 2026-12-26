@@ -240,6 +240,22 @@ describe("one contract in two topologies", () => {
       }),
     );
 
+  it("SC-m0a1 SC-n7v5: a workflow denial keeps its public reason across HTTP", async () => {
+    const { registry, start: accepted } = workflowStore();
+    const together = await start({ core: api("iam", "media") }, 1_000, registry);
+    const apart = await start({ core: api("iam"), media: api("media") }, 1_000, registry);
+    const attempt = (broker: ServiceBroker) =>
+      failure(broker.startWorkflow("media.process", {}, processing, tenant));
+    const local = await attempt(together.core.brokers.iam!);
+    expect(local).toEqual({
+      name: "AuthorizationError",
+      message: "Access denied: workflow:run: Workflow caller is not allowed",
+      errors: [{ code: "FORBIDDEN", message: "Workflow caller is not allowed", field: null }],
+    });
+    expect(await attempt(apart.core.brokers.iam!)).toEqual(local);
+    expect(accepted).not.toHaveBeenCalled();
+  });
+
   it("SC-v6c1 SC-h6p2: returns the same result and the same domain error", async () => {
     const { local, remote } = await inBothTopologies(
       (media) => {

@@ -4,11 +4,8 @@
  * @e2e UI-orgb — Show the billing tab only to the owner
  * @e2e UI-blnc — Say that payments are not configured, also after a failed load
  */
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
-import { LuInfo, LuTriangleAlert } from "react-icons/lu";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Alert,
-  AlertTitle,
   EmptyState,
   ErrorState,
   Section,
@@ -22,6 +19,10 @@ import {
   StartBillingCheckoutDocument,
   OpenBillingPortalDocument,
   RefreshBillingDocument,
+  BillingInvoiceDocument,
+  type BillingInvoiceQuery,
+  type BillingInvoiceQueryVariables,
+  type BillingPendingCheckoutQuery,
   type BillingOverviewQuery,
   type BillingOverviewQueryVariables,
   type StartBillingCheckoutMutation,
@@ -30,19 +31,16 @@ import {
   type OpenBillingPortalMutationVariables,
 } from "./graphql/generated";
 import { AccountPage } from "./account-page";
+import { Debts, PendingCheckout, UnpaidUpgrade } from "./attention";
+import { Notice } from "./notice";
+import { usePlanChange } from "./plan-change";
 import { PricingPage } from "./pricing-page";
 import { CheckoutResultPage } from "./checkout-result-page";
-import { forgetReturn, openCheckout, readReturn } from "./checkout";
-import type { Account } from "./model";
+import { forgetReturn, openCheckout, readReturn, type CheckoutSession } from "./checkout";
+import { refusal, type Account } from "./model";
+import { openProviderLink, type LinkRequest } from "./provider-link";
 
-function Notice({ variant, children }: { variant: "info" | "warning"; children: ReactNode }) {
-  return (
-    <Alert variant={variant} role={variant === "warning" ? "alert" : "status"}>
-      {variant === "warning" ? <LuTriangleAlert /> : <LuInfo />}
-      <AlertTitle>{children}</AlertTitle>
-    </Alert>
-  );
-}
+type PendingCheckout = NonNullable<BillingPendingCheckoutQuery["billingPendingCheckout"]>;
 
 export default function BillingPage() {
   const { organizationId } = useOrganizationContext();
@@ -57,11 +55,19 @@ function OrganizationBilling() {
   const [result, setResult] = useState(() => readReturn(organizationId));
   const [pricing, showPricing] = useState(false);
   const [revision, reload] = useState(0);
+  const [prices, reloadPrices] = useState(0);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const retries = useRef(new Map<string, string>());
   const mounted = useRef(true);
   const root = useRef<HTMLDivElement>(null);
+  // Until this moment the page polls often, because a change is on its way from the provider.
+  const expecting = useRef(0);
+  const expectChange = useCallback(() => {
+    expecting.current = Date.now() + 30_000;
+    reload((n) => n + 1);
+  }, []);
+  const planChange = usePlanChange(account, expectChange);
 
   useEffect(() => {
     mounted.current = true;
@@ -94,7 +100,7 @@ function OrganizationBilling() {
         }
       } finally {
         if (current && repeat) {
-          timer = setTimeout(load, 15000);
+          timer = setTimeout(load, Date.now() < expecting.current ? 2000 : 15000);
         }
       }
     }
@@ -108,19 +114,23 @@ function OrganizationBilling() {
   const back = useCallback(() => {
     if (result) {
       forgetReturn(organizationId, result.requestId);
+      expectChange();
     }
     setResult(null);
     showPricing(false);
     root.current?.focus();
-  }, [organizationId, result]);
+  }, [organizationId, result, expectChange]);
 
   async function run(action: () => Promise<void>) {
     setBusy(true);
     try {
       await action();
-    } catch {
+    } catch (error) {
       if (mounted.current) {
-        notice.error("Billing request failed", "Refresh the account before retrying.");
+        notice.error(
+          "Billing request failed",
+          refusal(error)?.text ?? "Refresh the account before retrying.",
+        );
       }
     } finally {
       if (mounted.current) {
@@ -129,67 +139,87 @@ function OrganizationBilling() {
     }
   }
 
-  async function checkout(price: string, billingEmail?: string) {
+  async function checkout(price: string, expectedQuantity: number, billingEmail?: string) {
     if (!account) {
       return;
     }
     const requestId = retries.current.get(price) ?? crypto.randomUUID();
     retries.current.set(price, requestId);
-    const { billingCheckout } = await api.mutate<
-      StartBillingCheckoutMutation,
-      StartBillingCheckoutMutationVariables
-    >(StartBillingCheckoutDocument, { price, requestId, orgName, billingEmail });
+    const { billingCheckout } = await api
+      .mutate<StartBillingCheckoutMutation, StartBillingCheckoutMutationVariables>(
+        StartBillingCheckoutDocument,
+        {
+          price,
+          requestId,
+          orgName,
+          billingEmail,
+          expectedQuantity,
+        },
+      )
+      .catch((error: unknown) => {
+        const code = refusal(error)?.code;
+        if (code && code !== "BILLING_BUSY") {
+          // The same request would be refused again, so the next press starts a new attempt.
+          retries.current.delete(price);
+          if (mounted.current) {
+            reload((n) => n + 1);
+            reloadPrices((n) => n + 1);
+          }
+        }
+        throw error;
+      });
     if (!mounted.current) {
       return;
     }
-    await openCheckout(
-      billingCheckout,
-      account.provider,
-      organizationId,
-      price,
-      requestId,
-      (canceled) => {
-        if (mounted.current) {
-          setResult(canceled);
-        }
-      },
-    );
+    await open(billingCheckout, account.provider, price, requestId);
     retries.current.delete(price);
   }
 
-  async function portal() {
-    // Open synchronously so popup blockers do not swallow the provider portal after the mutation.
-    const tab = window.open("about:blank", "_blank");
-    if (tab) {
-      tab.opener = null;
+  function open(session: CheckoutSession, provider: string, price: string, requestId: string) {
+    return openCheckout(session, provider, organizationId, price, requestId, (canceled) => {
+      if (mounted.current) {
+        setResult(canceled);
+      }
+    });
+  }
+
+  async function resume({ price, requestId, session }: PendingCheckout) {
+    if (account) {
+      await open(session, account.provider, price, requestId);
     }
-    try {
+  }
+
+  const openLink = (link: LinkRequest) =>
+    void run(() => openProviderLink(link, () => mounted.current));
+
+  const portal = () =>
+    openLink(async () => {
       const { billingPortal } = await api.mutate<
         OpenBillingPortalMutation,
         OpenBillingPortalMutationVariables
       >(OpenBillingPortalDocument, { orgName });
-      if (!mounted.current || !billingPortal.url) {
-        throw Error("Portal unavailable");
-      }
-      if (tab) {
-        tab.location.replace(billingPortal.url);
-      } else {
-        window.location.assign(billingPortal.url);
-      }
-    } catch (error) {
-      tab?.close();
-      throw error;
-    }
-  }
+      return billingPortal.url;
+    });
+
+  const invoice = (purchaseId: string) =>
+    openLink(async () => {
+      const { billingInvoice } = await api.query<BillingInvoiceQuery, BillingInvoiceQueryVariables>(
+        BillingInvoiceDocument,
+        { purchaseId },
+      );
+      return billingInvoice;
+    });
 
   async function refresh() {
     await api.mutate(RefreshBillingDocument, {});
     if (mounted.current) {
-      reload((n) => n + 1);
+      expectChange();
       notice.info("Synchronization requested");
     }
   }
 
+  // Changes after a synchronization and after an action of the owner.
+  const synced = [account?.syncedAt, revision].join();
   if (account === null) {
     return <EmptyState title="Payments are not configured for this installation." />;
   }
@@ -216,11 +246,29 @@ function OrganizationBilling() {
               Local billing only. Platform limits and access are unchanged.
             </Notice>
           )}
-          {account.overdue && <Notice variant="warning">Payment overdue</Notice>}
+          {account.overdue && (
+            <Notice variant="warning">
+              {account.graceEndsAt && Date.parse(account.graceEndsAt) > Date.now()
+                ? "Payment overdue. Pay by " +
+                  new Date(account.graceEndsAt).toLocaleDateString() +
+                  " to keep the current plan."
+                : "Payment overdue"}
+            </Notice>
+          )}
+          <Debts account={account} revision={synced} busy={busy} open={openLink} />
+          <PendingCheckout
+            account={account}
+            revision={synced}
+            busy={busy}
+            run={(action) => void run(action)}
+            resume={resume}
+          />
+          <UnpaidUpgrade account={account} busy={busy} pay={invoice} />
           {account.needsReview && (
             <Notice variant="warning">
               {account.checkoutMismatch
-                ? "Paddle checkout customer mismatch. The affected payment needs review."
+                ? account.providerName +
+                  " checkout customer mismatch. The affected payment needs review."
                 : "A payment needs review"}
             </Notice>
           )}
@@ -235,9 +283,13 @@ function OrganizationBilling() {
             <PricingPage
               account={account}
               busy={busy}
+              refresh={prices}
               back={back}
-              portal={() => void run(portal)}
-              checkout={(price, email) => void run(() => checkout(price, email))}
+              portal={portal}
+              change={planChange.change}
+              checkout={(price, quantity, email) =>
+                void run(() => checkout(price, quantity, email))
+              }
             />
           ) : (
             <AccountPage
@@ -248,7 +300,10 @@ function OrganizationBilling() {
                 showPricing(true);
                 root.current?.focus();
               }}
-              portal={() => void run(portal)}
+              portal={portal}
+              cancel={planChange.cancel}
+              keep={planChange.keep}
+              invoice={invoice}
               refresh={() => void run(refresh)}
             />
           )}

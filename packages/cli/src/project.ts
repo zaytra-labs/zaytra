@@ -121,14 +121,18 @@ function runsUnderTsx(): boolean {
  * resolve to `.ts`. The loader is shared with the rest of the process, so core modules that
  * the source imports are loaded once (their registration side effects are not repeated).
  */
-export async function importSourceModule<T>(file: string): Promise<T> {
+export async function importSourceModule<T>(file: string, revision?: string): Promise<T> {
   typeScriptLoader ??= runsUnderTsx()
     ? Promise.resolve()
     : import("tsx/esm/api").then(({ register }) => {
         register();
       });
   await typeScriptLoader;
-  return (await import(pathToFileURL(file).href)) as T;
+  const url = pathToFileURL(file);
+  if (revision) {
+    url.searchParams.set("revision", revision);
+  }
+  return (await import(url.href)) as T;
 }
 
 /** Manifest of the installed `zaytra` package; undefined in the framework monorepo. */

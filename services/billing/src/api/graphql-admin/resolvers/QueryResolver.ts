@@ -1,23 +1,38 @@
-import type { QueryBillingCheckoutResultArgs } from "../generated/types.js";
+import type {
+  QueryBillingCheckoutResultArgs,
+  QueryBillingInvoiceArgs,
+} from "../generated/types.js";
 import { ServiceResolver, runtimeOfContext } from "@zaytra/service-framework";
 import { z } from "zod";
-import { key } from "../../../domain.js";
+import { key, subscriptionPlans } from "../../../domain.js";
+import { hasSubscription } from "../../../application/checkout.js";
+import { graceEnd } from "../../../application/reconciliation.js";
+import { scheduledChange } from "../../../application/scheduled.js";
 import { billing } from "../../../billing.js";
+import { providerDefinition } from "../../../providers/index.js";
 import { store } from "../../../context.js";
 import { owner } from "../owner.js";
 
 export class QueryResolver extends ServiceResolver {
   async billingPricing() {
-    owner(this.$ctx);
-    const { config, provider } = billing(runtimeOfContext(this.$ctx));
+    const { org } = owner(this.$ctx);
+    const b = billing(runtimeOfContext(this.$ctx));
+    const { config, provider } = b;
     const plans = config.plans.filter((plan) => plan.availableForCheckout);
+    const perSeat = (plan: (typeof plans)[number]) =>
+      plan.kind === "subscription" && !!plan.perSeat;
+    // Without a seat count the total is unknown, so the offer has no quote.
+    const seats = plans.some(perSeat) ? await b.quantity(org).catch(() => null) : null;
     return Promise.all(
       plans.map(async (plan) => ({
         price: plan.price,
         description: plan.description,
         features: plan.features,
         featured: plan.featured,
-        quote: await provider.quote(plan).catch(() => null),
+        perSeat: perSeat(plan),
+        quantity: (perSeat(plan) && seats) || 1,
+        quote:
+          perSeat(plan) && seats === null ? null : await provider.quote(plan).catch(() => null),
       })),
     );
   }
@@ -45,6 +60,86 @@ export class QueryResolver extends ServiceResolver {
     return provider.checkoutStatus(customer, id, checkoutKey);
   }
 
+  async billingPendingCheckout() {
+    const { org, actor } = owner(this.$ctx);
+    const runtime = runtimeOfContext(this.$ctx);
+    if (!runtime.services.billing) {
+      return null;
+    }
+    const { config, provider, scope } = billing(runtime);
+    const repo = store(runtime);
+    const customer = (await repo.account(org))?.customer;
+    if (!customer) {
+      return null;
+    }
+    const catalog = subscriptionPlans(config);
+    let subscribed: boolean | undefined;
+    for (const row of await repo.checkouts.recent(customer)) {
+      // A previous owner's attempt stays private to that owner.
+      if (!row.requestId || row.key !== key(scope, org, actor, row.price, row.requestId)) {
+        continue;
+      }
+      // Paying this attempt would add a second subscription.
+      if (catalog.has(row.price) && (subscribed ??= await hasSubscription(provider, customer))) {
+        continue;
+      }
+      const session = await provider.resume(customer, row.id, row.key);
+      if (session) {
+        return {
+          requestId: row.requestId,
+          price: row.price,
+          quantity: row.quantity,
+          createdAt: new Date(row.createdAt).toISOString(),
+          session,
+        };
+      }
+    }
+    return null;
+  }
+
+  async billingDebts() {
+    const { org } = owner(this.$ctx);
+    const runtime = runtimeOfContext(this.$ctx);
+    if (!runtime.services.billing) {
+      return [];
+    }
+    const { provider } = billing(runtime);
+    const repo = store(runtime);
+    const customer = (await repo.account(org))?.customer;
+    if (!customer) {
+      return [];
+    }
+    const debts = [];
+    for (const debt of await provider.debts(customer)) {
+      if (
+        provider.checkoutMode === "embedded" &&
+        !(await repo.checkouts.matches(customer, debt.id, debt.checkoutKey))
+      ) {
+        continue;
+      }
+      debts.push({
+        id: debt.id,
+        amount: String(debt.amountMinor),
+        currency: debt.currency,
+        createdAt: debt.createdAt,
+        url: debt.url,
+      });
+    }
+    return debts.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+  }
+
+  async billingInvoice({ purchaseId }: QueryBillingInvoiceArgs) {
+    const { org } = owner(this.$ctx);
+    const runtime = runtimeOfContext(this.$ctx);
+    const repo = store(runtime);
+    const account = await repo.account(org);
+    const unpaid = account?.subscriptions.some((sub) => sub.unpaidUpgrade?.invoice === purchaseId);
+    if (!account?.customer || !(unpaid || (await repo.hasPurchase(org, purchaseId)))) {
+      throw Error("Unknown invoice");
+    }
+    return billing(runtime).provider.invoice(account.customer, purchaseId);
+  }
+
   async billingAccount() {
     const { org, email } = owner(this.$ctx);
     const runtime = runtimeOfContext(this.$ctx);
@@ -53,16 +148,29 @@ export class QueryResolver extends ServiceResolver {
     }
     const { config } = billing(runtime);
     const { account, credits, purchases, checkoutMismatch } = await store(runtime).details(org);
+    const { name: providerName, uniqueEmail } = providerDefinition(config.provider);
+    const catalog = subscriptionPlans(config);
+    const labels = new Map(config.plans.map((plan) => [plan.price, plan.label]));
+    const overdueSince = account?.overdue_since ? new Date(account.overdue_since) : null;
     return {
       email: account?.billing_email ?? email,
       ownerName: this.$ctx.adminContext?.user.name,
       provider: config.provider,
+      providerName,
+      uniqueEmail,
       sandbox: config.environment === "sandbox",
       platform: config.platform,
-      plans: config.plans,
+      plans: config.plans.map((plan) => ({
+        ...plan,
+        priority: plan.kind === "subscription" ? plan.priority : null,
+        perSeat: plan.kind === "subscription" && !!plan.perSeat,
+      })),
       credits,
       connected: !!account?.customer,
       overdue: !!account?.overdue,
+      overdueSince: overdueSince?.toISOString() ?? null,
+      graceEndsAt:
+        overdueSince && config.overdue ? graceEnd(config, overdueSince).toISOString() : null,
       needsReview:
         checkoutMismatch ||
         !!account?.review.length ||
@@ -75,10 +183,26 @@ export class QueryResolver extends ServiceResolver {
           !account.synchronized &&
           !account.review.length),
       syncedAt: account?.synced_at ? new Date(account.synced_at).toISOString() : null,
-      subscriptions: account?.subscriptions ?? [],
+      subscriptions: (account?.subscriptions ?? []).map((sub) => {
+        const item = Math.max(
+          sub.prices.findIndex((price) => catalog.has(price)),
+          0,
+        );
+        return {
+          ...sub,
+          quantity: sub.quantities?.[item] ?? 1,
+          scheduled: scheduledChange(sub, account?.plan_change),
+          unpaidUpgrade: sub.unpaidUpgrade ?? null,
+        };
+      }),
       purchases: purchases.map((p) => ({
         ...p,
         paidAt: p.paidAt ? new Date(p.paidAt).toISOString() : null,
+        lines: p.lines.map(({ price, quantity }) => ({
+          price,
+          quantity,
+          label: labels.get(price) ?? null,
+        })),
       })),
     };
   }

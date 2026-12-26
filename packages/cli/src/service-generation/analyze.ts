@@ -4,6 +4,7 @@ import { existsSync } from "node:fs";
 import { join, relative, resolve } from "node:path";
 import {
   resolveWorkflowQueue,
+  validateWorkflowPartition,
   serviceSourceFiles,
   serviceSourceHash,
   type ServiceDeclaration,
@@ -345,7 +346,7 @@ export function analyzeService(unit: ProjectUnit): Analysis {
           const queue = resolveWorkflowQueue(declaration, metadata.queue);
           workflow = {
             ...common,
-            execution,
+            execution: "queued",
             group: metadata.group ?? queue.group,
             queue: metadata.queue,
             ...Object.fromEntries(
@@ -354,6 +355,11 @@ export function analyzeService(unit: ProjectUnit): Analysis {
                 .map((k) => [k, metadata[k]]),
             ),
           };
+          try {
+            validateWorkflowPartition(unit.name, workflow, queue);
+          } catch (error) {
+            fail(call, `${name}: ${(error as Error).message}`);
+          }
         } else {
           fail(call, `Invalid workflow execution ${execution}`);
         }

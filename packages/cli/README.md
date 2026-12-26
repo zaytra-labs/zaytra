@@ -40,7 +40,7 @@ works before a project exists. Inside the project the same command runs the proj
 | `zaytra build [--image]`                   | Build units into `.zaytra/build/` or the project Docker image |
 | `zaytra schema build`                      | Platform and project supergraph                               |
 | `zaytra db migrate`                        | Platform migrations, then project services and Apps           |
-| `zaytra specs sync`, `zaytra skills sync`  | Refresh platform specs and coding agent skills                |
+| `zaytra specs sync`                        | Refresh platform specs                                        |
 | `zaytra specs validate`, `zaytra validate` | Check contracts and validate the project                      |
 | `zaytra dev`                               | Build with change watching and backend startup                |
 

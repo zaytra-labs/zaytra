@@ -17,6 +17,14 @@ contract is `@zaytra/admin-contract`; the SDK for module code is `zaytra/admin`.
 
 Code: `packages/cli/src/admin/`, commands in `packages/cli/src/commands/admin.ts`.
 
+## User permission checks
+
+Use `const { allowed, loading, error } = usePermission("project.bookings", "write")` from
+`zaytra/admin` to decide whether to render a control. For an on-demand check, await
+`sdk.checkPermission(resource, action)`. Both use the current tenant surface. Operator modules
+use operator capabilities. Keep `useGrantedScopes` for installation scopes and enforce all writes
+on the server.
+
 ## Module structure
 
 | Path                                    | What it is                                                                  |

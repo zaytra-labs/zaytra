@@ -251,11 +251,22 @@ function reviveRemoteError(error: BrokerRemoteError["wire"]): Error {
     );
   }
   if (error.category === "authorization" && error.errors && error.resource && error.action) {
-    return new AuthorizationError(
+    const denial = new AuthorizationError(
       error.errors.map((item) => ({ ...item, field: item.field ? [...item.field] : null })),
       error.resource,
       error.action,
     );
+    // Only restore the public reason that workflowDenied included in both representations.
+    const reason = denial.errors[0]?.message;
+    if (
+      denial.resource === "workflow" &&
+      denial.action === "run" &&
+      reason &&
+      error.message === `${denial.message}: ${reason}`
+    ) {
+      denial.message = error.message;
+    }
+    return denial;
   }
   if (error.category === "domain") {
     return new KernelError(error.message, error.code, error.details, {

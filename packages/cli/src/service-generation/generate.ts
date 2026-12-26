@@ -9,6 +9,7 @@ import {
 } from "node:fs";
 import { dirname, join, relative } from "node:path";
 import { declarationHash, readGeneratedServiceDeclaration } from "@zaytra/service-config";
+import { workflowClassRegistry } from "./workflow-classes.js";
 import { getProject, type Project } from "../project.js";
 import { discoverProjectUnits, type ProjectUnit } from "../project-units.js";
 import { analyzeService, isGeneratedService, type Analysis, type Component } from "./analyze.js";
@@ -275,10 +276,17 @@ export function generateProjectServices(
   project: Project = getProject(),
   names?: readonly string[],
 ): void {
+  const register = workflowClassRegistry(
+    project.root,
+    project.framework ? undefined : project.platformManifest,
+  );
   for (const unit of discoverProjectUnits(project)) {
-    if (!names || names.includes(unit.name)) {
-      generateService(unit, project);
+    const selected = !names || names.includes(unit.name);
+    if (!isGeneratedService(unit) || (project.framework && !selected)) {
+      continue;
     }
+    const analysis = selected ? generateService(unit, project) : analyzeService(unit);
+    register(analysis?.workflows ?? []);
   }
 }
 export function copyServiceDeclaration(unit: ProjectUnit, target: string, project: Project): void {

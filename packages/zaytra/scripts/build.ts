@@ -3,8 +3,7 @@
  *
  * A single multi-entry ESM build with shared chunks: subpath exports, platform services and Apps,
  * bootstrap, the gateway config, the `zaytra-runtime` launcher, the `zaytra` CLI command and the DBOS CLI.
- * The platform specs and public documentation are copied into `dist/specs/`, the agent skills of
- * `skills/` into `dist/skills/`. Internal `@zaytra/*` and
+ * The platform specs and public documentation are copied into `dist/specs/`. Internal `@zaytra/*` and
  * `@dbos-inc/*` are bundled in, third-party packages stay external and become `dependencies`
  * of the package. Next, the admin shell (Next standalone) is built into `dist/admin-shell/`; packages that
  * its server loads from `node_modules` also become `dependencies` (`scripts/admin-shell.ts`). The monorepo must be built before this (`yarn zaytra build`): DBOS is built
@@ -32,7 +31,6 @@ import {
   copyServiceDeclaration,
 } from "../../cli/src/service-generation/generate.js";
 import { getProject } from "../../cli/src/project.js";
-import { PACKAGE_SKILLS_DIR, packagePlatformSkills } from "../../cli/src/skills/distribution.js";
 import { PACKAGE_SPECS_DIR, packagePlatformSpecs } from "../../cli/src/specs/distribution.js";
 import { copyUnitAssets } from "../../cli/src/scripts/build-services.js";
 import { unitEntryFile, unitEntrySource } from "../../cli/src/unit-conventions.js";
@@ -290,9 +288,6 @@ async function copyAssets(units: readonly ProjectUnit[]): Promise<string> {
 
   // Platform specs and public documentation, written into customer projects by `zaytra specs sync`.
   packagePlatformSpecs(rootDir, join(packageDir, PACKAGE_SPECS_DIR));
-
-  // Agent skills, written into customer projects by `zaytra skills sync`; checked before they ship.
-  packagePlatformSkills(join(packageDir, "skills"), join(packageDir, PACKAGE_SKILLS_DIR));
 
   // R6: the bundled DBOS ships with its own license and code provenance.
   mkdirSync(join(distDir, "dbos"), { recursive: true });
