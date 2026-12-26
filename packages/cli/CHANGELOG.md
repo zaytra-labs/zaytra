@@ -1,5 +1,29 @@
 # @zaytra/cli
 
+## 0.1.0-beta.9
+
+### Upgrade notes
+
+- Remove `zaytra skills sync` from your scripts. Skills written by an earlier version stay in the
+  project and are no longer updated. Delete the files listed in `.claude/skills/.zaytra-skills.json`
+  and the record itself, then remove both `.claude/skills/` entries from `.gitignore` and the "Agent
+  skills" section from `AGENTS.md`.
+
+### Changed
+
+- Run `npx zaytra env init` after cloning a project to create missing local development keys.
+- Build and dev commands identify conflicting workflow classes and invalid queue partitions.
+  Workflow admission errors include the reason across runtimes, and invitations explain the verified
+  email requirement.
+- Admin modules can check user permissions with `usePermission`. Confirmation dialogs keep module
+  translations, and explicit root navigation links match only the module home page.
+
+### Removed
+
+- The `zaytra` package no longer delivers agent skills, and the `zaytra skills sync` command is
+  removed. Installing dependencies writes nothing to `.claude/skills/`, and `zaytra create` no longer
+  mentions skills in `AGENTS.md` or `.gitignore`.
+
 ## 0.1.0-beta.8
 
 ### Breaking changes
