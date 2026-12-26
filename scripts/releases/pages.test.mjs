@@ -20,6 +20,9 @@ test("static pages, package filters and docs keep the same release and escape ra
   writePages(dir, [item]);
   const page = (path) => read(join(dir, "changelog", path, "index.html"));
   assert.match(page(""), /href="\/changelog\/0.1.0-beta.4\/"/);
+  assert.ok(page(item.id).includes(`<title>zaytra ${item.id} | zaytra</title>`));
+  assert.ok(page(item.id).includes(`<h1>zaytra ${item.id}</h1>`));
+  assert.ok(page("").includes('<a href="/">zaytra</a>'));
   assert.match(page("platform"), /SMTP connection IDs/);
   assert.doesNotMatch(page("cli"), /SMTP connection IDs/);
   assert.doesNotMatch(page(item.id), /<script>/);

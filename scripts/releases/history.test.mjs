@@ -107,6 +107,19 @@ test("previews only query published packages and production checks the full set"
   assert.deepEqual(feedPackages([{ packages: versions }, release]), Object.keys(versions));
 });
 
+test("website feeds use lowercase branding and preserve literal names", () => {
+  const source = structuredClone(release);
+  const text = "Zaytra uses X-Zaytra-Auth, createZaytraAuth and `Zaytra`.";
+  source.entries[0].sections[0].text = text;
+  const feed = published([source], registry, github);
+  assert.equal(source.entries[0].sections[0].text, text);
+  const expected = "zaytra uses X-Zaytra-Auth, createZaytraAuth and `Zaytra`.";
+  assert.equal(feed[0].entries[0].sections[0].text, expected);
+  assert.ok(feed[0].markdown.includes(expected));
+  assert.ok(rss(feed).includes("<title>zaytra releases</title>"));
+  assert.ok(rss(feed).includes(`<title>zaytra ${source.id}</title>`));
+});
+
 test("missing, partial and draft releases cannot be advertised", () => {
   assert.throws(() => published([release], registry, github.slice(1)), /Missing release/);
   assert.throws(() => published([release], registry, [github[0], { ...github[1], draft: true }]));

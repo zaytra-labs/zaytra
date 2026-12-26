@@ -10,7 +10,7 @@ const date = new Intl.DateTimeFormat("en-US", { dateStyle: "long", timeZone: "UT
 function page(title, body) {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${title} | Zaytra</title><link rel="alternate" type="application/rss+xml" href="/changelog/rss.xml">
+<title>${title} | ${platform}</title><link rel="alternate" type="application/rss+xml" href="/changelog/rss.xml">
 <style>
 :root{color-scheme:light dark;font:17px/1.65 system-ui,sans-serif}
 body{max-width:48rem;margin:auto;padding:3rem 6vw;overflow-wrap:anywhere}
@@ -19,7 +19,7 @@ a{color:inherit;text-underline-offset:.2em}h1{font-size:clamp(2rem,7vw,3rem);let
 article{border-top:1px solid #8886;padding:1.5rem 0}h2,h3{letter-spacing:-.025em}h2{margin-bottom:0}li{margin:.5rem 0}
 code,pre{font-size:.9em;background:#8882;border-radius:4px;padding:.1em .3em}pre{overflow:auto;padding:1rem}
 details{margin-top:1rem}summary{cursor:pointer}ul{padding-left:1.4rem}
-</style></head><body><nav><a href="/">Zaytra</a><a href="/docs/">Docs</a><a href="/changelog/">Changelog</a><a href="/changelog/rss.xml">RSS</a></nav>
+</style></head><body><nav><a href="/">${platform}</a><a href="/docs/">Docs</a><a href="/changelog/">Changelog</a><a href="/changelog/rss.xml">RSS</a></nav>
 <main><h1>${title}</h1>${body}</main></body></html>\n`;
 }
 
@@ -48,7 +48,7 @@ export function writePages(out, releases) {
           .join(" · ");
     const meta = `<small>${day} · ${md.renderInline(links)}</small>`;
     const html = md.render(r.markdown.replace(/^## .*\n/, ""));
-    writeFileSync(join(dir, "index.html"), page("Zaytra " + r.id, meta + html));
+    writeFileSync(join(dir, "index.html"), page(platform + " " + r.id, meta + html));
     const notes = r.archive
       ? "<details><summary>First public release</summary>" + html + "</details>"
       : html;

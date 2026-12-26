@@ -62,12 +62,30 @@ export async function readRegistry(name, expected, channelVersion, request = fet
   }
 }
 
+// Apply the website spelling to prose without editing published manifests or API names.
+function websiteRelease(source) {
+  const release = structuredClone(source);
+  const prose = (text) =>
+    text.replace(/`[^`]*`|(?<![\w-])Zaytra(?![\w-])/g, (word) =>
+      word === "Zaytra" ? platform : word,
+    );
+  if (release.archive) {
+    release.archive = prose(release.archive);
+  } else {
+    for (const entry of release.entries) {
+      for (const section of entry.sections) section.text = prose(section.text);
+    }
+  }
+  return release;
+}
+
 // Do not export a partial release, even if the first package already has a GitHub release.
 export function published(history, registry, github) {
   const dates = new Map(
     github.filter((r) => !r.draft && r.published_at).map((r) => [r.tag_name, r.published_at]),
   );
-  return history.map((r) => {
+  return history.map((source) => {
+    const r = websiteRelease(source);
     const publishedAt = Object.entries(r.packages).map(([name, v]) => {
       const tag = name + "@" + v;
       if (!registry[name].versions[v]) {
@@ -97,10 +115,10 @@ const escape = (text) =>
 export function rss(releases) {
   const items = releases.map(
     (r) =>
-      `<item><title>Zaytra ${r.id}</title><link>${escape(r.url)}</link><guid isPermaLink="false">zaytra@${r.id}</guid><pubDate>${new Date(r.publishedAt).toUTCString()}</pubDate><description>${escape(escape(r.markdown).replaceAll("\n", "<br>"))}</description></item>`,
+      `<item><title>${platform} ${r.id}</title><link>${escape(r.url)}</link><guid isPermaLink="false">zaytra@${r.id}</guid><pubDate>${new Date(r.publishedAt).toUTCString()}</pubDate><description>${escape(escape(r.markdown).replaceAll("\n", "<br>"))}</description></item>`,
   );
   return `<?xml version="1.0" encoding="UTF-8"?>
-<rss version="2.0"><channel><title>Zaytra releases</title><link>https://zaytra.com/docs/project/changelog/</link><description>Platform and CLI release notes</description>
+<rss version="2.0"><channel><title>${platform} releases</title><link>https://zaytra.com/docs/project/changelog/</link><description>Platform and CLI release notes</description>
 ${items.join("\n")}
 </channel></rss>\n`;
 }
