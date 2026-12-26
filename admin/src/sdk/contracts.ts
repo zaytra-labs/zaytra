@@ -161,6 +161,8 @@ export type AdminSurfaceContext =
   AdminProjectContext | AdminOrganizationContext | AdminOperatorContext;
 
 export interface AdminSdk {
+  /** Live IAM decision on this tenant surface. UI visibility only. */
+  readonly checkPermission: (resource: string, action: string) => Promise<boolean>;
   readonly extension: AdminExtensionIdentity;
   readonly context: AdminSurfaceContext;
   readonly modals: AdminModalApi;

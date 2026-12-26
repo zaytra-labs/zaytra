@@ -3,7 +3,7 @@ import { creditReviews } from "../src/domain.js";
 import assert from "node:assert/strict";
 import { createHmac } from "node:crypto";
 import { checkoutPlan, settings, evaluate, namespace } from "../src/domain.js";
-import { billingReturnUrl, owner } from "../src/api/graphql-admin/owner.js";
+import { billingReturnUrl, owner, returnAddress } from "../src/api/graphql-admin/owner.js";
 import { brokerPlatform, decide, reconcileAccount, type Command } from "../src/platform.js";
 import { createBilling } from "../src/billing.js";
 import { config, paid, current, policy, org, orgId, versionId } from "./fixture.js";
@@ -40,6 +40,19 @@ test("SC-h8d2 returns are limited to the configured origin and initiating worksp
     assert.throws(() => billingReturnUrl(config.returnUrl, slug));
   }
   assert.throws(() => billingReturnUrl(config.returnUrl, undefined));
+});
+
+test("SC-c5w3 a product return address must match the configuration exactly", () => {
+  const page = "https://app.example.test/settings/billing";
+  const c = settings.parse({ ...config, returnUrls: [page] });
+  assert.equal(returnAddress(c, page, undefined), page);
+  assert.equal(returnAddress(c, null, "shop"), "https://example.test/workspace/shop");
+  for (const other of [page + "/", page + "?next=x", "https://other.test/settings/billing", "x"]) {
+    assert.throws(() => returnAddress(c, other, "shop"), /RETURN_ADDRESS_NOT_ALLOWED/);
+  }
+  assert.throws(() => returnAddress(config, page, "shop"), /RETURN_ADDRESS_NOT_ALLOWED/);
+  assert.throws(() => settings.parse({ ...config, returnUrls: ["http://app.example.test/"] }));
+  assert.ok(settings.parse({ ...config, returnUrl: "http://127.0.0.1:3000/" }));
 });
 
 test("SC-u4s9 retired prices are available to accounting only", () => {
@@ -384,9 +397,20 @@ for (const provider of ["stripe", "paddle"] as const) {
       .update(body)
       .digest("hex");
     const header = stripe ? "t=" + time + ",v1=" + sig : "ts=" + time + ";h1=" + sig;
-    const delivery = await b.provider.verify(body, header);
+    const headers = { [provider + "-signature"]: header };
+    const delivery = await b.provider.verify(body, headers);
     assert.equal(delivery.event?.customer, "customer");
     assert.equal(delivery.status, stripe ? 204 : 200);
-    await assert.rejects(b.provider.verify(Buffer.concat([body, Buffer.from(" ")]), header));
+    await assert.rejects(b.provider.verify(Buffer.concat([body, Buffer.from(" ")]), headers));
+    await assert.rejects(b.provider.verify(body, {}), /Missing \w+-signature/);
   });
 }
+
+test("a configuration can select only a known provider", () => {
+  for (const provider of ["other", "constructor"]) {
+    assert.throws(
+      () => createBilling({ ...config, provider }, {}, async () => assert.fail("Unexpected call")),
+      new RegExp("Unknown payment provider " + provider),
+    );
+  }
+});

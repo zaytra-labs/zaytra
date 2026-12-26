@@ -2,6 +2,7 @@ import type { Page } from "@playwright/test";
 import {
   adminOrigin,
   answerRequest,
+  confirmAction,
   failOperation,
   openWorkspace,
   useAdminBrowser,
@@ -16,11 +17,14 @@ const account = {
   ownerName: "Test Owner",
   email: null as string | null,
   provider: "stripe",
+  providerName: "Stripe",
+  uniqueEmail: false,
   sandbox: true,
   connected: false,
   credits: "120",
   platform: "detached",
   overdue: false,
+  graceEndsAt: null as string | null,
   needsReview: false,
   checkoutMismatch: false,
   awaitingDelivery: false,
@@ -31,6 +35,17 @@ const account = {
       label: "Pro",
       kind: "subscription",
       price: "price_pro",
+      priority: 1,
+      perSeat: false,
+      availableForCheckout: true,
+    },
+    {
+      __typename: "BillingPlan",
+      label: "Team",
+      kind: "subscription",
+      price: "price_team",
+      priority: 2,
+      perSeat: true,
       availableForCheckout: true,
     },
     {
@@ -38,12 +53,33 @@ const account = {
       label: "Credit pack",
       kind: "credits",
       price: "price_credits",
+      priority: null,
+      perSeat: false,
       availableForCheckout: true,
     },
   ],
   subscriptions: [] as object[],
   purchases: [] as object[],
 };
+
+const subscription = (price: string, changes: object = {}) => ({
+  __typename: "BillingSubscription",
+  id: "sub_1",
+  status: "active",
+  prices: [price],
+  quantity: 1,
+  endsAt: "2030-01-15T12:00:00.000Z",
+  cancelAtEnd: false,
+  scheduled: null as object | null,
+  unpaidUpgrade: null as object | null,
+  ...changes,
+});
+const subscribed = (sub: ReturnType<typeof subscription>) => ({
+  ...account,
+  connected: true,
+  email: "billing@example.test",
+  subscriptions: [sub],
+});
 
 const quote = (amount: string, interval: string | null) => ({
   __typename: "BillingQuote",
@@ -58,6 +94,8 @@ const offer = (price: string, value: ReturnType<typeof quote> | null) => ({
   description: null,
   features: ["Priority support"],
   featured: false,
+  perSeat: false,
+  quantity: 1,
   quote: value,
 });
 
@@ -107,6 +145,8 @@ zaytraTest(
     const { organization } = await openWorkspace({ page, request, endpoints }, () => "/workspace");
     let current = account;
     await answer(page, "BillingOverview", () => ({ billingAccount: current }));
+    await answer(page, "BillingPendingCheckout", () => ({ billingPendingCheckout: null }));
+    await answer(page, "BillingDebts", () => ({ billingDebts: [] }));
     await openBilling(page, organization);
     await expect(page.getByText("Free Plan")).toBeVisible();
     await expect(page.getByText("Sandbox", { exact: true })).toBeVisible();
@@ -126,16 +166,7 @@ zaytraTest(
       needsReview: true,
       awaitingDelivery: true,
       syncedAt: new Date().toISOString(),
-      subscriptions: [
-        {
-          __typename: "BillingSubscription",
-          id: "sub_1",
-          status: "past_due",
-          prices: ["price_pro"],
-          endsAt: null,
-          cancelAtEnd: false,
-        },
-      ],
+      subscriptions: [subscription("price_pro", { status: "past_due", endsAt: null })],
       purchases: [
         {
           __typename: "BillingPurchase",
@@ -211,6 +242,262 @@ zaytraTest(
     await expect(page.getByText("No plans are available for purchase.")).toBeVisible();
     await page.getByRole("button", { name: "Account", exact: true }).click();
     await expect(page.getByText("Account Information")).toBeVisible();
+  },
+);
+
+zaytraTest(
+  {
+    ui: "UI-blat",
+    aspect: "recovery",
+    title: "an owner continues an unfinished checkout and pays open invoices",
+  },
+  async ({ page, request, endpoints }) => {
+    const { organization } = await openWorkspace({ page, request, endpoints }, () => "/workspace");
+    const invoicePage = adminOrigin + "/workspace?invoice=";
+    let current: object = { ...account, connected: true };
+    let pending: object | null = {
+      __typename: "BillingPendingCheckout",
+      price: "price_pro",
+      requestId: "request_1",
+      session: {
+        __typename: "BillingCheckout",
+        url: adminOrigin + "/workspace?checkout=1",
+        checkoutId: "checkout_1",
+        clientToken: null,
+        transactionId: null,
+        sandbox: true,
+      },
+    };
+    await answer(page, "BillingOverview", () => ({ billingAccount: current }));
+    await answer(page, "BillingPendingCheckout", () => ({ billingPendingCheckout: pending }));
+    await answer(page, "BillingDebts", () => ({
+      billingDebts: [
+        {
+          __typename: "BillingDebt",
+          id: "debt_1",
+          amount: "2900",
+          currency: "USD",
+          createdAt: "2030-01-01T00:00:00.000Z",
+          url: invoicePage + "debt_1",
+        },
+      ],
+    }));
+    await answer(page, "BillingInvoice", () => ({ billingInvoice: invoicePage + "upgrade_1" }));
+    await answer(page, "RefreshBilling", () => ({ billingRefresh: true }));
+    let polls = 0;
+    let lookups = 0;
+    page.on("request", (sent) => {
+      const operation = sent.url().endsWith("/graphql") && sent.postDataJSON()?.operationName;
+      polls += Number(operation === "BillingOverview");
+      lookups += Number(operation === "BillingPendingCheckout");
+    });
+    await openBilling(page, organization);
+    await expect(page.getByText("The checkout for Pro is not finished.")).toBeVisible();
+    // The page polls the account often after an action. Only the action itself asks the provider.
+    await page.getByRole("button", { name: "Refresh", exact: true }).last().click();
+    const seen = polls;
+    await expect.poll(() => polls, { timeout: 15_000 }).toBeGreaterThan(seen + 2);
+    expect(lookups).toBe(2);
+    await page.getByRole("button", { name: "Continue checkout" }).click();
+    await page.waitForURL(/checkout=1/);
+
+    pending = null;
+    for (const [state, text, invoice] of [
+      [
+        {
+          ...subscribed(subscription("price_pro", { status: "past_due" })),
+          overdue: true,
+          graceEndsAt: "2099-01-15T12:00:00.000Z",
+        },
+        "$29.00 due since",
+        "debt_1",
+      ],
+      [
+        subscribed(
+          subscription("price_pro", {
+            unpaidUpgrade: {
+              __typename: "BillingUnpaidUpgrade",
+              price: "price_team",
+              invoice: "upgrade_1",
+            },
+          }),
+        ),
+        "Team starts once its invoice is paid. The current plan stays until then.",
+        "upgrade_1",
+      ],
+    ] as const) {
+      current = state;
+      await openBilling(page, organization);
+      const notice = page.getByRole("alert").filter({ hasText: text });
+      await expect(notice).toBeVisible();
+      await expect(page.getByRole("button", { name: "Cancel subscription" })).toHaveCount(0);
+      await expect(page.getByRole("button", { name: "Change plan" })).toHaveCount(0);
+      const popup = page.waitForEvent("popup");
+      await notice.getByRole("button", { name: "Pay invoice" }).click();
+      const tab = await popup;
+      await tab.waitForURL(new RegExp("invoice=" + invoice));
+      await tab.close();
+    }
+  },
+);
+
+zaytraTest(
+  {
+    ui: "UI-blpc",
+    aspect: "error",
+    title: "a subscriber upgrades or downgrades, and learns why a change is refused",
+  },
+  async ({ page, request, endpoints }) => {
+    const { organization } = await openWorkspace({ page, request, endpoints }, () => "/workspace");
+    let current = subscribed(subscription("price_pro"));
+    let change: object = { data: {} };
+    const requests: { price: string; requestId: string }[] = [];
+    await answer(page, "BillingOverview", () => ({ billingAccount: current }));
+    await answer(page, "BillingPendingCheckout", () => ({ billingPendingCheckout: null }));
+    await answer(page, "BillingPricing", () => ({
+      billingPricing: [
+        offer("price_pro", quote("2900", "month")),
+        { ...offer("price_team", quote("4900", "month")), perSeat: true, quantity: 3 },
+      ],
+    }));
+    await page.route("**/graphql", async (route) => {
+      const { operationName, variables } = route.request().postDataJSON() ?? {};
+      if (operationName !== "ChangeBillingPlan") {
+        await route.fallback();
+        return;
+      }
+      requests.push(variables);
+      await answerRequest(route, { json: change });
+    });
+    const changed = (status: string) => ({
+      data: {
+        billingPlanChange: {
+          __typename: "BillingPlanChange",
+          status,
+          effectiveAt: null,
+          url: null,
+        },
+      },
+    });
+    const pro = page.getByRole("article", { name: "Pro" });
+    const team = page.getByRole("article", { name: "Team" });
+    const dialog = page.getByRole("alertdialog");
+
+    await openBilling(page, organization);
+    await page.getByRole("button", { name: "Change plan" }).click();
+    await expect(pro.getByRole("button", { name: "Current plan" })).toBeDisabled();
+    await expect(team).toContainText("per seat/month · 3 now");
+    await team.getByRole("button", { name: "Upgrade" }).click();
+    const accept = dialog.getByRole("button", { name: "Upgrade and pay" });
+    for (const [answered, text] of [
+      [
+        { data: null, errors: [{ message: "PAYMENT_METHOD_UNSUPPORTED" }] },
+        "An upgrade needs a card or another method that confirms at once.",
+      ],
+      [changed("FAILED"), "The payment was declined."],
+    ] as const) {
+      change = answered;
+      await accept.click();
+      await expect(dialog.getByText(text)).toBeVisible();
+    }
+    change = changed("APPLIED");
+    current = subscribed(subscription("price_team", { quantity: 3 }));
+    await accept.click();
+    await expect(dialog).toBeHidden();
+    await expect(page.getByText("The plan is now Team")).toBeVisible();
+    // One dialog repeats one request, so an answer that got lost cannot charge twice.
+    expect(new Set(requests.map(({ requestId }) => requestId)).size).toBe(1);
+    expect(requests.every(({ price }) => price === "price_team")).toBe(true);
+
+    change = changed("SCHEDULED");
+    await pro.getByRole("button", { name: "Downgrade" }).click();
+    current = subscribed(
+      subscription("price_team", {
+        scheduled: {
+          __typename: "BillingScheduledChange",
+          price: "price_pro",
+          at: "2030-01-15T12:00:00.000Z",
+          canKeep: true,
+        },
+      }),
+    );
+    await dialog.getByRole("button", { name: "Switch plan" }).click();
+    await expect(pro.getByRole("button", { name: "Scheduled" })).toBeDisabled();
+  },
+);
+
+zaytraTest(
+  {
+    ui: "UI-blch",
+    aspect: "happy-path",
+    title: "a subscriber cancels, keeps the plan and opens an invoice",
+  },
+  async ({ page, request, endpoints }) => {
+    const { organization } = await openWorkspace({ page, request, endpoints }, () => "/workspace");
+    const scheduled = {
+      __typename: "BillingScheduledChange",
+      price: null,
+      at: "2030-01-15T12:00:00.000Z",
+      canKeep: true,
+    };
+    let current: object = {
+      ...subscribed(subscription("price_team", { quantity: 3 })),
+      purchases: [
+        {
+          __typename: "BillingPurchase",
+          id: "pay_1",
+          amount: "14700",
+          currency: "USD",
+          refunded: "0",
+          paidAt: "2029-12-15T12:00:00.000Z",
+        },
+      ],
+    };
+    await answer(page, "BillingOverview", () => ({ billingAccount: current }));
+    await answer(page, "BillingPendingCheckout", () => ({ billingPendingCheckout: null }));
+    await answer(page, "ChangeBillingPlan", () => {
+      current = subscribed(subscription("price_team", { cancelAtEnd: true, scheduled }));
+      return {
+        billingPlanChange: {
+          __typename: "BillingPlanChange",
+          status: "SCHEDULED",
+          effectiveAt: scheduled.at,
+          url: null,
+        },
+      };
+    });
+    await answer(page, "KeepBillingPlan", () => {
+      current = subscribed(subscription("price_team"));
+      return { billingPlanKeep: true };
+    });
+    await answer(page, "BillingInvoice", () => ({
+      billingInvoice: adminOrigin + "/workspace?invoice=pay_1",
+    }));
+    await openBilling(page, organization);
+    await expect(page.getByText("3 paid seats")).toBeVisible();
+    const popup = page.waitForEvent("popup");
+    await page.getByRole("button", { name: "Open invoice pay_1" }).click();
+    const tab = await popup;
+    await tab.waitForURL(/invoice=pay_1/);
+    await tab.close();
+
+    await page.getByRole("button", { name: "Cancel subscription" }).click();
+    await confirmAction(page, "Cancel subscription");
+    await expect(page.getByText(/^Team has been canceled but remains active until/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Cancel subscription" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Keep current plan" }).click();
+    await confirmAction(page, "Keep Team");
+    await expect(page.getByRole("button", { name: "Cancel subscription" })).toBeVisible();
+
+    // The provider no longer sells the current price, so the change is final.
+    current = subscribed(
+      subscription("price_team", {
+        scheduled: { ...scheduled, price: "price_pro", canKeep: false },
+      }),
+    );
+    await openBilling(page, organization);
+    await expect(page.getByText(/^Team changes to Pro on/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Keep current plan" })).toHaveCount(0);
   },
 );
 

@@ -1,4 +1,4 @@
-import { evaluate, key, type Config, type Snapshot } from "../domain.js";
+import { evaluate, freeProfile, key, type Config, type Snapshot } from "../domain.js";
 import { decide, type Command, type Observation } from "../platform.js";
 import { remember, complete, duringDeletion } from "../lifecycle.js";
 import type { Account } from "../store.js";
@@ -22,6 +22,10 @@ export function ledgerContext(c: Config, account: Account, observed: Observation
   return { history, uncertain, digest };
 }
 
+export function graceEnd(c: Config, since: Date) {
+  return new Date(since.getTime() + (c.overdue?.graceDays ?? 0) * 24 * 60 * 60 * 1000);
+}
+
 export function reconcile(
   c: Config,
   account: Account,
@@ -29,11 +33,22 @@ export function reconcile(
   snapshot: Snapshot,
   context: ReturnType<typeof ledgerContext>,
   mismatch: boolean,
+  now = Date.now(),
 ) {
   const { history, uncertain } = context;
   const desired = evaluate(c, snapshot, account.purchase_reviews);
   if (uncertain) {
     desired.review.push("LIFECYCLE_INCOMPLETE");
+  }
+  const overdue = desired.hold;
+  const overdueSince = overdue ? new Date(account.overdue_since ?? now) : null;
+  if (overdueSince && c.overdue) {
+    const expired = now >= graceEnd(c, overdueSince).getTime();
+    desired.hold = expired && c.overdue.action === "hold";
+    if (expired && c.overdue.action === "free") {
+      desired.selected = undefined;
+      desired.profile = freeProfile(c);
+    }
   }
   const invalid = new Set<string>();
   if (observed && !uncertain) {
@@ -62,5 +77,5 @@ export function reconcile(
     desired.review.push(account.rejection.error);
     decision = null;
   }
-  return { desired, revision, decision, rejected };
+  return { desired, revision, decision, rejected, overdue, overdueSince };
 }

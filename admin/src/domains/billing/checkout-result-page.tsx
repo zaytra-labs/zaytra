@@ -17,7 +17,7 @@ const delay = 4000;
 
 export function CheckoutResultPage({ result, back }: { result: CheckoutReturn; back: () => void }) {
   const api = useAdminGraphql();
-  const [status, set] = useState<"checking" | "success" | "canceled" | "pending">(
+  const [status, set] = useState<"checking" | "success" | "canceled" | "pending" | "failed">(
     result.status === "canceled" ? "canceled" : "checking",
   );
   const requested = useRef(false);
@@ -47,7 +47,9 @@ export function CheckoutResultPage({ result, back }: { result: CheckoutReturn; b
             ? "success"
             : billingCheckoutResult === "CANCELED"
               ? "canceled"
-              : "pending",
+              : billingCheckoutResult === "FAILED"
+                ? "failed"
+                : "pending",
         );
         if (billingCheckoutResult !== "CANCELED" && !requested.current) {
           requested.current = true;
@@ -84,6 +86,7 @@ export function CheckoutResultPage({ result, back }: { result: CheckoutReturn; b
             success: <LuCircleCheck aria-hidden className="size-8 text-success" />,
             canceled: <LuCircleX aria-hidden className="size-8 text-muted-foreground" />,
             pending: <LuClock aria-hidden className="size-8 text-muted-foreground" />,
+            failed: <LuCircleX aria-hidden className="size-8 text-destructive" />,
           }[status]
         }
         <Title level={2}>
@@ -93,6 +96,7 @@ export function CheckoutResultPage({ result, back }: { result: CheckoutReturn; b
               success: "Payment successful",
               canceled: "Payment canceled",
               pending: "Payment confirmation pending",
+              failed: "Payment failed",
             }[status]
           }
         </Title>

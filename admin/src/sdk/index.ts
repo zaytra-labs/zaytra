@@ -38,6 +38,7 @@ export {
   useAdminNotifications,
   useAdminSdk,
   useGrantedScopes,
+  usePermission,
 } from "./context";
 export {
   ADMIN_SHARED_MODULES,

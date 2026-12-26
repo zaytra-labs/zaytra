@@ -138,7 +138,9 @@ authorization must match the organization and any selected project. Only IAM can
 command for its own instance. The command must carry the original Ops session and grant with a
 positive assignment epoch. Tenant authority, customer callers, service-only grants and a selected
 organization or project cannot enter this command. A denied check must prevent execution. An
-unavailable check must remain distinguishable from a denial.
+unavailable check must remain distinguishable from a denial. The first line of a broker admission
+denial must include the public reason together with `workflow:run` for local and remote starts. It
+must not expose the input, credentials or internal exceptions.
 
 The worker must verify the accepted route, caller, resource scope and any original authorization
 before executing the body or compensation. User authorization must preserve the subject, mode,
@@ -149,7 +151,8 @@ unconfirmed permissions must not be stored as DBOS input.
 #### SC-j5c2 — The authorization context is spoofed
 
 A caller passes a user context that is not confirmed by a trusted transport identity. The API owner
-rejects acceptance before the job is enqueued and before any domain changes.
+rejects acceptance before the job is enqueued and before any domain changes. The first error line
+explains that verified workflow authorization is required.
 
 #### SC-m0a1 — A service requests work outside its grant
 

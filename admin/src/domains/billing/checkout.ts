@@ -1,7 +1,7 @@
-import type { PaddleEventData } from "@paddle/paddle-js";
 import type { StartBillingCheckoutMutation } from "./graphql/generated";
+import { openPaddle } from "./paddle-checkout";
 
-type Session = StartBillingCheckoutMutation["billingCheckout"];
+export type CheckoutSession = StartBillingCheckoutMutation["billingCheckout"];
 export type CheckoutReturn = {
   status: "success" | "canceled";
   requestId: string;
@@ -42,75 +42,51 @@ export function forgetReturn(org: string, requestId: string) {
   sessionStorage.removeItem(slot(org, requestId));
 }
 
-type CheckoutTarget =
-  | { kind: "redirect"; id: string; url: string }
-  | { kind: "paddle"; id: string; token: string; sandbox: boolean };
+/** A payment form that a provider opens inside the page. */
+export type EmbeddedCheckout = (checkout: {
+  checkoutId: string;
+  clientToken: string;
+  sandbox: boolean;
+  successUrl: string;
+  /** Call it right before the form opens. */
+  opening: () => void;
+  canceled: () => void;
+}) => Promise<void>;
 
-function target(session: Session, provider: string): CheckoutTarget {
-  if (provider === "stripe" && session.url && session.checkoutId) {
-    return { kind: "redirect", id: session.checkoutId, url: session.url };
-  }
-  if (
-    provider === "paddle" &&
-    session.clientToken &&
-    session.transactionId &&
-    session.sandbox != null
-  ) {
-    return {
-      kind: "paddle",
-      id: session.transactionId,
-      token: session.clientToken,
-      sandbox: session.sandbox,
-    };
-  }
-  throw Error("Payment provider mismatch");
-}
+// A provider with a hosted page needs no entry here.
+const embedded: Partial<Record<string, EmbeddedCheckout>> = { paddle: openPaddle };
 
 export async function openCheckout(
-  session: Session,
+  { url, checkoutId, clientToken, sandbox }: CheckoutSession,
   provider: string,
   org: string,
   price: string,
   requestId: string,
   onCancel: (result: CheckoutReturn) => void,
 ) {
-  const checkout = target(session, provider);
-  const checkoutId = checkout.id;
+  if (!checkoutId) {
+    throw Error("Incomplete checkout session");
+  }
   const save = () =>
     sessionStorage.setItem(slot(org, requestId), JSON.stringify({ checkoutId, price }));
-  if (checkout.kind === "redirect") {
+  if (url) {
     save();
-    window.location.assign(checkout.url);
+    window.location.assign(url);
     return;
   }
-  const { initializePaddle } = await import("@paddle/paddle-js");
-  const url = new URL(location.href);
-  url.searchParams.set("billingRequest", requestId);
-  url.searchParams.set("billing", "success");
-  let finished = false;
-  function eventCallback(event: PaddleEventData) {
-    if (finished || (event.data?.transaction_id && event.data.transaction_id !== checkoutId)) {
-      return;
-    }
-    if (event.name === "checkout.completed") {
-      finished = true;
-    }
-    if (event.name === "checkout.closed") {
-      finished = true;
-      onCancel({ status: "canceled", requestId, price, checkoutId });
-    }
+  const open = embedded[provider];
+  if (!open || !clientToken || sandbox == null) {
+    throw Error("Payment provider mismatch");
   }
-  const paddle = await initializePaddle({
-    token: checkout.token,
-    environment: checkout.sandbox ? "sandbox" : "production",
-  });
-  if (!paddle) {
-    throw Error("Paddle initialization failed");
-  }
-  paddle.Update({ eventCallback });
-  save();
-  paddle.Checkout.open({
-    transactionId: checkoutId,
-    settings: { variant: "one-page", successUrl: url.href, allowLogout: false },
+  const success = new URL(location.href);
+  success.searchParams.set("billingRequest", requestId);
+  success.searchParams.set("billing", "success");
+  await open({
+    checkoutId,
+    clientToken,
+    sandbox,
+    successUrl: success.href,
+    opening: save,
+    canceled: () => onCancel({ status: "canceled", requestId, price, checkoutId }),
   });
 }

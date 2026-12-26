@@ -68,7 +68,16 @@ integration("Platform invitations", () => {
     await fixture?.close();
   });
 
-  const unavailable = { member: null, userErrors: [{ code: "USER_NOT_FOUND", field: ["email"] }] };
+  const unavailable = {
+    member: null,
+    userErrors: [
+      {
+        code: "USER_NOT_FOUND",
+        message: "Joining requires an active account with a verified email address",
+        field: ["email"],
+      },
+    ],
+  };
   async function assignments(id: string) {
     const { rows } = await fixture.pool.query(
       "SELECT (SELECT count(*)::int FROM iam.organization_member WHERE user_id=$1) AS members,(SELECT count(*)::int FROM iam.user_role WHERE user_id=$1) AS roles",

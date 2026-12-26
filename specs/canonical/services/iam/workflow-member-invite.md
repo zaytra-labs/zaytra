@@ -77,7 +77,9 @@ explain the account and verification requirements. IAM must check that the recip
 platform user with that verified address and repeat the check under lock in the transaction that
 grants membership and roles. A missing, changed, blocked, unverified or application-only account
 must return `USER_NOT_FOUND` for `email` without registration, delivery, membership or assignments.
-An owner creating their own organization does not require an invitation.
+The message must explain the active account and verified email requirements uniformly without
+revealing whether an account exists. An owner creating their own organization does not require an
+invitation.
 
 #### SC-mi13 — Email found case-insensitively
 
@@ -87,7 +89,8 @@ An active platform user has verified the email `User@example.com`, and the comma
 #### SC-mi14 — The user is not registered yet
 
 IAM has no platform user with the given email. The payload contains `member: null` and
-`USER_NOT_FOUND`, and there is no organization membership or roles.
+`USER_NOT_FOUND`, and there is no organization membership or roles. An unverified user receives
+the same account and email verification guidance.
 
 #### SC-7zrd — Eligibility changes during an invitation
 

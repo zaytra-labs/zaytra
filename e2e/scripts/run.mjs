@@ -9,13 +9,21 @@ import { setTimeout as delay } from "node:timers/promises";
 import pg from "pg";
 import { OPS_ROUTES, startAdmin } from "../fixtures/admin-shell.mjs";
 import { environment } from "../fixtures/environment.mjs";
+import { openStripeSandbox } from "../fixtures/stripe-sandbox.mjs";
 import { POSTGRES_PORT, standPort } from "../fixtures/stand.ts";
 
 const [topology, spec, ...args] = process.argv.slice(2);
 if (!spec?.endsWith(".spec.ts")) {
   throw new Error("Pass one .spec.ts file, not a directory");
 }
-const { config, env, tokens, directory, databases, runtimeConfigs } = environment(topology);
+const sandbox = process.env.E2E_STRIPE ? await openStripeSandbox(process.env.E2E_STRIPE) : null;
+const { config, env, tokens, directory, databases, runtimeConfigs } = environment(
+  topology,
+  sandbox?.configure,
+);
+if (sandbox) {
+  Object.assign(env, sandbox.env, { BILLING_ACCOUNT: config.services.billing.payments.account });
+}
 env.ZAYTRA_COVERAGE_TOPOLOGY = topology;
 // Keep the test gateway health listener separate from a running development gateway.
 env.ZAYTRA_ADMIN_HEALTH_PORT = env.E2E_GATEWAY_HEALTH_PORT || String(standPort(14101));
@@ -158,6 +166,7 @@ try {
     config.gateway.admin.port,
     ...(env.E2E_SCHEDULE_CLOCK === "1" ? [] : [Number(env.ZAYTRA_ADMIN_HEALTH_PORT)]),
     config.services.apps.public_http.port,
+    config.services.billing.webhook.port,
     ...Object.values(config.services).flatMap((service) => Object.values(service.ports ?? {})),
     ...Object.values(config.runtimes).map((runtime) => runtime.health_port),
     ...Object.values(config.runtimes)
@@ -246,6 +255,9 @@ try {
     runtimes.set(runtime, { child, argv, overrides, assignment });
     await ready(`http://127.0.0.1:${assignment.health_port}/ready`, child);
   }
+  if (sandbox) {
+    Object.assign(env, await sandbox.listen(config.services.billing.webhook.port, directory));
+  }
   if (!scheduleClock) {
     env.E2E_ADMISSION_CLOCK = resolve(directory, databases.business + ".clock");
     await exclusively(async () => {
@@ -316,6 +328,7 @@ try {
   );
   console.log(`Passed ${topology}: ${spec}`);
 } finally {
+  await sandbox?.close();
   if (adminIngress) {
     adminIngress.closeAllConnections();
     await new Promise((accept) => adminIngress.close(accept));

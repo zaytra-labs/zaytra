@@ -1,5 +1,6 @@
 import { defineServiceOptions, env, service } from "@zaytra/service-framework";
 import { createBilling, billing, type Billing } from "./billing.js";
+import { providerEnv } from "./providers/index.js";
 import { redeem } from "./recovery.js";
 import { connect } from "./schedules/Refresh.js";
 import { identity } from "./context.js";
@@ -70,7 +71,7 @@ export default defineServiceOptions({
   env: {
     BILLING_API_KEY: env.secret(),
     BILLING_WEBHOOK_SECRET: env.secret(),
-    BILLING_PADDLE_CLIENT_TOKEN: env.string(),
+    ...providerEnv,
   },
   services: {
     billing: service({
@@ -115,13 +116,12 @@ export default defineServiceOptions({
             }
           });
           app.post("/billing/webhooks/" + b.config.provider, async (req, reply) => {
-            const signature = req.headers[b.config.provider + "-signature"];
-            if (typeof signature !== "string" || !Buffer.isBuffer(req.body)) {
+            if (!Buffer.isBuffer(req.body)) {
               return reply.code(400).send();
             }
             let delivery;
             try {
-              delivery = await b.provider.verify(req.body, signature);
+              delivery = await b.provider.verify(req.body, req.headers);
             } catch {
               return reply.code(400).send();
             }

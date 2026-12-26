@@ -77,12 +77,12 @@ HTTPS, preserving raw JSON bytes and the signature header. Enable the provider's
 and, for Paddle, configure its approved checkout domain and default payment link.
 
 - Stripe uses `POST /billing/webhooks/stripe` with `Stripe-Signature`. Subscribe to customer
-  subscription changes, invoice paid, payment failed, voided and marked uncollectible, and charge
-  refunded. Use API version `2025-04-30.basil`. One-time payments request invoice creation. The
-  checkout enables automatic tax and promotion codes. Configure Stripe Tax before testing. An
-  unpaid, open invoice is overdue once its explicit due date has passed. For automatic collection
-  Billing uses `past_due` and `unpaid` subscriptions. An initial payment waiting for confirmation
-  does not trigger a hold on its own.
+  subscription changes with their pending updates, invoice paid, payment failed, voided and marked
+  uncollectible, and charge refunded. Use API version `2025-04-30.basil`. One-time payments request
+  invoice creation. The checkout enables automatic tax and promotion codes. Configure Stripe Tax
+  before testing or set `automaticTax: false`. An unpaid, open invoice is overdue once its explicit
+  due date has passed. For automatic collection Billing uses `past_due` and `unpaid` subscriptions.
+  An initial payment waiting for confirmation does not trigger a hold on its own.
 - Paddle uses `POST /billing/webhooks/paddle` with `Paddle-Signature`. Subscribe to subscription
   changes, transaction completed and past due, and adjustment created and updated. Paddle requires a
   distinct customer contact if an address already belongs to a different billing account. The owner
@@ -107,8 +107,11 @@ workspace. The normal Admin build includes these views.
 
 **View pricing** loads active offers from Billing. Grant the server key read access to prices and
 Stripe Checkout Sessions or Paddle transactions. The provider supplies the base amount, currency and
-billing period. A missing quote disables purchase for that card. Checkout shows the final total.
-Owners with an existing subscription manage it through the provider portal.
+billing period. A missing quote disables purchase for that card. Checkout shows the final total. A
+subscriber sees **Upgrade** or **Downgrade** on the other plans of the same billing period. The
+account page also cancels the subscription, removes a scheduled change, opens invoices, continues an
+unfinished checkout and leads to unpaid invoices. **Manage Payment Details** opens the provider
+portal. Billing refuses a second subscription checkout.
 
 The sample catalog includes Pro and a pack of ten credits. Set `description`, `features` and
 `featured` on any offer to customize its card. To display the original three-card layout, create a
@@ -131,6 +134,63 @@ Use the same Admin origin for the entire flow. The browser keeps the checkout re
 storage. Billing confirms the payment with the provider before displaying success. A pending
 confirmation can settle later through reconciliation. After four seconds the result view returns to
 the account. Without a matching browser session the workspace opens the account directly.
+
+## Seats, plan changes and overdue payments
+
+Add these fields to `services.billing.payments` when the product has its own billing page.
+
+```yaml
+returnUrls:
+  - https://app.example.com/settings/billing
+quantityAction: members.billableSeats
+overdue: { graceDays: 7, action: free }
+plans:
+  - kind: subscription
+    label: Basic
+    priority: 1
+    profileCode: basic
+    perSeat: true
+    price: "${BILLING_BASIC_PRICE}"
+```
+
+- `returnUrls` lists the exact addresses that `billingCheckout` and `billingPortal` accept in
+  `returnTo`. Stripe adds `billing` and `billingRequest` to the checkout address. Treat them as a
+  hint and read the state from Billing. Paddle checkout stays on the page that opened it.
+- `quantityAction` names a server action of the product. Billing calls it with `{ organizationId }`
+  and expects `{ quantity }`, an integer of at least 1. Restrict the action with `allowCaller` to
+  `ctx.caller.service === "billing"`. Raise the maximum quantity of a Paddle price above its default
+  of 100 when needed.
+- `billingPricing` returns the price of one unit and the current `quantity`. Pass the number shown
+  to the owner as `expectedQuantity`. Billing updates the number at the provider within two hours
+  before renewal, without a charge for the current period.
+- `billingPendingCheckout` returns the attempt the owner can continue.
+- `billingPlanChange` moves the subscription to another price of the same period. A higher priority
+  charges the prorated difference to the saved payment method and starts once it is paid. `PENDING`
+  returns the invoice `url` to finish the payment, `FAILED` means a declined payment. The current
+  plan stays in both cases. While Stripe waits for the payment, `subscriptions.unpaidUpgrade` holds
+  the new price and the invoice for `billingInvoice`. Until it is paid or dropped, the same request
+  returns the same invoice and any other change is refused. A lower priority starts at renewal. Omit
+  `price` to end the subscription with the period. `billingPlanKeep` removes the scheduled change.
+  `scheduled.canKeep` is false when the current price is archived at the provider and the change is
+  final. Stripe upgrades need a payment method that confirms at once, such as a card. Bank debits
+  are refused with `PAYMENT_METHOD_UNSUPPORTED`.
+- Checkouts, plan changes and seat updates of an organization run one at a time. A request waits up
+  to ten seconds and is then refused with `BILLING_BUSY`. Repeat it with the same `requestId`. After
+  any other refusal of a checkout use a new one.
+- `billingDebts` and `billingInvoice` return provider links. Request them when the owner opens an
+  invoice, because the links expire.
+- `overdue` keeps the paid terms for `graceDays`. Afterwards `hold` suspends the organization and
+  `free` assigns the free profile. Without the setting the hold applies at once. Set the retry
+  period of the provider to at least the same length.
+- `automaticTax: false` turns off Stripe Tax for merchants that have not configured it.
+
+The gateway returns refusals as `BAD_USER_INPUT` with one of these messages: `BILLING_BUSY`,
+`SUBSCRIPTION_EXISTS`, `CHECKOUT_COMPLETED`, `CHECKOUT_CLOSED`, `QUANTITY_CHANGED`,
+`RETURN_ADDRESS_NOT_ALLOWED`, `PLAN_CHANGE_SCHEDULED`, `UPGRADE_UNPAID`, `PLAN_CHANGE_UNAVAILABLE`,
+`PLAN_PERIOD_DIFFERS` or `PAYMENT_METHOD_UNSUPPORTED`. The Stripe key needs write access to Checkout
+Sessions, Subscriptions and customer portal sessions and read access to Customers, Payment Methods,
+Invoices, Invoice Payments and PaymentIntents. The Paddle key needs write access to subscriptions
+and transactions.
 
 ## Operations and reconciliation
 
@@ -208,6 +268,21 @@ transaction checkout URL. No management portal is exposed to a suspended owner. 
 provider controls its payment page and expiry. Payment reconciliation releases the hold only after
 all outstanding obligations are settled.
 
+## Add a payment provider
+
+Everything about one provider stays in its adapter under `src/providers`:
+
+1. Implement `Provider` from `contract.ts`. `checkoutMode` is `redirect` for a hosted page and
+   `embedded` for a form inside the page. `verify` reads its own signature header and rejects an
+   unsigned request.
+2. Export a `ProviderDefinition` with the display name, the extra environment variables, `create`
+   and `planHistory`. The history reads subscriptions, purchases and debts for every provider. An
+   adapter can add its own kinds of sources.
+3. Add the definition to `index.ts`. Its key is the `provider` of the configuration and the last
+   part of the webhook path.
+4. For an embedded form also add its component to `embedded` in
+   `admin/src/domains/billing/checkout.ts`. A hosted page needs no change in Admin.
+
 ## Tests
 
 Run `yarn workspace @zaytra/billing-service test` for contract, signature and adapter scenarios. The
@@ -215,9 +290,15 @@ history replay fixture simulates completed step results and interruption without
 `BILLING_TEST_DATABASE_URL` to an empty disposable PostgreSQL database for the transactional ledger
 test. The test refuses an existing billing schema and rolls back its changes.
 
-For `yarn workspace @zaytra/billing-service test:browser`, set `BILLING_E2E_URL` to the Billing
-page, `BILLING_E2E_OWNER_STATE` to a local Playwright storage state for a disposable organization
-owner and `BILLING_E2E_SANDBOX` to the selected sandbox provider. Keep the fixture out of Git. Use
-the default plan labels and English checkout pages. The scenarios buy a pack, buy a subscription and
+Run `yarn e2e:stripe` from the repository root for the complete flow with a Stripe sandbox. It pays
+on the pages of Stripe by card and by bank debit and covers credits, refunds, upgrades, downgrades,
+cancellation, renewals on a test clock, both overdue actions, and lost, repeated and reordered
+webhooks. The [end-to-end guide](../../e2e/README.md) lists its requirements and what it leaves out.
+
+For Paddle use the browser scenario against a running installation. For
+`yarn workspace @zaytra/billing-service test:browser`, set `BILLING_E2E_URL` to the Billing page,
+`BILLING_E2E_OWNER_STATE` to a local Playwright storage state for a disposable organization owner
+and `BILLING_E2E_SANDBOX` to the selected sandbox provider. Keep the fixture out of Git. Use the
+default plan labels and English checkout pages. The scenarios buy a pack, buy a subscription and
 open the portal. Run separately for each sandbox. Browser payment selectors and real DBOS crash
 recovery still need verification.

@@ -4,6 +4,8 @@ import { evaluate, creditReviews } from "../src/domain.js";
 import { decide } from "../src/platform.js";
 import { stripeProvider } from "../src/providers/stripe.js";
 import { paddleProvider } from "../src/providers/paddle.js";
+import { paddlePlan } from "../src/providers/paddle-sync.js";
+import { stripePlan } from "../src/providers/stripe-sync.js";
 import { collectHistory } from "../src/providers/history.js";
 import { config, current, paid } from "./fixture.js";
 
@@ -66,14 +68,14 @@ test("SC-z3k8 Stripe routine sync skips settled history and coalesces invoice no
     },
   } as never);
   const read = (r: Parameters<typeof stripe.readPage>[1]) => stripe.readPage("buyer", r);
-  await collectHistory("stripe", read);
+  await collectHistory(stripePlan, read);
   assert.equal(calls.length, 26);
   calls.length = 0;
-  await collectHistory("stripe", read, [], [{ kind: "state" }]);
+  await collectHistory(stripePlan, read, [], [{ kind: "state" }]);
   assert.deepEqual(calls, ["open", "subscriptions"]);
   calls.length = 0;
   await collectHistory(
-    "stripe",
+    stripePlan,
     read,
     [],
     [
@@ -83,8 +85,10 @@ test("SC-z3k8 Stripe routine sync skips settled history and coalesces invoice no
   );
   assert.deepEqual(calls, ["open", "new", "refunds", "subscriptions"]);
   calls.length = 0;
-  const { event } = await stripe.verify(Buffer.from("fixture"), "signature");
-  const late = await collectHistory("stripe", read, [], [event!.change!]);
+  const { event } = await stripe.verify(Buffer.from("fixture"), {
+    "stripe-signature": "signature",
+  });
+  const late = await collectHistory(stripePlan, read, [], [event!.change!]);
   assert.deepEqual(evaluate(config, late).fullRefunds, ["old"]);
   assert.deepEqual(calls, ["open", "pi_old", "old", "refunds", "subscriptions"]);
 });
@@ -130,7 +134,7 @@ test("SC-w9r2 Paddle reads adjustments only for affected completed transactions"
     } as never,
   );
   const result = await collectHistory(
-    "paddle",
+    paddlePlan,
     (r) => paddle.readPage("buyer", r),
     ["txn"],
     [{ kind: "purchase", id: "txn" }],

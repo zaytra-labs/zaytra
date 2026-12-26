@@ -31,6 +31,7 @@ const PlatformUnitSchema = z
   .object({
     entry: z.string().min(1),
     assets: z.string().min(1),
+    workflowClasses: z.array(z.string().min(1)).optional(),
     migrations: MigrationsSchema.optional(),
     opsSubgraph: SubgraphSchema.optional(),
     subgraph: SubgraphSchema.optional(),

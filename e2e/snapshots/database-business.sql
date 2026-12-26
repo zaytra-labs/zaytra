@@ -1593,6 +1593,10 @@ CREATE TABLE billing.accounts (
     revision bigint DEFAULT 0 NOT NULL,
     pending jsonb,
     synced_at timestamp with time zone,
+    overdue_since timestamp with time zone,
+    plan_change jsonb,
+    lease text,
+    lease_until timestamp with time zone,
     CONSTRAINT accounts_pending_check CHECK ((jsonb_typeof(pending) = 'object'::text))
 );
 
@@ -1608,7 +1612,11 @@ CREATE TABLE billing.checkouts (
     checkout_key text NOT NULL,
     customer text NOT NULL,
     closed boolean DEFAULT false NOT NULL,
-    mismatch boolean DEFAULT false NOT NULL
+    mismatch boolean DEFAULT false NOT NULL,
+    request_id text,
+    quantity integer DEFAULT 1 NOT NULL,
+    created_at timestamp with time zone DEFAULT now() NOT NULL,
+    CONSTRAINT checkouts_quantity_check CHECK ((quantity > 0))
 );
 
 

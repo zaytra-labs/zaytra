@@ -15,6 +15,10 @@ A project on the Zaytra platform. Platform services, the gateway and the admin p
 
 ## Running
 
+After cloning, install dependencies and run `npx zaytra env init` before starting Compose.
+It generates missing local files and keeps existing keys. Restore the original keys when
+reconnecting to an existing database with encrypted data.
+
 Requirements: Node.js 22.18 or newer and Docker with Compose. `docker-compose.yml` starts PostgreSQL
 18 (migrations use the built-in `uuidv7()`), Redis with a REST API, RustFS (S3-compatible storage)
 and Mailpit. An external database must also run PostgreSQL 18 or newer.

@@ -18,16 +18,46 @@
       "type": "BillingCheckoutStatus!",
       "access": "Current organization owner"
     },
+    "Query.billingPendingCheckout": {
+      "owner": "billing",
+      "args": "",
+      "type": "BillingPendingCheckout",
+      "access": "Current organization owner"
+    },
+    "Query.billingDebts": {
+      "owner": "billing",
+      "args": "",
+      "type": "[BillingDebt!]!",
+      "access": "Current organization owner"
+    },
+    "Query.billingInvoice": {
+      "owner": "billing",
+      "args": "purchaseId:ID!",
+      "type": "String",
+      "access": "Current organization owner"
+    },
     "Mutation.billingCheckout": {
       "owner": "billing",
-      "args": "price:String!, requestId:ID!, orgName:String, billingEmail:String",
+      "args": "price:String!, requestId:ID!, orgName:String, billingEmail:String, returnTo:String, expectedQuantity:Int",
       "type": "BillingSession!",
       "access": "Current organization owner"
     },
     "Mutation.billingPortal": {
       "owner": "billing",
-      "args": "orgName:String",
+      "args": "orgName:String, returnTo:String",
       "type": "BillingSession!",
+      "access": "Current organization owner"
+    },
+    "Mutation.billingPlanChange": {
+      "owner": "billing",
+      "args": "price:String, requestId:ID!",
+      "type": "BillingPlanChange!",
+      "access": "Current organization owner"
+    },
+    "Mutation.billingPlanKeep": {
+      "owner": "billing",
+      "args": "requestId:ID!",
+      "type": "Boolean!",
       "access": "Current organization owner"
     },
     "Mutation.billingRefresh": {

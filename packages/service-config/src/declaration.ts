@@ -274,6 +274,56 @@ export function collectContributions<K extends keyof ServiceContributions<string
         ];
   });
 }
+
+/** The generator and runtime enforce the same partition rules for a resolved queue. */
+export function validateWorkflowPartition(
+  service: string,
+  workflow: Extract<WorkflowDeclaration, { execution: "queued" }>,
+  queue: QueueDeclaration,
+): void {
+  if (queue.partitionKeyStrategy === "workflow") {
+    if (!workflow.partition) {
+      throw new Error(`Workflow ${workflow.name} requires a partition scope`);
+    }
+    if (
+      workflow.partitionDiscriminatorPath !== undefined &&
+      workflow.partitionDiscriminatorPath.trim().length === 0
+    ) {
+      throw new Error(`Workflow ${workflow.name} has an empty partition discriminator path`);
+    }
+    if (
+      workflow.partition === "event" &&
+      (workflow.serviceAccess?.scope !== "event" ||
+        service !== "events" ||
+        workflow.partitionDiscriminatorPath !== "orderingKey")
+    ) {
+      throw new Error("Missing scope-bound event ordering key");
+    }
+    if (
+      workflow.partition === "global" &&
+      (!workflow.name.endsWith("Global") || !workflow.className.endsWith("GlobalWorkflow"))
+    ) {
+      throw new Error(`Global workflow must have the Global suffix: ${workflow.name}`);
+    }
+  } else if (workflow.partition !== undefined) {
+    const problem =
+      `Workflow partition scope is unsupported by queue ${workflow.queue}: ` +
+      `${workflow.name} declares partition "${workflow.partition}".`;
+    if (queue.partitionKeyStrategy === "explicit") {
+      throw new Error(
+        `${problem} Remove \`partition\` and pass \`enqueueOptions.queuePartitionKey\` when starting the workflow.`,
+      );
+    }
+    const reason =
+      queue.partitionKeyStrategy === "command"
+        ? "The queue uses the qualified workflow name as its key."
+        : "The queue has no partitions.";
+    throw new Error(`${problem} ${reason} Remove \`partition\` and do not pass a queue key.`);
+  } else if (workflow.partitionDiscriminatorPath !== undefined) {
+    throw new Error(`Workflow partition discriminator is unsupported by queue ${workflow.queue}`);
+  }
+}
+
 export function validateServiceDeclarations(
   config: Config,
   declarations: readonly ServiceDeclaration<string>[],
@@ -430,49 +480,7 @@ export function validateServiceDeclarations(
       if (!declaration.groups.includes(workflow.group) || queue.group !== workflow.group) {
         throw new Error(`Missing queue for ${workflow.name}`);
       }
-      if (queue.partitionKeyStrategy === "workflow") {
-        if (!workflow.partition) {
-          throw new Error(`Workflow ${workflow.name} requires a partition scope`);
-        }
-        if (
-          workflow.partitionDiscriminatorPath !== undefined &&
-          workflow.partitionDiscriminatorPath.trim().length === 0
-        ) {
-          throw new Error(`Workflow ${workflow.name} has an empty partition discriminator path`);
-        }
-        if (
-          workflow.partition === "event" &&
-          (access?.scope !== "event" ||
-            declaration.service !== "events" ||
-            workflow.partitionDiscriminatorPath !== "orderingKey")
-        ) {
-          throw new Error("Missing scope-bound event ordering key");
-        }
-        if (
-          workflow.partition === "global" &&
-          (!workflow.name.endsWith("Global") || !workflow.className.endsWith("GlobalWorkflow"))
-        ) {
-          throw new Error(`Global workflow must have the Global suffix: ${workflow.name}`);
-        }
-      } else if (workflow.partition !== undefined) {
-        const problem =
-          `Workflow partition scope is unsupported by queue ${workflow.queue}: ` +
-          `${workflow.name} declares partition "${workflow.partition}".`;
-        if (queue.partitionKeyStrategy === "explicit") {
-          throw new Error(
-            `${problem} Remove \`partition\` and pass \`enqueueOptions.queuePartitionKey\` when starting the workflow.`,
-          );
-        }
-        const reason =
-          queue.partitionKeyStrategy === "command"
-            ? "The queue uses the qualified workflow name as its key."
-            : "The queue has no partitions.";
-        throw new Error(`${problem} ${reason} Remove \`partition\` and do not pass a queue key.`);
-      } else if (workflow.partitionDiscriminatorPath !== undefined) {
-        throw new Error(
-          `Workflow partition discriminator is unsupported by queue ${workflow.queue}`,
-        );
-      }
+      validateWorkflowPartition(declaration.service, workflow, queue);
     }
   }
   const workflows = new Map(

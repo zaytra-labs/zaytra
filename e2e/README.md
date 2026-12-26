@@ -101,6 +101,36 @@ E2E_CACHE=1 yarn e2e:migration distributed services/iam/browser/admin-auth.spec.
 a fresh account in, and `withMailbox` receives the mail of the platform. A scenario of a page is
 declared in its component with `@e2e` and linked from the test by the same ID.
 
+Billing tests with a real provider need a Stripe sandbox and are skipped in the ordinary suite.
+Install the [Stripe CLI](https://docs.stripe.com/stripe-cli) and put `BILLING_API_KEY` and
+`BILLING_ACCOUNT` of the sandbox into the shell or `.env`. The key must be a test key. Prepare the
+sandbox once in the Stripe Dashboard:
+
+- save a customer portal configuration that lets a customer cancel and change the card;
+- set the head office of Stripe Tax to an address in Poland;
+- add a domestic tax registration in Poland, and none in another country;
+- turn on SEPA Direct Debit in the default payment methods.
+
+The runner reads the settings of tax and SEPA and stops when one is missing. It never changes them.
+
+```sh
+yarn --cwd admin build:runtime
+yarn e2e:stripe                    # both stands in the monolith
+yarn e2e:stripe distributed free   # one stand in the distributed topology
+```
+
+The action after an overdue period applies to the whole installation, so there are two stands:
+`free` assigns the free profile after a week and `hold` suspends the organization at once. The
+runner creates plans for this run and starts `stripe listen`. The signed webhooks pass a relay that
+can hold the deliveries of one customer, so a test can lose, repeat or reorder them. Afterwards the
+runner archives the plans, and the tests delete their own customers, coupons and test clocks. Other
+objects of the sandbox stay as they are.
+
+`fixtures/stripe.ts` holds the steps of an owner and a customer, and `fixtures/stripe-page.ts` the
+steps on the pages of Stripe. The product action `test.paidSeats` returns one seat until a test sets
+another number. The suite does not cover Paddle. Stripe Tax calculates every checkout. A customer in
+Poland pays the tax of 23%, and a customer in Germany pays the bare price.
+
 Recovery and schedules require the control fixtures to be enabled explicitly:
 
 ```sh

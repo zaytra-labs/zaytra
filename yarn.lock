@@ -13162,6 +13162,7 @@ __metadata:
     oxlint: "npm:^1.79.0"
     prettier: "npm:^3.9.6"
     sharp: "npm:^0.35.5"
+    stripe: "npm:18.1.0"
     tsx: "npm:^4.20.6"
   languageName: unknown
   linkType: soft

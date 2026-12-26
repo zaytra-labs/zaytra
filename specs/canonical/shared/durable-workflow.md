@@ -441,7 +441,8 @@ executed sequentially.
 
 A service declares its update workflow on the shared aggregate queue with the partition scope
 `project`. The runtime does not start, and the error names the workflow and says that the caller
-must pass the queue partition key when it starts the workflow.
+must pass the queue partition key when it starts the workflow. A generated service reports this
+error during generation with the location of the declaration.
 
 #### SC-v5r7 — A partition scope on a queue that accepts no caller key
 

@@ -335,7 +335,12 @@ export async function transition(
     }
     const { userId } = match;
     if (!userId) {
-      return reject(position, "USER_NOT_FOUND", "User must sign up before joining", ["email"]);
+      return reject(
+        position,
+        "USER_NOT_FOUND",
+        "Joining requires an active account with a verified email address",
+        ["email"],
+      );
     }
     if (userId === actorId) {
       return reject(position, "FORBIDDEN", "Users cannot invite themselves", ["email"]);

@@ -120,7 +120,7 @@ for a local invocation.
 
 The target handler rejects the request with a known authorization error. The calling service gets
 the same public code and structured user errors as with local execution, without the remote stack
-trace.
+trace. A denied workflow start retains the public admission reason in the first error line.
 
 ### BR-h2y6 — A timeout does not determine the operation outcome
 

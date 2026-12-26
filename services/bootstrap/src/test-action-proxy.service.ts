@@ -57,6 +57,8 @@ type ScopedAction = {
 
 const DEFAULT_HOST = "127.0.0.1";
 const MAX_BODY_BYTES = 1024 * 1024;
+/** The quantityAction of the Stripe stand. A test overrides the number per organization. */
+const PAID_SEATS = "test.paidSeats";
 
 @Injectable()
 export class TestActionProxyService implements OnModuleInit, OnModuleDestroy {
@@ -70,6 +72,10 @@ export class TestActionProxyService implements OnModuleInit, OnModuleDestroy {
   ) {}
 
   async onModuleInit(): Promise<void> {
+    // Only the process that a test controls answers. The workers of the other processes call it.
+    if (process.env.E2E_STRIPE_CATALOG && serviceHasRole("test", "api")) {
+      this.actionRegistry.register(PAID_SEATS, async () => ({ quantity: 1 }));
+    }
     if (!serviceHasRole("test", "api") && !process.env.TEST_ACTION_PROXY_PORT) {
       return;
     }
@@ -99,6 +105,7 @@ export class TestActionProxyService implements OnModuleInit, OnModuleDestroy {
       this.actionRegistry.register(action, scoped.original, scoped.metadata);
     }
     this.scopedActions.clear();
+    this.actionRegistry.deregister(PAID_SEATS);
     if (!this.server) {
       return;
     }

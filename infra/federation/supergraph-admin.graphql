@@ -472,6 +472,14 @@ type Query @join__type(graph: APPS_ADMIN) @join__type(graph: APPS_ZAYTRA_SMTP_AD
   billingAccount: BillingAccount @join__field(graph: BILLING_ADMIN)
   billingPricing: [BillingOffer!]! @join__field(graph: BILLING_ADMIN)
   billingCheckoutResult(checkoutId: ID!, price: String!, requestId: ID!): BillingCheckoutStatus! @join__field(graph: BILLING_ADMIN)
+  """The current owner's latest checkout that can still be paid."""
+  billingPendingCheckout: BillingPendingCheckout @join__field(graph: BILLING_ADMIN)
+  """Overdue invoices with links to pay them at the provider."""
+  billingDebts: [BillingDebt!]! @join__field(graph: BILLING_ADMIN)
+  """
+  A fresh provider link to the invoice of a purchase or of an unpaid upgrade.
+  """
+  billingInvoice(purchaseId: ID!): String @join__field(graph: BILLING_ADMIN)
   tenantInstance: TenantInstance @join__field(graph: IAM_ADMIN)
   """Returns current authenticated admin user."""
   currentUser: User @join__field(graph: IAM_ADMIN)
@@ -563,8 +571,30 @@ type Mutation @join__type(graph: APPS_ADMIN) @join__type(graph: APPS_ZAYTRA_SMTP
   smtpConfigurationUpdate(smtpConfigurationId: ID!, operations: SmtpConfigurationUpdateInput!): SmtpConfigurationUpdatePayload! @join__field(graph: APPS_ZAYTRA_SMTP_ADMIN)
   smtpConfigurationDelete(smtpConfigurationId: ID!): SmtpConfigurationDeletePayload! @join__field(graph: APPS_ZAYTRA_SMTP_ADMIN)
   auditCommentCreate(input: AuditCommentCreateInput!): AuditCommentCreatePayload! @join__field(graph: AUDIT_ADMIN)
-  billingCheckout(price: String!, requestId: ID!, orgName: String, billingEmail: String): BillingSession! @join__field(graph: BILLING_ADMIN)
-  billingPortal(orgName: String): BillingSession! @join__field(graph: BILLING_ADMIN)
+  billingCheckout(
+    price: String!
+    requestId: ID!
+    orgName: String
+    billingEmail: String
+    """
+    One of the configured returnUrls. The organization workspace in Admin by default.
+    """
+    returnTo: String
+    """
+    The number of seats shown to the owner. A different current number refuses the checkout.
+    """
+    expectedQuantity: Int
+  ): BillingSession! @join__field(graph: BILLING_ADMIN)
+  billingPortal(orgName: String, returnTo: String): BillingSession! @join__field(graph: BILLING_ADMIN)
+  """
+  Move the active subscription to another price. A higher plan charges the difference for the current
+  period and starts once it is paid. Without a price the subscription ends with the paid period.
+  """
+  billingPlanChange(price: String, requestId: ID!): BillingPlanChange! @join__field(graph: BILLING_ADMIN)
+  """
+  Remove a scheduled plan change. Returns false when nothing was scheduled.
+  """
+  billingPlanKeep(requestId: ID!): Boolean! @join__field(graph: BILLING_ADMIN)
   billingRefresh: Boolean! @join__field(graph: BILLING_ADMIN)
   userUpdate(operations: UserUpdateInput!): UserUpdatePayload! @join__field(graph: IAM_ADMIN)
   """Create an application realm."""
@@ -804,11 +834,36 @@ type User @join__type(graph: AUDIT_ADMIN, key: "id", resolvable: false) @join__t
   isProfileComplete: Boolean! @join__field(graph: IAM_ADMIN)
 }
 
+type BillingPlanChange @join__type(graph: BILLING_ADMIN) {
+  status: BillingPlanChangeStatus!
+  effectiveAt: String
+  url: String
+}
+
+type BillingPendingCheckout @join__type(graph: BILLING_ADMIN) {
+  requestId: ID!
+  price: String!
+  quantity: Int!
+  createdAt: String!
+  session: BillingSession!
+}
+
+type BillingDebt @join__type(graph: BILLING_ADMIN) {
+  id: ID!
+  amount: String!
+  currency: String!
+  createdAt: String!
+  url: String
+}
+
 type BillingOffer @join__type(graph: BILLING_ADMIN) {
   price: String!
   description: String
   features: [String!]!
   featured: Boolean!
+  perSeat: Boolean!
+  """Units a checkout would charge now. The quote is the price of one unit."""
+  quantity: Int!
   quote: BillingQuote
 }
 
@@ -831,11 +886,18 @@ type BillingAccount @join__type(graph: BILLING_ADMIN) {
   email: String
   ownerName: String
   provider: String!
+  """The name of the provider to show to the owner."""
+  providerName: String!
+  """The provider needs another billing email for each organization."""
+  uniqueEmail: Boolean!
   sandbox: Boolean!
   connected: Boolean!
   platform: String!
   credits: String!
   overdue: Boolean!
+  overdueSince: String
+  """When the configured overdue action takes effect."""
+  graceEndsAt: String
   needsReview: Boolean!
   checkoutMismatch: Boolean!
   awaitingDelivery: Boolean!
@@ -849,6 +911,11 @@ type BillingPlan @join__type(graph: BILLING_ADMIN) {
   price: String!
   label: String!
   kind: String!
+  """
+  Rank of a subscription plan. A change to a higher rank is an upgrade. Null for credits.
+  """
+  priority: Int
+  perSeat: Boolean!
   availableForCheckout: Boolean!
 }
 
@@ -856,8 +923,28 @@ type BillingSubscription @join__type(graph: BILLING_ADMIN) {
   id: ID!
   status: String!
   prices: [String!]!
+  quantity: Int!
   endsAt: String
   cancelAtEnd: Boolean!
+  scheduled: BillingScheduledChange
+  unpaidUpgrade: BillingUnpaidUpgrade
+}
+
+"""An upgrade that starts once its invoice is paid."""
+type BillingUnpaidUpgrade @join__type(graph: BILLING_ADMIN) {
+  price: String!
+  """Pass it to billingInvoice for a link to pay."""
+  invoice: ID!
+}
+
+type BillingScheduledChange @join__type(graph: BILLING_ADMIN) {
+  """Null when the subscription ends."""
+  price: String
+  at: String!
+  """
+  False when the provider no longer sells the current price, so the change cannot be removed.
+  """
+  canKeep: Boolean!
 }
 
 type BillingPurchase @join__type(graph: BILLING_ADMIN) {
@@ -866,6 +953,13 @@ type BillingPurchase @join__type(graph: BILLING_ADMIN) {
   currency: String!
   paidAt: String
   refunded: String!
+  lines: [BillingPurchaseLine!]!
+}
+
+type BillingPurchaseLine @join__type(graph: BILLING_ADMIN) {
+  price: String!
+  label: String
+  quantity: Int!
 }
 
 """Administrative authentication configuration of an application realm."""
@@ -2421,6 +2515,18 @@ enum BillingCheckoutStatus @join__type(graph: BILLING_ADMIN) {
   SUCCESS @join__enumValue(graph: BILLING_ADMIN)
   CANCELED @join__enumValue(graph: BILLING_ADMIN)
   PENDING @join__enumValue(graph: BILLING_ADMIN)
+  FAILED @join__enumValue(graph: BILLING_ADMIN)
+}
+
+enum BillingPlanChangeStatus @join__type(graph: BILLING_ADMIN) {
+  """The plan is current now and its difference is paid."""
+  APPLIED @join__enumValue(graph: BILLING_ADMIN)
+  """The new plan starts at effectiveAt."""
+  SCHEDULED @join__enumValue(graph: BILLING_ADMIN)
+  """The current plan stays until the invoice at url is paid."""
+  PENDING @join__enumValue(graph: BILLING_ADMIN)
+  """The payment was declined and the current plan stays."""
+  FAILED @join__enumValue(graph: BILLING_ADMIN)
 }
 
 """Registration policy for new application users."""

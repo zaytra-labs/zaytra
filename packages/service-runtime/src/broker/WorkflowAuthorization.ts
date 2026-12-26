@@ -46,7 +46,10 @@ export function workflowDenied(
   code: "UNAUTHENTICATED" | "FORBIDDEN" | "TENANT_SUSPENDED",
   message: string,
 ) {
-  return new AuthorizationError([{ code, message, field: null }], "workflow", "run");
+  // Only broker-authored admission diagnostics belong on the public error line.
+  const denial = new AuthorizationError([{ code, message, field: null }], "workflow", "run");
+  denial.message += `: ${message}`;
+  return denial;
 }
 
 /** Derive authority from the verified envelope, never from workflow input or custom attributes. */

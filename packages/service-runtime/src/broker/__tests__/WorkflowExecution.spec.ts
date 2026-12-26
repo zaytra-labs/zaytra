@@ -61,7 +61,9 @@ it("SC-m0u1 binds account work before and after a tenant selection without persi
     expect(JSON.stringify(execution)).not.toMatch(/private-|permissions|organizationId|projectId/);
     expect(Object.isFrozen(execution.authorization?.grant.scopes)).toBe(true);
   }
-  expect(() => bindWorkflowExecution("alpha", "iam", declaration)).toThrow();
+  expect(() => bindWorkflowExecution("alpha", "iam", declaration)).toThrow(
+    "Access denied: workflow:run: Verified workflow authorization is required",
+  );
   expect(() =>
     bindWorkflowExecution("alpha", "iam", declaration, {
       adminContext: {

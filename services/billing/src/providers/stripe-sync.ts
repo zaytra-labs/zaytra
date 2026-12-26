@@ -2,15 +2,17 @@ import type Stripe from "stripe";
 import type { Snapshot, Purchase } from "../domain.js";
 import type { Provider } from "./contract.js";
 import { nextCursor } from "./cursor.js";
-import { type HistoryPage, type SyncPlan } from "./history.js";
+import type { HistoryPage, HistoryRequest, SyncPlan } from "./history.js";
 
-export type StripeSource =
+type StripeSource =
   | { kind: "invoice" | "payment"; id: string }
   | { kind: "items"; subscription: string }
   | { kind: "lines" | "payments"; purchase: string }
   | { kind: "refunds"; purchase: string; payment: { payment_intent: string } | { charge: string } };
 
-export async function stripePlan({ targets, changes, collect }: SyncPlan) {
+type Follow = NonNullable<HistoryPage<StripeSource>["follow"]>;
+
+export async function stripePlan({ targets, changes, collect }: SyncPlan<StripeSource>) {
   for (const id of targets) {
     await collect({ kind: "invoice", id });
   }
@@ -32,7 +34,7 @@ function line(item: Stripe.InvoiceLineItem): Purchase["lines"][number] {
 }
 
 function refundPages(purchase: string, payments: Stripe.InvoicePayment[]) {
-  const follow: NonNullable<HistoryPage["follow"]> = [];
+  const follow: Follow = [];
   for (const { payment } of payments) {
     const intent = idOf(payment.payment_intent);
     const charge = idOf(payment.charge);
@@ -45,18 +47,35 @@ function refundPages(purchase: string, payments: Stripe.InvoicePayment[]) {
   return follow;
 }
 
-function items(rows: Stripe.SubscriptionItem[]) {
+export function periodEnd(rows: Stripe.SubscriptionItem[]) {
   const end = rows.reduce((max, row) => Math.max(max, row.current_period_end), 0);
+  return end ? new Date(end * 1000).toISOString() : null;
+}
+
+export function statusOf({ status }: Stripe.Subscription) {
+  return status === "incomplete" || status === "incomplete_expired" ? "pending" : status;
+}
+
+function items(rows: Stripe.SubscriptionItem[]) {
   return {
     prices: rows.map((row) => row.price.id),
-    endsAt: end ? new Date(end * 1000).toISOString() : null,
+    quantities: rows.map((row) => row.quantity ?? 1),
+    endsAt: periodEnd(rows),
   };
 }
 
+// Stripe keeps an upgrade aside until its latest invoice is paid.
+export function unpaidUpgrade(sub: Stripe.Subscription) {
+  const current = new Set(sub.items.data.map((item) => item.price.id));
+  const next = sub.pending_update?.subscription_items?.find((item) => !current.has(item.price.id));
+  const invoice = idOf(sub.latest_invoice);
+  return next && invoice ? { price: next.price.id, invoice } : undefined;
+}
+
 export function stripeReader(stripe: Stripe): Provider["readPage"] {
-  return async (customer, request) => {
+  return async (customer, request: HistoryRequest<StripeSource>) => {
     const page = { limit: 100, ...(request.after ? { starting_after: request.after } : {}) };
-    const follow: NonNullable<HistoryPage["follow"]> = [];
+    const follow: Follow = [];
     switch (request.kind) {
       case "subscriptions": {
         const rows = await stripe.subscriptions.list({ ...page, customer, status: "all" });
@@ -71,12 +90,10 @@ export function stripeReader(stripe: Stripe): Provider["readPage"] {
           }
           subscriptions.push({
             id: sub.id,
-            status:
-              sub.status === "incomplete" || sub.status === "incomplete_expired"
-                ? "pending"
-                : sub.status,
+            status: statusOf(sub),
             ...items(sub.items.has_more ? [] : sub.items.data),
             cancelAtEnd: sub.cancel_at_period_end,
+            unpaidUpgrade: unpaidUpgrade(sub),
           });
         }
         return { subscriptions, overdue, follow, next: nextCursor(rows.has_more, rows.data) };

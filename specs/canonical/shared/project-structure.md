@@ -12,6 +12,9 @@ related:
   - "[[specs/docs/adrs/framework-distribution]]"
 implementation:
   - packages/cli/src/platform-manifest.ts
+  - packages/cli/src/project.ts
+  - packages/cli/src/scripts/dev.ts
+  - packages/cli/src/service-generation/workflow-classes.ts
   - packages/service-config/src/platform-manifest.ts
   - packages/service-framework/src/graphql/server.ts
   - packages/service-framework/src/context.ts
@@ -40,8 +43,6 @@ implementation:
   - packages/graphql-admin-foundation/src/index.ts
   - packages/service-config/src/generated-service.ts
   - packages/service-config/src/project-config.ts
-  - packages/cli/src/skills/distribution.ts
-  - packages/cli/src/commands/skills.ts
 tags:
   - cli
   - build
@@ -345,52 +346,6 @@ with the single line `@AGENTS.md`, executable `.githooks/pre-commit` and `.githo
 the installation, `specs/AGENTS.md` and `specs/system/canonical/` hold the rules and specs of the
 installed `zaytra`, and `npx zaytra specs validate` passes.
 
-### BR-pj9f — A project gets the agent skills of its installed zaytra
-
-The `zaytra` package must deliver the agent skills in `dist/skills/`, one `zaytra-<topic>/` folder
-per skill with a `SKILL.md`. `zaytra skills sync` must write them into `.claude/skills/` of a
-customer project and record the files it wrote in `.claude/skills/.zaytra-skills.json`. It must
-replace or remove only recorded files: a recorded file the installed package no longer delivers is
-removed, and every file it did not record, whatever the name of its folder, is left unchanged. When
-the package delivers a file at a path where the project already has a different file that sync did
-not record, sync must keep the project file and report it as a conflict. The `postinstall` script
-(`zaytra setup`) must run the sync, so the skills match the installed `zaytra` after every
-installation, including the one `zaytra create` runs; a `zaytra` version without `dist/skills/` must
-not fail the installation or `zaytra create`, while an explicit `zaytra skills sync` reports it as
-an error. `.claude/skills/zaytra-*/` and the record must be ignored by git. In the framework
-monorepo the skills must not be active and the command must write nothing. The package build must
-fail when a skill has no `SKILL.md`, a `name` that differs from its folder, a description that does
-not end with the statement that the skill applies only to customer projects, no customer-project
-scope section, or a link to a reference that does not exist.
-
-#### SC-pj9f — Skills after an upgrade
-
-A project has `.claude/skills/zaytra-service/` with `references/schedules.md` from the installed
-`zaytra` and its own `.claude/skills/billing-notes/`. The developer installs a `zaytra` version
-whose `zaytra-service` has no `references/schedules.md` and that adds `zaytra-billing`. After the
-installation `.claude/skills/zaytra-service/` and `.claude/skills/zaytra-billing/` hold the files of
-the new version, `references/schedules.md` is gone and `billing-notes/` is unchanged.
-
-#### SC-pj9h — A project skill with a delivered name
-
-Before upgrading to a `zaytra` version with skills, a team keeps its own
-`.claude/skills/zaytra-local/SKILL.md` and `.claude/skills/zaytra-service/SKILL.md`. After the
-installation both files are unchanged, the installation reports
-`.claude/skills/zaytra-service/SKILL.md` as a conflict, and the other delivered skills are written.
-
-#### SC-pj9j — A developer follows the service skill
-
-A developer puts the service skill's named TypeScript and GraphQL examples in a generated `monitors`
-service and adds its DataLoader dependency. The service builds against the public package. Code
-generation registers its class resolvers, request loader and create workflow. The workflow calls its
-own use case for the transaction and emits the event as a child workflow.
-
-#### SC-pj9g — A skill without the customer-project scope
-
-A framework developer adds `packages/zaytra/skills/zaytra-billing/SKILL.md` whose description does
-not say that it applies only to customer projects. The `zaytra` package build fails and names the
-file and the missing statement.
-
 ### BR-pj9b — The unit generator adds a composition spec without a status
 
 `zaytra add service <name>` and `zaytra add app <code>` must write a composition spec without a
@@ -478,12 +433,46 @@ A service declares a scalar outside its schema directory and lists the file twic
 `graphql.admin.externalSdl`. A query field uses the scalar. Code generation, `zaytra schema build`
 and the runtime all resolve the scalar and include its definition once.
 
+### BR-ev81 — A clone can initialize its local keys
+
+After installation, `zaytra env init` must create missing local development files with the same
+secret separation as `zaytra create`. It must preserve existing files, reuse the surviving client
+secret and reject inconsistent secrets without printing their values. A client secret from an
+existing file or the example must satisfy the same format as IAM and Admin before either file is
+created. Only the owner may read newly created files.
+
+#### SC-ev81 — Initialize twice and restore a missing file
+
+A developer runs the command twice in a fresh clone. Both files keep the same keys on the second
+run. When only one file remains, initialization recreates its peer with the same client secret. A
+placeholder shorter than 43 base64url characters stops initialization without writing a file.
+
 ### BR-pj8p — Build and startup errors identify the required correction
 
 A failed type check must stop the build with a nonzero exit code and print the full compiler
 diagnostics including file, position and error code. First-run instructions must build the project
 before starting edge. A missing or stale generated service declaration must report the command to
 rebuild it.
+
+The build and development server must reject duplicate workflow class names across platform,
+generated and handwritten service declarations before publishing a manifest. The diagnostic must
+identify both owners and the project source file. The build must check partition scopes and
+discriminators against the queue rules and explain how to supply a caller-provided key when
+required.
+
+#### SC-wc81 — A declaration supplies a partition on the shared aggregate queue
+
+A project declares `partition` on `aggregate_mutations`. The build identifies the workflow and
+source location and directs the caller to set `enqueueOptions.queuePartitionKey`. A discriminator on
+that queue also fails. A queue that derives keys from a workflow requires a partition scope and
+rejects a blank discriminator path.
+
+#### SC-wc82 — A project declares a class used by IAM
+
+A project defines `ProjectDeleteWorkflow`. The build identifies IAM and the project file. A unique
+class name passes. Reusing the new name in a second project service fails during build. A
+development rebuild with a conflict against a handwritten declaration preserves the last valid
+manifest. A subsequent edit with a unique name allows the rebuild to complete.
 
 #### SC-pj8p — A service has a type error
 

@@ -13,6 +13,7 @@ import { ADMIN_DEV_DEFAULT_PORT } from "./admin/conventions.js";
 import { addAdminCommand, addAppCommand, addServiceCommand } from "./commands/add.js";
 import { adminBuildCommand, adminCodegenCommand, adminDevCommand } from "./commands/admin.js";
 import { buildCommand } from "./commands/build.js";
+import { initializeDevelopmentEnv } from "./scaffold/env.js";
 import { createCommand } from "./commands/create.js";
 import { deployGenerateCommand } from "./commands/deploy.js";
 import { codegenCommand } from "./commands/codegen.js";
@@ -26,7 +27,6 @@ import { openApiCommand } from "./commands/openapi.js";
 import { prettierCommand } from "./commands/prettier.js";
 import { schemaBuildCommand } from "./commands/schema.js";
 import { setupCommand } from "./commands/setup.js";
-import { skillsSyncCommand } from "./commands/skills.js";
 import {
   specsCheckChangesCommand,
   specsRecordResultsCommand,
@@ -403,18 +403,28 @@ specs
   .description("Set the status of every spec from the JSON test reports in a directory")
   .action(specsRecordResultsCommand);
 
-// Agent skills come with the installed zaytra and are written into .claude/skills/.
 program
-  .command("skills")
-  .description("Agent skills of the installed zaytra")
-  .command("sync")
-  .description("Write the agent skills of the installed zaytra into .claude/skills/zaytra-*")
-  .action(skillsSyncCommand);
+  .command("env")
+  .description("Local project environment")
+  .command("init")
+  .description("Create missing .env and .env.admin with private development keys")
+  .action(() => {
+    const project = getProject();
+    if (project.framework) {
+      throw new Error("Run zaytra env init in a customer project");
+    }
+    const files = initializeDevelopmentEnv(project.root);
+    console.log(
+      files.length
+        ? `Created ${files.join(" and ")} for local development`
+        : "Local environment already initialized",
+    );
+  });
 
 program
   .command("setup")
   .description(
-    "Set up a checkout after installing (postinstall): activate the spec git hook, sync specs and skills",
+    "Set up a checkout after installing (postinstall): activate the spec git hook and sync specs",
   )
   .action(setupCommand);
 

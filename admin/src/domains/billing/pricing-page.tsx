@@ -1,6 +1,7 @@
 /**
  * @e2eScope Billing
  * @e2e UI-blpr — Require a price and a billing email before a purchase
+ * @e2e UI-blpc — Offer an upgrade or a downgrade to a subscriber
  */
 import { useEffect, useState } from "react";
 import { LuArrowLeft, LuCircleCheck, LuTriangleAlert } from "react-icons/lu";
@@ -22,7 +23,15 @@ import {
   type BillingPricingQuery,
   type BillingPricingQueryVariables,
 } from "./graphql/generated";
-import { canManage, money, period, type Account, type Offer } from "./model";
+import {
+  money,
+  offerAction,
+  period,
+  type Account,
+  type Offer,
+  type OfferAction,
+  type Plan,
+} from "./model";
 
 const styles = {
   root: "flex flex-col gap-6",
@@ -38,16 +47,43 @@ const styles = {
   feature: "flex items-start gap-2 [&_svg]:mt-0.5 [&_svg]:size-4 [&_svg]:flex-none",
 };
 
+const labels: Record<OfferAction, string> = {
+  buy: "Buy plan",
+  current: "Current plan",
+  scheduled: "Scheduled",
+  unpaid: "Awaiting payment",
+  locked: "Unavailable",
+  manage: "Manage Subscription",
+  upgrade: "Upgrade",
+  downgrade: "Downgrade",
+};
+const available: Record<OfferAction, boolean> = {
+  buy: true,
+  current: false,
+  scheduled: false,
+  unpaid: false,
+  // Another change is scheduled or waits for its payment.
+  locked: false,
+  manage: true,
+  upgrade: true,
+  downgrade: true,
+};
+
 export function PricingPage({
   account,
   busy,
+  refresh,
   checkout,
+  change,
   portal,
   back,
 }: {
   account: Account;
   busy: boolean;
-  checkout: (price: string, billingEmail?: string) => void;
+  // Increases when the server reports other prices or seats than shown.
+  refresh: number;
+  checkout: (price: string, quantity: number, billingEmail?: string) => void;
+  change: (plan: Plan) => void;
   portal: () => void;
   back: () => void;
 }) {
@@ -74,14 +110,15 @@ export function PricingPage({
     return () => {
       current = false;
     };
-  }, [api, revision]);
+  }, [api, revision, refresh]);
 
-  const manage = canManage(account.subscriptions);
   const cards = offers?.flatMap((offer) => {
     const plan = account.plans.find((p) => p.price === offer.price && p.availableForCheckout);
-    return plan ? [{ ...offer, label: plan.label }] : [];
+    return plan ? [{ ...offer, plan, action: offerAction(account, plan) }] : [];
   });
   const [email, setEmail] = useState(account.email ?? "");
+  const address = email.trim();
+  const reachable = account.connected || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(address);
   const unavailable = failed || cards?.some((p) => !p.quote);
   return (
     <section className={styles.root}>
@@ -120,7 +157,7 @@ export function PricingPage({
             disabled={busy}
           />
           <Text tone="secondary">
-            {account.provider === "paddle"
+            {account.uniqueEmail
               ? "Use a different billing email for each organization."
               : "Receipts will go to this organization's billing contact."}
           </Text>
@@ -146,56 +183,66 @@ export function PricingPage({
       {!!cards?.length && (
         <div className="@container">
           <div className={styles.grid}>
-            {cards.map(({ price, label, quote, description, features, featured }) => (
-              <article
-                key={price}
-                className={cn(styles.plan, featured && styles.planFeatured)}
-                data-featured={featured}
-                aria-label={label}
-              >
-                <div className={styles.planContent}>
-                  <Title level={3}>{label}</Title>
-                  {description && <Text tone="secondary">{description}</Text>}
-                  <p className={styles.price}>
-                    {quote ? (
-                      <>
-                        <strong className={styles.amount}>
-                          {money(quote.amount, quote.currency)}
-                        </strong>
-                        <Text tone="secondary">{period(quote)}</Text>
-                      </>
-                    ) : (
-                      "Price unavailable"
-                    )}
-                  </p>
-                  <ul className={styles.features}>
-                    {features.map((feature, index) => (
-                      <li key={index} className={styles.feature}>
-                        <LuCircleCheck aria-hidden />
-                        {feature}
-                      </li>
-                    ))}
-                  </ul>
-                </div>
-                <Button
-                  type="button"
-                  variant={featured ? "default" : "outline"}
-                  disabled={
-                    busy ||
-                    (!manage &&
-                      (!quote ||
-                        (!account.connected && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim()))))
-                  }
-                  onClick={() =>
-                    manage
-                      ? portal()
-                      : checkout(price, account.connected ? undefined : email.trim())
-                  }
+            {cards.map(
+              ({ plan, action, quote, description, features, featured, perSeat, quantity }) => (
+                <article
+                  key={plan.price}
+                  className={cn(styles.plan, featured && styles.planFeatured)}
+                  data-featured={featured}
+                  aria-label={plan.label}
                 >
-                  {manage ? "Manage Subscription" : "Buy plan"}
-                </Button>
-              </article>
-            ))}
+                  <div className={styles.planContent}>
+                    <Title level={3}>{plan.label}</Title>
+                    {description && <Text tone="secondary">{description}</Text>}
+                    <p className={styles.price}>
+                      {quote ? (
+                        <>
+                          <strong className={styles.amount}>
+                            {money(quote.amount, quote.currency)}
+                          </strong>
+                          <Text tone="secondary">
+                            {perSeat
+                              ? "per seat" + period(quote) + " · " + quantity + " now"
+                              : period(quote)}
+                          </Text>
+                        </>
+                      ) : (
+                        "Price unavailable"
+                      )}
+                    </p>
+                    <ul className={styles.features}>
+                      {features.map((feature, index) => (
+                        <li key={index} className={styles.feature}>
+                          <LuCircleCheck aria-hidden />
+                          {feature}
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <Button
+                    type="button"
+                    variant={featured ? "default" : "outline"}
+                    disabled={
+                      busy ||
+                      !available[action] ||
+                      (action !== "manage" && !quote) ||
+                      (action === "buy" && !reachable)
+                    }
+                    onClick={() => {
+                      if (action === "buy") {
+                        checkout(plan.price, quantity, account.connected ? undefined : address);
+                      } else if (action === "manage") {
+                        portal();
+                      } else {
+                        change(plan);
+                      }
+                    }}
+                  >
+                    {labels[action]}
+                  </Button>
+                </article>
+              ),
+            )}
           </div>
         </div>
       )}

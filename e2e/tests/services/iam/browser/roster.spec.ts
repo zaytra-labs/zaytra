@@ -35,7 +35,7 @@ zaytraTest(
     await expect(dialog.getByText("Email is required")).toBeVisible();
     for (const [value, message] of [
       ["not-an-address", "Invalid email address"],
-      ["nobody@example.test", "User must sign up before joining"],
+      ["nobody@example.test", "Joining requires an active account with a verified email address"],
       [account.email, "Users cannot invite themselves"],
     ]) {
       await email.fill(value);

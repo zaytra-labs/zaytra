@@ -2,6 +2,7 @@ import { sql, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Attempt } from "../providers/contract.js";
 import type { Event, Snapshot } from "../domain.js";
+import { refuse } from "../refusal.js";
 import { reconcileOwnership, type Checkout } from "../ownership.js";
 
 export class Checkouts {
@@ -22,28 +23,79 @@ export class Checkouts {
   }
   // Claim on each actual external attempt. A replay after an uncertain result must see
   // the existing row even when the SDK step never produced a durable checkpoint.
-  async claim(org: string, customer: string, checkoutKey: string, price: string): Promise<Attempt> {
+  // The first claim fixes the quantity, so a retry cannot change the amount.
+  async claim(
+    org: string,
+    customer: string,
+    checkoutKey: string,
+    price: string,
+    units = 1,
+    requestId: string | null = null,
+  ): Promise<{ attempt: Attempt; quantity: number }> {
     const inserted = await this
-      .rows(sql`INSERT INTO billing.checkouts(scope,checkout_key,customer,price)
-      SELECT scope,${checkoutKey},customer,${price} FROM billing.accounts
+      .rows(sql`INSERT INTO billing.checkouts(scope,checkout_key,customer,price,quantity,request_id)
+      SELECT scope,${checkoutKey},customer,${price},${units}::integer,${requestId}::text FROM billing.accounts
       WHERE scope=${this.scope} AND org=${org} AND customer=${customer}
       ON CONFLICT (scope,checkout_key) DO NOTHING RETURNING checkout_key`);
     if (inserted.length) {
-      return { kind: "new" };
+      return { attempt: { kind: "new" }, quantity: units };
     }
-    const [existing] = await this.rows<{ id: string | null }>(sql`SELECT transaction_id AS id
+    const [existing] = await this.rows<{
+      id: string | null;
+      quantity: number;
+    }>(sql`SELECT transaction_id AS id,quantity
       FROM billing.checkouts JOIN billing.accounts USING(scope,customer)
       WHERE scope=${this.scope} AND org=${org} AND customer=${customer} AND price=${price}
         AND checkout_key=${checkoutKey} AND NOT closed AND NOT mismatch`);
     if (!existing) {
-      throw Error("Invalid checkout attempt");
+      return refuse("CHECKOUT_CLOSED");
     }
-    return existing.id ? { kind: "linked", id: existing.id } : { kind: "recover" };
+    return {
+      attempt: existing.id ? { kind: "linked", id: existing.id } : { kind: "recover" },
+      quantity: existing.quantity,
+    };
   }
-  async link(org: string, customer: string, checkoutKey: string, transactionId: string) {
-    const linked = await this.rows(sql`UPDATE billing.checkouts SET transaction_id=${transactionId}
+  async find(customer: string, checkoutKey: string) {
+    const [row] = await this.rows<{ id: string | null; quantity: number; closed: boolean }>(sql`
+      SELECT transaction_id AS id,quantity,closed OR mismatch AS closed
+      FROM billing.checkouts WHERE scope=${this.scope} AND customer=${customer}
+      AND checkout_key=${checkoutKey}`);
+    return row ?? null;
+  }
+  // Every attempt that may still be payable, whatever its age.
+  async unsettled(customer: string, prices: string[]) {
+    return this.rows<{
+      id: string;
+      key: string;
+    }>(sql`SELECT transaction_id AS id,checkout_key AS key
+      FROM billing.checkouts WHERE scope=${this.scope} AND customer=${customer}
+      AND transaction_id IS NOT NULL AND NOT closed AND NOT mismatch
+      AND price IN (SELECT jsonb_array_elements_text(${JSON.stringify(prices)}::jsonb))
+      ORDER BY created_at,transaction_id`);
+  }
+  // Hosted attempts expire after a day. Reconciliation closes the settled embedded ones.
+  async recent(customer: string) {
+    return this.rows<{
+      id: string;
+      key: string;
+      price: string;
+      quantity: number;
+      requestId: string | null;
+      createdAt: Date | string;
+    }>(sql`SELECT transaction_id AS id,checkout_key AS key,price,quantity,
+        request_id AS "requestId",created_at AS "createdAt"
+      FROM billing.checkouts WHERE scope=${this.scope} AND customer=${customer}
+      AND transaction_id IS NOT NULL AND NOT closed AND NOT mismatch
+      AND created_at>now()-interval '24 hours' ORDER BY created_at DESC,transaction_id LIMIT 10`);
+  }
+  async close(customer: string, id: string) {
+    await this.db.execute(sql`UPDATE billing.checkouts SET closed=true
+      WHERE scope=${this.scope} AND customer=${customer} AND transaction_id=${id}`);
+  }
+  async link(org: string, customer: string, checkoutKey: string, id: string) {
+    const linked = await this.rows(sql`UPDATE billing.checkouts SET transaction_id=${id}
       WHERE scope=${this.scope} AND customer=${customer} AND checkout_key=${checkoutKey}
-        AND (transaction_id IS NULL OR transaction_id=${transactionId}) AND NOT mismatch
+        AND (transaction_id IS NULL OR transaction_id=${id}) AND NOT mismatch
         AND EXISTS(SELECT 1 FROM billing.accounts WHERE scope=${this.scope} AND org=${org}
           AND customer=${customer}) RETURNING transaction_id`);
     if (!linked.length) {

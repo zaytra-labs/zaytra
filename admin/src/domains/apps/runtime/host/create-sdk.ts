@@ -1,3 +1,4 @@
+import { AUTHORIZE_QUERY } from "@/domains/workspace/graphql/queries";
 import type { DocumentNode } from "graphql";
 import type {
   AdminGraphqlApi,
@@ -14,10 +15,15 @@ export interface CreateExtensionSdkOptions {
   extension: AdminSdk["extension"];
   context: AdminSdk["context"];
   scope: ExtensionScope;
+  projectTarget?: { organizationId: string; projectId: string };
   modals: AdminModalApi;
   navigation: AdminNavigationApi;
   graphql: {
-    query<TVariables>(document: DocumentNode, variables: TVariables): Promise<unknown>;
+    query<TVariables>(
+      document: DocumentNode,
+      variables: TVariables,
+      options?: { fresh: boolean },
+    ): Promise<unknown>;
     mutate<TVariables>(document: DocumentNode, variables: TVariables): Promise<unknown>;
   };
   notifications: AdminNotificationsApi;
@@ -29,6 +35,7 @@ export function createExtensionSdk({
   extension,
   context,
   scope,
+  projectTarget,
   modals,
   navigation,
   graphql,
@@ -67,6 +74,31 @@ export function createExtensionSdk({
   };
 
   const sdk: AdminSdk = {
+    async checkPermission(resource, action) {
+      scope.assertActive();
+      if (context.scope === "operator") {
+        return false;
+      }
+      const target =
+        context.scope === "organization"
+          ? { organizationId: context.organizationId, domain: "org" }
+          : projectTarget && {
+              organizationId: projectTarget.organizationId,
+              domain: `project:${projectTarget.projectId}`,
+            };
+      if (!target) {
+        return false;
+      }
+      const data = (await graphql.query(
+        AUTHORIZE_QUERY,
+        {
+          input: { ...target, resource, action },
+        },
+        { fresh: true },
+      )) as { authorizationCheck?: { allowed: boolean } } | undefined;
+      scope.assertActive();
+      return data?.authorizationCheck?.allowed === true;
+    },
     extension: Object.freeze({ ...extension }),
     context: Object.freeze({
       ...context,

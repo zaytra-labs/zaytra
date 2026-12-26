@@ -4,7 +4,8 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import type { Config, Event, Snapshot, Change } from "./domain.js";
 import { Ledger } from "./persistence/ledger.js";
 import { canonical, fingerprint, ledgerContext, reconcile } from "./application/reconciliation.js";
-import type { PurchaseReviews } from "./domain.js";
+import type { Purchase, PurchaseReviews } from "./domain.js";
+import { keepPaidPlan, settle, type PlanChange } from "./application/scheduled.js";
 import { key } from "./domain.js";
 import { type Command, type Observation, type Receipt } from "./platform.js";
 
@@ -28,6 +29,8 @@ export interface Account {
   subscriptions: Snapshot["subscriptions"];
   desired_profile: string | null;
   overdue: boolean;
+  overdue_since: Date | string | null;
+  plan_change: PlanChange | null;
   synced_at: Date | string | null;
 }
 
@@ -54,6 +57,33 @@ export class Store {
       VALUES (${this.scope},${org},${key(this.scope, org)})
       ON CONFLICT (scope,org) DO NOTHING`);
     return (await this.account(org))!;
+  }
+  async acquire(org: string, token: string) {
+    const rows = await this.rows(sql`UPDATE billing.accounts
+      SET lease=${token},lease_until=now()+interval '60 seconds'
+      WHERE scope=${this.scope} AND org=${org} AND (lease IS NULL OR lease_until<=now())
+      RETURNING org`);
+    return rows.length > 0;
+  }
+  async renew(org: string, token: string) {
+    const rows = await this.rows(sql`UPDATE billing.accounts
+      SET lease_until=now()+interval '60 seconds'
+      WHERE scope=${this.scope} AND org=${org} AND lease=${token} RETURNING org`);
+    return rows.length > 0;
+  }
+  async release(org: string, token: string) {
+    await this.db.execute(sql`UPDATE billing.accounts SET lease=NULL,lease_until=NULL
+      WHERE scope=${this.scope} AND org=${org} AND lease=${token}`);
+  }
+  async planChange(org: string, change: PlanChange | null) {
+    await this.db.execute(sql`UPDATE billing.accounts
+      SET plan_change=${change ? JSON.stringify(change) : null}::jsonb
+      WHERE scope=${this.scope} AND org=${org}`);
+  }
+  async hasPurchase(org: string, purchase: string) {
+    const rows = await this.rows(sql`SELECT 1 FROM billing.purchases
+      WHERE scope=${this.scope} AND org=${org} AND purchase=${purchase}`);
+    return rows.length > 0;
   }
   async issue(token: string, org: string, owner: string, debt: string) {
     await this.db.execute(sql`DELETE FROM billing.recovery WHERE expires_at <= now()`);
@@ -150,8 +180,9 @@ export class Store {
       currency: string;
       paidAt: Date | string | null;
       refunded: string;
+      lines: Purchase["lines"];
     }>(sql`
-      SELECT p.purchase AS id,p.amount::text,p.currency,p.paid_at AS "paidAt",
+      SELECT p.purchase AS id,p.amount::text,p.currency,p.paid_at AS "paidAt",p.lines,
         coalesce(sum(r.amount),0)::text AS refunded
       FROM billing.purchases p LEFT JOIN billing.refunds r USING (scope,org,purchase)
       WHERE p.scope=${this.scope} AND p.org=${org}
@@ -184,6 +215,7 @@ export class Store {
     data: Snapshot,
     observed: Observation | null,
     full = true,
+    readAt?: number,
   ) {
     const scope = this.scope;
     const [locked] = await this.rows<Account>(sql`SELECT * FROM billing.accounts WHERE
@@ -195,7 +227,14 @@ export class Store {
       throw Error("Resolve prior billing command first");
     }
     const ownership = data.references ? await this.checkouts.verify(customer, data) : null;
-    const snapshot = ownership?.snapshot ?? data;
+    const verified = ownership?.snapshot ?? data;
+    const now = Date.now();
+    const change =
+      locked.plan_change && settle(locked.plan_change, verified.subscriptions, now, readAt);
+    const snapshot = {
+      ...verified,
+      subscriptions: keepPaidPlan(verified.subscriptions, change),
+    };
     const context = ledgerContext(c, locked, observed);
     const ledger = new Ledger(this.db, scope);
     const replay =
@@ -212,8 +251,9 @@ export class Store {
       { ...snapshot, purchases: [...snapshot.purchases, ...replay] },
       context,
       !!ownership?.mismatch,
+      now,
     );
-    const { desired, revision, rejected } = result;
+    const { desired, revision, rejected, overdue, overdueSince } = result;
     let { decision } = result;
     // History may span many pages. Leave a hold in place if a newer receipt still needs a read.
     if (decision?.command.name === "iam.clearHold") {
@@ -234,7 +274,9 @@ export class Store {
       audited_at=CASE WHEN ${full} THEN now() ELSE audited_at END,
       rejection=CASE WHEN ${!!rejected || !observed || !observed.active || !!desired.review.length} THEN rejection ELSE NULL END,
       synchronized=${!!observed?.synchronized && !pending && !desired.review.length},
-      desired_profile=${desired.managed ? desired.profile : null},overdue=${desired.hold},review=${JSON.stringify(desired.review)}::jsonb,
+      desired_profile=${desired.managed ? desired.profile : null},overdue=${overdue},
+      overdue_since=${overdueSince?.toISOString() ?? null}::timestamptz,
+      plan_change=${change ? JSON.stringify(change) : null}::jsonb,review=${JSON.stringify(desired.review)}::jsonb,
       subscriptions=${JSON.stringify(snapshot.subscriptions)}::jsonb,
       pending=${pending ? JSON.stringify(pending) : null}::jsonb,
       synced_at=now() WHERE scope=${scope} AND org=${org}`);

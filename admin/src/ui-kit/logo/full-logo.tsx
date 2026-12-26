@@ -1,54 +1,36 @@
 interface IProps {
   noText?: boolean;
-  theme?: "dark" | "light";
   size: number;
-  gradient?: boolean;
+  productName: string;
 }
 
-const X = 520;
-const Y = 115;
+export const FullLogo = ({ noText = false, size, productName }: IProps) => {
+  const mark = (
+    <svg
+      data-testid={noText ? "short-logo" : undefined}
+      width={Math.round((size * 147) / 154)}
+      height={size}
+      viewBox="0 0 147 154"
+      fill="currentColor"
+      aria-hidden="true"
+      className="block shrink-0"
+    >
+      <path d="M146.36 108.363L68.1539 154L58.3027 148.17V84.8408L136.509 40.209L146.36 45.8382V108.363Z" />
+      <path d="M88.0574 68.154L9.85117 113.791L0 107.961V44.6319L78.2063 0L88.0574 5.62924V68.154Z" />
+    </svg>
+  );
 
-const getLogoWidth = (size: number) => {
-  return Math.round(size * (X / Y));
-};
-
-export const FullLogo = ({ noText = false, theme = "light", size }: IProps) => {
-  const noTextWidth = size * 1.15;
-  const width = noText ? noTextWidth : getLogoWidth(size);
-  const height = size;
-
-  const textColor = theme === "light" ? "var(--foreground)" : "var(--muted)";
-  const markColor = theme === "light" ? "var(--muted)" : "var(--foreground)";
+  if (noText) {
+    return mark;
+  }
 
   return (
-    <svg
-      data-testid={noText ? "short-logo" : "full-logo"}
-      width={width}
-      height={height}
-      viewBox={`0 0 ${noText ? Y * 1.15 : X} ${Y}`}
-      fill="none"
+    <span
+      data-testid="full-logo"
+      className="inline-flex items-center gap-2 text-lg leading-none font-semibold tracking-[-0.04em]"
     >
-      <rect x="6" y="6" width="103" height="103" rx="24" fill={textColor} />
-      <path
-        d="M34 34H81L34 81H81"
-        stroke={markColor}
-        strokeWidth="13"
-        strokeLinecap="round"
-        strokeLinejoin="round"
-      />
-      {!noText && (
-        <text
-          x="140"
-          y="88"
-          fill={textColor}
-          fontSize="92"
-          fontWeight="700"
-          fontFamily="inherit"
-          letterSpacing="-2"
-        >
-          zaytra
-        </text>
-      )}
-    </svg>
+      {mark}
+      {productName === "Zaytra" ? "zaytra" : productName}
+    </span>
   );
 };

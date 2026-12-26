@@ -4,7 +4,10 @@ import { WorkflowStep, SideEffectStep } from "@zaytra/workflow-runtime";
 import { local, store } from "../context.js";
 import { reconcileAccount, type Command, type Observation, type Receipt } from "../platform.js";
 import type { Snapshot } from "../domain.js";
+import { exclusive } from "../application/exclusive.js";
+import { syncSeats } from "../application/seats.js";
 import { collectHistory, type HistoryRequest } from "../providers/history.js";
+import { providerDefinition } from "../providers/index.js";
 
 const denials = new Set([
   "IDEMPOTENCY_CONFLICT",
@@ -44,7 +47,10 @@ export class BillingReconcileGlobalWorkflow extends ServiceWorkflow<Sync, void> 
     await reconcileAccount(
       state.pending,
       async () => {
-        const { events, checkouts, full, changes } = await this.openRecords(input, state.customer);
+        const { events, checkouts, full, changes, readAt } = await this.openRecords(
+          input,
+          state.customer,
+        );
         // Earlier work for this account can drain multiple webhook deliveries at once.
         if (first && input.receiptsOnly && !events.length && !state.pending && !full) {
           return null;
@@ -52,13 +58,13 @@ export class BillingReconcileGlobalWorkflow extends ServiceWorkflow<Sync, void> 
         const audit = full || (first && input.retry);
         first = false;
         const snapshot = await collectHistory(
-          state.provider,
+          providerDefinition(state.provider).planHistory,
           (page) => this.fetchPage(input, state.customer, page),
           checkouts,
           audit ? undefined : changes,
         );
         const observed = await this.observe(input);
-        return this.commit(input, state.customer, events, snapshot, observed, audit);
+        return this.commit(input, state.customer, events, snapshot, observed, audit, readAt);
       },
       async (command) => {
         const result = await this.dispatch(input, command);
@@ -68,6 +74,25 @@ export class BillingReconcileGlobalWorkflow extends ServiceWorkflow<Sync, void> 
         await this.confirm(input, command, result);
         return result.ok;
       },
+    );
+    await this.updateSeats(input, state.customer);
+  }
+
+  @SideEffectStep()
+  private async updateSeats(input: Sync, customer: string) {
+    const runtime = runtimeOf(this);
+    const b = local(runtime, input.scope);
+    const repo = store(runtime);
+    // The next sweep retries when the owner is changing the plan at this moment.
+    await exclusive(
+      repo,
+      input.org,
+      async (guard) => {
+        const account = await repo.account(input.org);
+        await syncSeats(b, input.org, customer, account?.subscriptions ?? [], guard);
+        return {};
+      },
+      0,
     );
   }
 
@@ -97,6 +122,7 @@ export class BillingReconcileGlobalWorkflow extends ServiceWorkflow<Sync, void> 
     const b = local(runtime, input.scope);
     const repo = store(runtime);
     return {
+      readAt: Date.now(),
       ...(await repo.syncBatch(customer)),
       checkouts: b.provider.checkoutMode === "embedded" ? await repo.checkouts.open(customer) : [],
     };
@@ -118,6 +144,7 @@ export class BillingReconcileGlobalWorkflow extends ServiceWorkflow<Sync, void> 
     data: Snapshot,
     observed: Observation | null,
     full: boolean,
+    readAt: number,
   ) {
     const runtime = runtimeOf(this);
     return store(runtime).record(
@@ -128,6 +155,7 @@ export class BillingReconcileGlobalWorkflow extends ServiceWorkflow<Sync, void> 
       data,
       observed,
       full,
+      readAt,
     );
   }
   @SideEffectStep()

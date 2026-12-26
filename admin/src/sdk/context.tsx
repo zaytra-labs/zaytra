@@ -1,6 +1,6 @@
 "use client";
 
-import { createContext, useContext, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import type {
   AdminGraphqlApi,
   AdminModalApi,
@@ -66,6 +66,46 @@ export function useGrantedScopes(): {
 } {
   const { grantedScopes } = useAdminContext();
   return { scopes: grantedScopes, has: (scope) => grantedScopes.includes(scope) };
+}
+
+/** Check the signed-in user's permission. Hide actions until IAM allows them on this surface. */
+export function usePermission(resource: string, action: string) {
+  const { checkPermission } = useAdminSdk();
+  const [result, setResult] = useState<{
+    checkPermission: AdminSdk["checkPermission"];
+    resource: string;
+    action: string;
+    allowed: boolean;
+    error?: unknown;
+  }>();
+  useEffect(() => {
+    let current = true;
+    const target = { checkPermission, resource, action };
+    setResult(undefined);
+    async function check() {
+      try {
+        const allowed = await checkPermission(resource, action);
+        if (current) {
+          setResult({ ...target, allowed });
+        }
+      } catch (error) {
+        if (current) {
+          setResult({ ...target, allowed: false, error });
+        }
+      }
+    }
+    void check();
+    return () => {
+      current = false;
+    };
+  }, [checkPermission, resource, action]);
+  const decision =
+    result?.checkPermission === checkPermission &&
+    result.resource === resource &&
+    result.action === action
+      ? result
+      : undefined;
+  return { allowed: decision?.allowed ?? false, loading: !decision, error: decision?.error };
 }
 
 export function useAdminModals(): AdminModalApi {

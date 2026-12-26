@@ -68,8 +68,12 @@ export async function startAdmin({ config, env, directory, start, ready }) {
     const pathname = incoming.split("?")[0];
     const api = pathname.startsWith("/api/auth");
     const replica = api ? next++ % ports.length : 0;
-    const port =
-      pathname === admin.graphql.public_path ? config.gateway.admin.port : ports[replica];
+    let port = ports[replica];
+    if (pathname === admin.graphql.public_path) {
+      port = config.gateway.admin.port;
+    } else if (pathname.startsWith("/billing/recovery/")) {
+      port = config.services.billing.webhook.port;
+    }
     const proxy = request(
       {
         host: "127.0.0.1",

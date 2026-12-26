@@ -1,8 +1,8 @@
-import type { Paddle } from "@paddle/paddle-node-sdk";
+import type { Paddle, SubscriptionItem } from "@paddle/paddle-node-sdk";
 import type { OwnershipReference, Snapshot, Purchase } from "../domain.js";
 import type { Provider } from "./contract.js";
 import { nextCursor } from "./cursor.js";
-import { type SyncPlan } from "./history.js";
+import type { HistoryRequest, SyncPlan } from "./history.js";
 
 const settlementStates = new Map<string, OwnershipReference["settlement"]>([
   ["completed", "paid"],
@@ -10,10 +10,15 @@ const settlementStates = new Map<string, OwnershipReference["settlement"]>([
   ["canceled", "void"],
 ]);
 
-export type PaddleSource =
-  { kind: "adjustments"; ids?: string[] } | { kind: "checkouts"; ids: string[] };
+type PaddleSource = { kind: "adjustments"; ids?: string[] } | { kind: "checkouts"; ids: string[] };
 
-export async function paddlePlan({ pending, targets, changes, collect, purchases }: SyncPlan) {
+export async function paddlePlan({
+  pending,
+  targets,
+  changes,
+  collect,
+  purchases,
+}: SyncPlan<PaddleSource>) {
   const full = changes === undefined;
   // An ID lookup also detects a transaction moved out of the original account.
   for (const id of targets) {
@@ -37,8 +42,12 @@ export function checkoutReference(value: unknown) {
   return typeof value === "string" && value ? { checkoutKey: value } : {};
 }
 
+export function recurringItems(items: SubscriptionItem[]) {
+  return items.filter((i) => i.recurring && i.status !== "inactive");
+}
+
 export function paddleReader(paddle: Paddle): Provider["readPage"] {
-  return async (customer, request) => {
+  return async (customer, request: HistoryRequest<PaddleSource>) => {
     const cursor = request.after ? { after: request.after } : {};
     const filter = { ...cursor, customerId: [customer] };
     if (request.kind === "subscriptions") {
@@ -47,6 +56,7 @@ export function paddleReader(paddle: Paddle): Provider["readPage"] {
       const subscriptions: Snapshot["subscriptions"] = [];
       const references: OwnershipReference[] = [];
       for (const sub of rows) {
+        const items = recurringItems(sub.items);
         references.push({
           subscriptionId: sub.id,
           customer: sub.customerId,
@@ -55,9 +65,8 @@ export function paddleReader(paddle: Paddle): Provider["readPage"] {
         subscriptions.push({
           id: sub.id,
           status: sub.status,
-          prices: sub.items
-            .filter((i) => i.recurring && i.status !== "inactive")
-            .map((i) => i.price.id),
+          prices: items.map((i) => i.price.id),
+          quantities: items.map((i) => i.quantity ?? 1),
           endsAt: sub.currentBillingPeriod?.endsAt ?? null,
           cancelAtEnd: sub.scheduledChange?.action === "cancel",
         });

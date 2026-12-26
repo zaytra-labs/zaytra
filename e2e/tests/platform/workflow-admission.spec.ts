@@ -41,7 +41,7 @@ zaytraTest(
     expect((await response.json()).error).toEqual({
       code: "ACTION_PROXY_ERROR",
       name: "AuthorizationError",
-      message: "Access denied: workflow:run",
+      message: "Access denied: workflow:run: Verified workflow authorization is required",
     });
     expect(
       await query(

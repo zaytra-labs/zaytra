@@ -1,14 +1,17 @@
 /**
  * @e2eScope Billing
  * @e2e UI-blac — Show the plan, the credits, the payments and what needs attention
+ * @e2e UI-blch — Cancel the subscription, keep the plan and open an invoice
  */
 import type { ReactNode } from "react";
 import { LuExternalLink, LuRefreshCw } from "react-icons/lu";
 import { Badge, Button, DataTable, RecordFields, Section, Text } from "zaytra/admin";
 import {
   canManage,
+  changeableSubscription,
   hasActiveSubscription,
   money,
+  planOf,
   subscriptionMessage,
   type Account,
 } from "./model";
@@ -28,6 +31,9 @@ export function AccountPage({
   orgName,
   pricing,
   portal,
+  cancel,
+  keep,
+  invoice,
   refresh,
   busy,
 }: {
@@ -35,10 +41,14 @@ export function AccountPage({
   orgName: string;
   pricing: () => void;
   portal: () => void;
+  cancel: () => void;
+  keep: () => void;
+  invoice: (purchaseId: string) => void;
   refresh: () => void;
   busy: boolean;
 }) {
   const active = hasActiveSubscription(account.subscriptions);
+  const current = changeableSubscription(account.subscriptions);
   const canBuyCredits =
     !active && account.plans.some((p) => p.kind === "credits" && p.availableForCheckout);
   return (
@@ -58,16 +68,51 @@ export function AccountPage({
                 <Field
                   action={
                     account.connected ? (
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={busy}
-                        onClick={portal}
-                      >
-                        <LuExternalLink aria-hidden />
-                        Manage Payment Details
-                      </Button>
+                      <div className="flex flex-wrap gap-2">
+                        {current?.scheduled?.canKeep && (
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            disabled={busy}
+                            onClick={keep}
+                          >
+                            Keep current plan
+                          </Button>
+                        )}
+                        {current && !current.scheduled && !current.unpaidUpgrade && (
+                          <>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={busy}
+                              onClick={pricing}
+                            >
+                              Change plan
+                            </Button>
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              disabled={busy}
+                              onClick={cancel}
+                            >
+                              Cancel subscription
+                            </Button>
+                          </>
+                        )}
+                        <Button
+                          type="button"
+                          variant="outline"
+                          size="sm"
+                          disabled={busy}
+                          onClick={portal}
+                        >
+                          <LuExternalLink aria-hidden />
+                          Manage Payment Details
+                        </Button>
+                      </div>
                     ) : null
                   }
                 >
@@ -75,6 +120,11 @@ export function AccountPage({
                   {account.subscriptions.map((sub) => (
                     <div key={sub.id} data-status={sub.status}>
                       {subscriptionMessage(account, sub)}
+                      {planOf(account, sub)?.perSeat && (
+                        <Text tone="secondary" className="block">
+                          {sub.quantity} paid {sub.quantity === 1 ? "seat" : "seats"}
+                        </Text>
+                      )}
                     </div>
                   ))}
                 </Field>
@@ -107,18 +157,21 @@ export function AccountPage({
               value: (
                 <Field
                   action={
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="sm"
-                      disabled={busy}
-                      onClick={pricing}
-                    >
-                      View pricing
-                    </Button>
+                    // "Change plan" already leads there.
+                    (!current || current.scheduled || current.unpaidUpgrade) && (
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={busy}
+                        onClick={pricing}
+                      >
+                        View pricing
+                      </Button>
+                    )
                   }
                 >
-                  {account.provider === "stripe" ? "Stripe" : "Paddle"}
+                  {account.providerName}
                 </Field>
               ),
             },
@@ -168,6 +221,24 @@ export function AccountPage({
                 align: "end",
                 className: "tabular-nums",
                 render: (purchase) => money(purchase.refunded, purchase.currency),
+              },
+              {
+                key: "invoice",
+                label: "Invoice",
+                align: "end",
+                render: (purchase) => (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    disabled={busy}
+                    aria-label={"Open invoice " + purchase.id}
+                    onClick={() => invoice(purchase.id)}
+                  >
+                    <LuExternalLink aria-hidden />
+                    Open
+                  </Button>
+                ),
               },
             ]}
           />

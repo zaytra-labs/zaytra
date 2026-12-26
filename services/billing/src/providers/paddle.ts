@@ -1,7 +1,10 @@
 import { Environment, Paddle } from "@paddle/paddle-node-sdk";
+import { env } from "@zaytra/service-framework";
 import type { Config, Debt, Change } from "../domain.js";
-import { paddleReader, checkoutReference } from "./paddle-sync.js";
-import type { EmbeddedProvider } from "./contract.js";
+import { paddlePlan, paddleReader, checkoutReference } from "./paddle-sync.js";
+import { paddleSubscriptions } from "./paddle-subscriptions.js";
+import type { EmbeddedProvider, ProviderDefinition } from "./contract.js";
+import { signatureHeader } from "./webhook.js";
 
 export function paddleProvider(
   config: Config,
@@ -17,10 +20,26 @@ export function paddleProvider(
   const paddle =
     sdk ??
     new Paddle(apiKey, { environment: sandbox ? Environment.sandbox : Environment.production });
+  async function checkoutTransaction(customer: string, id: string, checkoutKey: string) {
+    const tx = await paddle.transactions.get(id);
+    if (tx.customerId !== customer || tx.customData?.zaytraCheckout !== checkoutKey) {
+      throw Error("Unknown checkout");
+    }
+    return tx;
+  }
+  // Paddle opens a transaction in the page of the owner.
+  const session = (transactionId: string) => ({
+    checkoutId: transactionId,
+    transactionId,
+    clientToken,
+    sandbox,
+  });
   return {
+    ...paddleSubscriptions(paddle),
     checkoutMode: "embedded",
     webhookContentType: "application/json",
-    async verify(body, signature) {
+    async verify(body, headers) {
+      const signature = signatureHeader(headers, "paddle-signature");
       const e = await paddle.webhooks.unmarshal(body.toString("utf8"), secret, signature);
       const data = e.data;
       const customer = "customerId" in data ? data.customerId : null;
@@ -81,16 +100,47 @@ export function paddleProvider(
       };
     },
     async checkoutStatus(customer, id, checkoutKey) {
-      const tx = await paddle.transactions.get(id);
-      if (tx.customerId !== customer || tx.customData?.zaytraCheckout !== checkoutKey) {
-        throw Error("Unknown checkout");
-      }
+      const tx = await checkoutTransaction(customer, id, checkoutKey);
       if (tx.status === "canceled") {
         return "CANCELED";
       }
-      return tx.status === "completed" ? "SUCCESS" : "PENDING";
+      if (tx.status === "completed") {
+        return "SUCCESS";
+      }
+      const [latest] = [...(tx.payments ?? [])].sort(
+        (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+      );
+      return latest?.status === "error" ? "FAILED" : "PENDING";
     },
-    async checkout(customerId, plan, key, attempt) {
+    async resume(customer, id, checkoutKey) {
+      const tx = await checkoutTransaction(customer, id, checkoutKey);
+      return tx.status === "draft" || tx.status === "ready" ? session(tx.id) : null;
+    },
+    async expire(customer, id, checkoutKey) {
+      const tx = await checkoutTransaction(customer, id, checkoutKey);
+      if (tx.status !== "draft" && tx.status !== "ready") {
+        return tx.status === "canceled";
+      }
+      try {
+        await paddle.transactions.update(id, { status: "canceled" });
+        return true;
+      } catch (error) {
+        // The customer may have paid between the two requests.
+        const { status } = await checkoutTransaction(customer, id, checkoutKey);
+        if (status === "draft" || status === "ready") {
+          throw error;
+        }
+        return status === "canceled";
+      }
+    },
+    async invoice(customer, id) {
+      const tx = await paddle.transactions.get(id);
+      if (tx.customerId !== customer) {
+        throw Error("Unknown invoice");
+      }
+      return (await paddle.transactions.getInvoicePDF(id)).url;
+    },
+    async checkout(customerId, plan, key, attempt, quantity = 1) {
       if (attempt.kind === "linked") {
         const tx = await paddle.transactions.get(attempt.id);
         if (
@@ -100,7 +150,7 @@ export function paddleProvider(
         ) {
           throw Error("Invalid checkout attempt");
         }
-        return { transactionId: tx.id, clientToken, sandbox };
+        return session(tx.id);
       }
       if (attempt.kind === "recover") {
         for await (const tx of paddle.transactions.list({ customerId: [customerId] })) {
@@ -110,16 +160,16 @@ export function paddleProvider(
           if (tx.customerId !== customerId || !["draft", "ready"].includes(tx.status)) {
             throw Error("Checkout already closed");
           }
-          return { transactionId: tx.id, clientToken, sandbox };
+          return session(tx.id);
         }
         throw Error("Checkout creation is unconfirmed");
       }
-      const session = await paddle.transactions.create({
+      const { id } = await paddle.transactions.create({
         customerId,
-        items: [{ priceId: plan.price, quantity: 1 }],
+        items: [{ priceId: plan.price, quantity }],
         customData: { userId: customerId, zaytraCheckout: key },
       });
-      return { transactionId: session.id, clientToken, sandbox };
+      return session(id);
     },
     async portal(customer) {
       return (await paddle.customerPortalSessions.create(customer, [])).urls.general.overview;
@@ -154,3 +204,17 @@ export function paddleProvider(
     readPage: paddleReader(paddle),
   };
 }
+
+export const paddle: ProviderDefinition = {
+  name: "Paddle",
+  env: { BILLING_PADDLE_CLIENT_TOKEN: env.string() },
+  uniqueEmail: true,
+  create: (config, read) =>
+    paddleProvider(
+      config,
+      read("BILLING_API_KEY"),
+      read("BILLING_WEBHOOK_SECRET"),
+      read("BILLING_PADDLE_CLIENT_TOKEN"),
+    ),
+  planHistory: paddlePlan,
+};

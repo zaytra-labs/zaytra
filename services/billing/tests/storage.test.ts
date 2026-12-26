@@ -26,6 +26,15 @@ test(
           "utf8",
         ),
       );
+      await client.query(
+        await readFile(
+          new URL(
+            "../migrations/domains/0000_foundation/0001_foundation__plan_changes.sql",
+            import.meta.url,
+          ),
+          "utf8",
+        ),
+      );
       const store = new Store(drizzle(client), "one");
       await store.issue("single-use", "org", "owner", "debt");
       assert.deepEqual(await store.redeem("single-use"), {
@@ -163,18 +172,42 @@ test(
       const configPaddle = { ...config, provider: "paddle" as const };
       await paddle.reserve("a");
       await paddle.bind("a", "original");
-      assert.deepEqual(await paddle.checkouts.claim("a", "original", "key", "pro"), {
-        kind: "new",
+      assert.deepEqual(await paddle.checkouts.claim("a", "original", "key", "pro", 3, "req"), {
+        attempt: { kind: "new" },
+        quantity: 3,
       });
-      assert.deepEqual(await paddle.checkouts.claim("a", "original", "key", "pro"), {
-        kind: "recover",
+      assert.deepEqual(await paddle.checkouts.claim("a", "original", "key", "pro", 4, "req"), {
+        attempt: { kind: "recover" },
+        quantity: 3,
       });
-      await assert.rejects(paddle.checkouts.claim("a", "original", "key", "credits"));
+      await assert.rejects(
+        paddle.checkouts.claim("a", "original", "key", "credits"),
+        /CHECKOUT_CLOSED/,
+      );
+      assert.deepEqual(await paddle.checkouts.find("original", "key"), {
+        id: null,
+        quantity: 3,
+        closed: false,
+      });
+      assert.equal(await paddle.checkouts.find("changed", "key"), null);
       await paddle.checkouts.link("a", "original", "key", "inv1");
       assert.deepEqual(await paddle.checkouts.claim("a", "original", "key", "pro"), {
-        kind: "linked",
-        id: "inv1",
+        attempt: { kind: "linked", id: "inv1" },
+        quantity: 3,
       });
+      // Credit purchases and age do not hide an attempt that can still be paid.
+      await client.query(
+        "UPDATE billing.checkouts SET created_at=now()-interval '3 days' WHERE scope='paddle'",
+      );
+      assert.deepEqual(await paddle.checkouts.unsettled("original", ["pro"]), [
+        { id: "inv1", key: "key" },
+      ]);
+      assert.deepEqual(await paddle.checkouts.unsettled("original", ["other"]), []);
+      await client.query("UPDATE billing.checkouts SET created_at=now() WHERE scope='paddle'");
+      const [recent] = await paddle.checkouts.recent("original");
+      assert.equal(recent?.requestId, "req");
+      assert.equal(recent?.quantity, 3);
+      assert.deepEqual(await paddle.checkouts.recent("changed"), []);
       await paddle.checkouts.link("a", "original", "key", "inv1");
       assert.deepEqual(await paddle.checkouts.open("original"), ["inv1"]);
       const changed = {
@@ -244,6 +277,68 @@ test(
       assert.equal(new Date(latest.purchases[0]!.paidAt!).toISOString(), captured);
       assert.equal(latest.credits, "10");
       assert.equal(latest.checkoutMismatch, false);
+
+      const plans = new Store(drizzle(client), "plans");
+      await plans.reserve("a");
+      await plans.bind("a", "buyer");
+      const graced = { ...detached, overdue: { graceDays: 7, action: "free" as const } };
+      const unpaid = { ...paid(), overdue: true };
+      await plans.record(graced, "a", "buyer", [], unpaid, null);
+      const since = (await plans.account("a"))?.overdue_since;
+      assert.ok(since);
+      await plans.record(graced, "a", "buyer", [], unpaid, null);
+      const debtor = await plans.account("a");
+      assert.deepEqual(debtor?.overdue_since, since);
+      assert.equal(debtor?.desired_profile, "v2");
+      await client.query(
+        "UPDATE billing.accounts SET overdue_since=now()-interval '8 days' WHERE scope='plans'",
+      );
+      await plans.record(graced, "a", "buyer", [], unpaid, null);
+      assert.equal((await plans.account("a"))?.desired_profile, "free");
+      assert.equal((await plans.account("a"))?.overdue, true);
+      await plans.record(graced, "a", "buyer", [], paid(), null);
+      assert.equal((await plans.account("a"))?.overdue_since, null);
+      assert.equal((await plans.account("a"))?.desired_profile, "v2");
+      assert.equal(await plans.hasPurchase("a", "inv1"), true);
+      assert.equal(await plans.hasPurchase("b", "inv1"), false);
+      assert.equal(await plans.acquire("a", "one"), true);
+      assert.equal(await plans.acquire("a", "two"), false);
+      assert.equal(await plans.renew("a", "two"), false);
+      await plans.release("a", "two");
+      assert.equal(await plans.renew("a", "one"), true);
+      await client.query(
+        "UPDATE billing.accounts SET lease_until=now()-interval '1 second' WHERE scope='plans'",
+      );
+      assert.equal(await plans.acquire("a", "two"), true);
+      assert.equal(await plans.renew("a", "one"), false);
+      await plans.release("a", "two");
+      const change = {
+        subscription: "s1",
+        from: "pro",
+        to: "lite",
+        at: new Date(Date.now() + 86400000).toISOString(),
+        requestedAt: new Date().toISOString(),
+      };
+      await plans.planChange("a", change);
+      const repriced = paid();
+      repriced.subscriptions[0]!.prices = ["lite"];
+      await plans.record(graced, "a", "buyer", [], repriced, null);
+      assert.deepEqual((await plans.account("a"))?.subscriptions[0]?.prices, ["pro"]);
+      assert.deepEqual((await plans.account("a"))?.plan_change, change);
+      // The provider applied a downgrade whose request had failed some time before.
+      const failedAt = new Date(Date.now() - 3600000).toISOString();
+      await plans.planChange("a", { ...change, requestedAt: failedAt, removedAt: failedAt });
+      await plans.record(graced, "a", "buyer", [], repriced, null);
+      assert.deepEqual((await plans.account("a"))?.subscriptions[0]?.prices, ["pro"]);
+      assert.deepEqual((await plans.account("a"))?.plan_change, {
+        ...change,
+        requestedAt: failedAt,
+        removed: [],
+      });
+      await plans.planChange("a", { ...change, at: "2026-01-01T00:00:00Z" });
+      await plans.record(graced, "a", "buyer", [], repriced, null);
+      assert.deepEqual((await plans.account("a"))?.subscriptions[0]?.prices, ["lite"]);
+      assert.equal((await plans.account("a"))?.plan_change, null);
     } finally {
       await client.query("ROLLBACK");
       await client.end();

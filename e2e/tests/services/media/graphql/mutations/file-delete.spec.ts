@@ -612,7 +612,7 @@ zaytraTest(
       expect(response.status()).toBe(500);
       expect((await response.json()).error).toMatchObject({
         name: "AuthorizationError",
-        message: "Access denied: workflow:run",
+        message: "Access denied: workflow:run: Workflow caller is not allowed",
       });
     }
     expect(await library.rows(id)).toEqual(before);

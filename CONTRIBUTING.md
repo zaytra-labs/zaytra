@@ -54,8 +54,8 @@ the contract change has been checked. Mention every snapshot change in the pull 
 Run `yarn changeset` for changes to published content. Select a `patch` or `minor` bump and describe
 the change for each affected package.
 
-- `zaytra` includes the platform, Admin, gateway, API reports, agent skills, canonical
-  specifications and public documents under `specs/docs/`.
+- `zaytra` includes the platform, Admin, gateway, API reports, canonical specifications and public
+  documents under `specs/docs/`.
 - `@zaytra/cli` includes the CLI, project templates and deployment framework. Changes to shared
   libraries bundled in both packages need both names.
 - `@zaytra/auth` ships independently. Include `zaytra` in the same changeset because Admin embeds

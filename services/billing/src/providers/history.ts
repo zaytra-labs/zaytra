@@ -1,26 +1,31 @@
-import type { Change, Config, OwnershipReference, Purchase, Snapshot } from "../domain.js";
+import type { Change, OwnershipReference, Purchase, Snapshot } from "../domain.js";
 
-import { stripePlan, type StripeSource } from "./stripe-sync.js";
-import { paddlePlan, type PaddleSource } from "./paddle-sync.js";
-
-type Source = { kind: "subscriptions" | "purchases" | "debts" } | StripeSource | PaddleSource;
-export type SyncPlan = {
-  collect: (source: Source) => Promise<void>;
+// Every provider reads these. An adapter adds its own kinds and is the only one to read them.
+type CommonSource = { kind: "subscriptions" | "purchases" | "debts" };
+type OwnSource = { kind: string };
+export type SyncPlan<Own extends OwnSource = OwnSource> = {
+  collect: (source: CommonSource | Own) => Promise<void>;
   changes: Change[] | undefined;
   targets: Set<string>;
   pending: Set<string>;
   purchases: Map<string, Purchase>;
 };
-const plans = { stripe: stripePlan, paddle: paddlePlan };
-export type HistoryRequest = Source & { after?: string };
+export type HistoryRequest<Own extends OwnSource = OwnSource> = (CommonSource | Own) & {
+  after?: string;
+};
 
 // Only normalized accounting fields and continuation identifiers cross the durable step boundary.
-export type HistoryPage = {
+export type HistoryPage<Own extends OwnSource = OwnSource> = {
   next?: string;
-  follow?: Source[];
+  follow?: (CommonSource | Own)[];
   overdue?: boolean;
   subscriptions?: Snapshot["subscriptions"];
-  items?: { subscription: string; prices: string[]; endsAt: string | null };
+  items?: {
+    subscription: string;
+    prices: string[];
+    quantities: number[];
+    endsAt: string | null;
+  };
   purchases?: Purchase[];
   lines?: { purchase: string; entries: Purchase["lines"] };
   refunds?: { purchase: string; id: string; amount: string }[];
@@ -30,7 +35,7 @@ export type HistoryPage = {
 // The workflow calls read once per SDK request. Rebuild the accumulator from checkpointed
 // pages on replay. Never mutate the page objects themselves or publish a partial snapshot.
 export async function collectHistory(
-  provider: Config["provider"],
+  plan: (sync: SyncPlan) => Promise<void>,
   read: (request: HistoryRequest) => Promise<HistoryPage>,
   openCheckouts: string[] = [],
   changes?: Change[],
@@ -41,7 +46,7 @@ export async function collectHistory(
   const references: OwnershipReference[] = [];
   let overdue = false;
   let checkOwnership = false;
-  async function collect(source: Source) {
+  async function collect(source: CommonSource | OwnSource) {
     let after: string | undefined;
     do {
       const page = await read({ ...source, after });
@@ -49,7 +54,11 @@ export async function collectHistory(
         overdue = true;
       }
       for (const sub of page.subscriptions ?? []) {
-        subscriptions.set(sub.id, { ...sub, prices: [...sub.prices] });
+        subscriptions.set(sub.id, {
+          ...sub,
+          prices: [...sub.prices],
+          quantities: [...(sub.quantities ?? sub.prices.map(() => 1))],
+        });
       }
       if (page.items) {
         const sub = subscriptions.get(page.items.subscription);
@@ -57,6 +66,7 @@ export async function collectHistory(
           throw Error("Missing subscription for billing items");
         }
         sub.prices.push(...page.items.prices);
+        sub.quantities?.push(...page.items.quantities);
         if (page.items.endsAt && (!sub.endsAt || page.items.endsAt > sub.endsAt)) {
           sub.endsAt = page.items.endsAt;
         }
@@ -98,7 +108,7 @@ export async function collectHistory(
   const full = changes === undefined;
   await collect({ kind: full ? "purchases" : "debts" });
   const targets = new Set(changes?.flatMap((c) => (c.kind === "purchase" ? [c.id] : [])));
-  await plans[provider]({ collect, changes, targets, pending, purchases });
+  await plan({ collect, changes, targets, pending, purchases });
   await collect({ kind: "subscriptions" });
   return {
     subscriptions: [...subscriptions.values()],

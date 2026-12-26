@@ -1,13 +1,5 @@
 import assert from "node:assert/strict";
-import {
-  existsSync,
-  mkdirSync,
-  writeFileSync,
-  mkdtempSync,
-  readFileSync,
-  rmSync,
-  symlinkSync,
-} from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -116,72 +108,3 @@ function clientProject(root: string): Project {
     projectManifest: join(root, ".zaytra/build/project.json"),
   };
 }
-
-// Compile the actual Markdown example so documentation cannot drift from the public package.
-test(
-  "SC-pj9j: the service skill builds with class resolvers and workflow-local scenarios",
-  {
-    skip:
-      !existsSync(join(packageDir, "dist/service.d.ts")) ||
-      !existsSync(join(packageDir, "dist/platform.json")),
-  },
-  async () => {
-    const temporary = mkdtempSync(join(tmpdir(), "zaytra-skill-"));
-    const root = join(temporary, "client");
-    try {
-      await createProject(root, { template: "minimal", install: false, packageManager: "npm" });
-      symlinkSync(join(repository, "node_modules"), join(root, "node_modules"), "dir");
-      scaffoldService(root, "monitors", { services: new Set(), apps: new Set() });
-      const manifest = join(root, "package.json");
-      const pkg = JSON.parse(readFileSync(manifest, "utf8"));
-      pkg.dependencies.dataloader = "^2.2.3";
-      writeFileSync(manifest, JSON.stringify(pkg));
-      const project = clientProject(root);
-      const unit = discoverProjectUnits(project)[0]!;
-      for (const file of [
-        "SKILL.md",
-        "references/graphql-reads.md",
-        "references/durable-workflows.md",
-      ]) {
-        const markdown = readFileSync(join(packageDir, "skills/zaytra-service", file), "utf8");
-        const blocks =
-          /^```(?:ts|graphql)\n(?:\/\/|#) (src\/[\w/-]+\.(?:ts|graphql))\b[^\n]*\n([\s\S]*?)\n```/gm;
-        for (const [, path, code] of markdown.matchAll(blocks)) {
-          const target = join(unit.path, path!);
-          mkdirSync(dirname(target), { recursive: true });
-          writeFileSync(target, code!);
-        }
-      }
-      const result = await buildProjectUnit(
-        unit,
-        { quiet: true, detectCircularImports: false },
-        project,
-      );
-      assert.ok(result.success, result.error);
-      checkTypes(root);
-      const analysis = generateService(unit, project)!;
-      assert.ok(analysis.components.resolvers.some(({ name }) => name === "MonitorResolver"));
-      assert.deepEqual(
-        analysis.components.loaders.map(({ key }) => key),
-        ["monitor"],
-      );
-      const create = analysis.workflows.find(
-        ({ workflow }) => workflow === "monitors.monitorCreate",
-      );
-      assert.equal(
-        create?.file,
-        join(unit.path, "src/workflows/monitor-create/MonitorCreateWorkflow.ts"),
-      );
-      const workflow = readFileSync(create!.file, "utf8");
-      assert.doesNotMatch(workflow, /this\.repos\b/);
-      assert.match(workflow, /this\.useCase\(InsertMonitor,/);
-      assert.match(workflow, /@ChildWorkflowStep\(\)/);
-      const command = readFileSync(join(unit.path, "src/use-cases/CreateMonitor.ts"), "utf8");
-      assert.match(command, /source: "time-window"/);
-      assert.match(command, /requestTimestamp: this.ctx.requestTimestamp/);
-      assert.match(command, /windowMs: 5_000/);
-    } finally {
-      rmSync(temporary, { recursive: true, force: true });
-    }
-  },
-);

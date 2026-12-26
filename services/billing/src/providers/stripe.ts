@@ -1,7 +1,9 @@
 import Stripe from "stripe";
 import type { Config, Debt, Change } from "../domain.js";
-import { stripeReader, idOf } from "./stripe-sync.js";
-import type { RedirectProvider } from "./contract.js";
+import { stripePlan, stripeReader, idOf } from "./stripe-sync.js";
+import { stripeSubscriptions } from "./stripe-subscriptions.js";
+import type { ProviderDefinition, RedirectProvider } from "./contract.js";
+import { signatureHeader } from "./webhook.js";
 
 export function stripeProvider(
   config: Config,
@@ -15,10 +17,42 @@ export function stripeProvider(
   }
 
   const stripe = sdk ?? new Stripe(apiKey, { apiVersion: "2025-04-30.basil" });
+  async function checkoutSession(customer: string, id: string, checkoutKey: string) {
+    const session = await stripe.checkout.sessions.retrieve(id);
+    if (idOf(session.customer) !== customer || session.client_reference_id !== checkoutKey) {
+      throw Error("Unknown checkout");
+    }
+    return session;
+  }
+  // A delayed payment method can fail after the customer has left the completed page.
+  async function declined(session: Stripe.Checkout.Session) {
+    const intents: string[] = [];
+    const direct = idOf(session.payment_intent);
+    const invoice = idOf(session.invoice);
+    if (direct) {
+      intents.push(direct);
+    } else if (invoice) {
+      const rows = await stripe.invoicePayments.list({ invoice, limit: 10 });
+      for (const { payment } of rows.data) {
+        const intent = idOf(payment.payment_intent);
+        if (intent) {
+          intents.push(intent);
+        }
+      }
+    }
+    const states = await Promise.all(intents.map((id) => stripe.paymentIntents.retrieve(id)));
+    return (
+      states.length > 0 &&
+      states.every((i) => i.status === "requires_payment_method" || i.status === "canceled")
+    );
+  }
+
   return {
+    ...stripeSubscriptions(stripe),
     checkoutMode: "redirect",
     webhookContentType: "application/json",
-    async verify(body, signature) {
+    async verify(body, headers) {
+      const signature = signatureHeader(headers, "stripe-signature");
       const e = stripe.webhooks.constructEvent(body, signature, secret);
       if (e.livemode !== live || (e.account && e.account !== config.account)) {
         throw Error("Unexpected Stripe account");
@@ -86,19 +120,49 @@ export function stripeProvider(
       };
     },
     async checkoutStatus(customer, id, checkoutKey) {
-      const session = await stripe.checkout.sessions.retrieve(id);
-      if (idOf(session.customer) !== customer || session.client_reference_id !== checkoutKey) {
-        throw Error("Unknown checkout");
-      }
+      const session = await checkoutSession(customer, id, checkoutKey);
       if (session.status === "expired") {
         return "CANCELED";
       }
-      return session.status === "complete" &&
-        (session.payment_status === "paid" || session.payment_status === "no_payment_required")
-        ? "SUCCESS"
-        : "PENDING";
+      if (session.status !== "complete") {
+        return "PENDING";
+      }
+      if (session.payment_status === "paid" || session.payment_status === "no_payment_required") {
+        return "SUCCESS";
+      }
+      return (await declined(session)) ? "FAILED" : "PENDING";
     },
-    async checkout(customer, plan, key, returnUrl) {
+    async resume(customer, id, checkoutKey) {
+      const session = await checkoutSession(customer, id, checkoutKey);
+      return session.status === "open" && session.url
+        ? { url: session.url, checkoutId: session.id }
+        : null;
+    },
+    async expire(customer, id, checkoutKey) {
+      const session = await checkoutSession(customer, id, checkoutKey);
+      if (session.status !== "open") {
+        return session.status !== "complete";
+      }
+      try {
+        await stripe.checkout.sessions.expire(id);
+        return true;
+      } catch (error) {
+        // The customer may have paid between the two requests.
+        const latest = await checkoutSession(customer, id, checkoutKey);
+        if (latest.status === "open") {
+          throw error;
+        }
+        return latest.status !== "complete";
+      }
+    },
+    async invoice(customer, id) {
+      const invoice = await stripe.invoices.retrieve(id);
+      if (idOf(invoice.customer) !== customer) {
+        throw Error("Unknown invoice");
+      }
+      return invoice.hosted_invoice_url ?? null;
+    },
+    async checkout(customer, plan, key, returnUrl, quantity = 1) {
       if (!returnUrl) {
         throw Error("Missing billing workspace");
       }
@@ -112,11 +176,11 @@ export function stripeProvider(
         {
           customer,
           mode,
-          line_items: [{ price: plan.price, quantity: 1 }],
+          line_items: [{ price: plan.price, quantity }],
           client_reference_id: key,
           success_url: resultUrl("success"),
           cancel_url: resultUrl("canceled"),
-          automatic_tax: { enabled: true },
+          automatic_tax: { enabled: config.automaticTax ?? true },
           allow_promotion_codes: true,
           customer_update: { address: "auto" },
           invoice_creation: mode === "payment" ? { enabled: true } : undefined,
@@ -162,3 +226,12 @@ export function stripeProvider(
     readPage: stripeReader(stripe),
   };
 }
+
+export const stripe: ProviderDefinition = {
+  name: "Stripe",
+  env: {},
+  uniqueEmail: false,
+  create: (config, env) =>
+    stripeProvider(config, env("BILLING_API_KEY"), env("BILLING_WEBHOOK_SECRET")),
+  planHistory: stripePlan,
+};

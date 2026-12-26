@@ -1,5 +1,5 @@
 import { execa } from "execa";
-import { chmodSync, existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, readdirSync, writeFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import {
   KERNEL_PACKAGES,
@@ -9,7 +9,7 @@ import {
   writePackageJson,
   type PackageJson,
 } from "./dependencies.js";
-import { developmentSecrets, renderDotenv } from "./env.js";
+import { initializeDevelopmentEnv } from "./env.js";
 import { packageName } from "./naming.js";
 import { renderTemplate, templatePath } from "./templates.js";
 import { activateGitHooks } from "../commands/setup.js";
@@ -101,9 +101,7 @@ function writePackageManagerConfig(root: string, packageManager: PackageManager)
 
 /**
  * Post-install steps: the rules, the schema and the platform specs of the installed `zaytra`, GraphQL
- * types, the supergraph and admin module operation types. The agent skills are written during the
- * installation by the `postinstall` script (`zaytra setup`), which accepts a `zaytra` version that
- * delivers none.
+ * types, the supergraph and admin module operation types.
  */
 export const POST_INSTALL_STEPS: readonly (readonly string[])[] = [
   ["specs", "sync"],
@@ -167,23 +165,7 @@ export async function createProject(
     chmodSync(join(root, ".githooks", hook), 0o755);
   }
   writePackageJson(root, projectPackageJson(name, options));
-  const { ADMIN_AUTH_ACTIVE_COOKIE_KID, ADMIN_AUTH_COOKIE_KEYS, ...runtime } = developmentSecrets();
-  const privateFile = { mode: 0o600, flag: "wx" };
-  writeFileSync(
-    join(root, ".env"),
-    renderDotenv(readFileSync(join(root, ".env.example"), "utf8"), runtime),
-    privateFile,
-  );
-  // Only the Admin server loads this file. IAM shares the client secret, never the cookie key.
-  writeFileSync(
-    join(root, ".env.admin"),
-    renderDotenv("", {
-      ADMIN_AUTH_CLIENT_SECRET: runtime.ADMIN_AUTH_CLIENT_SECRET!,
-      ADMIN_AUTH_ACTIVE_COOKIE_KID: ADMIN_AUTH_ACTIVE_COOKIE_KID!,
-      ADMIN_AUTH_COOKIE_KEYS: ADMIN_AUTH_COOKIE_KEYS!,
-    }),
-    privateFile,
-  );
+  initializeDevelopmentEnv(root);
   writePackageManagerConfig(root, packageManager);
   log(`Created ${options.template} project in ${root}`);
   const git = await initGit(root);

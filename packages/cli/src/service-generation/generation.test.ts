@@ -1,3 +1,4 @@
+import { createPlatformManifest, writeUnitsManifest } from "../platform-manifest.js";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import {
@@ -20,6 +21,7 @@ import { analyzeService } from "./analyze.js";
 import {
   declarationDirectory,
   generateService,
+  generateProjectServices,
   generatedEntry,
   validateGeneratedService,
 } from "./generate.js";
@@ -173,7 +175,7 @@ test("SC-q7v8 event delivery requires a scope-bound ordering key", () => {
       source.replaceAll('scope: "event"', 'scope: "organization"'),
     ]) {
       f.write("src/workflows/Events.ts", invalid);
-      assert.throws(() => analyzeService(f.unit), /Event scope/);
+      assert.throws(() => analyzeService(f.unit), /Missing scope-bound event ordering key/);
     }
   } finally {
     f.close();
@@ -628,6 +630,161 @@ test("SC-pj7m: a service under a symbolic link resolves #service as its own sour
     }
   } finally {
     rmSync(link, { force: true });
+    f.close();
+  }
+});
+
+test("SC-wc81: the build rejects an explicit partition with the workflow file and enqueue hint", () => {
+  const f = fixture();
+  try {
+    f.write(
+      "src/workflows/delete.ts",
+      `import { Workflow } from "zaytra/runtime";
+      export class DeleteWorkflow {
+        @Workflow("remove", { queue: "aggregate_mutations", partition: "project" }) async run() {}
+      }`,
+    );
+    assert.throws(
+      () => generateProjectServices(f.project),
+      /delete.ts:.*example.remove.*partition.*aggregate_mutations.*enqueueOptions.queuePartitionKey/,
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test("SC-wc81: generation enforces discriminator and scope requirements at the decorator", () => {
+  const f = fixture();
+  try {
+    for (const [options, message] of [
+      [
+        { queue: "aggregate_mutations", partitionDiscriminatorPath: "id" },
+        /partition discriminator is unsupported by queue aggregate_mutations/,
+      ],
+      [{ queue: "background_operations" }, /requires a partition scope/],
+      [
+        { queue: "background_operations", partition: "project", partitionDiscriminatorPath: " " },
+        /empty partition discriminator path/,
+      ],
+    ] as const) {
+      f.write(
+        "src/workflows/export.ts",
+        `import { Workflow } from "zaytra/runtime";
+        export class ExportWorkflow {
+          @Workflow("export", ${JSON.stringify(options)}) async run() {}
+        }`,
+      );
+      assert.throws(
+        () => analyzeService(f.unit),
+        (error: Error) => {
+          assert.match(error.message, /export.ts:3:\d+: example.export/);
+          assert.match(error.message, message);
+          return true;
+        },
+      );
+    }
+  } finally {
+    f.close();
+  }
+});
+
+test("SC-wc82: the platform manifest and project source identify both owners of a workflow class", async () => {
+  const f = fixture();
+  try {
+    const platform = await createPlatformManifest(
+      [
+        {
+          unit: { name: "iam", kind: "service", path: join(repository, "services/iam") },
+          entry: join(f.project.root, "iam.js"),
+          assets: join(f.project.root, "iam"),
+        },
+      ],
+      f.project.root,
+      join(f.project.root, "graphql"),
+    );
+    const project = {
+      ...f.project,
+      framework: false,
+      platformManifest: join(f.project.root, "platform.json"),
+    };
+    writeFileSync(project.platformManifest, JSON.stringify(platform));
+    const workflow = (name: string) => `import { Workflow } from "zaytra/runtime";
+      export class ${name} { @Workflow("remove") async run() {} }`;
+    f.write("src/workflows/delete.ts", workflow("ProjectDeleteWorkflow"));
+    assert.throws(
+      () => generateProjectServices(project),
+      /example.remove.*services\/example\/src\/workflows\/delete.ts.*ProjectDeleteWorkflow.*platform service iam/,
+    );
+    f.write("src/workflows/delete.ts", workflow("ExampleDeleteWorkflow"));
+    generateProjectServices(project);
+    f.write("../second/src/workflows/delete.ts", workflow("ExampleDeleteWorkflow"));
+    assert.throws(
+      () => generateProjectServices(project, ["second"]),
+      /second.remove.*ExampleDeleteWorkflow.*example.remove/,
+    );
+  } finally {
+    f.close();
+  }
+});
+
+test("SC-wc82: dev checks handwritten and installed owners before replacing the manifest", async () => {
+  const f = fixture();
+  try {
+    const project = {
+      ...f.project,
+      framework: false,
+      platformManifest: join(f.project.root, "platform.json"),
+      projectManifest: join(f.project.buildDir, "project.json"),
+    };
+    writeFileSync(
+      project.platformManifest,
+      JSON.stringify({
+        services: { iam: { workflowClasses: ["ProjectDeleteWorkflow"] } },
+        apps: {},
+      }),
+    );
+    f.write(
+      "../orders/src/runtime.ts",
+      'export { runtimeDeclaration } from "./runtime-declaration.js";',
+    );
+    f.write("../orders/package.json", '{"type":"module"}');
+    const changeOrderClass = (name: string) =>
+      f.write(
+        "../orders/src/runtime-declaration.ts",
+        `export const runtimeDeclaration = {
+        service: "orders", workflows: [{ name: "orders.remove", className: "${name}" }]
+      };`,
+      );
+    changeOrderClass("OrderDeleteWorkflow");
+    for (const service of ["example", "orders"]) {
+      f.write(`../../.zaytra/build/services/${service}/runtime.js`, "export {};");
+    }
+    const changeClass = (name: string) =>
+      f.write(
+        "src/workflows/remove.ts",
+        `import { Workflow } from "zaytra/runtime";
+      export class ${name} { @Workflow("remove") async run() {} }`,
+      );
+    changeClass("ExampleDeleteWorkflow");
+    const previous = readFileSync(await writeUnitsManifest(project), "utf8");
+    changeClass("OrderDeleteWorkflow");
+    await assert.rejects(
+      writeUnitsManifest(project),
+      /orders.remove.*orders\/src\/runtime-declaration.ts.*OrderDeleteWorkflow.*example.remove.*example\/src\/workflows\/remove.ts/,
+    );
+    changeClass("ProjectDeleteWorkflow");
+    await assert.rejects(
+      writeUnitsManifest(project),
+      /example.remove.*ProjectDeleteWorkflow.*platform service iam/,
+    );
+    assert.equal(readFileSync(project.projectManifest, "utf8"), previous);
+    changeClass("OrderDeleteWorkflow");
+    changeOrderClass("RenamedWorkflow");
+    await writeUnitsManifest(project);
+    const { services } = JSON.parse(readFileSync(project.projectManifest, "utf8"));
+    assert.deepEqual(services.orders.workflowClasses, ["RenamedWorkflow"]);
+    assert.deepEqual(services.example.workflowClasses, ["OrderDeleteWorkflow"]);
+  } finally {
     f.close();
   }
 });
