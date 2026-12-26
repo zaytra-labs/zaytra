@@ -2,6 +2,7 @@
 id: "1nes"
 type: feature
 title: "Internal `cdnConfigurationDelete` workflow"
+status: verified
 service: media
 owners:
   - media

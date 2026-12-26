@@ -2,6 +2,7 @@
 id: "i2pp"
 type: feature
 title: "Notification template by definition, channel and locale"
+status: verified
 service: notifications
 owners:
   - notifications

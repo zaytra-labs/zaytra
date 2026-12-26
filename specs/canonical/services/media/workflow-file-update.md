@@ -2,6 +2,7 @@
 id: "rqqr"
 type: feature
 title: "`fileUpdate` workflow"
+status: verified
 service: media
 owners:
   - media

@@ -2,6 +2,7 @@
 id: "234o"
 type: feature
 title: Workflow `deliver`
+status: verified
 service: notifications
 owners:
   - notifications

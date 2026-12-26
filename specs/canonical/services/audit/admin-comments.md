@@ -2,6 +2,7 @@
 id: "c7m4"
 type: feature
 title: Admin comments in the activity log
+status: verified
 service: audit
 owners:
   - audit

@@ -2,6 +2,7 @@
 id: "ap5m"
 type: library
 title: SMTP App specification
+status: verified
 owners:
   - apps
 api:

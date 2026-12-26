@@ -2,6 +2,7 @@
 id: "kbat"
 type: feature
 title: "Create a custom role in `organizationUpdate`"
+status: verified
 service: iam
 owners:
   - iam

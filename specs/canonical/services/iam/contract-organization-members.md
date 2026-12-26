@@ -2,6 +2,7 @@
 id: "omem"
 type: feature
 title: Organization membership and assignment identities
+status: verified
 service: iam
 owners:
   - iam

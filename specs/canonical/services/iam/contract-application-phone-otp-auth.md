@@ -2,6 +2,7 @@
 id: "p7ot"
 type: feature
 title: Application user authentication with a one-time phone code
+status: verified
 service: iam
 owners:
   - iam

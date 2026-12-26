@@ -2,6 +2,7 @@
 id: "n4c8"
 type: feature
 title: "Admin API mutations of notification settings"
+status: verified
 service: notifications
 owners:
   - notifications
