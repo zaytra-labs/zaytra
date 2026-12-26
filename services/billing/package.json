@@ -11,7 +11,7 @@
     "test:browser": "playwright test tests/checkout.spec.ts"
   },
   "dependencies": {
-    "@paddle/paddle-node-sdk": "3.8.0",
+    "@paddle/paddle-node-sdk": "3.13.0",
     "@zaytra/broker-contracts": "*",
     "@zaytra/event-contracts": "*",
     "@zaytra/graphql-resolver": "*",
@@ -20,17 +20,17 @@
     "@zaytra/service-framework": "*",
     "@zaytra/service-runtime": "*",
     "@zaytra/workflow-runtime": "*",
-    "drizzle-orm": "^0.45.2",
+    "drizzle-orm": "^0.45.4",
     "graphql": "^16.9.0",
-    "pg": "^8.11.3",
+    "pg": "^8.23.1",
     "stripe": "18.1.0",
     "zod": "^4.6.7"
   },
   "devDependencies": {
-    "@playwright/test": "1.56.1",
+    "@playwright/test": "1.66.1",
     "@types/node": "^22.12.0",
     "@types/pg": "^8.15.0",
-    "tsx": "^4.20.6",
+    "tsx": "^4.23.16",
     "typescript": "^5.5.4"
   }
 }
