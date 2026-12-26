@@ -1,5 +1,71 @@
 # zaytra
 
+## 0.1.0-beta.9
+
+### Breaking changes
+
+- An organization with a current subscription can no longer start another subscription checkout.
+  Such a request fails with `SUBSCRIPTION_EXISTS`. Use `billingPlanChange` to move to another plan.
+- Starting a new subscription checkout closes the earlier unpaid ones, so their payment links stop
+  working.
+- `BillingCheckoutStatus` has a new value `FAILED` for a declined payment. Handle it wherever a
+  product page lists all values.
+
+### Upgrade notes
+
+- Run `zaytra db migrate` before starting Billing. The Stripe or Paddle key needs read access to
+  subscriptions for checkout and write access for plan changes and per-seat prices. Stripe also needs
+  read access to Customers, Payment Methods, PaymentIntents and Invoice Payments. Paddle also needs
+  write access to transactions.
+- Remove `zaytra skills sync` from your scripts. Skills written by an earlier version stay in the
+  project and are no longer updated. Delete the files listed in `.claude/skills/.zaytra-skills.json`
+  and the record itself, then remove both `.claude/skills/` entries from `.gitignore` and the "Agent
+  skills" section from `AGENTS.md`.
+
+### Added
+
+- Per-seat prices. Set `perSeat` on a subscription and name the product action that counts paid
+  seats in `quantityAction`. New seats are charged from the next renewal.
+- `returnUrls` lists product pages where checkout and the provider portal may return.
+- `billingPlanChange` and `billingPlanKeep` upgrade a subscription once the prorated difference is
+  paid, schedule a lower plan or the end of the subscription and remove the schedule.
+- `billingPendingCheckout`, `billingDebts` and `billingInvoice` continue an unfinished checkout, pay
+  an overdue invoice and open the invoice of a purchase.
+- Owners change or cancel the plan, remove a scheduled change, open invoices, continue an unfinished
+  checkout and pay open invoices on the Plan & Billing page of Admin.
+- `overdue` sets the number of days before an unpaid organization is held or moved to the free
+  profile.
+- `automaticTax: false` turns off Stripe Tax in checkout.
+- `billingAccount` returns the `providerName` to show and whether each organization needs another
+  billing email (`uniqueEmail`). A Paddle session also has a `checkoutId`.
+
+### Improved
+
+- Admin and Ops now use the same Zaytra logo as the website. The sign-in card shows only the
+  mark above the heading. On wide screens, flickering pixels fade out from the lower left of the
+  sign-in, recovery and onboarding panels. The pattern stays still when reduced motion is enabled.
+
+### Changed
+
+- A local return address can also use `127.0.0.1` or `[::1]`.
+- Run `npx zaytra env init` after cloning a project to create missing local development keys.
+- Build and dev commands identify conflicting workflow classes and invalid queue partitions.
+  Workflow admission errors include the reason across runtimes, and invitations explain the verified
+  email requirement.
+- Admin modules can check user permissions with `usePermission`. Confirmation dialogs keep module
+  translations, and explicit root navigation links match only the module home page.
+
+### Fixed
+
+- Fresh npm installs use the tested gateway plugin versions to avoid transitive dependencies
+  with unresolved `workspace:*` references.
+
+### Removed
+
+- The `zaytra` package no longer delivers agent skills, and the `zaytra skills sync` command is
+  removed. Installing dependencies writes nothing to `.claude/skills/`, and `zaytra create` no longer
+  mentions skills in `AGENTS.md` or `.gitignore`.
+
 ## 0.1.0-beta.8
 
 ### Breaking changes

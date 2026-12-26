@@ -1,0 +1,89 @@
+{
+  "schemaVersion": 1,
+  "id": "0.1.0-beta.9",
+  "generated": true,
+  "packages": {
+    "zaytra": "0.1.0-beta.9",
+    "@zaytra/cli": "0.1.0-beta.9"
+  },
+  "entries": [
+    {
+      "id": "admin-zaytra-branding",
+      "packages": [
+        "zaytra"
+      ],
+      "sections": [
+        {
+          "category": "Improved",
+          "text": "Admin and Ops now use the same Zaytra logo as the website. The sign-in card shows only the\nmark above the heading. On wide screens, flickering pixels fade out from the lower left of the\nsign-in, recovery and onboarding panels. The pattern stays still when reduced motion is enabled."
+        }
+      ]
+    },
+    {
+      "id": "billing-seats-plan-changes",
+      "packages": [
+        "zaytra"
+      ],
+      "sections": [
+        {
+          "category": "Added",
+          "text": "- Per-seat prices. Set `perSeat` on a subscription and name the product action that counts paid\n  seats in `quantityAction`. New seats are charged from the next renewal.\n- `returnUrls` lists product pages where checkout and the provider portal may return.\n- `billingPlanChange` and `billingPlanKeep` upgrade a subscription once the prorated difference is\n  paid, schedule a lower plan or the end of the subscription and remove the schedule.\n- `billingPendingCheckout`, `billingDebts` and `billingInvoice` continue an unfinished checkout, pay\n  an overdue invoice and open the invoice of a purchase.\n- Owners change or cancel the plan, remove a scheduled change, open invoices, continue an unfinished\n  checkout and pay open invoices on the Plan & Billing page of Admin.\n- `overdue` sets the number of days before an unpaid organization is held or moved to the free\n  profile.\n- `automaticTax: false` turns off Stripe Tax in checkout.\n- `billingAccount` returns the `providerName` to show and whether each organization needs another\n  billing email (`uniqueEmail`). A Paddle session also has a `checkoutId`."
+        },
+        {
+          "category": "Changed",
+          "text": "- A local return address can also use `127.0.0.1` or `[::1]`."
+        },
+        {
+          "category": "Breaking changes",
+          "text": "- An organization with a current subscription can no longer start another subscription checkout.\n  Such a request fails with `SUBSCRIPTION_EXISTS`. Use `billingPlanChange` to move to another plan.\n- Starting a new subscription checkout closes the earlier unpaid ones, so their payment links stop\n  working.\n- `BillingCheckoutStatus` has a new value `FAILED` for a declined payment. Handle it wherever a\n  product page lists all values."
+        },
+        {
+          "category": "Upgrade notes",
+          "text": "Run `zaytra db migrate` before starting Billing. The Stripe or Paddle key needs read access to\nsubscriptions for checkout and write access for plan changes and per-seat prices. Stripe also needs\nread access to Customers, Payment Methods, PaymentIntents and Invoice Payments. Paddle also needs\nwrite access to transactions."
+        }
+      ]
+    },
+    {
+      "id": "gateway-plugin-versions",
+      "packages": [
+        "zaytra"
+      ],
+      "sections": [
+        {
+          "category": "Fixed",
+          "text": "Fresh npm installs use the tested gateway plugin versions to avoid transitive dependencies\nwith unresolved `workspace:*` references."
+        }
+      ]
+    },
+    {
+      "id": "project-workflows-admin",
+      "packages": [
+        "zaytra",
+        "@zaytra/cli"
+      ],
+      "sections": [
+        {
+          "category": "Changed",
+          "text": "- Run `npx zaytra env init` after cloning a project to create missing local development keys.\n- Build and dev commands identify conflicting workflow classes and invalid queue partitions.\n  Workflow admission errors include the reason across runtimes, and invitations explain the verified\n  email requirement.\n- Admin modules can check user permissions with `usePermission`. Confirmation dialogs keep module\n  translations, and explicit root navigation links match only the module home page."
+        }
+      ]
+    },
+    {
+      "id": "remove-agent-skills",
+      "packages": [
+        "zaytra",
+        "@zaytra/cli"
+      ],
+      "sections": [
+        {
+          "category": "Removed",
+          "text": "The `zaytra` package no longer delivers agent skills, and the `zaytra skills sync` command is\nremoved. Installing dependencies writes nothing to `.claude/skills/`, and `zaytra create` no longer\nmentions skills in `AGENTS.md` or `.gitignore`."
+        },
+        {
+          "category": "Upgrade notes",
+          "text": "Remove `zaytra skills sync` from your scripts. Skills written by an earlier version stay in the\nproject and are no longer updated. Delete the files listed in `.claude/skills/.zaytra-skills.json`\nand the record itself, then remove both `.claude/skills/` entries from `.gitignore` and the \"Agent\nskills\" section from `AGENTS.md`."
+        }
+      ]
+    }
+  ]
+}
