@@ -28,7 +28,7 @@
     "@zaytra/cache": "*",
     "@zaytra/rbac": "*",
     "@zaytra/service-runtime": "*",
-    "fastify": "^5.12.8",
+    "fastify": "^5.12.10",
     "graphql": "^16.9.0"
   },
   "devDependencies": {

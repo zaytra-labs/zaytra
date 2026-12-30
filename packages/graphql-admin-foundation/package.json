@@ -20,7 +20,7 @@
   "dependencies": {
     "@zaytra/reference-data": "workspace:*",
     "graphql": "^16.9.0",
-    "graphql-tag": "^2.12.6"
+    "graphql-tag": "^2.13.0"
   },
   "devDependencies": {
     "@types/node": "^22.12.0",
