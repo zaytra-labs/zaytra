@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { test } from "../../fixtures/api.js";
 import { query } from "../../fixtures/database.js";
 import { session } from "../../fixtures/session.js";
 import { expect, zaytraTest } from "../../fixtures/testing.js";
@@ -49,6 +50,8 @@ zaytraTest(
     title: "bootstrap does not expand the tenant context",
   },
   async ({ request, endpoints }) => {
+    // Four separate CLI processes load the platform from source on a shared runner.
+    test.setTimeout(90_000);
     const owner = await session(request, endpoints);
     const resolve = async () => {
       const response = await request.post(`${endpoints.iam}/internal/admin-context/resolve`, {
