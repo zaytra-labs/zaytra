@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { Inject, Injectable } from "@nestjs/common";
 import {
   BrokerWorkflows,
@@ -81,7 +82,7 @@ export class ApplicationUserDeleteWorkflow extends BrokerWorkflows<
     return this.transactionKernel.repository.commandResults.once(
       context,
       "applicationUserDelete.requestedAt",
-      async () => new Date().toISOString(),
+      async () => fromEpochMilliseconds(Date.now()),
     );
   }
 
@@ -96,7 +97,7 @@ export class ApplicationUserDeleteWorkflow extends BrokerWorkflows<
       const removed = await repository.applicationUser
         .forApplication(applicationId)
         .removeWithinTransaction(userId);
-      return { organizationId, deletedAt: removed ? new Date().toISOString() : null };
+      return { organizationId, deletedAt: removed ? fromEpochMilliseconds(Date.now()) : null };
     });
   }
 
@@ -110,7 +111,7 @@ export class ApplicationUserDeleteWorkflow extends BrokerWorkflows<
     return this.transactionKernel.applicationAuthLiveStateInvalidation.publishRequired(
       createApplicationAuthLiveStateInvalidationEvent(
         { kind: "user", applicationId: input.applicationId, userId: input.userId },
-        () => new Date(deletedAt),
+        deletedAt,
       ),
     );
   }

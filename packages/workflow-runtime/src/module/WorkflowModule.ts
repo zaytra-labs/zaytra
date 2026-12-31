@@ -1,4 +1,3 @@
-import "../cache/TagChanges.js";
 import { attachWorkflowObservers } from "../lifecycle/WorkflowObservers.js";
 import {
   DynamicModule,
@@ -14,6 +13,7 @@ import { WorkflowRegistry } from "../registry/WorkflowRegistry.js";
 import { WORKFLOW_CONFIG, WORKFLOW_REGISTRY } from "../registry/tokens.js";
 import type { WorkflowModuleConfig } from "../core/types.js";
 import { configureWorkflowExecution } from "../workflow/admission.js";
+import { registerTransactionErrorSerialization } from "../transaction/transactionFailures.js";
 import { initializeWorkflowDatabase } from "./initializeWorkflowDatabase.js";
 
 /**
@@ -67,18 +67,14 @@ export class WorkflowModule implements OnApplicationBootstrap, OnModuleDestroy {
     if (!this.hasExecutors()) {
       return;
     }
+    registerTransactionErrorSerialization();
     DBOS.setConfig({
-      systemDatabaseUrl: this.config.dbosPooledDatabaseUrl ?? this.config.dbosDatabaseUrl,
-      systemDatabaseListenerUrl: this.config.dbosPooledDatabaseUrl
-        ? this.config.dbosDatabaseUrl
-        : undefined,
+      // LISTEN requires a session connection. Only DBOSClient can use the transaction pooler.
+      systemDatabaseUrl: this.config.dbosDatabaseUrl,
       name: this.config.name!,
       systemDatabaseSchemaName: this.config.schema ?? "dbos",
       systemDatabasePoolSize: this.config.systemDatabasePoolSize,
       systemDatabasePollingConcurrency: this.config.systemDatabasePollingConcurrency,
-      maxConcurrentQueueDispatches: this.config.maxConcurrentQueueDispatches,
-      queuePollingBatchSize: this.config.queuePollingBatchSize,
-      queuePollingCoalesceMs: this.config.queuePollingCoalesceMs,
       applicationVersion: this.config.applicationVersion ?? this.config.executionVersion,
       executorID: this.config.executorId,
       listenQueues: [...this.config.listenQueues],
@@ -86,14 +82,9 @@ export class WorkflowModule implements OnApplicationBootstrap, OnModuleDestroy {
       runMigrations: false,
       logger: createDbosLogger(),
     });
-    await DBOS.launch(
-      this.config.conductor
-        ? {
-            conductorKey: this.config.conductor.key,
-            conductorURL: this.config.conductor.url,
-          }
-        : undefined,
-    );
+    // Launch recovers pending work for this stable executor ID and application version.
+    await DBOS.launch();
+    this.registry.observeExecutor();
   }
   async onModuleDestroy(): Promise<void> {
     try {

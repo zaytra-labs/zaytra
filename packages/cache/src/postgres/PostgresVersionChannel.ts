@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import { metric } from "../metrics.js";
+import { safeMetric, type CacheMetricSink } from "../metrics.js";
 import type { VersionChannelState } from "../lease/VersionLease.js";
 import type { CacheVersionOptions } from "../types.js";
 import {
@@ -134,6 +134,7 @@ export class PostgresVersionChannel {
     private readonly pool: Pool,
     private readonly target: VersionJournalTarget,
     private readonly options: CacheVersionOptions,
+    private readonly metric: CacheMetricSink = safeMetric(),
   ) {}
 
   state(): VersionChannelState {
@@ -150,7 +151,7 @@ export class PostgresVersionChannel {
   start(): void {
     this.target.setChannelState(() => this.state());
     this.ticker ??= setInterval(() => {
-      metric("cache_versions_channel_state", CHANNEL_STATE_CODE[this.state()]);
+      this.metric("cache_versions_channel_state", CHANNEL_STATE_CODE[this.state()]);
       void this.read("tick");
     }, this.options.tick_ms);
     this.ticker.unref?.();
@@ -172,7 +173,7 @@ export class PostgresVersionChannel {
         {
           onListening: (session) => {
             if (this.listened) {
-              metric("cache_versions_reconnects_total", 1);
+              this.metric("cache_versions_reconnects_total", 1);
             }
             this.listened = true;
             this.session = session;
@@ -205,7 +206,7 @@ export class PostgresVersionChannel {
       let current: ReadTrigger = trigger;
       do {
         this.again = false;
-        metric("cache_versions_journal_reads_total", 1, { trigger: current });
+        this.metric("cache_versions_journal_reads_total", 1, { trigger: current });
         // Window larger than the limit: the next part is read immediately, without waiting for a
         // signal.
         if (await this.readOnce(session)) {
@@ -229,7 +230,7 @@ export class PostgresVersionChannel {
     }
   }
 
-  /** A single journal read; `true` means exactly the limit was read and the position moved. */
+  /** Return true to continue a truncated page or rebase a stalled cursor. */
   private async readOnce(session: PostgresListenerSession): Promise<boolean> {
     const timeout = this.options.read_timeout_ms;
     const now = performance.now();
@@ -286,10 +287,18 @@ export class PostgresVersionChannel {
       const tags = row.tags ?? [];
       const versions = row.versions ?? [];
       this.target.applyJournal(tags.map((tag, i) => [tag, versions[i]!] as const));
-      metric("cache_versions_lag_seconds", Math.max(0, row.age ?? 0));
+      this.metric("cache_versions_lag_seconds", Math.max(0, row.age ?? 0));
     }
-    metric("cache_versions_window_rows", rowsRead.length);
+    this.metric("cache_versions_window_rows", rowsRead.length);
     const progressed = lastId > this.lastId;
+    if (truncated && !progressed) {
+      // Late commits filled the whole page below the cursor. Retrying would
+      // return the same page forever. Rebase and discard all leased versions
+      // so even changes skipped by the new snapshot are read from the database.
+      this.lastId = undefined;
+      this.degraded = true;
+      return true;
+    }
     if (truncated) {
       // Unread rows are those with `id` greater than the last read one, or (if the limit was taken
       // by rows of past transactions) rows of transactions from the previous list: it is kept.

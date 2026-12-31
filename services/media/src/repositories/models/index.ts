@@ -22,6 +22,7 @@ export * from "./fileBackRefs";
 
 // File Deletion States (1:1 with files for GC lifecycle)
 export * from "./fileDeletionStates";
+export * from "./deletionScan.js";
 
 // S3 Objects (1:1 with files for provider='s3')
 export * from "./s3Objects";

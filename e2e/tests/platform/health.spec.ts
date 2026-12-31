@@ -24,23 +24,3 @@ for (const [service, port] of Object.entries({
     },
   );
 }
-
-zaytraTest(
-  {
-    sc: "SC-zx23",
-    aspects: ["happy-path", "auth-forbidden"],
-    title: "Conductor exposes health checks without the operator API",
-  },
-  async ({ request }) => {
-    const base = `http://127.0.0.1:${standPort(11031)}`;
-    const ready = await request.get(base + "/readyz");
-    expect(ready.status()).toBe(200);
-    expect(await ready.json()).toEqual({ ready: true });
-    expect(await (await request.get(base + "/healthz")).json()).toEqual({
-      status: "ok",
-      service: "workflow-control",
-    });
-    expect((await request.get(base + "/control/v1/protocol")).status()).toBe(404);
-    expect((await request.post(base + "/control/v1/commands", { data: {} })).status()).toBe(404);
-  },
-);

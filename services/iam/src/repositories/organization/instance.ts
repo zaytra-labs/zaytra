@@ -1,4 +1,4 @@
-import { InvalidationScope, iamTags } from "@zaytra/cache";
+import { instantParam } from "@zaytra/drizzle-query";
 import { KernelError } from "@zaytra/service-runtime";
 import { isDeepStrictEqual } from "node:util";
 import { sql } from "drizzle-orm";
@@ -55,9 +55,7 @@ export async function installSettings(db: Database, next: InstalledPolicy, mail:
   // client credentials and callbacks remain independent. MFA covers both clients.
   const before = current.settings;
   const mfaChanged = before.requireMfa !== settings.requireMfa;
-  if (before.maintenance !== settings.maintenance || mfaChanged) {
-    InvalidationScope.touch(iamTags.instance("settings"));
-  }
+
   if (
     mfaChanged ||
     before.passwordSignIn !== settings.passwordSignIn ||
@@ -70,7 +68,6 @@ export async function installSettings(db: Database, next: InstalledPolicy, mail:
       sql`UPDATE iam.auth_realm SET revision=revision+1 WHERE kind='platform' RETURNING id`,
     );
     for (const { id } of rows) {
-      InvalidationScope.touch(iamTags.realm(id));
       if (mfaChanged && settings.requireMfa) {
         // Serialize with exchanges and account writes. The session deletion
         // trigger closes the corresponding access and refresh families.
@@ -104,7 +101,7 @@ export function registrationFailure(
 export async function acceptNotice(db: Database, notice: InstanceNotice) {
   const { id, subject, text, sendAt } = notice;
   const created = await db.execute(sql`INSERT INTO iam.instance_notice(id, subject, body, send_at)
-    SELECT ${id},${subject},${text},${sendAt}::timestamptz WHERE ${sendAt}::timestamptz<=clock_timestamp()
+    SELECT ${id},${subject},${text},${instantParam(sendAt)} WHERE ${instantParam(sendAt)}<=clock_timestamp()
     ON CONFLICT DO NOTHING RETURNING id`);
   if (created.rows.length) {
     await db.execute(sql`WITH deliveries AS (
@@ -117,7 +114,7 @@ export async function acceptNotice(db: Database, notice: InstanceNotice) {
   const [receipt] = (
     await db.execute<{ id: string; recipients: number }>(sql`
     SELECT id, recipients FROM iam.instance_notice
-      WHERE id=${id} AND subject=${subject} AND body=${text} AND send_at=${sendAt}::timestamptz`)
+      WHERE id=${id} AND subject=${subject} AND body=${text} AND send_at=${instantParam(sendAt)}`)
   ).rows;
   if (!receipt) {
     throw Error("INVALID_NOTICE");

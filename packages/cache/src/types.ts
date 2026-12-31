@@ -1,3 +1,4 @@
+import { safeMetric, type CacheMetricSink } from "./metrics.js";
 export type CacheTag = string;
 /** The single cap on the number of entry dependencies: config schema, envelope and scope. */
 export const MAX_CACHE_DEPS = 256;
@@ -12,20 +13,14 @@ export interface CacheEntry<T = unknown> extends Dependencies {
   v: T;
   conflict?: boolean;
 }
-export interface CacheContext {
-  instanceId?: string;
-  organizationId?: string;
-  projectId?: string;
-  locale?: string;
-  user?: string;
-}
-export interface CachedQuery<A> {
+export type CacheContext = Readonly<Record<string, string>>;
+export interface CachedQuery<A, C extends object = CacheContext> {
   service: string;
   name: string;
   version: number;
-  scope: "global" | "organization" | "project";
-  vary: readonly ("locale" | "user")[];
-  tags: (scope: CacheContext, args: A) => readonly CacheTag[];
+  scope: "global" | (keyof C & string);
+  vary: readonly (keyof C & string)[];
+  tags: (scope: Readonly<Partial<C>>, args: A) => readonly CacheTag[];
   ttlSeconds?: number;
   cacheNull?: boolean;
   /**
@@ -58,22 +53,12 @@ export interface CachedQuery<A> {
    * `second-read` first keeps the entry only in L1 and writes it to Redis on the first hit.
    */
   l2Admission?: "always" | "second-read";
-  /**
-   * A read inside a DBOS workflow (reason `workflow`). `live` (the default) goes to the source.
-   * `cached` declares the data as reference data: a read in a workflow uses the cache by the usual
-   * rules: tags, `validUntil`, version lease. The read owner declares it; all definitions with a
-   * shared key set the same value. `Cache.noStore`, `no-store` mode, an own transaction and
-   * `CACHE_FORCE_NO_STORE` stay live for such a read too.
-   */
-  workflowRead?: "live" | "cached";
 }
 /**
  * Tag versions in Postgres (`cache.tag_versions`), the `cache.tag_changes` journal and the channel
  * `LISTEN/NOTIFY` (`cache_tag_changes`).
  */
 export interface CacheVersionOptions {
-  /** Connections of the version-read and signal pool per process. */
-  pool_max: number;
   /** Coalescing window for `pg_notify` signals after changes are committed. */
   notify_coalesce_ms: number;
   /** Journal read tick through the listener connection. */
@@ -96,6 +81,9 @@ export interface CacheVersionOptions {
   retention_seconds: number;
 }
 export interface CacheOptions {
+  metric: CacheMetricSink;
+  strict: boolean;
+  bypass?: () => boolean;
   mode: "off" | "on";
   namespace: string;
   request_timeout_ms: number;
@@ -113,7 +101,6 @@ export type CacheOptionsInput = Partial<Omit<CacheOptions, "versions">> & {
   versions?: Partial<CacheVersionOptions>;
 };
 export const defaultCacheVersionOptions: CacheVersionOptions = {
-  pool_max: 1,
   notify_coalesce_ms: 10,
   tick_ms: 15000,
   read_timeout_ms: 2000,
@@ -125,6 +112,8 @@ export const defaultCacheVersionOptions: CacheVersionOptions = {
   retention_seconds: 900,
 };
 export const defaultCacheOptions: CacheOptions = {
+  metric: safeMetric(),
+  strict: false,
   mode: "off",
   namespace: "development",
   request_timeout_ms: 150,
@@ -137,10 +126,16 @@ export const defaultCacheOptions: CacheOptions = {
   version_lease_max_tags: 50000,
 };
 export function resolveCacheOptions(input: CacheOptionsInput = {}): CacheOptions {
+  const versions = { ...defaultCacheVersionOptions, ...input.versions };
+  if (!Number.isSafeInteger(versions.window_max_rows) || versions.window_max_rows < 1) {
+    throw new RangeError("CACHE_INVALID_WINDOW");
+  }
   return {
     ...defaultCacheOptions,
     ...input,
-    versions: { ...defaultCacheVersionOptions, ...input.versions },
+    metric: safeMetric(input.metric),
+    max_deps: Math.min(input.max_deps ?? MAX_CACHE_DEPS, MAX_CACHE_DEPS),
+    versions,
   };
 }
 /** Tag versions are decimal strings of a monotonic sequence; a missing tag is `"0"`. */

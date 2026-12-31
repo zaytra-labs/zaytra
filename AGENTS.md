@@ -2,6 +2,11 @@
 
 Modular platform built with NestJS microservices and GraphQL Federation.
 
+Version 0.1.0 establishes the first stable baseline. Follow UPGRADING.md for beta installations.
+After that baseline, preserve public contracts in patch releases and keep released migrations
+append-only. A breaking change during 0.x requires a minor release and upgrade instructions. Protect
+existing data with a tested migration whenever the storage format changes.
+
 ## Language
 
 English is the only development language of this repository. Code, identifiers, comments, JSDoc,
@@ -40,8 +45,7 @@ Every business rule must be linked to at least one scenario. Short IDs use the f
 `BR-<short-id>` for business rules and `SC-<short-id>` for scenarios. Follow `specs/AGENTS.md` when
 creating or changing specifications. Status is optional. Only `verified` requires test links after a
 reviewed passing run. After any change, run `yarn zaytra specs validate` and
-`yarn zaytra specs check-changes --staged`. Local hooks run both checks. CI runs them with
-`--structure-only` and leaves status updates to the separate workflow after successful tests.
+`yarn zaytra specs check-changes --staged`; the hooks in `.githooks/` and CI run the same checks.
 `CLAUDE.md` imports this file.
 
 Customer projects work with specs exactly as this repository does: the same `specs/` layout, rules,
@@ -59,7 +63,7 @@ English. Scenarios are plain English prose without Gherkin steps.
 - **Database:** PostgreSQL + Drizzle ORM
 - **Workflows:** DBOS SDK
 - **Storage:** S3-compatible (RustFS locally)
-- **Cache:** Upstash Redis, cache-manager + Keyv
+- **Rate limiting:** Upstash Redis
 - **Auth:** better-auth
 - **RBAC:** Casbin
 - **Validation:** Zod
@@ -79,7 +83,7 @@ English. Scenarios are plain English prose without Gherkin steps.
 | media            | File storage and media assets                    |
 | notifications    | Notification definitions, templates and delivery |
 | operations       | Technical profiles, limits and policy delivery   |
-| workflow-control | DBOS workflow control plane                      |
+| workflow-control | Workflow inspection for operators                |
 
 ## Development
 

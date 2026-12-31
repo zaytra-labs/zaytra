@@ -1,3 +1,5 @@
+import { instantSchema } from "@zaytra/drizzle-query/validation";
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
   parseFragment,
@@ -155,6 +157,7 @@ export async function deliverProtectedNotification<TResult>(
 ): Promise<TResult> {
   const permit = admission.getStore();
   const content = delivery.metadata.protectedContent!;
+  const expiry = instantSchema.safeParse(content.expiresAt);
   if (
     !permit ||
     permit.used ||
@@ -164,7 +167,8 @@ export async function deliverProtectedNotification<TResult>(
     !context.organizationId ||
     delivery.idempotencyKey !== delivery.deliveryId + ":" + context.installationId ||
     (delivery.channel === "EMAIL" && delivery.to.length !== 1) ||
-    !(Date.parse(content.expiresAt) > Date.now())
+    !expiry.success ||
+    expiry.data <= fromEpochMilliseconds(Date.now())
   ) {
     throw safeError("PERMANENT");
   }
@@ -194,7 +198,7 @@ export async function deliverProtectedNotification<TResult>(
     });
     if (
       protectedHeader.kid !== delivery.idempotencyKey ||
-      Date.now() >= Date.parse(content.expiresAt)
+      fromEpochMilliseconds(Date.now()) >= expiry.data
     ) {
       throw safeError("PERMANENT");
     }

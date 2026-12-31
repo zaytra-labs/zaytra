@@ -1,5 +1,6 @@
 // Look up the tests of a merged pull request without starting or waiting for a workflow.
 import { execFileSync } from "node:child_process";
+import { fileURLToPath } from "node:url";
 
 function pages(path) {
   return JSON.parse(
@@ -63,4 +64,37 @@ export function mergedRuns(repository, commit, workflows, read = pages) {
     }
   }
   return { number: pr.number, runs };
+}
+
+// Called only for a new publication on public main. A successful workflow can contain skipped jobs.
+const requiredJobs = {
+  ci: ["Build and test", "Test coverage"],
+  specs: ["Validate specs and spec changes"],
+  smoke: ["Package and client project"],
+};
+
+export function verifyReleaseChecks(repository, commit, lookup = mergedRuns, read = pages) {
+  const { number, runs } = lookup(repository, commit, Object.keys(requiredJobs));
+  for (const [workflow, names] of Object.entries(requiredJobs)) {
+    const run = runs.get(workflow);
+    if (run?.conclusion !== "success") {
+      throw new Error(
+        `PR #${number}: ${workflow} is ${run?.conclusion ?? "missing"} for ${commit}`,
+      );
+    }
+    const jobs = read(
+      `repos/${repository}/actions/runs/${run.id}/jobs?filter=latest&per_page=100`,
+    ).flatMap((page) => page.jobs);
+    for (const name of names) {
+      const matches = jobs.filter((job) => job.name === name);
+      if (matches.length !== 1 || matches[0].conclusion !== "success") {
+        throw new Error(`PR #${number}: expected a successful "${name}" in ${run.html_url}`);
+      }
+    }
+  }
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const commit = execFileSync("git", ["rev-parse", "HEAD"], { encoding: "utf8" }).trim();
+  verifyReleaseChecks(process.env.GITHUB_REPOSITORY, commit);
 }

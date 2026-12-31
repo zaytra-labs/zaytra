@@ -38,10 +38,11 @@
     "typescript": "^5.4.5"
   },
   "dependencies": {
-    "@dbos-inc/dbos-sdk": "workspace:*",
+    "@dbos-inc/dbos-sdk": "5.9.0",
+    "@dbos-inc/drizzle-datasource": "5.9.0",
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
-    "@zaytra/cache": "*",
+    "@zaytra/drizzle-query": "workspace:*",
     "@zaytra/event-contracts": "*",
     "@zaytra/rbac": "*",
     "@zaytra/service-config": "0.0.1",

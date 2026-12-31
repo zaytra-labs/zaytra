@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import type Stripe from "stripe";
 import type { Snapshot, Purchase } from "../domain.js";
 import type { Provider } from "./contract.js";
@@ -49,7 +50,7 @@ function refundPages(purchase: string, payments: Stripe.InvoicePayment[]) {
 
 export function periodEnd(rows: Stripe.SubscriptionItem[]) {
   const end = rows.reduce((max, row) => Math.max(max, row.current_period_end), 0);
-  return end ? new Date(end * 1000).toISOString() : null;
+  return end ? fromEpochMilliseconds(end * 1000) : null;
 }
 
 export function statusOf({ status }: Stripe.Subscription) {
@@ -169,8 +170,8 @@ export function stripeReader(stripe: Stripe): Provider["readPage"] {
             id: purchase,
             amount: String(invoice.amount_paid),
             currency: invoice.currency.toUpperCase(),
-            createdAt: new Date(invoice.created * 1000).toISOString(),
-            paidAt: new Date(paidAt * 1000).toISOString(),
+            createdAt: fromEpochMilliseconds(invoice.created * 1000),
+            paidAt: fromEpochMilliseconds(paidAt * 1000),
             lines: completeLines ? invoice.lines.data.map(line) : [],
             refunds: [],
           });

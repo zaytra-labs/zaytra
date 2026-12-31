@@ -1,3 +1,4 @@
+import { decodeTemporalResult } from "../temporal/index.js";
 import { sql, type SQL } from "drizzle-orm";
 import type { DrizzleExecutor, OrderByItem } from "../types.js";
 
@@ -26,7 +27,8 @@ export function resultRows<Row>(result: unknown): Row[] {
     return result as Row[];
   }
   if (result && typeof result === "object" && "rows" in result) {
-    return (result as { rows: Row[] }).rows;
+    // Raw Drizzle executors may return PostgreSQL text even with a pool policy.
+    return decodeTemporalResult(result as Parameters<typeof decodeTemporalResult>[0]).rows as Row[];
   }
   return [];
 }

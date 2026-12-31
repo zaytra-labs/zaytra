@@ -64,8 +64,8 @@ membership.
 `grantAccess { userId, domain, role }` as one `memberAccessGrant` position. In both `org` and a
 project it must require `org.members:write` in the verified organization and permission to delegate
 the role. The initiator must come from the verified context. IAM must reject a grant to the
-initiator before reading the recipient, including when the initiator is the owner.
-This operation must not require permission to create projects.
+initiator before reading the recipient, including when the initiator is the owner. This operation
+must not require permission to create projects.
 
 #### SC-ag14 — Member management and delegation suffice in both domains
 
@@ -82,7 +82,7 @@ project grants fail without creating assignments.
 #### SC-ag11 — The owner and operator cannot grant themselves access
 
 An owner and an operator each request a grant to their own user ID. In each case IAM denies the
-position before looking up the target, with no change, audit or invalidation.
+position before looking up the target, with no change or audit.
 
 ### BR-ar02 — The role and the recipient belong to the same tenant scope
 
@@ -122,15 +122,15 @@ The member already has the `viewer` role, and the command tries to assign `manag
 
 The member already has the requested role in the exact domain. The position has `applied: false` and
 no errors. The assignment ID, `grantedAt` and `grantedBy` remain unchanged. The position causes no
-write, event or invalidation.
+write or event.
 
 ### BR-v9km — The initiator cannot assign a stronger role
 
 Every effective permission of the target role must be available to the initiator in the same
 organization and domain with the same or a higher action level. The `org.members:write` permission
 by itself must not allow assigning `admin` or any other resource the initiator does not have. The
-current organization owner may use only the documented bypass rules. The check
-must be performed against the live policy set before the assignment is changed.
+current organization owner may use only the documented bypass rules. The check must be performed
+against the live policy set before the assignment is changed.
 
 #### SC-v9km — A project manager cannot delegate project admin
 

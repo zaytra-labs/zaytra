@@ -1,9 +1,11 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { afterAll, afterEach, beforeAll, describe, expect, it, jest } from "@jest/globals";
 import { randomUUID } from "node:crypto";
-import { sql } from "drizzle-orm";
+import { eq, sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
 import {
   aggregateMutationAudit,
+  canonicalJson,
   publicationIdentity,
   registerAuditContract,
   type DomainEvent,
@@ -19,7 +21,11 @@ import * as schema from "../repositories/models/index.js";
 import { Repository } from "../repositories/Repository.js";
 import { planDispatchPage } from "../workflows/EventDispatchPageWorkflow.js";
 import { DISPATCH_WINDOW } from "../workflows/EventDispatchPolicy.js";
-import { toEventReference } from "../workflows/EventSnapshot.js";
+import {
+  resolveEventSnapshots,
+  toDomainEvent,
+  toEventReference,
+} from "../workflows/EventSnapshot.js";
 import { AcceptDispatchPageScript } from "../scripts/DispatchScripts.js";
 import { startHttpRuntimes } from "../../__tests__/support/httpRuntimes.js";
 import {
@@ -83,7 +89,16 @@ integration("Events PostgreSQL 18", () => {
     };
     const publish = () => repo.persistPendingEvent(event, [fact]);
     const receipt = await publish();
+    expect(receipt.timestamp).toMatch(/\.\d{6}Z$/);
     expect(await publish()).toEqual(receipt);
+    expect(
+      (
+        await db.pool.query(
+          "SELECT timestamp=$2::timestamptz AS exact FROM domain_events WHERE event_id=$1",
+          [event.eventId, receipt.timestamp],
+        )
+      ).rows[0].exact,
+    ).toBe(true);
     const inventory = await db.pool.query(
       "SELECT * FROM public.audit_publications WHERE instance_id=$1",
       [instanceId],
@@ -135,6 +150,32 @@ integration("Events PostgreSQL 18", () => {
     const accept = (pageId: string) => tx.run(() => repo.acceptDispatchPage(scope, pageId));
     return { tx, repo, scope, event, accept };
   };
+
+  it("SC-tm20 keeps snapshot bytes and the original timestamp after replay", async () => {
+    const { repo, event } = organizationLog();
+    const source = event(randomUUID(), { text: "2026-01-01 01:02:03.123456+00" });
+    const first = await repo.persistPendingEvent(source);
+    const read = async () =>
+      (
+        await drizzle(db.pool)
+          .select()
+          .from(schema.domainEvents)
+          .where(eq(schema.domainEvents.eventId, first.eventId))
+      )[0]!;
+    const record = await read();
+    const reference = toEventReference(record);
+    expect(record.timestamp).toBe(first.timestamp);
+    expect(reference.snapshotBytes).toBe(Buffer.byteLength(canonicalJson(toDomainEvent(record))));
+    expect(await repo.persistPendingEvent(source)).toEqual(first);
+    const retry = await read();
+    expect(toEventReference(retry)).toEqual(reference);
+    expect(resolveEventSnapshots([reference], [retry])).toEqual([toDomainEvent(record)]);
+    const adjacent = { ...retry, timestamp: "2026-01-01T01:02:03.123457Z" };
+    const exact = { ...retry, timestamp: "2026-01-01T01:02:03.123456Z" };
+    const shifted = { ...retry, timestamp: "2026-01-01T03:02:03.123456+02:00" };
+    expect(toEventReference(exact)).toEqual(toEventReference(shifted));
+    expect(() => resolveEventSnapshots([toEventReference(exact)], [adjacent])).toThrow("integrity");
+  });
 
   it("SC-r3b9: a payload without a stable fingerprint leaves no event and no number", async () => {
     const { repo, event, accept } = organizationLog();
@@ -450,7 +491,7 @@ integration("Events PostgreSQL 18", () => {
         "dispatched",
         "dispatched",
       ]);
-      await repo.cleanupOldDomainEvents(new Date(Date.now() + 60_000), 100);
+      await repo.cleanupOldDomainEvents(fromEpochMilliseconds(Date.now() + 60_000), 100);
       expect(await repo.readDeliveryStatuses(scope, ids)).toEqual(new Map());
       expect(await publish()).toEqual(result);
       await expect(
@@ -481,7 +522,7 @@ integration("Events dispatch on DBOS and PostgreSQL 18", () => {
     await log.dispatch();
     expect(await log.settled()).toEqual(["dispatched"]);
     const [row] = await log.events();
-    expect(row!.dispatch_completed_at).toBeInstanceOf(Date);
+    expect(row!.dispatch_completed_at).toMatch(/\.\d{6}Z$/);
     for (const { calls } of [media, billing]) {
       expect(calls.map(({ events }) => events[0]!.eventId)).toEqual([eventId]);
     }
@@ -1444,7 +1485,7 @@ integration("Events dispatch on DBOS and PostgreSQL 18", () => {
         ...row,
         attempts: 7,
         error: "Again",
-        failed_at: expect.any(Date),
+        failed_at: expect.stringMatching(/\.\d{6}Z$/),
       })),
     );
   });
@@ -1591,7 +1632,7 @@ integration("Events dispatch on DBOS and PostgreSQL 18", () => {
       eventId: row!.event_id,
       eventType: "fileUpdated",
       eventSequence: 1,
-      publishedAt: row!.timestamp.toISOString(),
+      publishedAt: row!.timestamp,
       status: "pending",
     });
     const parentWorkflowId = buildIdempotencyKey("events.emit", {
@@ -1679,7 +1720,7 @@ integration("Events dispatch on DBOS and PostgreSQL 18", () => {
     expect(await log.emit(event)).toMatchObject({
       eventId: stored!.event_id,
       eventSequence: stored!.event_sequence,
-      publishedAt: stored!.timestamp.toISOString(),
+      publishedAt: stored!.timestamp,
     });
     expect(await log.settled()).toEqual(["dispatched"]);
     expect(persist).toHaveBeenCalledTimes(1);

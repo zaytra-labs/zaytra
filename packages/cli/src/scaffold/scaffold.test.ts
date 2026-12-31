@@ -176,7 +176,14 @@ describe("zaytra create", () => {
     assert.equal(manifest.name, "demo");
     assert.equal(manifest.dependencies.zaytra, versionOf("zaytra"));
     assert.equal(manifest.dependencies["@zaytra/cli"], versionOf("@zaytra/cli"));
-    assert.equal(versionOf("zaytra"), versionOf("@zaytra/cli"));
+    assert.equal(manifest.engines.node, "^22.23.5 || ^24.11.0 || >=26.0.0");
+    const platform = JSON.parse(
+      readFileSync(new URL("../../../zaytra/package.json", import.meta.url), "utf8"),
+    );
+    const cli = JSON.parse(readFileSync(new URL("../../package.json", import.meta.url), "utf8"));
+    assert.equal(manifest.engines.node, platform.engines.node);
+    assert.equal(platform.engines.node, cli.engines.node);
+    assert.equal(manifest.dependencies["@zaytra/cli"], platform.dependencies["@zaytra/cli"]);
     const { runtimes } = readConfig(root);
     const assigned = Object.values(runtimes).flatMap(({ services }) => services);
     assert.equal(assigned.filter((name) => name === "iam").length, 1);

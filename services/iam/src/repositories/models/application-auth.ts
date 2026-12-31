@@ -1,3 +1,4 @@
+import { dateTimeColumn } from "@zaytra/drizzle-query";
 import {
   boolean,
   check,
@@ -7,7 +8,6 @@ import {
   jsonb,
   smallint,
   text,
-  timestamp,
   unique,
   uniqueIndex,
   uuid,
@@ -55,8 +55,8 @@ const policyFields = () => ({
     .default(30 * 24 * 60 * 60),
   secretKeyVersion: integer("secret_key_version").notNull(),
   defaultLocale: varchar("default_locale", { length: 35 }).notNull().default("en"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+  updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
 });
 export const authConfiguration = iamSchema.table(
   "auth_configuration",
@@ -132,7 +132,7 @@ export const applicationAuthOrigin = iamSchema.table(
       .notNull()
       .references(() => authRealm.id, { onDelete: "cascade" }),
     origin: text("origin").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
   },
   (table) => [
     uniqueIndex("idx_application_auth_origin_application_origin").on(table.realmId, table.origin),
@@ -165,8 +165,8 @@ export const applicationAuthProvider = iamSchema.table(
       .$type<string[]>()
       .notNull()
       .default(sql`'[]'::jsonb`),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
     updatedBy: text("updated_by").notNull(),
   },
   (table) => [
@@ -214,8 +214,8 @@ export const applicationAuthDeliveryProfile = iamSchema.table(
     emailOtpSignInTemplateId: varchar("email_otp_sign_in_template_id", {
       length: 128,
     }).notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
     updatedBy: text("updated_by").notNull(),
   },
   (table) => [
@@ -244,28 +244,15 @@ export const applicationOauthClient = iamSchema.table(
      * `previousClientSecretExpiresAt` so the client application server can roll over.
      */
     previousClientSecret: text("previous_client_secret"),
-    previousClientSecretExpiresAt: timestamp("previous_client_secret_expires_at", {
-      withTimezone: true,
-      mode: "string",
-    }),
+    previousClientSecretExpiresAt: dateTimeColumn("previous_client_secret_expires_at"),
     disabled: boolean("disabled").notNull().default(false),
     enableEndSession: boolean("enable_end_session").notNull().default(true),
     skipConsent: boolean("skip_consent").notNull().default(true),
     subjectType: text("subject_type"),
     scopes: text("scopes").array(),
     userId: text("user_id"),
-    createdAt: timestamp("created_at", {
-      withTimezone: true,
-      mode: "string",
-    })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp("updated_at", {
-      withTimezone: true,
-      mode: "string",
-    })
-      .notNull()
-      .defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
     name: text("name"),
     uri: text("uri"),
     icon: text("icon"),
@@ -309,10 +296,7 @@ export const applicationOauthClient = iamSchema.table(
     createdBy: text("created_by").notNull(),
     updatedBy: text("updated_by").notNull(),
     revision: integer("revision").notNull().default(1),
-    deletedAt: timestamp("deleted_at", {
-      withTimezone: true,
-      mode: "string",
-    }),
+    deletedAt: dateTimeColumn("deleted_at"),
   },
   (table) => [
     uniqueIndex("idx_application_oauth_client_client_id").on(table.clientId),
@@ -371,8 +355,8 @@ export const applicationOauthConsent = iamSchema.table(
     resources: text("resources").array(),
     requestedUserInfoClaims: text("requested_user_info_claims").array(),
     scopes: text("scopes").array().notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
   },
   (table) => [
     unique().on(table.realmId, table.id, table.clientId, table.userId),
@@ -410,9 +394,9 @@ export const oauthGrant = iamSchema.table(
     consentId: text("consent_id"),
     resources: text("resources").array().notNull(),
     scopes: text("scopes").array().notNull(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    revokedAt: timestamp("revoked_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: dateTimeColumn("expires_at").notNull(),
+    revokedAt: dateTimeColumn("revoked_at"),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
   },
   (t) => [
     unique().on(t.realmId, t.id),
@@ -466,13 +450,13 @@ export const applicationOauthRefreshToken = iamSchema.table(
     grantId: uuid("grant_id").notNull(),
     resources: text("resources").array(),
     requestedUserInfoClaims: text("requested_user_info_claims").array(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    revoked: timestamp("revoked", { withTimezone: true }),
-    authTime: timestamp("auth_time", { withTimezone: true }),
-    rotatedAt: timestamp("rotated_at", { withTimezone: true }),
+    expiresAt: dateTimeColumn("expires_at").notNull(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    revoked: dateTimeColumn("revoked"),
+    authTime: dateTimeColumn("auth_time"),
+    rotatedAt: dateTimeColumn("rotated_at"),
     rotationReplayResponse: text("rotation_replay_response"),
-    rotationReplayExpiresAt: timestamp("rotation_replay_expires_at", { withTimezone: true }),
+    rotationReplayExpiresAt: dateTimeColumn("rotation_replay_expires_at"),
     confirmation: jsonb("confirmation").$type<Record<string, unknown>>(),
     scopes: text("scopes").array().notNull(),
   },
@@ -561,9 +545,9 @@ export const applicationOauthAccessToken = iamSchema.table(
     grantId: uuid("grant_id").notNull(),
     resources: text("resources").array(),
     requestedUserInfoClaims: text("requested_user_info_claims").array(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    revoked: timestamp("revoked", { withTimezone: true }),
+    expiresAt: dateTimeColumn("expires_at").notNull(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    revoked: dateTimeColumn("revoked"),
     confirmation: jsonb("confirmation").$type<Record<string, unknown>>(),
     scopes: text("scopes").array().notNull(),
   },
@@ -653,8 +637,8 @@ export const applicationOauthResource = iamSchema.table(
     disabled: boolean("disabled").notNull().default(false),
     policyVersion: integer("policy_version").notNull().default(1),
     metadata: jsonb("metadata").$type<Record<string, unknown>>(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
   },
   (table) => [
     uniqueIndex("idx_application_oauth_resource_identifier").on(table.identifier),
@@ -676,7 +660,7 @@ export const applicationOauthClientResource = iamSchema.table(
     clientId: text("client_id").notNull(),
     resourceId: text("resource_id").notNull(),
     metadata: jsonb("metadata").$type<Record<string, unknown>>(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
   },
   (table) => [
     uniqueIndex("idx_application_oauth_client_resource_pair").on(
@@ -726,13 +710,13 @@ export const applicationAuthorizationContext = iamSchema.table(
     /** Failed headless credential steps; carried over by rotation. */
     failedAttempts: smallint("failed_attempts").notNull().default(0),
     /** Creation time of the first context of a rotation chain; carried over by rotation. */
-    startedAt: timestamp("started_at", { withTimezone: true }).notNull().defaultNow(),
-    expiresAt: timestamp("expires_at", { withTimezone: true })
+    startedAt: dateTimeColumn("started_at").notNull().defaultNow(),
+    expiresAt: dateTimeColumn("expires_at")
       .notNull()
       .default(sql`now() + interval '10 minutes'`),
-    consumedAt: timestamp("consumed_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    consumedAt: dateTimeColumn("consumed_at"),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
   },
   (table) => [
     index("idx_application_authorization_context_application_client").on(
@@ -797,9 +781,9 @@ export const applicationHeadlessSocialTicket = iamSchema.table(
     kind: varchar("kind", { length: 16 }).$type<ApplicationHeadlessSocialTicketKind>().notNull(),
     verifyUri: text("verify_uri"),
     provider: varchar("provider", { length: 64 }).notNull(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    consumedAt: timestamp("consumed_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: dateTimeColumn("expires_at").notNull(),
+    consumedAt: dateTimeColumn("consumed_at"),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
   },
   (table) => [
     foreignKey({
@@ -834,13 +818,13 @@ export const applicationHeadlessAccountTicket = iamSchema.table(
     userId: text("user_id").notNull(),
     clientId: text("client_id").notNull(),
     grantId: uuid("grant_id").notNull(),
-    tokenExpiresAt: timestamp("token_expires_at", { withTimezone: true }).notNull(),
+    tokenExpiresAt: dateTimeColumn("token_expires_at").notNull(),
     kind: varchar("kind", { length: 16 }).$type<ApplicationHeadlessAccountTicketKind>().notNull(),
     provider: varchar("provider", { length: 64 }).notNull(),
     returnUri: text("return_uri").notNull(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    consumedAt: timestamp("consumed_at", { withTimezone: true }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: dateTimeColumn("expires_at").notNull(),
+    consumedAt: dateTimeColumn("consumed_at"),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
   },
   (table) => [
     foreignKey({
@@ -883,7 +867,7 @@ export const applicationRegistrationConfirmation = iamSchema.table(
     applicationUserId: text("application_user_id").notNull(),
     organizationId: uuid("organization_id").notNull(),
     policyRevision: integer("policy_revision").notNull(),
-    completedAt: timestamp("completed_at", { withTimezone: true }).notNull(),
+    completedAt: dateTimeColumn("completed_at").notNull(),
   },
   (t) => [
     unique("application_registration_confirmation_application_user_unique").on(

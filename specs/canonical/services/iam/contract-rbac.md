@@ -6,6 +6,8 @@ service: iam
 owners:
   - iam
 parent: "[[specs/canonical/services/iam/index]]"
+related_adrs:
+  - "[[specs/docs/adrs/iam-authentication-storage]]"
 related:
   - "[[specs/canonical/services/audit/contract-security-history]]"
   - "[[specs/canonical/services/iam/workflow-user-update-profile]]"
@@ -228,15 +230,15 @@ P. The same delegation fails in project Q where the direct grant is absent.
 
 ### BR-rb05 — Refusals, conflicts and failures have distinct outcomes
 
-A deadlock or an unavailable lock must keep its SQLSTATE across a durable step, including
-invalidation, commit and replay. IAM must stop automatic retries for these errors. A network timeout
-remains a transient infrastructure failure.
+A deadlock or an unavailable lock must keep its SQLSTATE across a durable step, including commit and
+replay. IAM must stop automatic retries for these errors. A network timeout remains a transient
+infrastructure failure.
 
 IAM must distinguish an invalid scope, a denied permission, a business conflict and an
 infrastructure failure without exposing another tenant's state. An expected rejection must leave
-business data, invalidation and audit unchanged. An unexpected failure must escape the operation
-without a successful write checkpoint. Replaying a completed command must preserve its outcome
-without repeating its effects. An Admin GraphQL field that a policy denies must answer with the code
+business data and audit unchanged. An unexpected failure must escape the operation without a
+successful write checkpoint. Replaying a completed command must preserve its outcome without
+repeating its effects. An Admin GraphQL field that a policy denies must answer with the code
 `FORBIDDEN` and must not be reported as an internal failure.
 
 #### SC-rb18 — Distinct causes have distinct results
@@ -247,10 +249,11 @@ and a different existing assignment yields a conflict. An unavailable policy sto
 infrastructure error. None of these attempts creates an assignment or an audit event. A member who
 reads the files of a project without the permission receives `FORBIDDEN`.
 
-#### SC-rb32 — A tag update times out
+#### SC-rb32 — A competing writer holds a lock
 
-A writer waits for a version row held by another transaction. The database lock timeout aborts the
-entire write. Replaying the step preserves the lock failure and produces no new journal entry.
+A writer waits for a row held by another transaction. A lock failure aborts the entire write. The
+datasource does not repeat a deadlocked write. A lock failure during commit also aborts the write.
+Replaying either failure preserves its SQLSTATE and the decision to stop.
 
 ### BR-rb06 — User commands have stable business identities
 
@@ -301,8 +304,7 @@ Replacing or revoking an assignment must match its organization, domain, user an
 Removing a membership must match its organization, user and membership ID. Changing a role must
 match its organization, domain and role ID. The role name, domain, organization and system status
 must remain immutable. A mismatched identity, an unchanged value or a rollback must leave business
-timestamps and cache versions unchanged. A successful transaction must invalidate only affected
-scopes, once each.
+timestamps unchanged. Subsequent reads must reflect committed changes.
 
 #### SC-rb33 — A competing write observes the cutoff
 
@@ -320,15 +322,14 @@ protection applies to the former membership after removal and a fresh invitation
 #### SC-rb21 — Equivalent permissions have no side effects
 
 A manager submits the same metadata and permission pairs in reverse order. The role and its
-permissions keep their timestamps, no audit event is sent and no cache version changes. Clearing the
-nonempty set invalidates the organization once. Clearing it again leaves its version unchanged.
+permissions keep their timestamps and no audit event is sent. Clearing the nonempty set invalidates
+the organization once. Clearing it again leaves its version unchanged.
 
 #### SC-rb22 — Transactional authorization stays private
 
 An IAM transaction grants a member a role after a previous check denied access. A batch check in
-that transaction sees the grant. After rollback, a new check still denies access. This holds both
-with an empty authorization cache and with the preceding decision cached. A query that included the
-uncommitted decision must also recompute it on retry, even within the same request.
+that transaction sees the grant. After rollback, a new check must deny access even within the same
+request.
 
 ### BR-rb08 — A decision uses one coherent view of its dependencies
 
@@ -368,9 +369,9 @@ request counts toward the minimum.
 #### SC-rb26 — The authority to write changes during a lock wait
 
 An initiator loses their role, a required permission or membership while a role update waits. An
-update that still requires the lost permission fails without changing metadata, grants, audit or
-cache versions. This also applies to an empty replacement. If the role update committed first,
-revocation takes effect on subsequent decisions.
+update that still requires the lost permission fails without changing metadata, grants or audit.
+This also applies to an empty replacement. If the role update committed first, revocation takes
+effect on subsequent decisions.
 
 ### BR-rb09 — Declared grants remain distinguishable from effective permissions
 

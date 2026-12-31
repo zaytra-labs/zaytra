@@ -1,3 +1,4 @@
+import { instant } from "@zaytra/drizzle-query";
 import type {
   QueryBillingCheckoutResultArgs,
   QueryBillingInvoiceArgs,
@@ -89,7 +90,7 @@ export class QueryResolver extends ServiceResolver {
           requestId: row.requestId,
           price: row.price,
           quantity: row.quantity,
-          createdAt: new Date(row.createdAt).toISOString(),
+          createdAt: row.createdAt,
           session,
         };
       }
@@ -125,7 +126,7 @@ export class QueryResolver extends ServiceResolver {
         url: debt.url,
       });
     }
-    return debts.sort((a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt));
+    return debts.sort((a, b) => instant(a.createdAt).localeCompare(instant(b.createdAt)));
   }
 
   async billingInvoice({ purchaseId }: QueryBillingInvoiceArgs) {
@@ -151,7 +152,7 @@ export class QueryResolver extends ServiceResolver {
     const { name: providerName, uniqueEmail } = providerDefinition(config.provider);
     const catalog = subscriptionPlans(config);
     const labels = new Map(config.plans.map((plan) => [plan.price, plan.label]));
-    const overdueSince = account?.overdue_since ? new Date(account.overdue_since) : null;
+    const overdueSince = account?.overdue_since ?? null;
     return {
       email: account?.billing_email ?? email,
       ownerName: this.$ctx.adminContext?.user.name,
@@ -168,9 +169,8 @@ export class QueryResolver extends ServiceResolver {
       credits,
       connected: !!account?.customer,
       overdue: !!account?.overdue,
-      overdueSince: overdueSince?.toISOString() ?? null,
-      graceEndsAt:
-        overdueSince && config.overdue ? graceEnd(config, overdueSince).toISOString() : null,
+      overdueSince,
+      graceEndsAt: overdueSince && config.overdue ? graceEnd(config, overdueSince) : null,
       needsReview:
         checkoutMismatch ||
         !!account?.review.length ||
@@ -182,7 +182,7 @@ export class QueryResolver extends ServiceResolver {
           !!account?.customer &&
           !account.synchronized &&
           !account.review.length),
-      syncedAt: account?.synced_at ? new Date(account.synced_at).toISOString() : null,
+      syncedAt: account?.synced_at ?? null,
       subscriptions: (account?.subscriptions ?? []).map((sub) => {
         const item = Math.max(
           sub.prices.findIndex((price) => catalog.has(price)),
@@ -197,7 +197,7 @@ export class QueryResolver extends ServiceResolver {
       }),
       purchases: purchases.map((p) => ({
         ...p,
-        paidAt: p.paidAt ? new Date(p.paidAt).toISOString() : null,
+        paidAt: p.paidAt,
         lines: p.lines.map(({ price, quantity }) => ({
           price,
           quantity,

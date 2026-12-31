@@ -13,6 +13,7 @@
   "dependencies": {
     "@paddle/paddle-node-sdk": "3.8.0",
     "@zaytra/broker-contracts": "*",
+    "@zaytra/drizzle-query": "workspace:*",
     "@zaytra/event-contracts": "*",
     "@zaytra/graphql-resolver": "*",
     "@zaytra/reference-data": "*",

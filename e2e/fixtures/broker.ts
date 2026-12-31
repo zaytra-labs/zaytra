@@ -119,13 +119,13 @@ export function brokerClient(request: APIRequestContext, { brokers }: BrokerEndp
       service: sourceService,
     },
   ) {
-    const { status, data, error } = await send<{ result: T }>("actions/call", {
+    const { status, data, error } = await send<T>("actions/call", {
       operation,
       params,
       sourceService,
       context: { caller },
     });
-    return { status, result: data?.result, error };
+    return { status, result: data, error };
   }
 
   const start = ({ admin, organizationId, ...workflow }: WorkflowStart) =>

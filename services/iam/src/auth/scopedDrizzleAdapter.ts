@@ -1,3 +1,5 @@
+import { isDate } from "node:util/types";
+import { fromEpochMilliseconds, instant } from "@zaytra/drizzle-query/time";
 import {
   assertAuthEffectsRecorded,
   recordAuthEffect,
@@ -9,7 +11,6 @@ import {
 import { queueAfterTransactionHook } from "@better-auth/core/context";
 import { platformBinding } from "./platformBootstrap.js";
 import { v7 as uuidv7 } from "uuid";
-import { InvalidationScope, iamTags } from "@zaytra/cache";
 import { liveRecoveryRecipient, recordProof } from "./authProofs.js";
 import { credentialOperation, type CredentialOperation } from "./credentialOperation.js";
 import { readyOrganization } from "../repositories/organization/organizationReadiness.js";
@@ -65,7 +66,6 @@ import {
   applicationOauthClient,
   applicationOauthClientResource,
   applicationOauthConsent,
-  oauthGrant,
   applicationOauthRefreshToken,
   applicationOauthResource,
   applicationUser,
@@ -123,6 +123,40 @@ const IMMUTABLE_OAUTH_CLIENT_FIELDS = new Set([
   "metadata",
 ]);
 
+/** The factory coerces date strings before calling the custom adapter. Decide
+ * which fields are writable at the operation boundary, while the patch still
+ * describes the caller's intent. A session renewal is a dedicated expiry patch.
+ * A metadata patch never owns the deadline, even when it echoes a prior read. */
+function withWriteIntent(adapter: ReturnType<CoreDBAdapterInstance<CoreBetterAuthOptions>>) {
+  function patch(model: string, fields: Record<string, unknown>) {
+    const data = { ...fields };
+    delete data.createdAt;
+    if (
+      model === "session" &&
+      Object.keys(fields).some((key) => key !== "expiresAt" && key !== "updatedAt")
+    ) {
+      delete data.expiresAt;
+    }
+    if (model === "account") {
+      if (!("accessToken" in data)) {
+        delete data.accessTokenExpiresAt;
+      }
+      if (!("refreshToken" in data)) {
+        delete data.refreshTokenExpiresAt;
+      }
+    }
+    return data;
+  }
+  const scoped: typeof adapter = {
+    ...adapter,
+    update: (args) => adapter.update({ ...args, update: patch(args.model, args.update) }),
+    updateMany: (args) => adapter.updateMany({ ...args, update: patch(args.model, args.update) }),
+    incrementOne: (args) =>
+      adapter.incrementOne({ ...args, set: args.set && patch(args.model, args.set) }),
+  };
+  return scoped;
+}
+
 /**
  * A Better Auth Drizzle adapter whose raw persistence operations are scoped.
  *
@@ -160,11 +194,14 @@ export function createScopedDrizzleAdapter(
     supportsUUIDs: true,
     supportsJSON: true,
     supportsArrays: true,
-    customTransformOutput: ({ data, fieldAttributes }) => {
+    supportsDates: false,
+    customTransformInput: ({ data, fieldAttributes }) => {
       if (fieldAttributes.type !== "date" || data == null) {
         return data;
       }
-      return new Date(data as string | number | Date);
+      const normalize = (value: unknown) =>
+        isDate(value) ? fromEpochMilliseconds(value.getTime()) : instant(value);
+      return Array.isArray(data) ? data.map(normalize) : normalize(data);
     },
   };
 
@@ -198,7 +235,7 @@ export function createScopedDrizzleAdapter(
             adapter: createCustomAdapter,
           })(lazyOptions);
 
-          const result = await callback(transactionAdapter);
+          const result = await callback(withWriteIntent(transactionAdapter));
           assertAuthEffectsRecorded();
           return result;
         }),
@@ -212,7 +249,7 @@ export function createScopedDrizzleAdapter(
     }
 
     lazyOptions = options;
-    return adapterFactory(options);
+    return withWriteIntent(adapterFactory(options));
   };
 
   return instance as unknown as DBAdapterInstance<BetterAuthOptions>;
@@ -254,7 +291,7 @@ function createScopedCustomAdapter(
             organizationId,
             applicationUserId: userId,
             changedFields,
-            updatedAt: updatedAt.toISOString(),
+            updatedAt,
           });
         }
       });
@@ -699,9 +736,10 @@ function createScopedCustomAdapter(
               throw APIError.from("UNAUTHORIZED", BASE_ERROR_CODES.INVALID_TOKEN);
             }
             values.factorState = "setup";
-            values.expiresAt = new Date(
-              Math.min(new Date(values.expiresAt).getTime(), Date.now() + 300_000),
-            );
+            const limit = fromEpochMilliseconds(Date.now() + 300_000);
+            if (instant(values.expiresAt) > limit) {
+              values.expiresAt = limit;
+            }
           }
         }
         if (scope.kind === "platform" && scope.mode === "OPERATOR") {
@@ -1023,7 +1061,6 @@ function createScopedCustomAdapter(
       const counts = new Map<string, number>();
       for (const row of sessions) {
         counts.set(row.userId, (counts.get(row.userId) ?? 0) + 1);
-        InvalidationScope.touch(iamTags.session(row.id));
       }
       for (const [userId, count] of counts) {
         await recordAuthEffect(transactions.getConnection(), realmId, "sessions_closed", userId, {
@@ -1049,44 +1086,22 @@ function createScopedCustomAdapter(
       });
     };
 
-    const trackConsent = async (model: string, where: CleanedWhere[] | undefined) => {
+    const lockConsent = async (model: string, where: CleanedWhere[] | undefined) => {
       if (getDefaultModelName(model) !== "oauthConsent") {
         return;
       }
-      const rows: { id: string }[] = await connection()
+      await connection()
         .select({ id: applicationOauthConsent.id })
         .from(applicationOauthConsent)
         .where(...convertWhere(model, where))
         .orderBy(applicationOauthConsent.id)
         .for("update");
-      if (!rows.length) {
-        return;
-      }
-      for (const { id } of rows) {
-        InvalidationScope.touch(iamTags.consent(id));
-      }
-      const grants = await connection()
-        .select({ id: oauthGrant.id })
-        .from(oauthGrant)
-        .where(
-          and(
-            eq(oauthGrant.realmId, realmId),
-            isNull(oauthGrant.revokedAt),
-            inArray(
-              oauthGrant.consentId,
-              rows.map((row) => row.id),
-            ),
-          ),
-        );
-      for (const { id } of grants) {
-        InvalidationScope.touch(iamTags.grant(id));
-      }
     };
 
     const deleteMatching = (model: string, where: CleanedWhere[] | undefined) =>
       write(async () => {
         const schemaModel = getSchemaModel(model);
-        await trackConsent(model, where);
+        await lockConsent(model, where);
         let filter = and(...convertWhere(model, where));
         if (getDefaultModelName(model) === "session") {
           const only = where?.length === 1 ? where[0] : undefined;
@@ -1201,10 +1216,9 @@ function createScopedCustomAdapter(
               .set({
                 credentialsVersion: sql`${authUser.credentialsVersion}+1`,
                 pendingEmail: null,
-                updatedAt: new Date(),
+                updatedAt: sql`clock_timestamp()`,
               })
               .where(and(eq(authUser.id, values.userId), eq(authUser.realmId, realmId)));
-            InvalidationScope.touch(iamTags.user(values.userId));
           }
           const ticket = getDefaultModelName(model) === "verification";
           if (
@@ -1465,7 +1479,7 @@ function createScopedCustomAdapter(
             }
             return (rows[0] ?? null) as any;
           }
-          await trackConsent(model, where);
+          await lockConsent(model, where);
           const rows = await connection()
             .update(schemaModel)
             .set(values)
@@ -1507,7 +1521,7 @@ function createScopedCustomAdapter(
             return (await users.change(convertWhere(model, where)[0], values, true, observe))
               .length;
           }
-          await trackConsent(model, where);
+          await lockConsent(model, where);
           const rows = await connection()
             .update(schemaModel)
             .set(values)
@@ -1628,9 +1642,6 @@ function createScopedCustomAdapter(
                 version: row.credentialsVersion,
                 identifier: row.identifier,
               };
-            }
-            if (row.purpose === "recovery" && row.userId) {
-              InvalidationScope.touch(iamTags.user(row.userId));
             }
           }
           if (getDefaultModelName(model) === "session") {

@@ -175,14 +175,14 @@ zaytraTest(
             const recovered = rows.find((row) => row.workflow_uuid === previous.workflow_uuid);
             return {
               status: recovered?.status,
-              restarted: recovered?.executor_id !== previous.executor_id,
+              sameExecutor: recovered?.executor_id === previous.executor_id,
               retried: Number(recovered?.recovery_attempts) > Number(previous.recovery_attempts),
             };
           });
         },
         { timeout: 20000 },
       )
-      .toEqual(pending.map(() => ({ status: "SUCCESS", restarted: true, retried: true })));
+      .toEqual(pending.map(() => ({ status: "SUCCESS", sameExecutor: true, retried: true })));
   },
 );
 
@@ -246,7 +246,7 @@ zaytraTest(
       result: { file: { id: fileId(id) }, userErrors: [] },
     });
     recordWorkflowExecution({ workflow: command.operation, ok: true });
-    expect((await workflow(workflowId)).executor_id).not.toBe(interrupted.executor_id);
+    expect((await workflow(workflowId)).executor_id).toBe(interrupted.executor_id);
     expect((await steps(workflowId)).slice(0, completed.length)).toEqual(completed);
     expect(await altText()).toBe("Later");
     expect(await library.events(id, "fileUpdated")).toHaveLength(1);

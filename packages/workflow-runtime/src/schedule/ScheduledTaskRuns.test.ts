@@ -10,7 +10,7 @@ const HOUR = 3_600_000;
 describe("scheduledTaskBucket", () => {
   it("returns the UTC start of the period", () => {
     expect(scheduledTaskBucket(Date.UTC(2026, 11, 8, 12, 35), HOUR)).toBe(
-      "2026-12-08T12:00:00.000Z",
+      "2026-12-08T12:00:00.000000Z",
     );
   });
 
@@ -32,7 +32,7 @@ describe("ScheduledTaskRuns.start", () => {
     const { runs } = claimed(2);
     const start = jest.fn(async (_run: unknown) => undefined);
     const run = await runs.start("media.gc", options, start);
-    const slot = { task: "media.gc", scope: "global", bucket: "2026-12-08T12:00:00.000Z" };
+    const slot = { task: "media.gc", scope: "global", bucket: "2026-12-08T12:00:00.000000Z" };
     expect(run).toEqual({ ...slot, attempt: 2, workflowId: scheduledTaskWorkflowId(slot, 2) });
     expect(start).toHaveBeenCalledWith(run);
   });
@@ -68,6 +68,6 @@ describe("ScheduledTaskRuns.start", () => {
       }),
     ).rejects.toThrow("broker unavailable");
     const release = query.mock.calls.find(([text]) => text.includes("attempt = attempt - 1"));
-    expect(release?.[1]).toEqual(["media.gc", "global", "2026-12-08T12:00:00.000Z", 1]);
+    expect(release?.[1]).toEqual(["media.gc", "global", "2026-12-08T12:00:00.000000Z", 1]);
   });
 });

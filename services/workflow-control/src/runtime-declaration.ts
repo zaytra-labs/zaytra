@@ -6,5 +6,4 @@ export const runtimeDeclaration: ServiceDeclaration = {
   groups: [],
   workflows: [],
   queues: [],
-  migrations: { database: "workflows" },
 };

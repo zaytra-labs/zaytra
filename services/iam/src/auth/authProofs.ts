@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import {
   assertAuthEffectsRecorded,
   recordAuthEffect,
@@ -7,7 +8,6 @@ import { issuesProof } from "./credentialOperation.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { createHash, randomBytes } from "node:crypto";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
-import { InvalidationScope, iamTags } from "@zaytra/cache";
 import type { AuthProviderDependencies, AuthRuntimeConfiguration } from "./auth.js";
 import { iamTransactions } from "../infrastructure/db/database.js";
 import { authUser, verification, authRealm } from "../repositories/models/index.js";
@@ -220,7 +220,9 @@ export function authProofs(config: AuthRuntimeConfiguration, security: AuthProvi
           address: owner.email,
           credentialsVersion: owner.credentialsVersion,
           value: digest(ref),
-          expiresAt: new Date(Date.now() + APPLICATION_EMAIL_VERIFICATION_TOKEN_TTL_SECONDS * 1000),
+          expiresAt: fromEpochMilliseconds(
+            Date.now() + APPLICATION_EMAIL_VERIFICATION_TOKEN_TTL_SECONDS * 1000,
+          ),
         })
         .returning();
       if (!ticket) {
@@ -333,14 +335,14 @@ export function authProofs(config: AuthRuntimeConfiguration, security: AuthProvi
       if (!used) {
         return;
       }
-      const updatedAt = new Date();
+      const updatedAt = fromEpochMilliseconds(Date.now());
       await tx
         .update(authUser)
         .set({ emailVerified: true, updatedAt })
         .where(and(eq(authUser.realmId, realmId), eq(authUser.id, owner.id)));
-      InvalidationScope.touch(iamTags.user(owner.id));
+
       await recordAuthEffect(tx, realmId, "account_changed", owner.id);
-      return { id: owner.id, updatedAt: updatedAt.toISOString() };
+      return { id: owner.id, updatedAt: updatedAt };
     });
     if (!updated) {
       return invalidProof();

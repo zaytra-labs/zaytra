@@ -1,5 +1,6 @@
+import { dateTimeColumn } from "@zaytra/drizzle-query";
 import { sql } from "drizzle-orm";
-import { text, timestamp, varchar } from "drizzle-orm/pg-core";
+import { text, varchar } from "drizzle-orm/pg-core";
 import { auditSchema } from "./schema.js";
 
 export const auditActivityListView = auditSchema.view("audit_activity_list_view", {
@@ -10,7 +11,7 @@ export const auditActivityListView = auditSchema.view("audit_activity_list_view"
   projectId: text("project_id").notNull(),
   entityType: varchar("entity_type", { length: 64 }).notNull(),
   entityId: text("entity_id").notNull(),
-  occurredAt: timestamp("occurred_at", { withTimezone: true, mode: "string" }).notNull(),
+  occurredAt: dateTimeColumn("occurred_at").notNull(),
 }).as(sql`
     SELECT
       'ENTRY:' || entry.event_id AS activity_id,

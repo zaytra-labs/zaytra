@@ -10,8 +10,8 @@ tags:
 
 `packages/zaytra` is the published platform package; `@zaytra/cli`
 ([[specs/docs/packages/zaytra/project-cli]]) is versioned independently, and this package depends on
-its exact version. All other workspaces (`@zaytra/*`) are marked `"private": true` and reach the
-customer only inside this package's bundle. Distribution decisions are described in
+its exact version. Customer applications install `@zaytra/auth` separately. Admin bundles its own
+copy. The other workspaces are private. Distribution decisions are described in
 [[specs/docs/adrs/framework-distribution]].
 
 ## Contents
@@ -19,7 +19,8 @@ customer only inside this package's bundle. Distribution decisions are described
 | Subpath                                                        | Contents                                                             |
 | -------------------------------------------------------------- | -------------------------------------------------------------------- |
 | `zaytra/runtime`, `workflow`, `config`, `context`, `rbac`, ... | Re-exports of internal packages (`packages/zaytra/src/<subpath>.ts`) |
-| `zaytra/dbos`                                                  | DBOS SDK from `packages/dbos/sdk` and `@dbos-inc/drizzle-datasource` |
+| `zaytra/limits`                                                | Organization limits and feature gates                                |
+| `zaytra/dbos`                                                  | `@dbos-inc/dbos-sdk` and `@dbos-inc/drizzle-datasource`              |
 | `zaytra/eslint`                                                | ESLint flat config with the `zaytra/explicit-inject` rule (D14)      |
 | `zaytra/tsconfig`                                              | Base `tsconfig` for the customer project (`tsconfig/base.json`)      |
 | bin `zaytra-runtime`                                           | Platform launcher (`src/bin/runtime.ts`)                             |
@@ -51,8 +52,7 @@ yarn workspace zaytra build --write-dependencies    # update dependencies in pac
 
 `scripts/build.ts` runs a single esbuild call (`format: "esm"`, `splitting: true`) over all
 subpaths, `services/<name>/runtime`, `apps/<code>/index`, `bootstrap/main`,
-`gateway/gateway-admin.config`, `bin/runtime`, `bin/zaytra` and `dbos/cli`. Shared code goes to
-`dist/chunks/`.
+`gateway/gateway-admin.config`, `bin/runtime` and `bin/zaytra`. Shared code goes to `dist/chunks/`.
 
 - `@zaytra/*` are inlined from source, so a module shared by several subpaths ends up in the bundle
   once; a metafile check fails if an internal module ends up in two outputs.
@@ -60,14 +60,16 @@ subpaths, `services/<name>/runtime`, `apps/<code>/index`, `bootstrap/main`,
 - `@zaytra/cli` is a dependency at its exact current version: the `zaytra` bin resolves it at run
   time, so the build adds it explicitly, and `changeset version` updates it when the CLI version
   changes.
-- DBOS CommonJS code works in the ESM output through a banner with `createRequire`.
-- The DBOS CLI path (`dbosCliPath.ts`) is replaced with `dist/dbos/cli.js` at build time.
+- The official DBOS SDK and Drizzle adapter are external dependencies. The runtime uses the SDK's
+  own schema command to initialize the workflow database.
+- The AWS signing, OpenTelemetry and Prometheus gateway plugins are pinned to the tested versions
+  from the workspace. Verify the archive dependency tree with
+  `yarn workspace zaytra release preflight` before publication.
 
 After bundling, the shared SDL (`dist/graphql/`), unit SDL and migrations (`dist/services/<name>/`,
-`dist/apps/<code>/`), the DBOS license and `source.json` are copied into `dist/`, and
-`dist/platform.json` is written. Bootstrap and the `apps` service find units only through this
-manifest; in the monorepo its counterpart `.zaytra/build/platform.json` is written by
-`yarn zaytra build`.
+`dist/apps/<code>/`) are copied into `dist/`, and `dist/platform.json` is written. Bootstrap and the
+`apps` service find units only through this manifest; in the monorepo its counterpart
+`.zaytra/build/platform.json` is written by `yarn zaytra build`.
 
 ### Admin shell
 
@@ -123,7 +125,8 @@ where each internal type is declared exactly once, and `dist/<subpath>.d.ts` onl
 via a relative path. Therefore augmentations via `zaytra/rbac` or `zaytra/graphql` see the types of
 `zaytra/runtime`, and `DBOS` from `zaytra/workflow` and `zaytra/dbos` is the same class. If
 different subpaths export different declarations under the same name, they get a subpath suffix in
-the shared file.
+the shared file. The explicit export list in `src/workflow.ts` keeps the platform's database and
+recovery hooks private.
 
 - Internal packages (`@zaytra/*`, `@dbos-inc/*`) are listed in `bundledPackages` explicitly:
   api-extractor matches patterns only against `dependencies`. The declarations contain no imports of
@@ -140,7 +143,7 @@ the committed report is an error. A report change in a PR means a public API cha
 ## Launcher
 
 `zaytra-runtime` reads the project's `zaytra.yml` (`CONFIG_FILE`) and, depending on `ZAYTRA_MODE`
-(`all`, `backend`, `gateways`, `admin`, `edge`), starts:
+(`all`, `backend`, `gateways`, `admin`, `edge`), starts the selected processes.
 
 - backend — `dist/bootstrap/main.js` with `ZAYTRA_PLATFORM_MANIFEST=dist/platform.json`;
 - gateway — `hive-gateway` from the dependencies with `dist/gateway/gateway-admin.config.js` and the
@@ -150,8 +153,6 @@ the committed report is an error. A report change in a PR means a public API cha
   `zaytra.yml`. Without the launcher, the server can also be started directly from the project root
   (`node node_modules/zaytra/dist/admin-shell/server.js`): `zaytra.yml` is searched upward from the
   shell directory inside `node_modules`.
-
-Paths are checked before processes start, so a configuration error leaves no running children.
 
 ## Smoke test
 
@@ -167,15 +168,15 @@ are generated for a single run. In CI, the smoke test with `--runtime` runs agai
 `docker compose up postgres redis redis-rest`.
 
 The `Smoke` workflow (`.github/workflows/smoke.yml`) runs it, then checks the client path from the
-tarballs: `zaytra create` outside the workspaces, `zaytra add service billing` (a `defineService`
+tarballs: `zaytra create` outside the workspaces, `zaytra add service reports` (a `defineService`
 service), an App and admin modules, the build and the migrations against the project's own
 `docker-compose.yml`. `scripts/smoke-client-project.mjs` then starts `zaytra-runtime` with
 `ZAYTRA_MODE=all` and checks:
 
 - the admin API through the admin gateway: sign up, organization and project creation, a platform
-  query and `billingQuery { status }` answering `"ok"`, and an unauthenticated request refused;
+  query and `reportsStatus` answering `"ok"`, and an unauthenticated request refused;
 - the admin panel in Chromium: sign in, profile completion, the organization page, the project card
-  opening the project home page, project pages and the `billing` admin module, with no page errors,
+  opening the project home page, project pages and the `reports` admin module, with no page errors,
   no 404 and no 5xx responses.
 
 The runtime log and screenshots are uploaded as the `client-project-smoke` artifact. Locally, run
@@ -183,7 +184,7 @@ the script against a built and migrated project; `CHROMIUM_EXECUTABLE_PATH` sele
 is not installed by `playwright install`:
 
 ```bash
-node scripts/smoke-client-project.mjs --project ../client --service billing --admin-module billing
+node scripts/smoke-client-project.mjs --project ../client --service reports --admin-module reports
 ```
 
 The `npm pack` report is written to `packages/zaytra/.build/pack-report.json`; the tarball budget is

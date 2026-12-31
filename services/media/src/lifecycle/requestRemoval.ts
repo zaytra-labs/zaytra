@@ -9,6 +9,7 @@ export interface RemovalTarget {
   projectId?: string | null;
   previous?: DeleteAttempt;
   stamp?: string;
+  gcAt?: string;
   storagePending?: boolean;
 }
 
@@ -16,7 +17,7 @@ export function requestRemoval(broker: ServiceBroker, target: RemovalTarget, wor
   const { fileId, organizationId, generation, previous } = target;
   return broker.runWorkflow<FileHardDeleteOutput>(
     "media.fileHardDelete",
-    { fileId, generation, previous, context: { organizationId } },
+    { fileId, generation, previous, gcAt: target.gcAt, context: { organizationId } },
     {
       source: "workflow",
       workflowId,

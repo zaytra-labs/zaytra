@@ -1,3 +1,4 @@
+import { instantParam } from "@zaytra/drizzle-query";
 import { createHash, randomUUID } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { auditFailureCode } from "../infrastructure/auditFailureCode.js";
@@ -75,7 +76,7 @@ async function append(tx: Database, instanceId: string, event: IamSecurityEvent)
     VALUES (${instanceId}, 'iam', ${actionId}, ${digest}, ${actor ?? "anonymous"},
       'SYSTEM', 'SYSTEM', '{}'::jsonb, ${event.action}, ${target}, ${event.reasonCategory},
       ${decision(event)}, ${organizationId ?? null}, ${JSON.stringify(event)}::jsonb, clock_timestamp(),
-      ${event.phase === "administration" ? event.occurredAt : null}::timestamptz)
+      ${instantParam(event.phase === "administration" ? event.occurredAt : null)})
     ON CONFLICT DO NOTHING RETURNING action_id`);
   if (!inserted.rows.length) {
     const existing = await tx.execute(sql`SELECT 1 FROM audit.platform_audit_entries

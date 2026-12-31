@@ -1,5 +1,4 @@
 import { currentSettings } from "../../repositories/organization/instance.js";
-import { uncached } from "@zaytra/cache";
 import { organizationGlobalId } from "./organizationGlobalId.js";
 import { z } from "zod";
 import { GraphQLError } from "graphql";
@@ -20,7 +19,6 @@ export class UserQueryResolver extends IAMType<Record<string, never>> {
     if (!currentUser?.id) {
       return null;
     }
-    uncached("live-authorization");
     const { settings } = await currentSettings(
       kernel.repository.txManager.getConnection(),
       kernel.workflow.instanceId,

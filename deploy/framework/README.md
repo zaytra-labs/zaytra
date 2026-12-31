@@ -21,7 +21,7 @@ domains and the external dependency parameters. Pass Zaytra YAML with the runtim
 anchors, `<<` merge keys and the `${VAR}` placeholder syntax are identical.
 
 The environment profile goes through strict validation: unknown keys are rejected, as are variables
-managed by the stack itself (`NODE_ENV`, `CONFIG_FILE`, `ZAYTRA_RUNTIME`, `ZAYTRA_INSTANCE`,
+managed by the stack itself (`NODE_ENV`, `CONFIG_FILE`, `ZAYTRA_RUNTIME`, `ZAYTRA_INSTANCE`, `ZAYTRA_EXECUTOR_SLOT`,
 `ZAYTRA_DEPLOY_SERVICE`, `TUNNEL_POD_CIDR`). The error message lists all violations at once.
 
 ```bash
@@ -110,16 +110,16 @@ Each process receives only the secrets it uses. The generator derives the use fr
 runtime hosts and from the configuration the process reads, and rejects both a missing consumer and
 an unused one:
 
-| Process         | Secrets                                                                                     |
-| --------------- | ------------------------------------------------------------------------------------------- |
-| Runtime         | Its services' configuration, workflows, broker and cache. IAM and Apps keys only as a host  |
-| `gateway-admin` | `ADMIN_CONTEXT_PRIVATE_KEY`, `ADMIN_CONTEXT_RESOLVER_INTERNAL_TOKEN`                        |
-| `admin`         | OAuth client secrets and cookie keys of Admin and Ops, `OPS_GATEWAY_TOKEN`                  |
-| `migration`     | Database credentials                                                                        |
+| Process         | Secrets                                                                             |
+| --------------- | ----------------------------------------------------------------------------------- |
+| Runtime         | Its services' configuration, workflows and broker. IAM and Apps keys only as a host |
+| `gateway-admin` | `ADMIN_CONTEXT_PRIVATE_KEY`, `ADMIN_CONTEXT_RESOLVER_INTERNAL_TOKEN`                |
+| `admin`         | OAuth client secrets and cookie keys of Admin and Ops, `OPS_GATEWAY_TOKEN`          |
+| `migration`     | Database credentials                                                                |
 
 The Sentry DSN goes to every application process. A project service can read its own secret: bind it
-to the runtime that hosts the service. All services in one runtime share its environment, so services
-with a different level of trust need separate runtimes.
+to the runtime that hosts the service. All services in one runtime share its environment, so
+services with a different level of trust need separate runtimes.
 
 `bindings/secrets.required.json` is the contract for the external orchestrator. For each key it
 specifies the Docker secret name (`zaytra-<environment>-<key>-<secretsVersion>`), the value source,

@@ -17,10 +17,59 @@ affected package in the same version PR. The GitHub action reads the package sec
   list and ordered Markdown sections. The shared entry appears once in the product history and in
   each applicable package release.
 - The first release is archived verbatim. Beta.2 through beta.5 use the original public changesets.
+  On a mirror with older package versions than its existing manifests, the comparison checks
+  consecutive beta imports against retained changesets and verifies all consumed IDs and versions.
+  The normal version workflow still bridges only one intervening beta. Keep the public branch's own
+  package versions, lockfile version entries and prerelease state when mirroring this tooling. Apply
+  the reviewed diff as a fresh commit with a GitHub noreply identity to keep private commit metadata
+  out of the public history.
 - A prerelease exit links to the existing beta history. Only newly consumed notes are repeated in
   the stable version PR. Published manifests are append-only.
+- When importing a public beta with missing changesets, commit the notes before the manifest.
+  The comparison checks the retained files against the parent of the import commit.
+
+## Next beta
+
+Keep `mode: pre` and `tag: beta` in `.changeset/pre.json`. The public version PR runs
+`yarn version:packages` against the beta.9 baseline. Preview the changes with
+`yarn changeset status --since origin/main`. Expect `0.1.0-beta.10` for the platform and CLI.
+Check that the CLI pin matches and the changelog contains only newly consumed notes.
+
+## Leaving prerelease mode
+
+Run `yarn changeset pre exit` once for a prerelease cycle. Commit the resulting `mode: exit`
+alongside the source changes, keeping all retained notes. The public version PR runs
+`yarn version:packages` and consumes the notes. Before merging it, check the exact CLI pin, the new
+package versions and the absence of private package bumps.
+
+Changesets CLI 2.31.1 omits skipped private workspaces from the prerelease counter map. When
+exiting, an absent counter is treated as a nonzero counter. Keep `privatePackages.version` enabled
+so unchanged workspaces have a zero counter. The release-note parser rejects changesets for private
+workspaces. The version command checks that their versions stay unchanged. Tagging them is disabled
+and the publisher only accepts the three public packages.
 
 ## Publication and recovery
+
+Build and inspect the candidate locally with npm 11 on a supported Node.js version. The preflight
+packs the built workspaces and checks the archive identities and declared entry points. It installs
+each archive in its own empty project with strict engine checks. It also checks that every required
+dependency supports the full Node.js range declared by the candidate, including versions other than
+the one running the build. It generates a CycloneDX SBOM from the installed dependencies without
+running install scripts or publishing anything. Checking only the lockfile can miss optional peer
+conflicts. The platform pins the OpenTelemetry API to the 1.9 release supported by Sentry 10 so npm
+installs the gateway's newer API separately.
+
+```sh
+yarn zaytra build
+yarn workspace zaytra build
+yarn workspace @zaytra/cli build
+yarn workspace @zaytra/auth build
+yarn workspace zaytra release preflight
+```
+
+The public publisher repeats these dependency checks before the first upload. If the platform and
+CLI are both new, the check installs their archives together. When retrying after publishing the
+CLI, the platform must resolve the exact CLI version from npm.
 
 Before the first release of a package, confirm that npm trusts the public repository and its
 `release.yml` workflow for that package. Preview generation cannot verify publishing permissions.
@@ -37,10 +86,13 @@ Never move a tag backwards.
 ## Authority and evidence
 
 Require CI (including Test coverage), Smoke and Specs in the branch rules for pull requests into
-main before enabling this workflow. Release starts on public main without waiting for checks.
-`pr-runs.mjs` matches the checked pull request tree to the tagged tree for release evidence. Only
-the release job has the right to publish. npm trusts the workflow file through OIDC, so a build, a
-pull request or a person with repository access has no npm token to use.
+public main before enabling this workflow. Release starts on public main without rerunning tests.
+Before a new upload, `pr-runs.mjs` requires the matching merged pull request tree and successful
+Build and test, Test coverage, Package and client project, and Validate specs and spec changes jobs.
+Missing or skipped results stop publication. Repairing evidence for already published versions still
+works without those results. Only the release job has the right to publish. npm trusts the workflow
+file through OIDC, so a build, a pull request or a person with repository access has no npm token to
+use.
 
 After the publish step `evidence.mjs` writes the evidence and the SBOM of each package to its GitHub
 release and to the `release-evidence` artifact. It completes the current package versions whose
@@ -50,8 +102,15 @@ published by hand and has no Git tag is skipped. A gap in the evidence gives a w
 because the packages are already public. The release owner resolves it before the release is
 announced.
 
-To trace a deployed version, take the package version and integrity from the image lockfile and
-follow the commit in the release evidence.
+Mirrored commits must keep the number of the internal pull request in a trailer. The private
+repository is not named.
+
+```text
+Internal-PR: 130
+```
+
+To find the source of a deployed version, take the package version and integrity from the lockfile
+of the image, open the evidence of that release and follow the commit and the internal review.
 
 ## Website contract
 

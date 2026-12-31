@@ -8,7 +8,7 @@
     "test": "tsx --conditions=zaytra-source --test tests/history/*.test.ts tests/observability/*.test.ts"
   },
   "dependencies": {
-    "@dbos-inc/dbos-sdk": "workspace:*",
+    "@dbos-inc/dbos-sdk": "5.9.0",
     "@nestjs/common": "^12.6.3",
     "@nestjs/core": "^12.6.3",
     "@nestjs/platform-fastify": "^12.6.3",
@@ -26,6 +26,7 @@
     "@zaytra/service-framework": "1.0.0",
     "@zaytra/service-runtime": "1.0.0",
     "@zaytra/workflow-control-service": "0.0.1",
+    "@zaytra/workflow-runtime": "workspace:*",
     "dotenv": "^16.4.5",
     "pg": "^8.11.3",
     "reflect-metadata": "^0.2.2",

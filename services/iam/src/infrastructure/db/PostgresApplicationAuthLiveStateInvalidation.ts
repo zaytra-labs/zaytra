@@ -1,4 +1,4 @@
-import { listenToPostgresChannel } from "@zaytra/cache";
+import { listenToPostgresChannel } from "@zaytra/service-runtime";
 import { Pool } from "pg";
 import type {
   ApplicationAuthLiveStateInvalidationEvent,

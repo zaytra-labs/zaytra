@@ -19,6 +19,8 @@ related:
   - "[[specs/canonical/services/iam/contract-admin-oauth]]"
 api:
   - Query.authorizationCheck
+related_adrs:
+  - "[[specs/docs/adrs/iam-authentication-storage]]"
 implementation:
   - packages/rbac/src/metrics.ts
   - services/iam/src/resolvers/admin/organizationGlobalId.ts

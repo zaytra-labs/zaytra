@@ -1,3 +1,4 @@
+import { instantParam } from "@zaytra/drizzle-query";
 import { Checkouts } from "./persistence/checkouts.js";
 import { sql, type SQL } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -29,9 +30,9 @@ export interface Account {
   subscriptions: Snapshot["subscriptions"];
   desired_profile: string | null;
   overdue: boolean;
-  overdue_since: Date | string | null;
+  overdue_since: string | null;
   plan_change: PlanChange | null;
-  synced_at: Date | string | null;
+  synced_at: string | null;
 }
 
 // Supply the current transactional connection for writes. No pooled writes inside a DBOS step.
@@ -178,7 +179,7 @@ export class Store {
       id: string;
       amount: string;
       currency: string;
-      paidAt: Date | string | null;
+      paidAt: string | null;
       refunded: string;
       lines: Purchase["lines"];
     }>(sql`
@@ -275,7 +276,7 @@ export class Store {
       rejection=CASE WHEN ${!!rejected || !observed || !observed.active || !!desired.review.length} THEN rejection ELSE NULL END,
       synchronized=${!!observed?.synchronized && !pending && !desired.review.length},
       desired_profile=${desired.managed ? desired.profile : null},overdue=${overdue},
-      overdue_since=${overdueSince?.toISOString() ?? null}::timestamptz,
+      overdue_since=${instantParam(overdueSince)},
       plan_change=${change ? JSON.stringify(change) : null}::jsonb,review=${JSON.stringify(desired.review)}::jsonb,
       subscriptions=${JSON.stringify(snapshot.subscriptions)}::jsonb,
       pending=${pending ? JSON.stringify(pending) : null}::jsonb,

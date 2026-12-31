@@ -1,5 +1,6 @@
+import { dateTimeColumn } from "@zaytra/drizzle-query";
 import { sql } from "drizzle-orm";
-import { index, integer, pgTable, text, timestamp, uniqueIndex, uuid } from "drizzle-orm/pg-core";
+import { index, integer, pgTable, text, uniqueIndex, uuid } from "drizzle-orm/pg-core";
 
 export const deadLetterQueue = pgTable(
   "dead_letter_queue",
@@ -20,8 +21,8 @@ export const deadLetterQueue = pgTable(
     dbosWorkflowId: text("dbos_workflow_id"),
     dbosStepName: text("dbos_step_name"),
     status: text("status").notNull().default("failed"),
-    failedAt: timestamp("failed_at", { withTimezone: true }).notNull().defaultNow(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    failedAt: dateTimeColumn("failed_at").notNull().defaultNow(),
+    expiresAt: dateTimeColumn("expires_at"),
   },
   (table) => [
     uniqueIndex("dlq_event_handler_unique").on(

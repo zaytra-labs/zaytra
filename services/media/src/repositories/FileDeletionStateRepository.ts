@@ -1,4 +1,6 @@
-import { eq, and, inArray, sql, isNotNull } from "drizzle-orm";
+import { instantParam } from "@zaytra/drizzle-query";
+import { retainedTrash } from "../lifecycle/retention.js";
+import { eq, and, inArray, sql, isNotNull, type SQL } from "drizzle-orm";
 import type { Database } from "../infrastructure/db/database";
 import type { TransactionManager } from "@zaytra/service-runtime";
 import {
@@ -98,50 +100,89 @@ export class FileDeletionStateRepository {
 
   private fence(token: DeleteAttempt) {
     return sql`file_id=${token.fileId} AND deletion_state='DELETING' AND generation=${token.generation}
-      AND deleting_started_at=${token.startedAt}::timestamptz AND attempt_id=${token.attemptId} AND workflow_id=${token.workflowId}`;
+      AND deleting_started_at=${instantParam(token.startedAt)} AND attempt_id=${token.attemptId} AND workflow_id=${token.workflowId}`;
   }
 
-  /** Take over an uncertain outcome only after GC has confirmed terminal execution.
-   * Never expose SOFT_DELETED between attempts. */
-  async claim(fileId: string, generation: string, workflowId: string, previous?: DeleteAttempt) {
-    const eligible = previous
-      ? sql`(${this.fence(previous)}) AND deleting_started_at<now()-interval '6 hours'`
-      : sql`deletion_state='SOFT_DELETED' AND deletion_error_code IS DISTINCT FROM 'FATAL'`;
+  /** A takeover keeps the irreversible flag and rotates the attempt in one write.
+   * For GC, recheck retention and cooldown at the original run cutoff under the file lock. */
+  async claim(
+    fileId: string,
+    generation: string,
+    workflowId: string,
+    previous?: DeleteAttempt,
+    gcAt?: string,
+  ) {
+    const cutoff = gcAt ? instantParam(gcAt) : sql`clock_timestamp()`;
+    let eligible: SQL;
+    if (previous) {
+      eligible = sql`(${this.fence(previous)}) AND storage_pending AND deleting_started_at < ${cutoff} - interval '6 hours'`;
+    } else if (gcAt) {
+      eligible = sql`EXISTS (SELECT FROM media.files f WHERE f.id=d.file_id AND ${retainedTrash(gcAt)})`;
+    } else {
+      eligible = sql`deletion_state='SOFT_DELETED' AND deletion_error_code IS DISTINCT FROM 'FATAL'`;
+    }
     const { rows } = await this.connection.execute<DeleteAttempt & Record<string, unknown>>(sql`
-      UPDATE media.file_deletion_states SET deletion_state='DELETING',attempt_id=gen_random_uuid(),
-        workflow_id=${workflowId},deleting_started_at=clock_timestamp(),failed_at=NULL,
+      UPDATE media.file_deletion_states AS d SET deletion_state='DELETING',attempt_id=gen_random_uuid(),
+        workflow_id=${workflowId},deleting_started_at=clock_timestamp(),failed_at=NULL,storage_request_id=NULL,
         deletion_error_code=NULL,last_deletion_error=NULL
       WHERE file_id=${fileId} AND generation=${generation} AND ${eligible}
       RETURNING file_id AS "fileId",generation,attempt_id AS "attemptId",workflow_id AS "workflowId",
-        deleting_started_at::text AS "startedAt"`);
+        deleting_started_at AS "startedAt"`);
     return rows[0] ?? null;
   }
 
+  /** The first request may prove its own rejection. Re-entry after an unrecorded
+   * result invalidates that permission for both requests, even on the same worker. */
   async authorizeStorage(token: DeleteAttempt) {
-    const { rows } = await this.connection
-      .execute(sql`UPDATE media.file_deletion_states SET storage_pending=true
-      WHERE ${this.fence(token)} AND deleting_started_at>clock_timestamp()-interval '5 hours' RETURNING file_id`);
-    return !!rows.length;
+    const { rows } = await this.connection.execute<{
+      requestId: string | null;
+      remainingMs: number;
+    }>(sql`
+      UPDATE media.file_deletion_states
+      SET storage_request_id=CASE WHEN NOT storage_pending THEN gen_random_uuid() END, storage_pending=true
+      WHERE ${this.fence(token)} AND deleting_started_at + interval '6 hours' > clock_timestamp() + interval '90 seconds'
+      RETURNING storage_request_id AS "requestId",
+        floor(extract(epoch FROM deleting_started_at + interval '6 hours' - clock_timestamp()) * 1000)::int AS "remainingMs"`);
+    return rows[0] ?? null;
+  }
+
+  async resetStale(token: DeleteAttempt, at: string) {
+    const { rows } = await this.connection.execute(sql`UPDATE media.file_deletion_states SET
+      deletion_state='SOFT_DELETED', deletion_error_code='RETRYABLE', last_deletion_error='stuck deleting timeout',
+      failed_at=clock_timestamp(), deleting_started_at=NULL, attempt_id=NULL, workflow_id=NULL
+      WHERE ${this.fence(token)} AND NOT storage_pending
+        AND deleting_started_at < ${instantParam(at)} - interval '6 hours' RETURNING file_id`);
+    return rows.length === 1;
+  }
+
+  /** A known negative result allows a fresh request while the file remains locked. */
+  async retryRejected(token: DeleteAttempt, requestId: string) {
+    const { rows } = await this.connection.execute(sql`UPDATE media.file_deletion_states
+      SET storage_pending=false, storage_request_id=NULL
+      WHERE ${this.fence(token)} AND storage_request_id=${requestId} RETURNING file_id`);
+    return rows.length === 1;
   }
 
   async failClaim(
     token: DeleteAttempt,
     message: string,
-    definitive = false,
     code: "RETRYABLE" | "FATAL" = "FATAL",
+    requestId?: string,
   ) {
+    const safe = requestId ? sql`storage_request_id=${requestId}` : sql`NOT storage_pending`;
     const { rows } = await this.connection.execute(sql`UPDATE media.file_deletion_states
-      SET deletion_state='SOFT_DELETED', storage_pending=false,deletion_error_code=${code},last_deletion_error=${message},
-        failed_at=now(),deleting_started_at=NULL,attempt_id=NULL,workflow_id=NULL
-      WHERE ${this.fence(token)} AND (NOT storage_pending OR ${definitive}) RETURNING file_id`);
-    return !!rows.length;
+      SET deletion_state='SOFT_DELETED', storage_pending=false, storage_request_id=NULL,
+        deletion_error_code=${code}, last_deletion_error=${message}, failed_at=clock_timestamp(),
+        deleting_started_at=NULL,attempt_id=NULL,workflow_id=NULL
+      WHERE ${this.fence(token)} AND ${safe} RETURNING file_id`);
+    return rows.length === 1;
   }
 
   async receipt(fileId: string, generation: string, organizationId: string) {
     const { rows } = await this.connection.execute<DeleteReceipt & Record<string, unknown>>(sql`
       SELECT file_id AS "fileId",generation,organization_id AS "organizationId",owner_type AS "ownerType",
       owner_id AS "ownerId", application_sequence::text AS "applicationSequence",
-      to_char(created_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "appliedAt",
+      created_at AS "appliedAt",
       accepted_at IS NOT NULL AS accepted FROM media.deletion_receipt
       WHERE file_id=${fileId} AND generation=${generation} AND organization_id=${organizationId}`);
     return rows[0] ?? null;
@@ -163,7 +204,7 @@ export class FileDeletionStateRepository {
     const removed = await this.connection.execute(sql`
       WITH removed AS (DELETE FROM media.files f USING media.asset_groups g
         WHERE f.id=${token.fileId} AND f.deleted_at IS NOT NULL AND g.id=f.asset_group_id AND g.organization_id=${organizationId}
-        AND EXISTS(SELECT FROM media.file_deletion_states WHERE ${this.fence(token)})
+        AND EXISTS(SELECT FROM media.file_deletion_states WHERE ${this.fence(token)} AND (f.provider<>'S3' OR storage_pending))
         RETURNING f.id,g.id AS group_id,g.organization_id,g.owner_type,g.owner_id)
       INSERT INTO media.deletion_receipt(file_id,generation,asset_group_id,organization_id,owner_type,owner_id,workflow_id,application_sequence)
       SELECT id,${token.generation},group_id,organization_id,owner_type,owner_id,${token.workflowId},

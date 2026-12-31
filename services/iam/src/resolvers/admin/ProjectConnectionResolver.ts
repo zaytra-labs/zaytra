@@ -26,9 +26,7 @@ export class ProjectConnectionResolver extends BaseConnectionResolver<ProjectCon
       last: this.$props.last,
       before: this.$props.before,
     };
-    return this.$ctx.kernel.repository.project.getConnection(organizationId, scope, args, {
-      cache: "no-store",
-    });
+    return this.$ctx.kernel.repository.project.getConnection(organizationId, scope, args);
   }
 
   protected createNodeResolver(nodeId: string) {

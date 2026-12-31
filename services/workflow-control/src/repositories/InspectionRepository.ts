@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "../infrastructure/db/database.js";
@@ -5,15 +6,13 @@ import { projectPayload } from "./redaction.js";
 
 export interface Deployment {
   instance: string;
-  environment: string;
   schema: string;
-  databaseRef: string;
   applications: string[];
 }
 
 // Workflow IDs may incorporate a caller-supplied key. Address a specific
 // incarnation without returning the raw key or accepting it as a search term.
-const reference = z.string().regex(/^[0-9]{1,15}-[0-9a-f]{64}$/);
+const reference = z.string().regex(/^-?[0-9]{1,15}-[0-9a-f]{64}$/);
 export const runFilter = z.strictObject({
   cursor: reference.optional(),
   id: reference.optional(),
@@ -36,7 +35,9 @@ export const disclosure = z.strictObject({
 type Filter = z.infer<typeof runFilter>;
 const digest = sql`encode(sha256(convert_to(w.workflow_uuid,'UTF8')), 'hex')`;
 function locate(ref: string, exact: boolean) {
-  const [time, fingerprint] = ref.split("-");
+  const separator = ref.lastIndexOf("-");
+  const time = ref.slice(0, separator);
+  const fingerprint = ref.slice(separator + 1);
   return exact
     ? sql`AND w.created_at=${time}::bigint AND ${digest}=${fingerprint}`
     : sql`AND (w.created_at,${digest}) < (${time}::bigint,${fingerprint})`;
@@ -56,7 +57,6 @@ export class InspectionRepository {
       : sql`(NULL)`;
   }
   async executors() {
-    const { environment, databaseRef, schema } = this.owner;
     return (
       await this.db.execute<{
         id: string;
@@ -66,15 +66,16 @@ export class InspectionRepository {
         state: string;
         lastHeartbeatAt: string;
         stale: boolean;
-      }>(sql`SELECT e.id,a.name AS application,e.runtime,e.application_version AS version,e.state,
-        to_char(e.last_heartbeat_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "lastHeartbeatAt",
-        e.last_heartbeat_at + a.executor_timeout_seconds * interval '1 second' <= clock_timestamp() AS stale
-      FROM workflow_control.executor e
-      JOIN workflow_control.application a ON a.id=e.application_id
-      WHERE e.retired_at IS NULL AND a.enabled AND a.environment=${environment}
-        AND a.database_ref=${databaseRef} AND a.system_schema=${schema}
-        AND a.name IN ${this.applications()}
-      ORDER BY a.name,e.id`)
+      }>(sql`SELECT encode(sha256(convert_to(json_build_array(application, executor_id, version)::text,'UTF8')), 'hex') AS id,
+        application, split_part(executor_id, ':', 1) AS runtime, version,
+        CASE WHEN observed_at < clock_timestamp() - interval '60 seconds'
+          THEN 'STALE' ELSE 'CONNECTED' END AS state,
+        to_char(observed_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS "lastHeartbeatAt",
+        observed_at < clock_timestamp() - interval '60 seconds' AS stale
+      FROM workflow_runtime.executor_observation
+      WHERE deployment=${this.owner.instance} AND system_schema=${this.owner.schema}
+        AND application IN ${this.applications()}
+      ORDER BY application, executor_id, version`)
     ).rows;
   }
   private retained(payload = false) {
@@ -97,14 +98,13 @@ export class InspectionRepository {
         status: string;
         queue: string | null;
         application: string;
-        startedAt: string;
-        updatedAt: string;
+        createdMs: string;
+        updatedMs: string;
         attempts: number;
       }>(sql`SELECT w.created_at::text || '-' || ${digest} AS id,
       w.attributes->>'zaytraOperation' AS operation, w.status, w.queue_name AS queue,
       w.application_name AS application, coalesce(w.recovery_attempts, 0)::int AS attempts,
-      to_char(to_timestamp(w.created_at/1000.0) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "startedAt",
-      to_char(to_timestamp(w.updated_at/1000.0) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "updatedAt"
+      w.created_at::text AS "createdMs", w.updated_at::text AS "updatedMs"
       ${this.retained()}
       ${id ? locate(id, true) : sql.empty()}
       ${cursor ? locate(cursor, false) : sql.empty()}
@@ -112,7 +112,12 @@ export class InspectionRepository {
       ${operation ? sql`AND w.attributes->>'zaytraOperation'=${operation}` : sql.empty()}
       ORDER BY w.created_at DESC,${digest} DESC LIMIT ${limit + 1}`)
     ).rows;
-    const items = rows.slice(0, limit);
+    // Keep integer DBOS keysets independent of formatting and floating point seconds.
+    const items = rows.slice(0, limit).map(({ createdMs, updatedMs, ...row }) => ({
+      ...row,
+      startedAt: fromEpochMilliseconds(Number(createdMs)),
+      updatedAt: fromEpochMilliseconds(Number(updatedMs)),
+    }));
     return { items, nextCursor: rows.length > limit ? items.at(-1)!.id : null };
   }
 

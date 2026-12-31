@@ -1,6 +1,6 @@
-import { Cacheable, InvalidationScope, iamTags, type CacheableOptions } from "@zaytra/cache";
+import { instantParam } from "@zaytra/drizzle-query";
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { memberBudget } from "./capacity.js";
-import { memberQuery } from "../../cache/queries.js";
 import { type MembershipRef } from "../../authorization/accessScope.js";
 import { rosterCursor, type rosterPage } from "./roster.js";
 import { asc, desc, eq, and, count, sql } from "drizzle-orm";
@@ -43,7 +43,7 @@ export class MembershipRepository extends OrganizationChildRepository {
         .values({ id: sql`uuidv7()`, organizationId, userId, isOwner: true })
         .returning(),
     );
-    InvalidationScope.touch(iamTags.org(member.organizationId));
+
     return member;
   }
 
@@ -69,9 +69,7 @@ export class MembershipRepository extends OrganizationChildRepository {
         target: [organizationMember.organizationId, organizationMember.userId],
       })
       .returning();
-    if (member) {
-      InvalidationScope.touch(iamTags.org(member.organizationId));
-    }
+
     return member ?? null;
   }
 
@@ -79,12 +77,7 @@ export class MembershipRepository extends OrganizationChildRepository {
    * Find organization member
    */
   @ReadOnly()
-  @Cacheable(memberQuery, (organizationId: string, userId: string) => ({ organizationId, userId }))
-  async findMember(
-    organizationId: string,
-    userId: string,
-    _options?: CacheableOptions,
-  ): Promise<OrganizationMember | null> {
+  async findMember(organizationId: string, userId: string): Promise<OrganizationMember | null> {
     const [result] = await this.connection
       .select({ member: organizationMember })
       .from(organizationMember)
@@ -119,7 +112,7 @@ export class MembershipRepository extends OrganizationChildRepository {
     const order = backward ? desc : asc;
     const scope = eq(m.organizationId, organizationId);
     const key = sql`(${m.createdAt}, ${m.id})`;
-    const position = bound && sql`(${bound.timestamp}::timestamptz, ${bound.id}::uuid)`;
+    const position = bound && sql`(${instantParam(bound.timestamp)}, ${bound.id}::uuid)`;
     const seek = position && (backward ? sql`${key} < ${position}` : sql`${key} > ${position}`);
     const rows = await this.connection
       .select({
@@ -127,7 +120,7 @@ export class MembershipRepository extends OrganizationChildRepository {
         userId: m.userId,
         organizationId: m.organizationId,
         isOwner: m.isOwner,
-        timestamp: sql<string>`to_char(${m.createdAt} at time zone 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"')`,
+        timestamp: m.createdAt,
       })
       .from(m)
       .where(and(scope, seek))
@@ -180,7 +173,7 @@ export class MembershipRepository extends OrganizationChildRepository {
     if (!member) {
       return false;
     }
-    InvalidationScope.touch(iamTags.org(member.organizationId));
+
     return true;
   }
 
@@ -217,7 +210,7 @@ export class MembershipRepository extends OrganizationChildRepository {
       throw new Error("Invalid ownership transfer");
     }
     await this.requireReadyParent(from.organizationId);
-    const now = new Date();
+    const now = fromEpochMilliseconds(Date.now());
     const setOwnership = async (member: MembershipRef, isOwner: boolean) => {
       one(
         await this.connection
@@ -235,6 +228,5 @@ export class MembershipRepository extends OrganizationChildRepository {
     };
     await setOwnership(from, false);
     await setOwnership(to, true);
-    InvalidationScope.touch(iamTags.org(from.organizationId));
   }
 }

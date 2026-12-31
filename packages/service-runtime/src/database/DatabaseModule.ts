@@ -1,3 +1,4 @@
+import { businessPoolOptions } from "./businessPoolOptions.js";
 import {
   DynamicModule,
   Global,
@@ -9,12 +10,13 @@ import {
   OnModuleInit,
 } from "@nestjs/common";
 import { DrizzleDataSource } from "@zaytra/workflow-runtime";
-import { Pool, types as pgTypes, type PoolConfig } from "pg";
+import { Pool, type PoolConfig } from "pg";
 import type { DbConfig } from "@zaytra/service-config";
 import { buildDbUrl } from "@zaytra/service-config";
 import { instrumentPgPool, isSqlCounterEnabled } from "./sqlCounter.js";
 import { warmPool } from "./warmPool.js";
 import { observePoolErrors } from "./observePoolErrors.js";
+import { TransactionPool } from "./transactionPool.js";
 
 export const DBOS_DATASOURCE = Symbol("DBOS_DATASOURCE");
 const DBOS_DATASOURCE_POOL = Symbol("DBOS_DATASOURCE_POOL");
@@ -119,7 +121,7 @@ export class DatabaseModule {
       connectionTimeoutMillis: connectionOptions.connect_timeout * 1_000,
       maxLifetimeSeconds: connectionOptions.max_lifetime,
       application_name: "zaytra",
-      types: pgTypes,
+      ...businessPoolOptions,
     };
     const client = new Pool(poolConfig);
     const logger = new Logger("DatabaseModule");
@@ -148,14 +150,14 @@ export class DatabaseModule {
           provide: DBOS_DATASOURCE_POOL,
           inject: [DATABASE_CONNECTION_OPTIONS],
           useFactory: (connection: DatabaseConnectionOptions) => {
-            const pool = new Pool({
+            const pool = new TransactionPool({
               connectionString,
               max: connection.transaction_max,
               idleTimeoutMillis: connection.idle_timeout * 1_000,
               connectionTimeoutMillis: connection.connect_timeout * 1_000,
               maxLifetimeSeconds: connection.max_lifetime,
               application_name: "zaytra-transactions",
-              types: pgTypes,
+              ...businessPoolOptions,
             });
             observePoolErrors(pool, (error: Error) => {
               logger.error({ error }, "PostgreSQL transaction pool connection failed");

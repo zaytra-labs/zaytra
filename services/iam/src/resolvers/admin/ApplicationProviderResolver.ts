@@ -12,7 +12,7 @@ export interface ApplicationAuthProviderResolverInput {
   scopes: readonly string[];
   callbackUrl: string;
   revision: number;
-  updatedAt: Date | null;
+  updatedAt: string | null;
   updatedBy: string | null;
 }
 

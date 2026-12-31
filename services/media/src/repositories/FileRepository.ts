@@ -1,3 +1,5 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
+import { instantParam } from "@zaytra/drizzle-query";
 import { eq, and, or, isNull, inArray, sql } from "drizzle-orm";
 import { GraphQLError } from "graphql";
 import {
@@ -461,7 +463,8 @@ export class FileRepository {
       processingStatus,
       processingError: data.processingError ?? null,
       processedAt:
-        data.processedAt ?? (processingStatus === "READY" ? new Date().toISOString() : null),
+        data.processedAt ??
+        (processingStatus === "READY" ? fromEpochMilliseconds(Date.now()) : null),
       sourceUrl: data.sourceUrl ?? null,
       contentHash: data.contentHash ?? null,
       idempotencyKey: data.idempotencyKey ?? null,
@@ -479,7 +482,7 @@ export class FileRepository {
    */
   async update(fileId: string, data: UpdateFileInput): Promise<File | null> {
     const updateData: Partial<NewFile> = {
-      updatedAt: new Date().toISOString(),
+      updatedAt: fromEpochMilliseconds(Date.now()),
     };
 
     if (data.altText !== undefined) {
@@ -494,7 +497,7 @@ export class FileRepository {
     if (data.isProcessed !== undefined) {
       updateData.processingStatus = data.isProcessed ? "READY" : "PENDING";
       updateData.processingError = null;
-      updateData.processedAt = data.isProcessed ? new Date().toISOString() : null;
+      updateData.processedAt = data.isProcessed ? fromEpochMilliseconds(Date.now()) : null;
     }
     if (data.mediaType !== undefined) {
       updateData.mediaType = data.mediaType;
@@ -510,7 +513,7 @@ export class FileRepository {
 
       if (data.processedAt === undefined) {
         updateData.processedAt =
-          data.processingStatus === "READY" ? new Date().toISOString() : null;
+          data.processingStatus === "READY" ? fromEpochMilliseconds(Date.now()) : null;
       }
     }
     if (data.processingError !== undefined) {
@@ -533,11 +536,11 @@ export class FileRepository {
    * Soft delete a file (set deletedAt timestamp)
    * Note: State change to SOFT_DELETED is handled by FileDeletionStateRepository
    */
-  async softDelete(fileId: string, deletedAt: Date = new Date()): Promise<void> {
+  async softDelete(fileId: string, deletedAt?: string): Promise<void> {
     await this.connection
       .update(files)
       .set({
-        deletedAt: sql`COALESCE(${files.deletedAt}, ${deletedAt.toISOString()})`,
+        deletedAt: sql`COALESCE(${files.deletedAt}, ${deletedAt === undefined ? sql`clock_timestamp()` : instantParam(deletedAt)})`,
       })
       .where(and(eq(files.id, fileId), isNull(files.deletedAt)));
   }

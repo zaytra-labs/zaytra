@@ -19,10 +19,10 @@ implementation:
   - services/media/src/kernel/Kernel.ts
   - services/media/src/context/types.ts
   - packages/workflow-runtime/src/workflow/decorators.ts
+  - packages/workflow-runtime/src/registry/WorkflowResultUnavailableError.ts
   - packages/service-framework/src/declaration.ts
   - packages/cli/src/service-generation/analyze.ts
   - packages/cli/src/service-generation/validation.ts
-  - packages/cache/src/Cache.ts
   - packages/service-runtime/src/broker/ServiceBroker.ts
   - packages/service-runtime/src/broker/WorkflowAuthorization.ts
   - packages/service-runtime/src/broker/WorkflowReadAuthorization.ts

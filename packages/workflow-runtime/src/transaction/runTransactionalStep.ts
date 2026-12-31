@@ -1,3 +1,4 @@
+import { checkpointFailure, restoreFailure } from "./transactionFailures.js";
 import { workflowObservers, workflowMetadata } from "../lifecycle/WorkflowObservers.js";
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import type { DrizzleDataSource, TransactionConfig } from "@dbos-inc/drizzle-datasource";
@@ -88,7 +89,13 @@ export function runTransactionalStep<TDatabase, TResult, TDataSourceDatabase = T
                   : (dataSource.client as TDataSourceDatabase & TDatabase),
                 () => {
                   const controller = new AbortController();
-                  return stepContextStorage.run({ signal: controller.signal }, fn);
+                  return stepContextStorage.run({ signal: controller.signal }, async () => {
+                    try {
+                      return await fn();
+                    } catch (error) {
+                      throw checkpointFailure(error);
+                    }
+                  });
                 },
               ),
           ),
@@ -97,8 +104,9 @@ export function runTransactionalStep<TDatabase, TResult, TDataSourceDatabase = T
       finish("success", attempts === 0 ? "replayed" : "committed");
       return result;
     } catch (error) {
-      finish("error", "unknown", error);
-      throw error;
+      const failure = restoreFailure(error);
+      finish("error", "unknown", failure);
+      throw failure;
     }
   })();
 }

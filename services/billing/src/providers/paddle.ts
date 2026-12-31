@@ -1,3 +1,4 @@
+import { instant } from "@zaytra/drizzle-query";
 import { Environment, Paddle } from "@paddle/paddle-node-sdk";
 import { env } from "@zaytra/service-framework";
 import type { Config, Debt, Change } from "../domain.js";
@@ -107,8 +108,8 @@ export function paddleProvider(
       if (tx.status === "completed") {
         return "SUCCESS";
       }
-      const [latest] = [...(tx.payments ?? [])].sort(
-        (a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt),
+      const [latest] = [...(tx.payments ?? [])].sort((a, b) =>
+        instant(b.createdAt).localeCompare(instant(a.createdAt)),
       );
       return latest?.status === "error" ? "FAILED" : "PENDING";
     },
@@ -194,7 +195,7 @@ export function paddleProvider(
           id: tx.id,
           amountMinor,
           currency: tx.currencyCode,
-          createdAt: tx.createdAt,
+          createdAt: instant(tx.createdAt),
           url: tx.checkout?.url ?? null,
           ...checkoutReference(tx.customData?.zaytraCheckout),
         });

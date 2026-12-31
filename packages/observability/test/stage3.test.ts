@@ -85,7 +85,12 @@ test("workflow retries count physical attempts; durable/replay events do not dou
       body,
       /zaytra_workflow_completed_total\{workflow="documents.import",service="documents",outcome="success"\} 1/,
     );
-    assert.doesNotMatch(body, /secret-|replayed|committed/);
+    // HELP and TYPE declare the replay counter, even when it has no samples.
+    const samples = body
+      .split("\n")
+      .filter((line) => !line.startsWith("#"))
+      .join("\n");
+    assert.doesNotMatch(samples, /secret-|replayed|committed|zaytra_workflow_terminal_total/);
   } finally {
     rt.dispose();
   }

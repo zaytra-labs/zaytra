@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds, pgInstant, instantParam } from "@zaytra/drizzle-query";
 import { KernelError } from "@zaytra/service-runtime";
 import { createHash, randomBytes, randomUUID, timingSafeEqual } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
@@ -11,25 +12,25 @@ interface ReceiverToken extends Record<string, unknown> {
   id: string;
   token_hint: string;
   status: "ACTIVE" | "RETIRING" | "REVOKED";
-  endpoint_confirmed_at: Date | null;
-  retire_at: Date | null;
-  max_url_valid_until: Date | null;
+  endpoint_confirmed_at: string | null;
+  retire_at: string | null;
+  max_url_valid_until: string | null;
 }
 /** Only verification decrypts the stored token, so only it reads the ciphertext. */
 interface ReceiverTokenSecret extends Record<string, unknown> {
   id: string;
   ciphertext: string;
   status: "ACTIVE" | "RETIRING";
-  retire_at: Date | null;
+  retire_at: string | null;
 }
 /** Token facts the Admin descriptor is built from; never the token or its ciphertext. */
 export interface ReceiverTokenFacts {
   id: string;
   status: "ACTIVE" | "RETIRING" | "REVOKED";
   tokenHint: string;
-  endpointConfirmedAt: string | Date | null;
-  retireAt: string | Date | null;
-  maxUrlValidUntil: string | Date | null;
+  endpointConfirmedAt: string | null;
+  retireAt: string | null;
+  maxUrlValidUntil: string | null;
 }
 
 export type ReceiverRotationBlockedReason = "ENDPOINT_NOT_CONFIRMED" | "PREVIOUS_TOKEN_RETIRING";
@@ -53,7 +54,7 @@ export interface ReceiverEndpointDescriptor {
   rotationAvailableAt: string | null;
 }
 
-const iso = (value: string | Date | null) => (value ? new Date(value).toISOString() : null);
+const iso = (value: string | null) => (value ? pgInstant(value) : null);
 
 /**
  * Planned rotation keeps at most one retiring token: it waits until the new endpoint is confirmed
@@ -151,7 +152,7 @@ export class AppInstallationReceiverTokenStore {
       tokenId: active?.id ?? null,
       tokenHint: active?.token_hint ?? null,
       endpointConfirmed: Boolean(active?.endpoint_confirmed_at),
-      retiringUntil: retiring?.retire_at ? new Date(retiring.retire_at).toISOString() : null,
+      retiringUntil: retiring?.retire_at ? pgInstant(retiring.retire_at) : null,
     };
   }
   /**
@@ -163,11 +164,9 @@ export class AppInstallationReceiverTokenStore {
   async revokeCompromised(installationId: string): Promise<ReceiverTokenRevocation> {
     return this.repository.txManager.run(async () => {
       await this.lock(installationId, true);
-      const now = Date.now();
+      const now = fromEpochMilliseconds(Date.now());
       const broken = (await this.rows(installationId))
-        .map((token) =>
-          token.max_url_valid_until ? new Date(token.max_url_valid_until).getTime() : 0,
-        )
+        .map((token) => (token.max_url_valid_until ? pgInstant(token.max_url_valid_until) : ""))
         .filter((until) => until > now);
       await this.repository.db.execute(
         sql`UPDATE apps.app_installation_receiver_tokens SET status = 'REVOKED', retire_at = NULL WHERE installation_id = ${installationId} AND status IN ('ACTIVE', 'RETIRING')`,
@@ -176,7 +175,7 @@ export class AppInstallationReceiverTokenStore {
       const tokenId = await this.issue(installationId);
       return {
         tokenId,
-        brokenLeasesUntil: broken.length ? new Date(Math.max(...broken)).toISOString() : null,
+        brokenLeasesUntil: broken.sort().at(-1) ?? null,
       };
     });
   }
@@ -237,7 +236,7 @@ export class AppInstallationReceiverTokenStore {
       const active = (
         await this.repository.db.execute<Pick<ReceiverTokenSecret, "id" | "ciphertext">>(
           validUntil
-            ? sql`UPDATE apps.app_installation_receiver_tokens t SET max_url_valid_until = GREATEST(t.max_url_valid_until, ${validUntil}::timestamptz) FROM apps.app_installations i WHERE i.id = t.installation_id AND i.status IN ('ACTIVE', 'UPDATING', 'UPDATE_FAILED', 'SUSPENDING', 'UNINSTALLING') AND t.installation_id = ${installationId} AND t.status = 'ACTIVE' RETURNING t.id, t.ciphertext`
+            ? sql`UPDATE apps.app_installation_receiver_tokens t SET max_url_valid_until = GREATEST(t.max_url_valid_until, ${instantParam(validUntil)}) FROM apps.app_installations i WHERE i.id = t.installation_id AND i.status IN ('ACTIVE', 'UPDATING', 'UPDATE_FAILED', 'SUSPENDING', 'UNINSTALLING') AND t.installation_id = ${installationId} AND t.status = 'ACTIVE' RETURNING t.id, t.ciphertext`
             : sql`SELECT t.id, t.ciphertext FROM apps.app_installation_receiver_tokens t JOIN apps.app_installations i ON i.id = t.installation_id WHERE i.status IN ('ACTIVE', 'UPDATING', 'UPDATE_FAILED', 'SUSPENDING', 'UNINSTALLING') AND t.installation_id = ${installationId} AND t.status = 'ACTIVE'`,
         )
       ).rows[0];
@@ -266,7 +265,7 @@ export class AppInstallationReceiverTokenStore {
         row &&
         (row.status === "ACTIVE" ||
           row.retire_at === null ||
-          new Date(row.retire_at).getTime() > Date.now());
+          pgInstant(row.retire_at) > fromEpochMilliseconds(Date.now()));
       valid |= equal & Number(Boolean(live));
     }
     return valid !== 0;

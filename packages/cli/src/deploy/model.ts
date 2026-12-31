@@ -20,6 +20,7 @@ export const reservedEnvironmentKeys = [
   "CONFIG_FILE",
   "ZAYTRA_RUNTIME",
   "ZAYTRA_INSTANCE",
+  "ZAYTRA_EXECUTOR_SLOT",
   "ZAYTRA_DEPLOY_SERVICE",
   "TUNNEL_POD_CIDR",
 ] as const;

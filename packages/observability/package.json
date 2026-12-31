@@ -14,12 +14,12 @@
     }
   },
   "scripts": {
-    "build": "tsc"
+    "build": "tsc",
+    "test": "tsx --tsconfig ../../tsconfig.json --conditions=zaytra-source --test test/*.test.ts"
   },
   "dependencies": {
     "@apollo/server": "^5.5.4",
     "@sentry/node": "^10.78.0",
-    "@zaytra/cache": "*",
     "@zaytra/rbac": "*",
     "@zaytra/service-config": "0.0.1",
     "@zaytra/workflow-runtime": "1.0.0",
@@ -30,7 +30,9 @@
     "prom-client": "^15.1.3"
   },
   "devDependencies": {
+    "@dbos-inc/dbos-sdk": "5.9.0",
     "@types/node": "^22.12.0",
+    "tsx": "^4.20.6",
     "typescript": "^5.5.4"
   }
 }

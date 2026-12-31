@@ -48,7 +48,7 @@ export function instanceResolvers(kernel: Kernel) {
         return {
           desired: { ...desired.settings, revision: desired.revision },
           installed: installed && { ...installed.settings, revision: installed.revision },
-          confirmedAt: confirmedAt ? new Date(confirmedAt).toISOString() : null,
+          confirmedAt,
           error,
         };
       },
@@ -57,7 +57,7 @@ export function instanceResolvers(kernel: Kernel) {
         return (await listNotices(kernel)).map((item) => ({
           ...item,
           id: encodeGlobalIdByType(item.id, "InstanceNotice"),
-          acceptedAt: item.acceptedAt ? new Date(item.acceptedAt).toISOString() : null,
+          acceptedAt: item.acceptedAt,
         }));
       },
     },

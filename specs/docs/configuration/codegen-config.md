@@ -37,7 +37,8 @@ src/context/types.ts             # the service's ServiceContext
 Codegen merges the shared SDL and the unit SDL:
 
 - `packages/graphql-admin-foundation/graphql/foundation.graphql` — scalars (`BigInt`, `DateTime`,
-  `Decimal`, `Email`, `JSON`, `URL`), `Node`, `UserError`, `PageInfo`;
+  `CalendarDate`, `LocalDateTime`, `Decimal`, `Email`, `JSON`, `URL`), `Node`, `UserError`,
+  `PageInfo`;
 - `packages/reference-data/graphql/*.graphql` — reference enums (`LocaleCode`);
 - the unit's `src/api/graphql-admin/schema/**/*.graphql`, including `__generated__/filters.graphql`.
 
@@ -48,6 +49,18 @@ facade; the resolver context is imported as `ServiceContext` from `#service`. Th
 `graphql.admin.externalSdl` in `src/service.ts` adds external SDL files (paths relative to `src/`).
 The asset build and the freshness check use the same list. In `dev`/watch, `build` and `test` of new
 services, codegen runs before the generated types are used.
+
+## Temporal values
+
+Inputs and resolver results for `DateTime`, `CalendarDate` and `LocalDateTime` are strings. The
+shared scalar resolvers and generated Zod schemas normalize inputs before use. A second resolver for
+one of these scalars fails schema construction. Return the canonical string from the repository. A
+JavaScript `Date` or a UTC result with only three fractional digits fails `DateTime` serialization.
+
+Filter generation maps zoned timestamps to `DateTimeFilter`, calendar dates to `CalendarDateFilter`
+and unzoned timestamps to `LocalDateTimeFilter`. Set `fieldTypes` explicitly if a computed field
+lacks column metadata. Re-run `zaytra codegen` and `zaytra schema build` and regenerate client
+operations after changing the mapping. See [[specs/docs/packages/drizzle-query/dates-and-times]].
 
 ## Filters
 

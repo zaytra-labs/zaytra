@@ -1,9 +1,8 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { and, desc, eq, inArray, ne, sql, type SQL } from "drizzle-orm";
 import type { AppInstallationStatus } from "@zaytra/app-sdk";
-import { Invalidates } from "@zaytra/cache";
 import type { TransactionManager } from "@zaytra/service-runtime";
 import type { AppInstallationRecord } from "../../control-plane/types.js";
-import { installationTags } from "../../cache/installationContextCache.js";
 import type { Database } from "../../infrastructure/db/database.js";
 import { BaseRepository } from "../BaseRepository.js";
 import { appInstallations, type AppInstallationModel } from "../models/index.js";
@@ -203,9 +202,6 @@ export class AppInstallationRepository extends BaseRepository {
     return this.list(eq(appInstallations.organizationId, organizationId), statuses);
   }
 
-  @Invalidates<[CreateAppInstallationInput], AppInstallationRecord>(({ result }) =>
-    installationTags(result),
-  )
   async create(input: CreateAppInstallationInput): Promise<AppInstallationRecord> {
     const rows = await this.connection
       .insert(appInstallations)
@@ -222,9 +218,6 @@ export class AppInstallationRepository extends BaseRepository {
     return mapInstallation(requiredRow(rows[0], "App installation"));
   }
 
-  @Invalidates<[string, UpdateAppInstallationInput], AppInstallationRecord | null>(({ result }) =>
-    result ? installationTags(result) : [],
-  )
   async update(
     id: string,
     input: UpdateAppInstallationInput,
@@ -234,16 +227,13 @@ export class AppInstallationRepository extends BaseRepository {
       .set({
         ...input,
         configuration: input.configuration === undefined ? undefined : { ...input.configuration },
-        updatedAt: new Date().toISOString(),
+        updatedAt: fromEpochMilliseconds(Date.now()),
       })
       .where(eq(appInstallations.id, id))
       .returning();
     return rows[0] ? mapInstallation(rows[0]) : null;
   }
 
-  @Invalidates<[string, UpdateAppInstallationInput], AppInstallationRecord | null>(({ result }) =>
-    result ? installationTags(result) : [],
-  )
   async updateForProject(
     id: string,
     input: UpdateAppInstallationInput,
@@ -253,7 +243,7 @@ export class AppInstallationRepository extends BaseRepository {
       .set({
         ...input,
         configuration: input.configuration === undefined ? undefined : { ...input.configuration },
-        updatedAt: new Date().toISOString(),
+        updatedAt: fromEpochMilliseconds(Date.now()),
       })
       .where(and(eq(appInstallations.projectId, this.projectId), eq(appInstallations.id, id)))
       .returning();

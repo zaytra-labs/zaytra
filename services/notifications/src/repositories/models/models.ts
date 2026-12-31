@@ -1,3 +1,4 @@
+import { dateTimeColumn } from "@zaytra/drizzle-query";
 import { sql } from "drizzle-orm";
 import {
   boolean,
@@ -5,7 +6,6 @@ import {
   integer,
   jsonb,
   text,
-  timestamp,
   unique,
   uniqueIndex,
   uuid,
@@ -21,10 +21,8 @@ import {
   templateValidationStatusEnum,
 } from "./schema.js";
 
-const createdAt = () =>
-  timestamp("created_at", { withTimezone: true, mode: "string" }).notNull().defaultNow();
-const updatedAt = () =>
-  timestamp("updated_at", { withTimezone: true, mode: "string" }).notNull().defaultNow();
+const createdAt = () => dateTimeColumn("created_at").notNull().defaultNow();
+const updatedAt = () => dateTimeColumn("updated_at").notNull().defaultNow();
 
 export const notificationDefinitionSettings = notificationsSchema.table(
   "notification_definition_settings",
@@ -190,10 +188,7 @@ export const notificationOccurrences = notificationsSchema.table(
     subjectId: varchar("subject_id", { length: 255 }).notNull(),
     correlationId: varchar("correlation_id", { length: 128 }).notNull(),
     dataSnapshot: text("data_snapshot").notNull(),
-    piiPurgedAt: timestamp("pii_purged_at", {
-      withTimezone: true,
-      mode: "string",
-    }),
+    piiPurgedAt: dateTimeColumn("pii_purged_at"),
     status: notificationOccurrenceStatusEnum("status").notNull().default("PENDING"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -260,10 +255,7 @@ export const notificationDeliveries = notificationsSchema.table(
     contentHash: varchar("content_hash", { length: 64 }),
     renderedContent: text("rendered_content"),
     idempotencyKey: varchar("idempotency_key", { length: 255 }).notNull(),
-    nextAttemptAt: timestamp("next_attempt_at", {
-      withTimezone: true,
-      mode: "string",
-    }),
+    nextAttemptAt: dateTimeColumn("next_attempt_at"),
     attemptCount: integer("attempt_count").notNull().default(0),
     lastErrorKind: varchar("last_error_kind", { length: 64 }),
     lastErrorCode: varchar("last_error_code", { length: 128 }),
@@ -299,16 +291,8 @@ export const notificationDeliveryAttempts = notificationsSchema.table(
     workflowId: varchar("workflow_id", { length: 255 }).notNull(),
     providerCode: varchar("provider_code", { length: 128 }),
     providerSlotId: uuid("provider_slot_id"),
-    startedAt: timestamp("started_at", {
-      withTimezone: true,
-      mode: "string",
-    })
-      .notNull()
-      .defaultNow(),
-    finishedAt: timestamp("finished_at", {
-      withTimezone: true,
-      mode: "string",
-    }),
+    startedAt: dateTimeColumn("started_at").notNull().defaultNow(),
+    finishedAt: dateTimeColumn("finished_at"),
     status: notificationAttemptStatusEnum("status").notNull().default("STARTED"),
     errorKind: varchar("error_kind", { length: 64 }),
     errorCode: varchar("error_code", { length: 128 }),

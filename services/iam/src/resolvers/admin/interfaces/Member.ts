@@ -7,6 +7,6 @@ export interface Member {
   id: string;
   user: User;
   role: string;
-  grantedAt: Date;
+  grantedAt: string;
   grantedBy: User | null;
 }

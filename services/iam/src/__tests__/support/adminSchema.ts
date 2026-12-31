@@ -1,7 +1,7 @@
 import { readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { buildSubgraphSchema } from "@apollo/subgraph";
-import { loadSubgraphFiles } from "@zaytra/graphql-admin-foundation";
+import { loadSubgraphFiles, withTemporalScalars } from "@zaytra/graphql-admin-foundation";
 import { resolvers } from "../../api/graphql-admin/resolvers/index.js";
 
 const directory = new URL("../../api/graphql-admin/schema/", import.meta.url);
@@ -17,6 +17,9 @@ export function adminSchema() {
       .sort()
       .map((name) => fileURLToPath(new URL(name, directory))),
   ]);
-  const modules = documents.map((typeDefs) => ({ typeDefs, resolvers }));
+  const modules = documents.map((typeDefs) => ({
+    typeDefs,
+    resolvers: withTemporalScalars(documents, resolvers),
+  }));
   return buildSubgraphSchema(modules as Parameters<typeof buildSubgraphSchema>[0]);
 }

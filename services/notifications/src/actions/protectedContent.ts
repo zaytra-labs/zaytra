@@ -1,3 +1,5 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
+import { instantSchema } from "@zaytra/drizzle-query/validation";
 import { z } from "zod";
 import type { Notifications } from "@zaytra/broker-contracts";
 
@@ -8,7 +10,7 @@ const content = z
     realmId: id,
     applicationId: id,
     purpose: z.enum(["verify", "change", "recovery", "email_otp", "phone_otp"]),
-    expiresAt: z.iso.datetime(),
+    expiresAt: instantSchema,
   })
   .strict();
 const request = z
@@ -61,7 +63,7 @@ export function assertProtectedEnqueue(input: Notifications.EnqueueNotificationP
       value.data.application.id === applicationId &&
       value.channels[0] === (sms ? "SMS" : "EMAIL") &&
       "phone" in value.recipients[0] === sms &&
-      Date.parse(expiresAt) > Date.now() &&
+      expiresAt > fromEpochMilliseconds(Date.now()) &&
       value.data.authentication.reference ===
         (code ? reference : "https://delivery.invalid/" + reference)
     ) {

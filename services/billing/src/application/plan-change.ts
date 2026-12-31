@@ -1,3 +1,4 @@
+import { instant, fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import type { Billing } from "../billing.js";
 import { checkoutPlan, subscriptionPlans } from "../domain.js";
 import type { LiveSubscription, Units } from "../providers/contract.js";
@@ -31,7 +32,8 @@ async function current(b: Integration, repo: Accounts, { org, customer }: Target
     return refuse("PLAN_CHANGE_UNAVAILABLE");
   }
   const saved = (await repo.account(org))?.plan_change;
-  const previous = saved?.subscription === sub.id && Date.parse(saved.at) > now ? saved : null;
+  const previous =
+    saved?.subscription === sub.id && instant(saved.at) > fromEpochMilliseconds(now) ? saved : null;
   // The provider decides whether a change is scheduled. It may have applied a request that seemed
   // to fail, and a removed change stays saved until older history reads are over.
   const change =
@@ -123,7 +125,7 @@ export async function changePlan(
     const { status, url } = await b.provider.reprice(sub.id, items, "now", key);
     return { status, url, effectiveAt: null };
   }
-  if (!at || Date.parse(at) <= now) {
+  if (!at || instant(at) <= fromEpochMilliseconds(now)) {
     return refuse("PLAN_CHANGE_UNAVAILABLE");
   }
   const next: PlanChange = {
@@ -131,7 +133,7 @@ export async function changePlan(
     from: item.price,
     to: price,
     at,
-    requestedAt: new Date(now).toISOString(),
+    requestedAt: fromEpochMilliseconds(now),
     quantity: item.quantity,
     // The provider does not accept an archived price again, so such a change is final.
     canKeep: !!(await b.provider.quote(from)),
@@ -147,7 +149,7 @@ export async function changePlan(
     if (!latest?.items.some((i) => i.price === price)) {
       // The provider may still apply a request that timed out, so keep the paid plan for a while.
       await guard();
-      await repo.planChange(target.org, { ...next, removedAt: new Date().toISOString() });
+      await repo.planChange(target.org, { ...next, removedAt: fromEpochMilliseconds(Date.now()) });
       throw error;
     }
   }
@@ -190,6 +192,6 @@ export async function keepPlan(
   await guard();
   await b.provider.reprice(sub.id, items, "renewal", key);
   // A history read that started earlier still contains the lower price.
-  await repo.planChange(target.org, { ...change, removedAt: new Date(now).toISOString() });
+  await repo.planChange(target.org, { ...change, removedAt: fromEpochMilliseconds(now) });
   return true;
 }

@@ -1,14 +1,6 @@
+import { dateTimeColumn } from "@zaytra/drizzle-query";
 import { sql } from "drizzle-orm";
-import {
-  index,
-  integer,
-  pgSchema,
-  text,
-  timestamp,
-  uniqueIndex,
-  uuid,
-  varchar,
-} from "drizzle-orm/pg-core";
+import { index, integer, pgSchema, text, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
 import { smtpSchema } from "./schema.js";
 
 const appsSchema = pgSchema("apps");
@@ -55,22 +47,9 @@ export const smtpConnections = smtpSchema.table(
     username: varchar("username", { length: 320 }),
     passwordEnvelope: text("password_envelope"),
     createdById: varchar("created_by_id", { length: 255 }),
-    createdAt: timestamp("created_at", {
-      withTimezone: true,
-      mode: "string",
-    })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp("updated_at", {
-      withTimezone: true,
-      mode: "string",
-    })
-      .notNull()
-      .defaultNow(),
-    disconnectedAt: timestamp("disconnected_at", {
-      withTimezone: true,
-      mode: "string",
-    }),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
+    disconnectedAt: dateTimeColumn("disconnected_at"),
   },
   (table) => [
     index("smtp_connections_installation_status_idx").on(table.installationId, table.status),

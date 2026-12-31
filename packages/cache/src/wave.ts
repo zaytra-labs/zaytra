@@ -1,7 +1,6 @@
+import { AsyncLocalStorage } from "node:async_hooks";
 /**
- * A wave of cacheable reads: misses of all groups of the wave are loaded in one tick, so their SQL
- * can be sent as a single statement (`createJsonSectionBatch` of the `@zaytra/drizzle-query`
- * package).
+ * Coordinate misses across independent loaders in a single event loop turn.
  *
  * A group read joins the wave before accessing the cache and leaves it as soon as it stops waiting
  * for the cache: it got a value, bypassed the cache, or started (or is waiting for another) load. A
@@ -46,7 +45,7 @@ export class ReadWave {
 
   /** A group's miss batch: started together with the batches of the other groups of the wave. */
   submit(load: () => void) {
-    this.ready.push(load);
+    this.ready.push(AsyncLocalStorage.bind(load));
     this.schedule();
   }
 

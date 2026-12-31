@@ -317,7 +317,8 @@ async function startBackendSentry(options: BackendSentryOptions) {
           if (["step", "transactional-step"].includes(event.boundary)) {
             return;
           }
-          if (event.boundary === "workflow" && event.phase !== "durable") {
+          // The official DBOS adapter observes the body. It has no terminal commit callback.
+          if (event.boundary === "workflow" && event.phase !== "body") {
             return;
           }
           if (event.parentExecution && errorOwners.has(event.parentExecution)) {

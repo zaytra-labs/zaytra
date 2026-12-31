@@ -1,3 +1,4 @@
+import { dateTimeColumn } from "@zaytra/drizzle-query";
 import { sql } from "drizzle-orm";
 import {
   check,
@@ -8,7 +9,6 @@ import {
   primaryKey,
   smallint,
   text,
-  timestamp,
   unique,
   varchar,
 } from "drizzle-orm/pg-core";
@@ -48,12 +48,10 @@ export const auditEntries = auditSchema.table(
     applications: jsonb("applications")
       .$type<readonly import("@zaytra/event-contracts").CommandApplicationFact[]>()
       .notNull(),
-    historyAt: timestamp("history_at", { withTimezone: true, mode: "string" }).notNull(),
-    occurredAt: timestamp("occurred_at", { withTimezone: true, mode: "string" }).notNull(),
-    recordedAt: timestamp("recorded_at", { withTimezone: true, mode: "string" })
-      .notNull()
-      .defaultNow(),
-    retentionUntil: timestamp("retention_until", { withTimezone: true, mode: "string" }),
+    historyAt: dateTimeColumn("history_at").notNull(),
+    occurredAt: dateTimeColumn("occurred_at").notNull(),
+    recordedAt: dateTimeColumn("recorded_at").notNull().defaultNow(),
+    retentionUntil: dateTimeColumn("retention_until"),
     recordDigest: varchar("record_digest", { length: 64 }).notNull(),
   },
   (table) => [

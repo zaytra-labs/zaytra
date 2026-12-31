@@ -23,13 +23,11 @@ import {
   getRuntimeAssignment,
   beginRuntimeShutdown,
   resolveWorkflowAdmissionSecret,
-  resolveWorkflowControlConfig,
   resolveRuntimeQueues,
   resolveWorkflowApplications,
   resolveWorkflowQueueApplications,
   resolveQueueApplications,
   workflowApplicationName,
-  workflowConductorKey,
   type Config,
   type DbConfig,
 } from "@zaytra/service-config";
@@ -109,7 +107,6 @@ async function bootstrap() {
         `${config.workflows!.execution_version}--${runtime}`,
       ]),
     );
-    const controlPlane = resolveWorkflowControlConfig(config);
     bootstrapOptions.workflows = {
       dbosDatabaseUrl: workflowsDbUrl,
       dbosPooledDatabaseUrl:
@@ -125,16 +122,9 @@ async function bootstrap() {
         process.env.ZAYTRA_EXECUTION_VERSION ??
         workflowApplicationVersions[workflowApplicationName(config, config.global.runtime)],
       workflowApplicationVersions,
-      executorId: `${config.global.runtime}:${config.global.instance}`,
+      executorId: `${config.global.runtime}:${process.env.ZAYTRA_EXECUTOR_SLOT?.trim() || config.global.instance}`,
       admissionSecret: secret,
       worker: assignment.roles.includes("worker"),
-      conductor: {
-        key: workflowConductorKey(
-          controlPlane.conductorKey,
-          workflowApplicationName(config, config.global.runtime),
-        ),
-        url: controlPlane.url,
-      },
       apiServices: [...topology.localServices],
       declarations,
       listenQueues,
@@ -142,9 +132,6 @@ async function bootstrap() {
       systemDatabasePoolSize:
         assignment.system_database_pool_size ?? config.workflows.system_database_pool_size,
       systemDatabasePollingConcurrency: config.workflows.system_database_polling_concurrency,
-      maxConcurrentQueueDispatches: config.workflows.max_concurrent_queue_dispatches,
-      queuePollingBatchSize: config.workflows.queue_polling_batch_size,
-      queuePollingCoalesceMs: config.workflows.queue_polling_coalesce_ms,
       clientDatabasePoolSize: config.workflows.client_database_pool_size,
       clientDatabasePollingConcurrency: config.workflows.client_database_polling_concurrency,
       advisoryLockPoolSize: config.workflows.advisory_lock_pool_size,

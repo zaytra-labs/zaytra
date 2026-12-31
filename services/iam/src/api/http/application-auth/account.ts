@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import {
   ACCOUNT_OPERATIONS,
   AccountError,
@@ -113,7 +114,7 @@ export async function executeAccount(
         kind: "user",
         applicationId: realm.applicationId,
         userId,
-        occurredAt: new Date().toISOString(),
+        occurredAt: fromEpochMilliseconds(Date.now()),
       });
       if (
         (result.status === "email_changed" || result.status === "profile_updated") &&
@@ -124,7 +125,7 @@ export async function executeAccount(
           organizationId: realm.organizationId,
           applicationUserId: userId,
           changedFields: result.changedFields,
-          updatedAt: result.updatedAt.toISOString(),
+          updatedAt: result.updatedAt,
         });
       }
     }

@@ -307,6 +307,14 @@ The contract must follow these rules:
 6. `expectedRevision`, `expectedVersion`, ETag, or any other CAS token must not be added to the
    public Admin GraphQL input and payload. The end-to-end CAS ban is defined below.
 
+For `organizationUpdate`, map `fields`, `ownership`, `members[]` and `roles[]` in that order. Each
+role position uses a single matching branch and the root organization identity. Return its
+zero-based `position`, errors and committed identity. Authorize the complete sequence before
+effects, then repeat against locked facts. A position cannot gain a permission from a preceding one.
+Commit all local changes, invalidation and durable results together. A lost response must not
+duplicate a grant, role or event. For independent commands and their permissions see
+[[specs/docs/adrs/admin-graphql]].
+
 One public operation may call several internal scripts. The split into scripts is an implementation
 detail and by itself does not create additional `operationResults` elements.
 
@@ -410,7 +418,11 @@ The contract is mandatory for `<aggregate>Create`, `<aggregate>Update`, and `<ag
   request-scoped `ServiceContext`; the resolver and workflow do not call `Date.now()` for
   idempotency;
 - `windowMs` for Admin aggregate mutations is `5_000`;
-- `organizationId` is required for tenant isolation;
+- Tenant commands use the verified `organizationId` and optional `projectId`. Account commands use
+  the deployment and subject, with no tenant IDs. The broker binds the service and the registry
+  scopes keys to the admitted actor. A profile update uses `<instanceId>:user:<subject>` as its
+  local queue key. Organization creation uses the normalized slug as its resource until IAM assigns
+  an organization ID.
 - `resourceId` for update/delete equals the decoded aggregate root ID; for create, the command's
   deterministic business identity is used, and if the root ID is created inside the workflow, the
   project ID together with a unique operation name;
@@ -419,16 +431,23 @@ The contract is mandatory for `<aggregate>Create`, `<aggregate>Update`, and `<ag
   create input for create, and the delete command parameters for delete;
 - `requestId`, `requestTimestamp`, actor/user metadata, tracing headers, and other volatile
   transport values must not be included in `content` or `contentHash`;
-- the same semantic hash within five seconds returns the stored result of a completed workflow or
-  joins an already running workflow; a second workflow is not started;
-- after the window ends, the same semantic request gets a new workflow identity and may be executed
-  again;
+- for actor-scoped commands such as `organizationUpdate`, the verified `actorId` is a separate
+  identity component. Keep the normalized operations in input order. Changing the selected project
+  does not change an organization update's identity.
+- an equivalent request less than five seconds after first acceptance joins the live workflow or
+  reuses its command identity. A repeated request does not extend the window.
+- at or after expiry a fresh request receives a new identity and undergoes current checks.
+  Redelivery of an existing command retains its identity even after expiry.
 - an invalid timestamp/window/content fails with `INVALID_TIME_WINDOW_IDEMPOTENCY_CONTEXT` rather
   than falling back to a random workflow ID.
 
 Resolution of adjacent time buckets and the durable start are serialized inside `WorkflowRegistry`
 by a single PostgreSQL advisory lock on the semantic identity. The resolver does not implement its
-own lookup, mutex, cache debounce, or timestamp rounding.
+own lookup, mutex, cache debounce, or timestamp rounding. The registry must retain the selected
+identity and time of first acceptance for the window independently of DBOS history (BR-tw01). The
+domain must independently retain any outcome needed on redelivery (BR-b529). Re-entering a workflow
+after history cleanup recovers that outcome before repeating any effect. A wait on a missing
+execution ID still fails with `WORKFLOW_RESULT_UNAVAILABLE` (BR-r9w4).
 
 `source: "content"`, content with a nested `requestId`, a resolver-generated UUID, and an explicit
 `options.workflowId` are not allowed for the root workflow of an Admin aggregate mutation. This rule
@@ -534,6 +553,10 @@ outcome for every position. Therefore `results.push(...)`, index-based matching 
 and deferred execution of an operation outside its plan group are not allowed.
 
 #### Partial apply and atomicity
+
+The `organizationUpdate` contract defines one dependent group. Its profile, ownership and member
+positions share one transaction and one write checkpoint. A committed profile step alone cannot
+represent the outcome of that group.
 
 Partial apply is acceptable only between independent public operations. Each operation or explicitly
 declared dependent batch group must have a single transactional apply boundary. Inside apply:
@@ -784,6 +807,9 @@ Event requirements:
 
 ### Audit contract of an aggregate mutation event
 
+The synchronous `audit.recordPlatformAction` command is reserved for privileged disclosures and
+pre-workflow denials outside aggregate mutations. A mutation must always use the private fact path.
+
 Every `<aggregate>Created`, `<aggregate>Updated`, and `<aggregate>Deleted` event published by an
 Admin aggregate mutation workflow must contain a standardized `payload.audit`. A separate audit-only
 event and a direct `audit.*` call from a mutation workflow are not allowed: the audit service builds
@@ -1005,3 +1031,36 @@ Before adding or changing an Admin mutation, check that:
 - [[specs/docs/packages/workflow-runtime/transactional-steps]] — transactional boundary for database
   writes
 - [[specs/docs/architecture/transactional-outbox]] — durable delivery without a custom outbox
+
+## Organization logo preparation
+
+IAM may prepare an independently releasable logo attachment after checking the whole group. It
+performs this call outside the write transaction. Only the durable decision authorizes release of a
+previous, unused or rejected attachment. An unknown commit outcome authorizes no cleanup. Media and
+event acknowledgements precede completion.
+
+## IAM execution and recovery
+
+Resolve the actor and tenant before looking up the command window. Lock the command receipt, then
+the organization, sorted project rows, memberships, users, roles and grants in the IAM transaction.
+Rebuild a changed dependency set in a fresh transaction. The database journal and command result
+commit with the write. Keep Media and Events outside this transaction.
+
+For a failed organization update, inspect the accepted registry binding, execution status and IAM
+outcome. The internal IAM action `recoverOrganizationUpdate` takes the original organization, actor,
+command ID and request hash. It rejects active and operator-cancelled work. It returns a completed
+receipt directly. For pending work the organization queue resumes only the outstanding attachment
+and publication. A recorded preparation without a result must be fenced under the command lock
+before release. Missing evidence stops recovery.
+
+Deploy the API and worker with the same execution version. Keep old handlers until their active
+commands and outstanding effects drain. When stopping a rollout, pause new admissions for the
+affected version and reconcile the IAM receipts with Media and Events before removing the worker.
+Never run a grouped handler over a checkpoint from a per-position handler.
+
+## Instance history
+
+Capture applied groups in the transactional result and publish each group through Events after
+commit. The admission path may call `audit.recordPlatformAction` only for a granted denial or
+disclosure. Bind retries to the same action ID and immutable evidence. Withhold the disclosure until
+the receipt matches. Report a failed denial write while keeping the request denied.

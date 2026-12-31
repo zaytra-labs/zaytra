@@ -150,13 +150,7 @@ services:
       <<: *db_default
       schema: events
 
-  workflow-control:
-    ports:
-      conductor: 10031
-    control_plane:
-      database_ref: workflows
-      request_timeout_ms: 15000
-      executor_timeout_seconds: 60
+  workflow-control: {}
 
 # Business DB pool sizes per runtime process.
 database:
@@ -177,7 +171,6 @@ workflows:
   schema: dbos
   system_database_pool_size: 12
   system_database_polling_concurrency: 4
-  max_concurrent_queue_dispatches: 6
   client_database_pool_size: 5
   client_database_polling_concurrency: 2
   advisory_lock_pool_size: 4

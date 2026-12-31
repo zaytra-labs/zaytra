@@ -1,4 +1,5 @@
 import type { Client as MinioClient } from "minio";
+import { deleteOnce } from "./s3/deleteOnce.js";
 import { PrivateArtifactStorage } from "../artifacts/PrivateArtifactStorage.js";
 import { createMinioClient, getBucketName } from "./s3/index.js";
 
@@ -42,6 +43,10 @@ export class S3Client {
     return this.client.presignedGetObject(bucket, key, ttl, {
       "response-cache-control": "private, no-store",
     });
+  }
+
+  deleteObjectOnce(params: DeleteObjectParams, deadline: number): Promise<void> {
+    return deleteOnce(this.client, params, deadline);
   }
 
   async deleteObject(params: DeleteObjectParams): Promise<void> {

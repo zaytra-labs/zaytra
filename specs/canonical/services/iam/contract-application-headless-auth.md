@@ -81,10 +81,11 @@ In staging and production, all IAM instances use a shared application auth count
 and consuming a limit are performed atomically. The window starts with the first allowed request;
 rejected requests and non-consuming checks do not extend the window. A non-consuming check does not
 create or increment a counter. Keys passed to the store contain hashes of identifiers, without the
-original email and IP. Missing store settings block service startup in staging and production.
-Unavailability of a configured store is handled by the existing policy of the specific limit:
-required checks reject the request with a temporary error, and checks with a fail-safe mode keep a
-stricter local limit. The sandbox environment (`development`) uses local counters.
+original email and IP. Staging and production must provide `UPSTASH_REDIS_REST_URL` and
+`UPSTASH_REDIS_REST_TOKEN` to IAM. Missing store settings block startup. Unavailability of a
+configured store is handled by the existing policy of the specific limit: required checks reject the
+request with a temporary error, and checks with a fail-safe mode keep a stricter local limit. The
+sandbox environment (`development`) uses local counters.
 
 #### SC-k4rl — Shared limit for requests through different instances
 

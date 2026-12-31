@@ -19,8 +19,9 @@ After cloning, install dependencies and run `npx zaytra env init` before startin
 It generates missing local files and keeps existing keys. Restore the original keys when
 reconnecting to an existing database with encrypted data.
 
-Requirements: Node.js 22.18 or newer and Docker with Compose. `docker-compose.yml` starts PostgreSQL
-18 (migrations use the built-in `uuidv7()`), Redis with a REST API, RustFS (S3-compatible storage)
+Use Node.js 24.x from 24.11.0, npm 11 and Docker with Compose. Node.js 22.x from 22.23.5 and
+Node.js 26 or newer are also supported. `docker-compose.yml` starts PostgreSQL 18 (migrations
+use the built-in `uuidv7()`), Redis with a REST API, RustFS (S3-compatible storage)
 and Mailpit. An external database must also run PostgreSQL 18 or newer.
 
 `shared.db.default.database` in `zaytra.yml` defaults to `postgres`. Set

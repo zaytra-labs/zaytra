@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import type { InstancePolicy } from "@zaytra/service-config/platform";
 import { prepareRealmClosure } from "./auth-session/lockSessions.js";
 import { formatEnvelope, parseEnvelope } from "better-auth/crypto";
@@ -109,7 +110,7 @@ export interface ApplicationAuthProviderSummary {
   enabled: boolean;
   scopes: string[];
   secretKeyVersion: number;
-  updatedAt: Date;
+  updatedAt: string;
   updatedBy: string;
 }
 
@@ -417,7 +418,7 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
     }
     const [updated] = await this.connection
       .update(authConfiguration)
-      .set({ secretKeyVersion: targetKeyVersion, updatedAt: new Date() })
+      .set({ secretKeyVersion: targetKeyVersion, updatedAt: fromEpochMilliseconds(Date.now()) })
       .where(eq(authConfiguration.realmId, realm.id))
       .returning();
     if (!updated) {
@@ -529,7 +530,7 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
       provider: value.provider,
       field: "clientSecret",
     });
-    const now = new Date();
+    const now = fromEpochMilliseconds(Date.now());
     const [record] = await this.connection
       .insert(applicationAuthProvider)
       .values({
@@ -702,7 +703,7 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
       .update(applicationAuthProvider)
       .set({
         enabled: value.enabled,
-        updatedAt: new Date(),
+        updatedAt: fromEpochMilliseconds(Date.now()),
         updatedBy: value.updatedBy,
       })
       .where(
@@ -735,7 +736,7 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
       .values({ realmId: applicationRealmId(applicationId), ...value })
       .onConflictDoUpdate({
         target: applicationAuthDeliveryProfile.realmId,
-        set: { ...value, updatedAt: new Date() },
+        set: { ...value, updatedAt: fromEpochMilliseconds(Date.now()) },
       })
       .returning({
         ...getTableColumns(applicationAuthDeliveryProfile),
@@ -949,7 +950,7 @@ export class ApplicationAuthConfigurationRepository extends BaseRepository {
           encryptedClientId,
           encryptedClientSecret,
           secretKeyVersion: targetVersion,
-          updatedAt: new Date(),
+          updatedAt: fromEpochMilliseconds(Date.now()),
         })
         .where(
           and(

@@ -20,7 +20,6 @@ implementation:
   - services/iam/src/repositories/organization/organizationReadiness.ts
   - services/iam/src/repositories/models/project.ts
   - services/iam/src/repositories/project/ProjectRepository.ts
-  - services/iam/src/cache/queries.ts
   - services/iam/src/api/http/admin-context/AdminContextResolver.ts
   - services/iam/src/repositories/authorization/AuthorizationStateReader.ts
 tags:
@@ -40,8 +39,8 @@ global Project ID, stored slug `name`, trimmed `displayName`, `ACTIVE` or `INACT
 `createdAt` and `updatedAt` as DateTime values. The deletion timestamp must remain private. Project
 must not expose contact, address, branding, localization, time zone or external system fields.
 
-After project closure IAM must retain the organization binding for delayed Media cleanup and
-audit delivery. The historical lookup returns only the organization ID.
+After project closure IAM must retain the organization binding for delayed Media cleanup and audit
+delivery. The historical lookup returns only the organization ID.
 
 #### SC-y6b3 — Reading an existing project
 
@@ -65,27 +64,23 @@ An earlier cached user or membership must not keep a project visible after revoc
 request.
 
 Queries, mutation payloads and Federation lookups must load current state under the verified
-organization and effective permission. A rename must invalidate both name lookups, including cached
-misses. Creation and deletion must also invalidate the organization list and affected access.
-Internal lookups by name or by ID must return the ID, organization ID, slug and display name of a
-ready, non-deleted project in a live organization. Both active and inactive projects are visible by
-default once Media provisioning is confirmed. A lookup by ID must match the supplied organization.
-When caching is enabled, a successful lookup by name must report both the name and project ID
-dependencies. A lookup by ID must report the canonical ID dependency even for a missing project. An
-active-only lookup must still check the current status before returning a project. A cached project
-lookup must never replace live authorization of the Admin request.
+organization and effective permission. After a rename the new name must resolve and the old name
+must stop resolving. Lists must reflect committed creation and deletion. Internal lookups by name or
+by ID must return the ID, organization ID, slug and display name of a ready, non-deleted project in
+a live organization. Both active and inactive projects are visible by default once Media
+provisioning is confirmed. A lookup by ID must match the supplied organization. An active-only
+lookup must check current status. Project lookup must never replace live authorization of the Admin
+request.
 
 #### SC-w3e8 — A project on different read paths
 
 An administrator reads the list, renames a project and opens its new URL. The list and the selected
 project show the new name with the original ID. The old name no longer selects it.
 
-#### SC-ik3p — Cache dependencies on a project lookup
+#### SC-ik3p — A project becomes available after confirmation
 
-IAM resolves a project by name on consecutive Admin requests. A hit on the project lookup reports
-the same name and project ID dependencies as a miss. IAM checks the grant on both requests and marks
-the Admin context uncacheable. A separate lookup by ID returns no project while creation is pending
-and reports the ID dependency so that confirmation invalidates the miss.
+IAM checks the grant on consecutive Admin requests. A lookup by ID returns no project while creation
+is pending. After confirmation the next authorized lookup returns the ready project.
 
 #### SC-pj9t — Foreign project lookup
 

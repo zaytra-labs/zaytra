@@ -1,4 +1,4 @@
-import { InvalidationScope, iamTags } from "@zaytra/cache";
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import type { AuthRealm } from "../auth/AuthScope.js";
 import { platformBinding } from "../auth/platformBootstrap.js";
 import { applicationRealmId, owningApplication } from "./models/auth.js";
@@ -46,7 +46,6 @@ import {
   authRealm,
   authConfiguration,
   applicationOauthClient,
-  oauthGrant,
   organization,
 } from "./models/index.js";
 
@@ -641,7 +640,7 @@ export class ApplicationOAuthClientRepository extends BaseRepository {
         ...(patch.environment !== undefined ? { environment: patch.environment } : {}),
         ...(patch.redirectUris !== undefined ? { redirectUris: [...patch.redirectUris] } : {}),
         updatedBy: input.actorId,
-        updatedAt: new Date().toISOString(),
+        updatedAt: fromEpochMilliseconds(Date.now()),
         revision: sql`${applicationOauthClient.revision} + 1`,
       })
       .where(
@@ -652,29 +651,8 @@ export class ApplicationOAuthClientRepository extends BaseRepository {
         ),
       )
       .returning(managedClientSelection);
-    if (updated) {
-      InvalidationScope.touch(iamTags.client(input.clientId));
-    }
-    return updated ? mapManagedClient(updated as ManagedClientRecord) : null;
-  }
 
-  private async invalidatePolicy(applicationId: string, clientId: string) {
-    InvalidationScope.touch(iamTags.client(clientId));
-    // The policy trigger closes the affected grants in the UPDATE statement.
-    // Include concurrent closures since transaction start as a conservative superset.
-    const changed = await this.connection
-      .select({ id: oauthGrant.id })
-      .from(oauthGrant)
-      .where(
-        and(
-          eq(oauthGrant.realmId, applicationRealmId(applicationId)),
-          eq(oauthGrant.clientId, clientId),
-          sql`${oauthGrant.revokedAt} >= transaction_timestamp()`,
-        ),
-      );
-    for (const { id } of changed) {
-      InvalidationScope.touch(iamTags.grant(id));
-    }
+    return updated ? mapManagedClient(updated as ManagedClientRecord) : null;
   }
 
   @Transactional()
@@ -689,7 +667,7 @@ export class ApplicationOAuthClientRepository extends BaseRepository {
       .set({
         disabled: !input.enabled,
         updatedBy: input.actorId,
-        updatedAt: new Date().toISOString(),
+        updatedAt: fromEpochMilliseconds(Date.now()),
         revision: sql`${applicationOauthClient.revision} + 1`,
       })
       .where(
@@ -700,9 +678,7 @@ export class ApplicationOAuthClientRepository extends BaseRepository {
         ),
       )
       .returning(managedClientSelection);
-    if (updated) {
-      await this.invalidatePolicy(input.applicationId, input.clientId);
-    }
+
     return updated ? mapManagedClient(updated as ManagedClientRecord) : null;
   }
 
@@ -729,7 +705,7 @@ export class ApplicationOAuthClientRepository extends BaseRepository {
           : null,
         clientSecret: input.clientSecretHash,
         updatedBy: input.actorId,
-        updatedAt: new Date().toISOString(),
+        updatedAt: fromEpochMilliseconds(Date.now()),
         revision: sql`${applicationOauthClient.revision} + 1`,
       })
       .where(
@@ -741,9 +717,7 @@ export class ApplicationOAuthClientRepository extends BaseRepository {
         ),
       )
       .returning(managedClientSelection);
-    if (updated) {
-      InvalidationScope.touch(iamTags.client(input.clientId));
-    }
+
     return updated ? mapManagedClient(updated as ManagedClientRecord) : null;
   }
 }

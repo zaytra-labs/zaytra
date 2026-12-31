@@ -1,4 +1,6 @@
 import { isDeepStrictEqual } from "node:util";
+import { instantSchema } from "@zaytra/drizzle-query/validation";
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { z } from "zod";
 
 const amount = z.number().int().nonnegative();
@@ -25,7 +27,6 @@ export type MaxTerm = z.infer<typeof maximum>;
 export type GateTerm = z.infer<typeof gate>;
 export type LimitTerm = z.infer<typeof termSchema>;
 
-const instant = z.iso.datetime({ offset: true });
 const common = {
   key: z.string().regex(/^[a-z][a-z0-9-]*\.[a-zA-Z][\w.]*$/),
   scope: z.enum(["instance", "organization", "project"]),
@@ -134,11 +135,11 @@ export function policyAt(snapshot: Snapshot, now = Date.now()): Snapshot {
   const { schedule, projects: _projects, ...base } = snapshot;
   let values: PolicyValues = snapshot;
   for (const change of schedule ?? []) {
-    const at = Date.parse(change.effectiveAt);
-    if (!Number.isFinite(at)) {
+    const at = instantSchema.safeParse(change.effectiveAt);
+    if (!at.success) {
       throw Error("Invalid schedule");
     }
-    if (at > now) {
+    if (at.data > fromEpochMilliseconds(now)) {
       break;
     }
     values = change;
@@ -264,20 +265,16 @@ export class LimitsService {
     ) {
       throw Error("Invalid snapshot");
     }
-    let last = -Infinity;
+    let last = "";
     for (const change of next.schedule ?? []) {
-      if (
-        !change ||
-        !instant.safeParse(change.effectiveAt).success ||
-        (change.projects !== undefined && !record(change.projects))
-      ) {
+      if (!change || (change.projects !== undefined && !record(change.projects))) {
         throw Error("Invalid schedule");
       }
-      const at = Date.parse(change.effectiveAt);
-      if (!Number.isFinite(at) || at <= last || !record(change.limits)) {
+      const at = instantSchema.safeParse(change.effectiveAt);
+      if (!at.success || at.data <= last || !record(change.limits)) {
         throw Error("Invalid schedule");
       }
-      last = at;
+      last = at.data;
     }
     if (
       previous &&

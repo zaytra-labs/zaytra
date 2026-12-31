@@ -99,11 +99,7 @@ export * from "./declaration.js";
 export * from "./aggregate-queue.js";
 export * from "./workflow-execution.js";
 export * from "./worker-groups.js";
-export {
-  resolveWorkflowAdmissionSecret,
-  resolveWorkflowControlConfig,
-  workflowConductorKey,
-} from "./workflow-control.js";
+export { resolveWorkflowAdmissionSecret } from "./workflow-control.js";
 
 export * from "./observability.js";
 export {
@@ -112,7 +108,6 @@ export {
   validateDeploymentMode,
 } from "./deployment-mode.js";
 
-export { CacheConfigSchema, type CacheConfig } from "./schema.js";
 export {
   serviceSourceFiles,
   serviceSourceHash,

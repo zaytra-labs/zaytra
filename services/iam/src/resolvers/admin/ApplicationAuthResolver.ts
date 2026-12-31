@@ -28,7 +28,7 @@ export interface ApplicationAuthMethodView {
   enabledCapabilities: readonly ApplicationAuthMethodCapability[];
   configured: boolean;
   revision: number;
-  updatedAt: Date | null;
+  updatedAt: string | null;
   updatedBy: string | null;
 }
 
@@ -52,7 +52,7 @@ interface ApplicationAuthEmailDeliveryView {
   emailVerificationTemplateId: string | null;
   passwordResetTemplateId: string | null;
   emailOtpSignInTemplateId: string | null;
-  updatedAt: Date | null;
+  updatedAt: string | null;
   updatedBy: string | null;
 }
 

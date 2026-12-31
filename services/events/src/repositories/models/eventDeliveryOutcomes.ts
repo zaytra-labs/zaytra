@@ -1,13 +1,5 @@
-import {
-  primaryKey,
-  check,
-  index,
-  integer,
-  jsonb,
-  pgTable,
-  text,
-  timestamp,
-} from "drizzle-orm/pg-core";
+import { dateTimeColumn } from "@zaytra/drizzle-query";
+import { primaryKey, check, index, integer, jsonb, pgTable, text } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 
 export interface EventDeliveryOutcomeError {
@@ -34,7 +26,7 @@ export const eventDeliveryOutcomes = pgTable(
         readonly (import("@zaytra/event-contracts").EventFailure & { attempts: number })[]
       >(),
     error: jsonb("error").$type<EventDeliveryOutcomeError>(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
   },
   (table) => [
     primaryKey({ columns: [table.scopeType, table.scopeId, table.workflowId] }),

@@ -30,7 +30,8 @@ implementation:
 A service's business code must invoke actions, events, and workflows through the single service
 broker interface and must not choose the HTTP client, the runtime address, or the local dispatch
 method. The same typed invocation must preserve the observable contract when services are co-located
-and when they are deployed separately.
+and when they are deployed separately. A successful action must return its domain value directly as
+the result, without additional dependency metadata.
 
 #### SC-v6c1 — The same invocation in two topologies
 

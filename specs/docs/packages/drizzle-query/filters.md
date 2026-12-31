@@ -101,10 +101,10 @@ makes them easy to tell apart from field names and makes it possible to build a 
 // Date range
 {
   createdAt: {
-    _between: ["2024-01-01", "2024-12-31"];
+    _between: ["2024-01-01T00:00:00.000000Z", "2024-12-31T23:59:59.999999Z"];
   }
 }
-// SQL: created_at BETWEEN '2024-01-01' AND '2024-12-31'
+// SQL: created_at BETWEEN '2024-01-01T00:00:00.000000Z' AND '2024-12-31T23:59:59.999999Z'
 ```
 
 ### Array membership

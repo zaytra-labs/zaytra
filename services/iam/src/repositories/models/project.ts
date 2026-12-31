@@ -1,13 +1,5 @@
-import {
-  text,
-  boolean,
-  check,
-  uuid,
-  varchar,
-  timestamp,
-  index,
-  uniqueIndex,
-} from "drizzle-orm/pg-core";
+import { dateTimeColumn } from "@zaytra/drizzle-query";
+import { text, boolean, check, uuid, varchar, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { iamSchema } from "./schema.js";
 import { organization } from "./authorization.js";
@@ -25,11 +17,9 @@ export const project = iamSchema.table(
     displayName: varchar("display_name", { length: 255 }).notNull(),
     status: projectStatus("status").notNull().default("active"),
     // Relay seeks on the exact PostgreSQL timestamp, including sub-millisecond digits.
-    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
+    deletedAt: dateTimeColumn("deleted_at"),
     lifecycleState: text("lifecycle_state").notNull().default("ACTIVE"),
     suspended: boolean("suspended")
       .notNull()

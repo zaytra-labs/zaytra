@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { KernelError } from "@zaytra/service-runtime";
 import { monitorEventLoopDelay } from "node:perf_hooks";
 import { httpFailures, eventLoopLag } from "./AppsHttpMetrics.js";
@@ -236,7 +237,7 @@ export class AppsHttpIngress {
           this.handlers.add(controller);
           request.appHttp = {
             signal: controller.signal,
-            deadlineAt: new Date(Date.now() + config.handler_timeout_ms).toISOString(),
+            deadlineAt: fromEpochMilliseconds(Date.now() + config.handler_timeout_ms),
           };
           const timer = setTimeout(() => {
             httpFailures.add(1, { reason: "handler_timeout", appCode: definition.manifest.code });

@@ -1,4 +1,4 @@
-// Release evidence connects a published package with its source and checks.
+// Release evidence: connects a published package with its source, review and checks.
 //
 //   node scripts/releases/evidence.mjs <output directory>
 //
@@ -7,11 +7,11 @@
 // rerun or a manual dispatch repairs an interrupted run. Complete releases are not changed.
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { mergedRuns } from "./pr-runs.mjs";
+import { sbom } from "./sbom.mjs";
 
 const root = join(dirname(fileURLToPath(import.meta.url)), "../..");
 const PACKAGES = ["packages/cli", "packages/auth", "packages/zaytra"];
@@ -41,6 +41,14 @@ export function incompleteReleases(tags, { commitOf, assetsOf }) {
   });
 }
 
+/** Numbers from `Internal-PR: 130` trailers. The private repository is not named in public. */
+export function internalPullRequests(messages) {
+  const numbers = messages.flatMap((message) =>
+    [...message.matchAll(/^Internal-PR:\s*#?(\d+)\s*$/gim)].map(([, number]) => Number(number)),
+  );
+  return [...new Set(numbers)].sort((a, b) => a - b);
+}
+
 /** Latest result of every check of the commit, without the release workflow itself. */
 export function checkResults(runs) {
   const latest = new Map();
@@ -59,8 +67,11 @@ export function checkResults(runs) {
 }
 
 /** Problems a reviewer must resolve. They do not undo a completed publication. */
-export function evidenceGaps({ checks, packages }) {
+export function evidenceGaps({ internalPullRequests: reviews, checks, packages }) {
   const gaps = [];
+  if (!reviews.length) {
+    gaps.push("no Internal-PR trailer since the previous release");
+  }
   if (!checks.length) {
     gaps.push("no check results for the commit");
   }
@@ -98,18 +109,6 @@ function previousTag(tag) {
   const name = tag.slice(0, tag.lastIndexOf("@"));
   const tags = output("git", ["tag", "--list", `${name}@*`, "--sort=-creatordate"]).split("\n");
   return tags.find((other) => other && other !== tag);
-}
-
-/** SBOM of what a customer installs: npm resolves the published version in an empty project. */
-function sbom(name, version) {
-  const directory = mkdtempSync(join(tmpdir(), "zaytra-sbom-"));
-  writeFileSync(
-    join(directory, "package.json"),
-    '{"name":"sbom","version":"0.0.0","private":true}',
-  );
-  const install = ["install", `${name}@${version}`, "--package-lock-only", "--ignore-scripts"];
-  output("npm", [...install, "--no-audit", "--no-fund"], directory);
-  return output("npm", ["sbom", "--package-lock-only", "--sbom-format", "cyclonedx"], directory);
 }
 
 export function checksOf(repository, commit, lookup = mergedRuns) {
@@ -152,7 +151,9 @@ function main(directory) {
     const [name, version] = [tag.slice(0, separator), tag.slice(separator + 1)];
     const dist = JSON.parse(output("npm", ["view", tag, "dist", "--json", "--prefer-online"]));
     const previous = previousTag(tag);
-    const bill = sbom(name, version);
+    const range = previous ? `${previous}..${commit}` : commit;
+    const messages = output("git", ["log", "--format=%B%x00", range]).split("\0");
+    const bill = sbom([tag]);
     const evidence = {
       schemaVersion: 1,
       createdAt: new Date().toISOString(),
@@ -161,6 +162,7 @@ function main(directory) {
       previousRelease: previous ?? null,
       // A repaired release names the run that wrote the evidence. The provenance names the publisher.
       recordedBy: `https://github.com/${repository}/actions/runs/${runId}`,
+      internalPullRequests: internalPullRequests(messages),
       checks: checksOf(repository, commit),
       packages: [
         {

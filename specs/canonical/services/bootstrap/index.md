@@ -7,6 +7,7 @@ owners:
   - bootstrap
 implementation:
   - services/bootstrap/src/main.ts
+  - packages/workflow-runtime/src/module/WorkflowModule.ts
   - services/bootstrap/src/history/historyRetention.ts
   - services/bootstrap/src/bootstrap.module.ts
   - services/bootstrap/src/service-registry.ts

@@ -458,8 +458,7 @@ describe("FluentQueryBuilder with joins", () => {
 // Tests: Pagination Query Builder
 // =============================================================================
 
-// TODO: Fix circular dependency issue with cursor/builder.ts
-describe.skip("createRelayQuery", () => {
+describe("createRelayQuery", () => {
   const usersQuery = createQuery(users, {
     id: field(users.id),
     name: field(users.name),

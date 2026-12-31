@@ -1,16 +1,9 @@
+import { instant, fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { projectDomainId } from "../../authorization/accessScope.js";
 import {
   provisionedOrganization,
   readyOrganization,
 } from "../organization/organizationReadiness.js";
-import {
-  Cacheable,
-  getCache,
-  iamTags,
-  InvalidationScope,
-  type CacheableOptions,
-} from "@zaytra/cache";
-import { projectByName, projectConnection } from "../../cache/queries.js";
 import { and, eq, inArray, isNull, sql } from "drizzle-orm";
 import { z } from "zod";
 import type { IAM } from "@zaytra/broker-contracts";
@@ -34,7 +27,7 @@ export interface ProjectConnectionResult {
 }
 
 const maxProjectPageSize = 100;
-const cursorTimestamp = z.iso.datetime({ offset: true });
+const cursorTimestamp = z.iso.datetime({ precision: 6 });
 const cursorProjectId = z.uuid();
 
 export const projectRelayQuery = createRelayQuery(
@@ -49,11 +42,7 @@ export const projectRelayQuery = createRelayQuery(
     tieBreaker: "id",
     seekTransforms: {
       createdAt: {
-        // Normalize the PostgreSQL offset without rounding the seek position to a JS Date.
-        encode: (value) =>
-          String(value)
-            .replace(" ", "T")
-            .replace(/([+-]\d\d)$/, "$1:00"),
+        encode: (value) => instant(value),
         decode(value) {
           if (!cursorTimestamp.safeParse(value).success) {
             throw new InvalidCursorError("Invalid project cursor timestamp");
@@ -138,16 +127,6 @@ export function validateProjectRelayScope(
   args: ProjectRelayInput,
 ): void {
   projectRelayQuery.getSql(projectConnectionInput(organizationId, scope, args));
-}
-
-function invalidate(row: Pick<Project, "name" | "id" | "organizationId">, previousName?: string) {
-  InvalidationScope.touch(
-    iamTags.project(row.id),
-    iamTags.projectName(row.name),
-    ...(previousName
-      ? [iamTags.projectName(previousName)]
-      : [iamTags.organizationProjects(row.organizationId), iamTags.org(row.organizationId)]),
-  );
 }
 
 // Readiness is independent of the public active/inactive status.
@@ -310,11 +289,6 @@ export class ProjectRepository extends BaseRepository {
 
   /** Candidate keys only. Authorization must bind both IDs and the name again in its own snapshot. */
   findContextProject(name: string) {
-    return this.lookupProjectKey(name, { cache: "no-store" });
-  }
-
-  @Cacheable(projectByName, (name: string) => name)
-  private async lookupProjectKey(name: string, _options?: CacheableOptions) {
     return this.selectProjectKey(name);
   }
 
@@ -328,10 +302,7 @@ export class ProjectRepository extends BaseRepository {
   }
 
   @ReadOnly()
-  @Cacheable(projectByName, (name: string) => name)
-  async findByName(name: string, _options?: CacheableOptions): Promise<IAM.ProjectIdentity | null> {
-    // The name tag covers just the lookup of the project key. Read its identity
-    // under the ID tag and reject a rename between the two reads.
+  async findByName(name: string): Promise<IAM.ProjectIdentity | null> {
     const key = await this.selectProjectKey(name);
     if (!key) {
       return null;
@@ -345,11 +316,6 @@ export class ProjectRepository extends BaseRepository {
     input: IAM.GetProjectByIdParams,
     purpose: "ordinary" | "realmSender" | "continuation" = "ordinary",
   ): Promise<IAM.ProjectIdentity | null> {
-    // Delivery and preview need a live status check. Capture the dependency
-    // before SQL even for misses, without caching the result of that check.
-    await getCache().depend(iamTags.project(input.id.toLowerCase()));
-    await getCache().depend(iamTags.org(input.organizationId));
-    await getCache().depend(iamTags.instance("settings"));
     const [row] = await this.connection
       .select({
         id: project.id,
@@ -460,8 +426,6 @@ export class ProjectRepository extends BaseRepository {
     if (!ready) {
       return false;
     }
-    // Lookups by name and ID may have cached misses while Media was provisioning.
-    invalidate(ready);
     return true;
   }
 
@@ -483,7 +447,10 @@ export class ProjectRepository extends BaseRepository {
   @Transactional()
   async cancelProvisioning(organizationId: string, id: string): Promise<void> {
     if (await this.lockProvisionedParent(organizationId)) {
-      await this.closeRows(organizationId, new Date(), { id, provisioning: true });
+      await this.closeRows(organizationId, fromEpochMilliseconds(Date.now()), {
+        id,
+        provisioning: true,
+      });
     }
   }
 
@@ -498,7 +465,7 @@ export class ProjectRepository extends BaseRepository {
       const [updated] = await this.connection.transaction((tx) =>
         tx
           .update(project)
-          .set({ ...identity, updatedAt: new Date() })
+          .set({ ...identity, updatedAt: fromEpochMilliseconds(Date.now()) })
           .where(
             and(
               eq(project.id, current.id),
@@ -511,7 +478,6 @@ export class ProjectRepository extends BaseRepository {
       if (!updated) {
         throw new Error("Locked project disappeared");
       }
-      invalidate(updated, current.name);
       return true;
     } catch (error) {
       if (isProjectNameConflict(error)) {
@@ -522,12 +488,12 @@ export class ProjectRepository extends BaseRepository {
   }
 
   @Transactional()
-  async close(organizationId: string, at: Date, id: string): Promise<string[]> {
+  async close(organizationId: string, at: string, id: string): Promise<string[]> {
     return this.closeRows(organizationId, at, { id, provisioning: false });
   }
 
   /** Only the transaction closing the organization may close all projects, including pending ones. */
-  async closeForOrganization(organizationId: string, at: Date): Promise<string[]> {
+  async closeForOrganization(organizationId: string, at: string): Promise<string[]> {
     if (!this.txManager.isInTransaction()) {
       throw new Error("IAM transaction required");
     }
@@ -544,7 +510,7 @@ export class ProjectRepository extends BaseRepository {
 
   private async closeRows(
     organizationId: string,
-    at: Date,
+    at: string,
     target?: Pick<Project, "id" | "provisioning">,
   ): Promise<string[]> {
     const rows = await this.connection
@@ -573,9 +539,7 @@ export class ProjectRepository extends BaseRepository {
         ),
       ),
     );
-    for (const row of rows) {
-      invalidate(row);
-    }
+
     return rows.map((row) => row.id).sort();
   }
 
@@ -583,7 +547,6 @@ export class ProjectRepository extends BaseRepository {
     organizationId: string,
     scope: ProjectConnectionScope,
     args: ProjectRelayInput,
-    options?: CacheableOptions,
   ): Promise<ProjectConnectionResult> {
     // The resolver already validated the cursor against this scope.
     if (
@@ -607,23 +570,14 @@ export class ProjectRepository extends BaseRepository {
       };
     }
 
-    return this.getVisibleConnection(organizationId, scope, args, options);
+    return this.getVisibleConnection(organizationId, scope, args);
   }
 
   @ReadOnly()
-  @Cacheable(
-    projectConnection,
-    (organizationId: string, scope: ProjectReadScope, args: ProjectRelayInput) => ({
-      organizationId,
-      scope,
-      args,
-    }),
-  )
   private async getVisibleConnection(
     organizationId: string,
     scope: ProjectReadScope,
     args: ProjectRelayInput,
-    _options?: CacheableOptions,
   ): Promise<ProjectConnectionResult> {
     const input = projectConnectionInput(organizationId, scope, args);
     const [result, totalCount] = await Promise.all([

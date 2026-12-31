@@ -9,12 +9,6 @@ export {
 } from "./adminContextMiddleware.js";
 export * from "./adminAccessContext.js";
 
-export {
-  adminContextQuery,
-  hasAdminContextDependencies,
-  matchesContextSelection,
-  parseResolvedAdminAccessContextEnvelope,
-  type AdminContextCacheArgs,
-} from "./cache.js";
+export { parseResolvedAdminAccessContextEnvelope } from "./adminContextEnvelope.js";
 
 export * from "./operatorContext.js";

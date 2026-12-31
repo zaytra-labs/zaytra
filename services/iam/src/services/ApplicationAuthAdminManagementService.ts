@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import type { AuthProvider } from "@zaytra/rbac";
 import { KernelError } from "@zaytra/service-runtime";
 import { z, ZodError } from "zod";
@@ -60,7 +61,7 @@ export interface ApplicationAuthProviderValidationResult {
   status: "valid" | "invalid" | "unavailable";
   reasonCode: string | null;
   revision: number;
-  checkedAt: Date;
+  checkedAt: string;
 }
 
 export interface ApplicationUserSessionsRevokeAllResult {
@@ -1032,7 +1033,7 @@ export class ApplicationAuthAdminManagementService {
       targetId: value.provider,
       safeDiff: { provider: value.provider },
     } as const;
-    const checkedAt = this.now();
+    const checkedAt = fromEpochMilliseconds(this.now().getTime());
     try {
       // Only the authorized snapshot requires a transaction. The provider can
       // take seconds to reply, and its result refers to that exact revision.
@@ -1128,7 +1129,7 @@ export class ApplicationAuthAdminManagementService {
         applicationUserId: value.userId,
         previousStatus,
         status,
-        changedAt: this.now().toISOString(),
+        changedAt: fromEpochMilliseconds(this.now().getTime()),
       });
     }
     await this.invalidation.invalidateUser(value.applicationId, value.userId);
@@ -1382,7 +1383,7 @@ export class ApplicationAuthAdminManagementService {
         Object.freeze({
           recordId: uuidv7(),
           schemaVersion: 1,
-          occurredAt: this.now().toISOString(),
+          occurredAt: fromEpochMilliseconds(this.now().getTime()),
           category: "application_auth_admin",
           action: input.action,
           outcome: input.outcome,

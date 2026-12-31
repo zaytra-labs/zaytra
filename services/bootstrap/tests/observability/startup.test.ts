@@ -31,8 +31,6 @@ interface ProjectOptions {
   readonly groups?: readonly string[];
   readonly runtime?: string;
   readonly healthPort?: number;
-  /** Ports of the control plane owner; the Conductor port by default. */
-  readonly controlPorts?: Record<string, number>;
   /** Services built by the platform package and by the client project. */
   readonly platform: Record<string, string>;
   readonly project?: Record<string, string>;
@@ -102,7 +100,7 @@ async function createProject(options: ProjectOptions) {
           { ...service, db: { ...db, ...service.db } },
         ]),
       ),
-      "workflow-control": { ports: options.controlPorts ?? { conductor: 9 }, db },
+      "workflow-control": { db },
     },
     runtimes: {
       current: {
@@ -281,13 +279,6 @@ describe("a runtime that must not start", () => {
         platform: both,
       },
       /Local port 4102 is used by both "orders.metrics" and "stock.metrics"/,
-    );
-  });
-
-  it("SC-wfcl: refuses a control plane owner without the Conductor port", async () => {
-    await refused(
-      { services: { orders: {} }, roles: ["worker"], platform: both, controlPorts: {} },
-      /workflow-control\.ports\.conductor must be a valid TCP port/,
     );
   });
 

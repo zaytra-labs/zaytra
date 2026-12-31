@@ -27,7 +27,7 @@ narrower pattern takes precedence.
 
 `@zaytra/graphql-resolver` represents a GraphQL object type as a TypeScript class whose public
 methods are field resolvers. The executor computes only the requested fields and supports aliases,
-arguments, nested resolver instances, middleware, authorization, and lazy preload.
+arguments, nested resolver instances, middleware, authorization, and eager preload.
 
 ## Mandatory requirements
 
@@ -59,9 +59,9 @@ packages.
 
 - Resolvers must use the class-based API of `@zaytra/graphql-resolver` and a service-specific base
   type with a single executor and authorization middleware.
-- Only the root `Query` and `Mutation` classes are marked with `@ApolloQuery` and `@ApolloMutation`.
-- A domain namespace in the root resolver should return a separate namespace resolver rather than
-  contain the implementation of all operations in the root class.
+- Bind each root operation explicitly with `ApolloQuery(Owner, ...fields)` or
+  `ApolloMutation(Owner, ...fields)` and combine the maps through `composeRootFields`.
+- Only a real entity can supply a parent for a nested read. App-defined roots use unique prefixes.
 - Arguments, inputs, payloads, and resolver signatures should use types from GraphQL codegen. Manual
   duplicates of the GraphQL contract are not allowed.
 - Generated files must not be edited by hand. After a schema change, types and Zod schemas are
@@ -80,8 +80,8 @@ base class and overriding the built-in `this.resolvers` getter are not allowed.
 
 Mandatory registry rules:
 
-- every resolver class that is created as a nested object, connection, namespace, or mutation
-  payload resolver must have a factory in the corresponding registry;
+- every resolver class that is created as a nested object, connection or mutation payload resolver
+  must have a factory in the corresponding registry;
 - resolver instances are created only via `this.resolvers.<key>()`; a direct `new SomeResolver(...)`
   is not allowed and is rejected by the package-private construction token;
 - the registry definition imports resolver classes with regular static imports; a dynamic `import()`
@@ -97,7 +97,7 @@ Mandatory registry rules:
   the inherited `this.resolvers` is used.
 
 A direct value import or `import type` of one resolver class from another resolver implementation
-module is not allowed. This also applies to namespace, mutation, and connection resolvers. A
+module is not allowed. This also applies to mutation and connection resolvers. A
 resolver-to-resolver dependency is declared only via a static import and a definition in
 `ResolverRegistry.ts` and is used only via `this.resolvers`.
 
@@ -116,9 +116,6 @@ back into a resolver implementation.
 - A loader cache is allowed only within a single GraphQL request. A cross-user or cross-tenant
   request cache for a loader is not allowed.
 - A repeatable computation within a single resolver/request should be performed once and reused.
-- `@Cache` is allowed only with explicitly defined key, scope, TTL, and invalidation semantics. The
-  cache key must account for the tenant and all arguments that affect the result. An
-  authorization-sensitive result must not be shared between users without a provably safe key/scope.
 - A resolver should not perform an unbounded list query. Collections must have a schema-defined
   limit or cursor pagination.
 
@@ -293,7 +290,7 @@ Each tree must have one request-scoped registry created only by `createResolverR
 registry class, a custom `WeakMap`, and manually passing `ServiceContext` to another resolver are
 not allowed.
 
-- Every nested object, connection, namespace, and mutation payload resolver has a factory.
+- Every nested object, connection and mutation payload resolver has a factory.
 - A resolver instance is created only by a registry factory; a direct `new Resolver()` is not
   allowed and is rejected by the package-private construction token.
 - Definitions use regular static imports of resolver classes; a dynamic `import()` is not allowed.
@@ -308,7 +305,7 @@ not allowed.
   `__resolveType`, or `__resolveReference`, but not for `new`.
 
 The GraphQL composition boundary must bind the service-specific base type to the accessor once.
-After that, the root proxy, `Type.load()`, and `@SubgraphReference` receive the registry
+After that, a root binding, `Type.load()`, and `@SubgraphReference` receive the registry
 automatically via the inherited static accessor. Root and nested resolvers use only
 `this.resolvers`.
 
@@ -316,16 +313,12 @@ automatically via the inherited static accessor. Root and nested resolvers use o
 // ResolverRegistry.ts
 import { createResolverRegistry } from "@zaytra/graphql-resolver";
 import type { ServiceContext } from "../../context/types.js";
-import { DocumentsMutationResolver } from "./MutationResolver.js";
 import { DocumentConnectionResolver } from "./DocumentConnectionResolver.js";
 import { DocumentResolver } from "./DocumentResolver.js";
-import { DocumentsQueryResolver } from "./QueryResolver.js";
 import { VersionConnectionResolver } from "./VersionConnectionResolver.js";
 import { AssigneeResolver } from "./AssigneeResolver.js";
 
 export const getResolverRegistry = createResolverRegistry<ServiceContext>()({
-  documentsQuery: DocumentsQueryResolver,
-  documentsMutation: DocumentsMutationResolver,
   document: DocumentResolver,
   documentConnection: DocumentConnectionResolver,
   assignee: AssigneeResolver,
@@ -353,13 +346,13 @@ returns the `Promise` directly or uses `await`/`Promise.all` for additional mapp
 BaseType<TProps, TData = TProps, TContext = unknown, TRegistry = Record<string, never>>
 ```
 
-| Parameter/member          | Contract                                        |
-| ------------------------- | ----------------------------------------------- |
-| `TProps` / `$props`       | Minimal stable input/identity                   |
-| `TData` / `$data`         | Non-null data and a lazy shared preload promise |
-| `TContext` / `$ctx`       | The original request-scoped context             |
-| `TRegistry` / `resolvers` | Registry facade of the same request             |
-| `$get(key)`               | Await `$data`, then read the property           |
+| Parameter/member          | Contract                                   |
+| ------------------------- | ------------------------------------------ |
+| `TProps` / `$props`       | Minimal stable input/identity              |
+| `TData` / `$data`         | Non-null data and a shared preload promise |
+| `TContext` / `$ctx`       | The original request-scoped context        |
+| `TRegistry` / `resolvers` | Registry facade of the same request        |
+| `$get(key)`               | Await `$data`, then read the property      |
 
 ```typescript
 // DocumentsType.ts
@@ -368,7 +361,6 @@ import {
   createAuthorizationMiddleware,
   createExecutor,
   type Authorizable,
-  type CacheStore,
 } from "@zaytra/graphql-resolver";
 import type { DocumentsResolverRegistry } from "./ResolverRegistry.js";
 
@@ -382,10 +374,6 @@ export abstract class DocumentsType<TProps, TData = TProps>
     onError: "throw",
     middleware: [createAuthorizationMiddleware()],
   });
-
-  protected getCache(): CacheStore {
-    return this.$ctx.kernel.cache;
-  }
 }
 ```
 
@@ -396,9 +384,11 @@ The helpers `TypeResult<T>`, `TypeContext<T>`, `TypeValue<T>`, `ResolverKeys<T>`
 
 - `$props` contains a minimal stable identity, usually a decoded entity ID, not a mutable snapshot.
 - `$preload()` uses a request DataLoader or a documented batch source.
-- The first `$data`/`$get()` starts the preload; one instance creates one shared promise.
+- When `$preload()` is declared, the executor always invokes it before resolving any fields; one
+  instance creates one shared promise cached for `$data` and `$get()`.
 - `TData` is non-nullable. A missing entity must raise `PreloadNotFoundError`.
-- `PreloadNotFoundError` turns the whole object into `null`; other preload errors remain root-level.
+- `PreloadNotFoundError` turns the whole object into `null`; other preload errors are errors of the
+  field that returns the object, so its parent keeps the other fields.
 - Scalar fields read `$data` and do not repeat the lookup.
 - A nullable relation returns `null`, an empty non-null list returns `[]`.
 - Domain object fields return registry-created resolvers. Raw models are acceptable only for simple
@@ -432,21 +422,26 @@ export class DocumentResolver extends DocumentsType<string, Document> {
 }
 ```
 
-## Root Query and namespaces
+## Query fields
 
-Only the root `QueryResolver`/`MutationResolver` are marked with `@ApolloQuery`/`@ApolloMutation`.
-Domain operations live in separate namespace resolvers.
+Bind a named operation on its owner. The field maps are explicit even for a service with one owner.
+This keeps private helpers out of the public schema and lets startup reject collisions.
 
 ```typescript
-@ApolloQuery
-export class QueryResolver extends DocumentsType<Record<string, never>> {
-  documentsQuery() {
-    return this.resolvers.documentsQuery({});
-  }
-}
+import { ApolloQuery, ApolloMutation } from "@zaytra/graphql-resolver";
+import { composeRootFields } from "@zaytra/graphql-admin-foundation";
+import { DocumentsQueryResolver } from "./QueryResolver.js";
+import { DocumentsMutationResolver } from "./MutationResolver.js";
 
+export const resolvers = {
+  Query: composeRootFields(ApolloQuery(DocumentsQueryResolver, "document", "documents")),
+  Mutation: composeRootFields(ApolloMutation(DocumentsMutationResolver, "documentCreate")),
+};
+```
+
+```typescript
 export class DocumentsQueryResolver extends DocumentsType<Record<string, never>> {
-  async document(args: DocumentsQueryDocumentArgs) {
+  async document(args: QueryDocumentArgs) {
     const id = this.decodeId(args.id, "Document");
     return (await this.$ctx.loaders.document.load(id)) ? this.resolvers.document(id) : null;
   }
@@ -473,16 +468,9 @@ A mutation resolver:
 - runs a script/workflow but does not perform domain writes directly.
 
 ```typescript
-@ApolloMutation
-export class MutationResolver extends DocumentsType<Record<string, never>> {
-  documentsMutation() {
-    return this.resolvers.documentsMutation({});
-  }
-}
-
 export class DocumentsMutationResolver extends DocumentsType<Record<string, never>> {
   @ZodResolver(DocumentCreateInputSchema())
-  async documentCreate(args: DocumentsMutationDocumentCreateArgs) {
+  async documentCreate(args: MutationDocumentCreateArgs) {
     const result = await this.$ctx.kernel.runScript(DocumentCreateScript, {
       title: args.input.title,
       assigneeId: args.input.assigneeId ? this.decodeId(args.input.assigneeId, "Assignee") : null,
@@ -502,7 +490,12 @@ payload.
 
 ## Relay Connection
 
-A cursor collection returns `edges`, `pageInfo`, `totalCount`.
+A cursor collection returns `edges`, `pageInfo`, `totalCount`. Edges expose `node` then `cursor`.
+Use required context, `first`, `after`, `last`, `before`, optional typed `where` and `orderBy`, then
+documented special arguments. Exactly one positive size is required. Reject mixed directions,
+duplicate order fields and cursors from another source, parent, scope, filter or order. The filtered
+total precedes the cursor and limit. Treat absent, null and empty ordering identically. Reverse
+pages preserve display order. An empty page has null start and end cursors.
 
 - The repository declares a Relay query via `createRelayQuery(createQuery(...))`.
 - The query sets `maxLimit`; the Relay config sets a stable `name` and a selectable unique
@@ -605,9 +598,9 @@ const rootQuery = parseGraphqlInfo(info);
 const nestedPayloadQuery = parseGraphqlInfo(info, "document");
 ```
 
-Execution: `afterCreate` -> selected fields of one level in parallel -> recursive nested resolution
--> `afterLoad`. `loadMany()` preserves order; `resolve()` supports `BaseType`, arrays, plain
-objects, scalars, and `Date`.
+Execution: `afterCreate` -> `$preload` (when declared) -> selected fields of one level in parallel
+-> recursive nested resolution -> `afterLoad`. `loadMany()` preserves order; `resolve()` supports
+`BaseType`, arrays, plain objects, scalars, and `Date`.
 
 ```typescript
 const document = await DocumentResolver.load(documentId, query, ctx);
@@ -629,7 +622,7 @@ const anyValue = await executor.resolve(value, query);
 
 Preload failures are handled separately according to the `$preload()` contract.
 
-## Middleware, authorization, and cache
+## Middleware and authorization
 
 ```typescript
 interface Middleware<TContext> {
@@ -661,26 +654,14 @@ Data access preserves the `organizationId`, `projectId`, actor, and request scop
 input ID cannot replace the tenant boundary. The locale is taken from the context/project
 configuration.
 
-```typescript
-@Cache<DocumentResolver>({
-  cacheName: "documents:document:versions-count",
-  key: (r) => `${r.$ctx.project.id}:${r.$props}`,
-  ttl: 60_000,
-})
-async versionsCount() {
-  return this.$ctx.kernel.repository.version.countByDocument(this.$props);
-}
-```
+## Root execution and Federation
 
-A cache requires explicit key, scope, TTL, and invalidation semantics. The key accounts for the
-tenant and all arguments that affect the result. Authorization-sensitive results must not be shared
-between users without a safe scope.
-
-## Root decorators and Federation
-
-`@ApolloQuery`/`@ApolloMutation` turn a root class into an Apollo resolver map: they create a
-request instance, call the method, parse the info, and recursively resolve the result with the
-static executor. A root type must have a `static executor`.
+Binding functions construct an owner with the request registry and use its static executor. The
+executor runs the type policy before invoking the requested method. A configured denial returns null
+or throws without executing the method. The owner has no automatic `$preload()`. Returned resolver
+instances keep their normal preload and authorization. Apollo completes raw values without
+recursively treating their keys as methods. Separate root writes run serially. See
+[[specs/docs/adrs/admin-graphql]] for naming and ownership.
 
 `@SubgraphReference()` extracts `reference.id` by default; a composite key is set by an extractor:
 
@@ -741,7 +722,7 @@ export const typeResolvers: Partial<Resolvers> = {
 ## Checklist
 
 - [ ] Signatures use generated GraphQL types.
-- [ ] Root decorators are applied only to Query/Mutation; operations are moved into namespaces.
+- [ ] Every SDL root has one explicit owner, and domain wrappers are absent.
 - [ ] All dependencies are declared with static imports in the registry; there are no direct
       resolver imports/`new`.
 - [ ] `$props` is a stable identity; `$preload()` is non-nullable and uses `PreloadNotFoundError`.
@@ -750,7 +731,6 @@ export const typeResolvers: Partial<Resolvers> = {
 - [ ] Mutation input passes the generated Zod schema and runs a script/workflow.
 - [ ] Global IDs check the entity type; tenant/actor/locale are taken from the context.
 - [ ] Authorization is covered by a type policy and a script/workflow policy.
-- [ ] The cache has a tenant-safe key, TTL, scope, and invalidation.
 - [ ] Federation ownership matches the schema contract.
 
 ## Related documents

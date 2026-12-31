@@ -1,10 +1,10 @@
+import { dateTimeColumn } from "@zaytra/drizzle-query";
 import { sql } from "drizzle-orm";
 import {
   index,
   integer,
   jsonb,
   text,
-  timestamp,
   unique,
   uniqueIndex,
   uuid,
@@ -67,30 +67,11 @@ export const appInstallations = appsSchema.table(
     healthStatus: appInstallationHealthStatus("health_status").notNull().default("UNKNOWN"),
     lastErrorCode: varchar("last_error_code", { length: 128 }),
     lastErrorMessage: text("last_error_message"),
-    installedAt: timestamp("installed_at", {
-      withTimezone: true,
-      mode: "string",
-    }),
-    suspendedAt: timestamp("suspended_at", {
-      withTimezone: true,
-      mode: "string",
-    }),
-    uninstalledAt: timestamp("uninstalled_at", {
-      withTimezone: true,
-      mode: "string",
-    }),
-    createdAt: timestamp("created_at", {
-      withTimezone: true,
-      mode: "string",
-    })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp("updated_at", {
-      withTimezone: true,
-      mode: "string",
-    })
-      .notNull()
-      .defaultNow(),
+    installedAt: dateTimeColumn("installed_at"),
+    suspendedAt: dateTimeColumn("suspended_at"),
+    uninstalledAt: dateTimeColumn("uninstalled_at"),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
   },
   (table) => [
     uniqueIndex("app_installations_active_project_app_key")
@@ -114,12 +95,7 @@ export const appInstallationManifestSnapshots = appsSchema.table(
     version: varchar("version", { length: 64 }).notNull(),
     manifestHash: varchar("manifest_hash", { length: 64 }).notNull(),
     manifest: jsonb("manifest").$type<Record<string, unknown>>().notNull(),
-    createdAt: timestamp("created_at", {
-      withTimezone: true,
-      mode: "string",
-    })
-      .notNull()
-      .defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
   },
   (table) => [
     unique("app_installation_manifest_snapshot_key").on(
@@ -141,16 +117,8 @@ export const appInstallationScopes = appsSchema.table(
       .notNull()
       .references(() => appInstallations.id, { onDelete: "cascade" }),
     scope: varchar("scope", { length: 255 }).notNull(),
-    grantedAt: timestamp("granted_at", {
-      withTimezone: true,
-      mode: "string",
-    })
-      .notNull()
-      .defaultNow(),
-    revokedAt: timestamp("revoked_at", {
-      withTimezone: true,
-      mode: "string",
-    }),
+    grantedAt: dateTimeColumn("granted_at").notNull().defaultNow(),
+    revokedAt: dateTimeColumn("revoked_at"),
   },
   (table) => [
     unique("app_installation_scope_key").on(table.installationId, table.scope),
@@ -170,22 +138,9 @@ export const appInstallationSecrets = appsSchema.table(
     name: varchar("name", { length: 128 }).notNull(),
     ciphertext: text("ciphertext").notNull(),
     version: integer("version").notNull().default(1),
-    revokedAt: timestamp("revoked_at", {
-      withTimezone: true,
-      mode: "string",
-    }),
-    createdAt: timestamp("created_at", {
-      withTimezone: true,
-      mode: "string",
-    })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp("updated_at", {
-      withTimezone: true,
-      mode: "string",
-    })
-      .notNull()
-      .defaultNow(),
+    revokedAt: dateTimeColumn("revoked_at"),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
   },
   (table) => [
     unique("app_installation_secret_key").on(table.installationId, table.name),
@@ -213,26 +168,10 @@ export const appLifecycleOperations = appsSchema.table(
     correlationId: varchar("correlation_id", { length: 255 }),
     errorCode: varchar("error_code", { length: 128 }),
     errorMessage: text("error_message"),
-    startedAt: timestamp("started_at", {
-      withTimezone: true,
-      mode: "string",
-    }),
-    completedAt: timestamp("completed_at", {
-      withTimezone: true,
-      mode: "string",
-    }),
-    createdAt: timestamp("created_at", {
-      withTimezone: true,
-      mode: "string",
-    })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp("updated_at", {
-      withTimezone: true,
-      mode: "string",
-    })
-      .notNull()
-      .defaultNow(),
+    startedAt: dateTimeColumn("started_at"),
+    completedAt: dateTimeColumn("completed_at"),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
   },
   (table) => [
     unique("app_lifecycle_operation_idempotency_key").on(
@@ -259,12 +198,10 @@ export const appInstallationReceiverTokens = appsSchema.table(
     ciphertext: text("ciphertext").notNull(),
     tokenHint: text("token_hint").notNull(),
     status: text("status").$type<"ACTIVE" | "RETIRING" | "REVOKED">().notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
-      .notNull()
-      .defaultNow(),
-    endpointConfirmedAt: timestamp("endpoint_confirmed_at", { withTimezone: true, mode: "string" }),
-    retireAt: timestamp("retire_at", { withTimezone: true, mode: "string" }),
-    maxUrlValidUntil: timestamp("max_url_valid_until", { withTimezone: true, mode: "string" }),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    endpointConfirmedAt: dateTimeColumn("endpoint_confirmed_at"),
+    retireAt: dateTimeColumn("retire_at"),
+    maxUrlValidUntil: dateTimeColumn("max_url_valid_until"),
   },
   (table) => [
     uniqueIndex("receiver_token_active_unique")

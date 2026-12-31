@@ -47,36 +47,46 @@ coincide with a platform event type. The example is checked by the test
 
 ### Public events
 
-| Type                           | Publisher | Payload                                                                                 |
-| ------------------------------ | --------- | --------------------------------------------------------------------------------------- |
-| `projectCreated`               | project   | `projectId`, `organizationId`, `name`, `displayName`, `defaultLocale`, `locales`, audit |
-| `projectUpdated`               | project   | `projectId`, audit                                                                      |
-| `projectDeleted`               | project   | `projectId`, `organizationId`, audit                                                    |
-| `projectLocalesUpdated`        | project   | `projectId`, `locales` (`code`, `isActive`), `defaultLocale`                            |
-| `organizationUpdated`          | iam       | `organizationId`, `projectId` (equal to `organizationId`), audit                        |
-| `applicationUserCreated`       | iam       | `applicationId`, `applicationUserId`                                                    |
-| `applicationUserUpdated`       | iam       | `applicationId`, `applicationUserId`, `changedFields`, `updatedAt`                      |
-| `applicationUserStatusChanged` | iam       | `applicationId`, `applicationUserId`, `previousStatus`, `status`, `changedAt`           |
-| `applicationUserDeleted`       | iam       | `applicationId`, `applicationUserId`, `deletedAt`                                       |
-| `fileCreated`                  | media     | `fileId`, `projectId`, audit                                                            |
-| `fileUpdated`                  | media     | `fileId`, `projectId`, `changedOperationTypes`, audit                                   |
-| `fileDeleted`                  | media     | `fileId`, `projectId`, audit                                                            |
-| `fileHardDeleted`              | media     | `fileId`                                                                                |
-| `appInstallationCreated`       | apps      | `projectId`, `appInstallationId`, audit                                                 |
-| `appInstallationUpdated`       | apps      | `projectId`, `appInstallationId`, audit                                                 |
-| `appInstallationDeleted`       | apps      | `projectId`, `appInstallationId`, audit                                                 |
+Organization lifecycle events use instance scope. The cutoff and restore timestamps represent the
+applied transition even when dispatch is late. Final `projectDeleted` uses the original organization
+scope after Media drains. See [[specs/docs/architecture/tenant-lifecycle]].
 
-"audit" is the `audit` field with the `AggregateMutationAudit` envelope (see "Subscriptions").
+| Type                             | Publisher  | Payload                                                                                            |
+| -------------------------------- | ---------- | -------------------------------------------------------------------------------------------------- |
+| `organization.activated`         | iam        | `organizationId`, `handle`, `ownerUserId`, `activatedAt`, `initialProfileCode`                     |
+| `organization.ownerChanged`      | iam        | `organizationId`, `previousOwnerUserId`, `newOwnerUserId`, `changedAt`                             |
+| `organization.holdChanged`       | iam        | `organizationId`, `source`, `active`, `effectiveSuspended`, `reason`, `generation`, `changedAt`    |
+| `organization.deletionRequested` | iam        | `organizationId`, `requestId`, `ownerUserId`, `cutoffAt`, `purgeDeadlineAt`, `lifecycleGeneration` |
+| `organization.restored`          | iam        | `organizationId`, `requestId`, `restoredAt`, `lifecycleGeneration`                                 |
+| `organization.purged`            | iam        | `organizationId`, `requestId`, `purgedAt`, `lifecycleGeneration`                                   |
+| `operations.entitlementsApplied` | operations | `organizationId`, `commandKey`, `profileCode`, `profileVersion`, `externalRef`, `effectiveAt`      |
+| `projectCreated`                 | iam        | `projectId`, `organizationId`, `name`, `displayName`                                               |
+| `projectUpdated`                 | iam        | `projectId`                                                                                        |
+| `projectDeleted`                 | iam        | `projectId`, `organizationId`                                                                      |
+| `organizationUpdated`            | iam        | `organizationId`, `affectedUserIds`                                                                |
+| `applicationUserCreated`         | iam        | `applicationId`, `applicationUserId`                                                               |
+| `applicationUserUpdated`         | iam        | `applicationId`, `applicationUserId`, `changedFields`, `updatedAt`                                 |
+| `applicationUserStatusChanged`   | iam        | `applicationId`, `applicationUserId`, `previousStatus`, `status`, `changedAt`                      |
+| `applicationUserDeleted`         | iam        | `applicationId`, `applicationUserId`, `deletedAt`                                                  |
+| `fileCreated`                    | media      | `fileId`, `projectId`                                                                              |
+| `fileUpdated`                    | media      | `fileId`, `projectId`, `changedOperationTypes`                                                     |
+| `fileDeleted`                    | media      | `fileId`, `projectId`                                                                              |
+| `fileHardDeleted`                | media      | `fileId`                                                                                           |
+| `appInstallationCreated`         | apps       | `projectId`, `appInstallationId`                                                                   |
+| `appInstallationUpdated`         | apps       | `projectId`, `appInstallationId`                                                                   |
+| `appInstallationDeleted`         | apps       | `projectId`, `appInstallationId`                                                                   |
 
-### Internal events
+Audit facts use a separate private channel through Events.
 
-| Type                                                                            | Publisher | Consumer |
-| ------------------------------------------------------------------------------- | --------- | -------- |
-| `roleCreated`, `roleUpdated`, `roleDeleted`                                     | iam       | Audit    |
-| `applicationRegistrationCompleted`                                              | iam       | none     |
-| `bucketCreated`                                                                 | media     | Audit    |
-| `cdnConfigurationCreated`, `cdnConfigurationUpdated`, `cdnConfigurationDeleted` | media     | Audit    |
-| `app.installation.secrets_changed`                                              | apps      | none     |
+| Internal type                                    | Owner       | Consumer                |
+| ------------------------------------------------ | ----------- | ----------------------- |
+| `auditFactRecorded`                              | events      | Audit                   |
+| `installationSecretRevoked`, `projectFilePurged` | apps, media | Private fact generation |
+
+| `roleCreated`, `roleUpdated`, `roleDeleted` | iam | Internal subscribers | |
+`applicationRegistrationCompleted` | iam | none | | `bucketCreated` | media | Internal subscribers |
+| `cdnConfigurationCreated`, `cdnConfigurationUpdated`, `cdnConfigurationDeleted` | media | Internal
+subscribers | | `app.installation.secrets_changed` | apps | none |
 
 An event becomes internal when it describes platform configuration (roles, buckets, CDN) or a
 service step (registration confirmation, installation secret rotation) that a client has no reason
@@ -127,11 +137,10 @@ accepting `EventHandlerParams<ProjectUpdatedEvent>` or a supertype, so a handler
 event's payload and a subscription to an internal event do not compile. A batch handler receives
 `BatchEventHandlerParams<EventOf<T>>`.
 
-Audit and Notifications subscribe to types that become known at startup from the services'
-`contributions`, so they use the platform `@PlatformBatchEventHandler(types)` and
-`@PlatformEventHandler(types)` with a payload that has no static shape. These decorators and
-`emitPlatformEvent` are exported only from `@zaytra/service-runtime/platform` and are not part of
-the public `zaytra` API.
+Notifications subscribes to types that become known at startup from the services' `contributions`,
+so they use the platform `@PlatformBatchEventHandler(types)` and `@PlatformEventHandler(types)` with
+a payload that has no static shape. These decorators and `emitPlatformEvent` are exported only from
+`@zaytra/service-runtime/platform` and are not part of the public `zaytra` API.
 
 An internal event may be referenced in `contributions` (`auditedEvents`, a notification definition's
 `triggerEventType`) only by its owning service. The field type is `PlatformEventType`, and
@@ -139,23 +148,32 @@ An internal event may be referenced in `contributions` (`auditedEvents`, a notif
 event. This way a client cannot bind a notification to `roleCreated` and start depending on its
 payload.
 
+Platform publishers list instance-scoped types in `contributions.instanceEvents`. Startup matches
+the publisher with the event owner and the scope with any audit contract. A private-only publication
+returns the identity of the private fact. An ownership transfer can publish its public instance
+event and include its audit position in the organization update group. Both publications reuse their
+original identities if the group acknowledgement is lost.
+
 For each type, an action `service.<eventType>` or `service.<eventType>:batch` is registered. There
 is no subscription to all events: `*`, an empty type, a repeated type, and two handlers of the same
 kind for one type stop the service from starting. If a service declares both single and batch for a
 type, Events calls only batch.
 
-Audit subscribes with a batch handler to `listAuditedEventTypes()` from `@zaytra/event-contracts`:
-the list is assembled from `contributions.auditedEvents` of all configured services. The audit
-envelope is built only through `aggregateMutationAudit(eventType, ...)`, which accepts only a type
-from this list. Notifications subscribes only to the `EVENT` trigger types from the notification
-definitions provided by configured services; without such definitions it subscribes to nothing.
+Audit has one mandatory batch route. Services declare `auditContracts` in their runtime
+declarations. The platform binds each declaration to its owner. An audited publication supplies
+`audit: aggregateMutationAudit(eventType, input)` next to `payload`. Events accepts the public
+snapshot and private group snapshots in a single transaction. A declaration with `privateOnly`
+creates only private group snapshots. A handler sees no other service's private facts.
+
+Notifications subscribes only to the `EVENT` trigger types from the notification definitions
+provided by configured services; without such definitions it subscribes to nothing.
 
 ## Event path
 
 1. `events.emit` stores the event as `pending` with a `dispatch_position` from a sequence taken
-   after the subject's advisory lock, and enqueues the organization coordinator with a 1 s delay.
-2. `events.dispatch` is the single organization coordinator: the non-partitioned `event_dispatch`
-   queue, `deduplicationID = events:dispatch:<organizationId>`, the `return-existing` policy. The
+   after the subject's advisory lock, and enqueues the scope coordinator with a 1 s delay.
+2. `events.dispatch` is the single scope coordinator: the non-partitioned `event_dispatch` queue,
+   `deduplicationID = events:dispatch:<scopeType>:<scopeId>`, the `return-existing` policy. The
    coordinator starts pages `<id>:page:<n>` and waits for each one for no more than 60 s.
 3. `events.dispatchPage` (direct) claims up to 500 rows into `claimed` with `locked_by = <page id>`,
    records a snapshot of subscriptions and the group plan, enqueues deliveries in `event_delivery`,
@@ -163,10 +181,39 @@ definitions provided by configured services; without such definitions it subscri
    `dispatched`).
 4. `events.settlePage` (direct) waits for all deliveries of the page, reads their outcomes from
    `event_delivery_outcomes`, and in a single transaction writes `dispatched` or `failed` + DLQ,
-   deleting the read outcomes, then enqueues the next organization coordinator.
-5. `DispatchScheduler`, every 30 s (as a safety net: the coordinator is woken by `emit` and
-   `settlePage`), enqueues the coordinator for organizations with `claimed` rows, or with `pending`
-   rows when the 8000-event window is not full.
+   deleting the read outcomes, then enqueues the next scope coordinator.
+5. `events.dispatchFollowUp` (direct), the last step of a coordinator that ended without an error,
+   waits for the end of its run and enqueues the next coordinator if the scope still has events to
+   claim.
+6. `DispatchScheduler`, every 30 s (as a safety net: the coordinator is woken by `emit`,
+   `settlePage` and `dispatchFollowUp`), enqueues the coordinator for scopes with `claimed` rows, or
+   with `pending` rows when the 8000-event window is not full.
+
+### Why a coordinator has a follow-up
+
+DBOS releases the deduplication ID of a coordinator only when its run ends. The coordinator polls
+the result of its last page once a second, so for up to about a second it selects nothing more but
+still absorbs every start of its scope. Without the follow-up, an event stored in this gap waits for
+the scheduler.
+
+A start joins a coordinator only while that coordinator has not ended, and the event is committed
+before the start. The follow-up reads the log after the end, so it sees every event whose start was
+absorbed. If its own start joins a newer coordinator, the follow-up of that one makes the same
+check. With `claimed` rows or a full window the follow-up starts nothing: the page in the way wakes
+the scope through `settlePage`, so the two cannot restart each other in a loop.
+
+The price is one short workflow per coordinator run. The alternatives were rejected:
+
+- Releasing the deduplication ID when the coordinator leaves the delay
+  (`releaseDeduplicationOnStart`), with a queue partition per scope. A start would join only a
+  delayed coordinator, so a scope with steady publications could enqueue coordinators faster than
+  they finish.
+- Releasing it on dequeue. This keeps one waiting coordinator, but needs a new column and changes in
+  both dequeue queries of the DBOS copy.
+- A generation counter per scope in the Events database. Every publication would lock its row, and
+  two coordinators of one scope could overlap.
+- One more check inside the coordinator, or a shorter scheduler interval. Both only make the gap
+  smaller.
 
 Page and settlement steps are retried indefinitely (`EventMechanismRetry.ts`), so these workflows do
 not go to `ERROR` because of a step failure. Delivery enqueueing is done in a single checkpoint
@@ -216,16 +263,21 @@ cleanup, except outcomes whose events are still `claimed` or `dispatching`.
 ## Observability
 
 The `events.dispatchMetrics` action returns process counters and the latest snapshot, which the
-scheduler collects every five minutes:
+scheduler collects at startup and then every five minutes:
 
+- `health.oldestUnfinishedSeconds` — age of the oldest event without an outcome;
 - `health.staleClaimed` — `claimed` rows older than 5 minutes; a value above zero logs an error;
 - `health.staleDispatching` — `dispatching` rows older than 15 minutes;
-- `health.organizationsWithFullWindow` — organizations with `pending` rows while the window is full;
+- `health.scopesWithFullWindow` — scopes with `pending` rows while the window is full;
 - `health.outcomeUnknownDeadLetters` — DLQ entries with `EVENT_DELIVERY_OUTCOME_UNKNOWN`; growth
   since the previous snapshot is logged as an error with the increment;
-- `mechanismStepRetries` — retries of the `events.dispatchPage`/`events.settlePage` steps and of the
+- `mechanismStepRetries` — retries of the
+  `events.dispatchPage`/`events.settlePage`/`events.dispatchFollowUp` steps and of the
   `events.deliver` outcome write, by error code;
 - `coordinatorPageFailures` — coordinator completions with `EVENT_DISPATCH_PAGE_FAILED`.
+
+The snapshot is also exported as the `zaytra_events_*` metrics. Alert rules are in
+`deploy/observability/security-alerts.yml`.
 
 Organization labels in metrics are forbidden by the observability contract, so the snapshot contains
 only aggregates.
@@ -235,7 +287,18 @@ only aggregates.
 The delivery key contains the action, and therefore the event type, so events of different types for
 the same subject do not wait for each other. Decisions per handler:
 
-| Handler                                        | Decision | Mechanism or risk                                                                      |
-| ---------------------------------------------- | -------- | -------------------------------------------------------------------------------------- |
-| Audit: batch on `listAuditedEventTypes()`      | tolerant | History is ordered by the event's `occurredAt` and `eventSequence`, not by write time. |
-| `fileDeleted`/`fileHardDeleted` (iam, project) | tolerant | Idempotent commutative cleanup of references.                                          |
+| Handler                               | Decision | Mechanism or risk                                                                                               |
+| ------------------------------------- | -------- | --------------------------------------------------------------------------------------------------------------- |
+| Audit batch on `auditFactRecorded`    | tolerant | History uses application time, falling back to publication time for unstamped events. The event ID breaks ties. |
+| `fileDeleted`/`fileHardDeleted` (iam) | tolerant | Idempotent commutative cleanup of references.                                                                   |
+
+## Recovering an unconfirmed audit fact
+
+The scheduler reports failed private facts and the age of the oldest pending fact. Inspect the scope
+type, scope ID and event ID in `domain_events` and the error code in `dead_letter_queue` without
+exporting payloads. Repair the underlying failure first. Using an authorized database operator, call
+`SELECT public.redeliver_audit_fact($1,$2,$3,$4)` with the scope type, scope ID, event ID and
+incident reference. An empty result means no failed fact matched. The function records the operator
+and reason, and changes only the transport generation. The scheduler picks up the pending row.
+Confirm the matching event ID in Audit and its dispatched status in Events. A conflicting immutable
+digest requires investigation before another attempt. Restore confirmed history from Audit backups.

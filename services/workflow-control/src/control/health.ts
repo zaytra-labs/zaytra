@@ -1,4 +1,4 @@
-import { getCache } from "@zaytra/cache";
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import type { ServiceBroker } from "@zaytra/service-runtime";
 import { sql } from "drizzle-orm";
 import type { Database } from "../infrastructure/db/database.js";
@@ -28,7 +28,7 @@ async function probe(dependency: string, run: () => Promise<boolean | null>) {
   return {
     dependency,
     state,
-    observedAt: new Date().toISOString(),
+    observedAt: fromEpochMilliseconds(Date.now()),
     latencyMs: Date.now() - started,
   };
 }
@@ -38,15 +38,8 @@ async function probe(dependency: string, run: () => Promise<boolean | null>) {
 export function dependencyHealth(db: Database, broker: Pick<ServiceBroker, "call">) {
   return Promise.all([
     probe("PostgreSQL (workflows)", async () => {
-      await db.execute(sql`SELECT FROM workflow_control.application LIMIT 1`);
+      await db.execute(sql`SELECT 1`);
       return true;
-    }),
-    probe("Redis (cache)", async () => {
-      const cache = getCache();
-      if (cache.options.mode === "off") {
-        return null;
-      }
-      return (await cache.values.ping?.()) === true;
     }),
     probe("S3 (Media)", () => broker.call<boolean>("media.storageHealth", {})),
   ]);

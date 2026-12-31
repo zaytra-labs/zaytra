@@ -215,7 +215,7 @@ function releasedPackagesOf(files) {
  */
 function cliBundledPackageDirs() {
   const dirs = new Map();
-  for (const parent of ["packages", "packages/dbos", "packages/admin-locales"]) {
+  for (const parent of ["packages", "packages/admin-locales"]) {
     for (const entry of readdirSync(parent, { withFileTypes: true })) {
       const manifest = join(parent, entry.name, "package.json");
       if (entry.isDirectory() && existsSync(manifest)) {

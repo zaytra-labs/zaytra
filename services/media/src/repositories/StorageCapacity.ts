@@ -1,3 +1,4 @@
+import { pgInstant } from "@zaytra/drizzle-query";
 import { z } from "zod";
 import { sql } from "drizzle-orm";
 import { getServiceConfig, LimitsService, type Snapshot } from "@zaytra/service-config";
@@ -62,7 +63,7 @@ export async function installMediaPolicy(db: Database, next: Snapshot) {
   const installed = await new PolicyStore(db, limits).install(next, "organization", target);
   const usage = await storageUsage(db, target);
   const [stamp] = (
-    await db.execute<{ revision: number; at: Date }>(sql`
+    await db.execute<{ revision: number; at: string }>(sql`
     select nextval('media.observation_revision')::float8 revision,clock_timestamp() as at`)
   ).rows;
   return {
@@ -74,7 +75,7 @@ export async function installMediaPolicy(db: Database, next: Snapshot) {
         target,
         ...usage,
         revision: stamp.revision,
-        observedAt: new Date(stamp.at).toISOString(),
+        observedAt: pgInstant(stamp.at),
       },
     ],
     completeRevision: stamp.revision,

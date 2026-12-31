@@ -1,5 +1,7 @@
 import "reflect-metadata";
 import { beforeEach, describe, expect, it, jest } from "@jest/globals";
+import { DrizzleQueryError } from "drizzle-orm/errors";
+import { isTransientOperationFailure } from "../step/retryOperation.js";
 import { DBOS } from "@dbos-inc/dbos-sdk";
 import type { DrizzleDataSource, TransactionConfig } from "@dbos-inc/drizzle-datasource";
 import { SagaExecutionContext, sagaContextStorage } from "../saga/SagaExecutionContext.js";
@@ -113,6 +115,32 @@ describe("runTransactionalStep", () => {
       }),
     ).toThrow("must be called directly from a DBOS workflow body");
   });
+
+  it.each([
+    ["Connection terminated unexpectedly", "CONNECTION_CLOSED"],
+    ["Client has encountered a connection error and is not queryable", "CONNECTION_CLOSED"],
+    ["Query read timeout", "ETIMEDOUT"],
+    ["Unknown driver defect", undefined],
+  ] as const)(
+    "sanitizes a driver failure and preserves its classification for %s",
+    async (message, code) => {
+      const runtime = createRuntime();
+      const failure = await runTransactionalStep(
+        async () => {
+          throw new DrizzleQueryError("SELECT secret", ["parameter"], new Error(message));
+        },
+        {
+          methodName: "writeDocuments",
+          txManager: () => runtime.txManager,
+          dataSource: () => runtime.dataSource,
+        },
+      ).catch((error: unknown) => error);
+      expect(failure).toMatchObject({ message: "Database transaction failed", code });
+      expect(failure).not.toHaveProperty("cause");
+      expect(failure).not.toHaveProperty("query");
+      expect(isTransientOperationFailure(failure)).toBe(code !== undefined);
+    },
+  );
 
   it("lets callback errors escape unchanged", async () => {
     const runtime = createRuntime();

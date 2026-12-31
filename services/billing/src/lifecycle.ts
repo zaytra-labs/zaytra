@@ -1,3 +1,4 @@
+import { instant } from "@zaytra/drizzle-query";
 import type { IAM } from "@zaytra/broker-contracts";
 import type { EventOf } from "@zaytra/event-contracts";
 
@@ -53,11 +54,6 @@ export function remember(
   }
   history.generations = [...seen];
   return history;
-}
-
-function instant(value: string) {
-  const fraction = (value.match(/\.(\d+)/)?.[1] ?? "").padEnd(6, "0").slice(3, 6);
-  return BigInt(Date.parse(value)) * 1000n + BigInt(fraction);
 }
 
 export function complete(history: History, org: IAM.OrganizationState) {

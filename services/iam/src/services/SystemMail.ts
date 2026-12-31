@@ -1,3 +1,4 @@
+import { pgInstant } from "@zaytra/drizzle-query";
 import { sql } from "drizzle-orm";
 import type { Database } from "../infrastructure/db/database.js";
 import type { PlatformDeliveryAdapter } from "../infrastructure/notifications/PlatformDeliveryAdapter.js";
@@ -62,7 +63,7 @@ export async function sendSystemMail(
     recipient: row.recipient,
     locale: row.locale ?? "en",
     // Drizzle returns raw timestamptz columns as strings for execute().
-    expiresAt: new Date(row.expires),
+    expiresAt: pgInstant(row.expires),
     purpose: row.purpose,
     secret: row.invitation ?? "",
     ...(row.purpose === "notice" ? { notice: { subject: row.subject!, text: row.body! } } : {}),

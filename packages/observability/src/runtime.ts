@@ -1,7 +1,5 @@
 import { attachAuthorizationMetrics } from "./authorization.js";
 import { setAuthorizationMetricSink } from "@zaytra/rbac";
-import { attachCacheMetrics } from "./cache.js";
-import { setCacheMetricSink } from "@zaytra/cache";
 import {
   ObservabilityConfigSchema,
   observabilityConfigurationError,
@@ -51,7 +49,6 @@ export function createObservabilityRuntime(options: {
       try {
         registry = createMetricRegistry();
         metrics = createMetrics(registry);
-        attachCacheMetrics(registry);
         attachAuthorizationMetrics(registry);
         registry.init();
         for (const role of roles) {
@@ -89,7 +86,6 @@ export function createObservabilityRuntime(options: {
       disposed = true;
       if (owner === identity) {
         setAuthorizationMetricSink(undefined);
-        setCacheMetricSink(() => {});
       }
       ready = false;
       registry?.dispose();

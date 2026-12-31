@@ -1,3 +1,4 @@
+import { instantSchema } from "@zaytra/drizzle-query/validation";
 import { z } from "zod";
 import { assertAuditContract, type DomainEvent } from "@zaytra/event-contracts";
 import {
@@ -15,7 +16,7 @@ const incomingEventSchema = z
     eventType: z.literal(AUDIT_FACT),
     emitKey: z.string().min(1),
     eventSequence: z.number().int().positive(),
-    timestamp: z.iso.datetime({ offset: true }),
+    timestamp: instantSchema,
     source: z.string().min(1).max(64),
     payload: z
       .object({

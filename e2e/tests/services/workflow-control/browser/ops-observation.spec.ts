@@ -35,7 +35,7 @@ zaytraTest(
   async ({ page, request, endpoints }) => {
     const operator = await recipientAccount(request, endpoints);
     await openOps(page, endpoints.databases.business, operator, "Auditor", "/health");
-    for (const name of ["PostgreSQL (workflows)", "Redis (cache)", "S3 (Media)"]) {
+    for (const name of ["PostgreSQL (workflows)", "S3 (Media)"]) {
       await expect(page.getByText(name, { exact: true })).toBeVisible();
     }
     await expect(page.getByText(/^[0-9.]+ ms latency · checked /).first()).toBeVisible();

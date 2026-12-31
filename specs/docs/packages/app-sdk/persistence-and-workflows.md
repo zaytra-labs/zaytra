@@ -9,9 +9,23 @@ transaction gets a dedicated connection and runs BEGIN/COMMIT/ROLLBACK; `AppTran
 the DBOS checkpoint transaction. Nested work joins the current transaction. External calls are made
 after it completes.
 
-Raw SQL results keep the same date contract inside and outside a transactional step: `timestamp` and
-`timestamptz` are returned as `Date`. The adapter converts Drizzle rows by the OIDs of the result
-columns; text fields and dates inside JSON are left unconverted.
+Direct queries, ordinary transactions and `runWithExistingTransaction` return the same strings. A
+`timestamptz` result has six fractional digits in UTC, `timestamp` has six without a zone, and
+`date` contains only the calendar date. Arrays preserve dimensions and null elements. The host
+decodes by result type, leaving text and JSON intact. Replace row properties typed as `Date` with
+strings and use the exact returned value for comparisons.
+
+```ts
+import { sql } from "drizzle-orm";
+import { instantParam } from "zaytra/drizzle";
+
+const result = await database.pool.query<{ id: string; updated_at: string }>(
+  sql`SELECT id, updated_at FROM app_example.connections WHERE updated_at > ${instantParam(since)}`,
+);
+```
+
+Bare SQL parameters can round an excessive fraction in PostgreSQL. Use the typed parameter helpers
+in [[specs/docs/packages/drizzle-query/dates-and-times]] before sending the statement.
 
 An App adds only its own locks and SQL; there is no need to copy connection management or to cast
 `as Pool`. SQL errors must not be shown to the user or written to public logs without scrubbing
@@ -27,12 +41,13 @@ catalog does not add a hidden executable contract.
 
 An App schedule (`AppScheduleDefinition`) starts a workflow with the ID `app-schedule:<hash>`. The
 `appActivation` wrapper records the run outcome in `apps.app_installation_schedules`: the success
-time or `APP_SCHEDULE_WORKFLOW_FAILED`. The scheduler does not read DBOS history. A run that has not
-recorded an outcome within three periods (at least five minutes) is considered lost
-(`APP_SCHEDULE_OUTCOME_MISSING`, metric `zaytra.apps.schedule.outcome_missing`), and the next period
-is started again. Therefore a schedule workflow must be idempotent by `scheduledFor` and must not
-run longer than three periods. Normative: BR-k7s2 and BR-v3h8 in
-[[specs/canonical/services/apps/workflow-app-activation]].
+time or `APP_SCHEDULE_WORKFLOW_FAILED`. The scheduler does not read DBOS history. Retry a launch
+with the original six-digit UTC `scheduledFor` and workflow ID. Changing the database session
+timezone preserves both values. A run that has not recorded an outcome within three periods (at
+least five minutes) is considered lost (`APP_SCHEDULE_OUTCOME_MISSING`, metric
+`zaytra.apps.schedule.outcome_missing`), and the next period is started again. Therefore a schedule
+workflow must be idempotent by `scheduledFor` and must not run longer than three periods. Normative:
+BR-k7s2 and BR-v3h8 in [[specs/canonical/services/apps/workflow-app-activation]].
 
 Creating dependencies remains the job of App composition. The catalog does not replace dependency
 injection, transactional step decorators or domain typing of input data.

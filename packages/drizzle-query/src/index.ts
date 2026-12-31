@@ -145,3 +145,4 @@ export type { BatchOptions } from "./builder/batch-executor.js";
 
 export type { ToFieldsDef } from "./builder/fluent-types.js";
 export type { JoinFieldDefinition } from "./builder/helpers.js";
+export * from "./temporal/index.js";

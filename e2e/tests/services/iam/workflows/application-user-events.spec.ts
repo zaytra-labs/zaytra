@@ -224,7 +224,8 @@ zaytraTest(
     expect(await emailChanged.json()).toEqual({ status: "email_changed" });
     const [{ updated_at: updatedAt }] = await query(
       database,
-      "SELECT updated_at FROM iam.auth_user WHERE id=$1",
+      `SELECT to_char(updated_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS updated_at
+       FROM iam.auth_user WHERE id=$1`,
       [user.id],
     );
 
@@ -234,7 +235,7 @@ zaytraTest(
     expect(changed.payload).toEqual({
       ...events.identity,
       changedFields: ["email", "emailVerified"],
-      updatedAt: updatedAt.toISOString(),
+      updatedAt,
     });
     expectNoSecrets([changed], [user.email, email, user.password, password]);
     const current = await graphql(

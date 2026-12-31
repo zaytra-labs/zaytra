@@ -14,6 +14,21 @@ CRUD mutations for owned relations, and a separate `<aggregate>Delete` mutation 
 workflow for deleting the aggregate root. Exceptions in the form of semantic commands are allowed
 only with an explicit justification.
 
+## Operations and workspace boundaries
+
+Use the direct fields in [[specs/docs/adrs/admin-graphql]]. Give each scenario a named
+PascalCase operation and a matching `*_QUERY` or `*_MUTATION` constant. Share fragments for
+repeated entity projections. Use argument names for page variables unless several independent
+lists need separate variables. Declare context first, followed by `first`, `after`, `last`,
+`before`, typed `where`, `orderBy` and any special arguments. Use `node` before `cursor` in
+edge selections. Supply one positive size, keep filters and order across pages and discard the
+cursor when either changes.
+
+Use stable entity IDs for normalization. Keep parent identity, all filters, ordering and special
+arguments in the page identity. Clear the previous workspace before rendering a different tenant
+or subject. An old refresh response cannot install a token in a new session. A draft preview uses
+an uncached query. Request secrets only in issuance scenarios and exclude them from stored state.
+
 ## Module structure
 
 Every feature module that interacts with GraphQL must use the same structure:
@@ -101,10 +116,10 @@ modules from becoming secondary sources of types.
 - Hooks own the Apollo `useQuery` and `useMutation` calls.
 - Components call hooks and receive unwrapped generated API data, loading state, API user errors,
   and unexpected runtime errors.
-- Hooks may unwrap the root operation nesting into stable return fields, but must not transform API
+- Hooks may unwrap the root field into stable return fields, but must not transform API
   output into separate UI view models.
 - Hooks must not expose raw nested GraphQL operation payload paths, for example
-  `data.documentsMutation.documentCreate`.
+  `data.documentCreate`.
 
 `mappers/`
 
@@ -180,14 +195,15 @@ shape must stay consistent.
   `getRefetchQueries(client)` from `admin/src/graphql/refetch-queries.ts`. The list is collected
   when the mutation result is received, through the public `client.getObservableQueries("active")`.
 - The automatic list excludes shared context (`CurrentUser`, `CurrentProject`, `Organization`,
-  `OrganizationBasic`) and sessions (`MySessions`). Sessions are refreshed explicitly after access
-  is revoked. Mutable entity lists and prefetches stay in the automatic refetch.
-- Responses without data, with GraphQL errors, and `authMutation` responses do not trigger the
-  automatic refetch. Domain `userErrors` are handled by hooks.
+  `OrganizationBasic`) and draft previews. The account API owns session management.
+- Skip automatic refetch when data is missing or a GraphQL error occurs. Hooks handle domain errors.
+- After a project slug change the old URL is no longer valid for requests. Skip automatic refetch
+  until the editor replaces the page with the new project URL. Display name changes keep the normal
+  refetch.
 - The AI assistant queries `AgentSessions`, `AgentSession`, `AgentOperationRevisions`, and
   `AgentOperationRevision` are excluded from the automatic refetch: changes to regular screens must
-  not re-request the assistant state. Their own queries, subscriptions, and explicit refresh keep
-  working independently.
+  not re-request the assistant state. Their own queries and explicit refresh keep working
+  independently.
 - Mutation hooks, including configuration editors, use the shared automatic refetch without a local
   `refetchQueries`: that parameter replaces the shared list, and an empty array disables it. The
   excluded profile, session, and organization queries are refreshed with a separate

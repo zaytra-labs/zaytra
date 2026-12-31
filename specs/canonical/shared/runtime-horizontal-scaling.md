@@ -37,11 +37,10 @@ worker does not receive an inbound action through this address.
 ### BR-z1r2 — Executors have a unique identity and safe recovery
 
 Concurrently running DBOS executors must have unique executor IDs. Increasing the number of replicas
-must not trigger recovery of a live executor's jobs. After the loss of an executor is confirmed, its
-unfinished jobs must be available to a coordinated recovery mechanism that preserves the workflow ID
-and completed transactional steps. A change of ID when a Pod is replaced must not leave jobs
-unrecovered; the previous executor must not continue committing competing results after ownership is
-transferred. Retries of external effects must preserve the idempotent identity rather than rely
+must not trigger recovery of a live executor's jobs. A replacement process must reuse the stable
+executor ID of its stopped predecessor and the same application version. On restart DBOS must
+recover unfinished jobs with their original workflow IDs and completed transactional steps.
+A deployment must not run two processes with the same executor ID concurrently. Retries of external effects must preserve the idempotent identity rather than rely
 solely on executor ID uniqueness.
 
 #### SC-z1r2 — Adding a replica during execution
@@ -51,9 +50,9 @@ recover the first worker's job as lost and receives only the work available to i
 
 #### SC-z1r3 — Replacing a crashed executor
 
-A worker stops after committing a transactional step and before the job completes. The new Pod has a
-different executor ID. The recovery mechanism hands the job to a compatible executor with the same
-workflow ID; the completed step does not create a duplicate domain record, and the external effect
+A worker stops after committing a transactional step and before the job completes. The replacement Pod has
+a new process identity and the same executor slot. DBOS recovers the workflow on startup with its
+original ID. The completed step does not create a duplicate domain record and the external effect
 uses the previous idempotency key.
 
 ### BR-z1r3 — Job compatibility is not determined by the process name

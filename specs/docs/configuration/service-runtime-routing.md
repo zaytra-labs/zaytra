@@ -65,13 +65,50 @@ runtimes. A local monolith may declare all three roles and list all required gro
 name is not a replica ID. All replicas receive the same assignments; their count and resources are
 set by the deployment layer, not by the business configuration.
 
+Set `workflows.instance_id` to one stable identifier per deployment. All API replicas, workers and
+schedulers in the deployment share it. The deployment template reads it from
+`ZAYTRA_WORKFLOW_INSTANCE_ID`. The broker uses it for workflow admission and command identity. Keep
+it unchanged across restarts and replica replacements. A project App installation has its own
+`installationId`.
+
 `global.instance` sets a stable human-readable name for a specific runtime instance and can be
 overridden via `ZAYTRA_INSTANCE`. Concurrently running instances of the same runtime must have
 different names. The DBOS executor gets the identifier `<runtime>:<instance>`, so restarting the
 same instance with unchanged `instance` and `execution_version` recovers its unfinished workflows. A
-local monolith uses `instance: local`. The external deployment system sets a unique instance name
-via `ZAYTRA_INSTANCE`; when the identity changes, recovering unfinished jobs requires DBOS
-Conductor.
+local monolith uses `instance: local`. Swarm sets a stable executor slot through `ZAYTRA_EXECUTOR_SLOT` independently of the task ID.
+
+## Operations and capacity
+
+Place the `operations` API and scheduler with infrastructure services. Its `mutations` workers
+consume `aggregate_mutations` and its `operations` workers consume `background_operations`. The
+Admin subgraph serves organization capacity. The generated `ops-routes.json` manifest maps each
+operator root to its service. Rebuild the schemas when a route changes.
+
+The following fragment places a ceiling on the number of organizations and on projects per
+organization. The initial settings replace the unlimited organization default. The initial profile
+keeps the first free version within the project ceiling.
+
+```yaml
+services:
+  operations:
+    ceilings:
+      iam.organizations: 100
+      iam.projects: 4
+    initialLimits:
+      iam.organizations: { kind: GAUGE, unit: count, mode: HARD, value: 100 }
+    initialProfile:
+      iam.projects: { kind: GAUGE, unit: count, mode: HARD, value: 4 }
+```
+
+These initial values apply at first startup. Later edits go through the Ops API. A new declaration
+can add a default to instance settings or a new free version. Existing assignments keep their
+version. If a required term has no default, publish a complete profile and assign it explicitly. A
+missing term blocks increases for that gauge.
+
+Use `freshnessSeconds` to set the observation age threshold (120 seconds by default). The operator
+view distinguishes installation lag from failed delivery and stale measurements. `integrations`
+lists the broker services permitted to read and assign profiles for organizations. The default list
+is empty.
 
 ## Route resolution
 
@@ -119,7 +156,7 @@ In `deploy/runtime/config.yaml` these groups are assigned to `aggregate-workers`
 role; the other background groups to `background-workers`, and API and scheduler to `monolith`. The
 replica count is set in the environment profile. The local and E2E `monolith` runtime combine the
 groups in a single process. Each replica uses its own executor identity, and the app name, execution
-version and system database shared within the runtime. Conductor provides recovery, and shutdown
+version and system database shared within the runtime. DBOS recovers on executor restart, and shutdown
 stops receiving jobs before dependencies are closed.
 
 The `background_operations` queue is also declared by the bootstrap infrastructure. It combines the

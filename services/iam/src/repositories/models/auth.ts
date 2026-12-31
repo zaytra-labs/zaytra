@@ -1,3 +1,4 @@
+import { dateTimeColumn } from "@zaytra/drizzle-query";
 import { sql, type SQLWrapper } from "drizzle-orm";
 import {
   boolean,
@@ -6,7 +7,6 @@ import {
   index,
   integer,
   text,
-  timestamp,
   unique,
   uniqueIndex,
   uuid,
@@ -68,8 +68,8 @@ const identityFields = () => ({
     .default("active"),
   credentialsVersion: integer("credentials_version").notNull().default(1),
   pendingEmail: text("pending_email"),
-  createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-  updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+  createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+  updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
 });
 export const authUser = iamSchema.table(
   "auth_user",
@@ -191,11 +191,11 @@ export const session = iamSchema.table(
       .references(() => authRealm.id, { onDelete: "cascade" }),
     userId: text("user_id").notNull(),
     token: text("token").notNull(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    expiresAt: dateTimeColumn("expires_at").notNull(),
     ipAddress: text("ip_address"),
     userAgent: text("user_agent"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
   },
   (table) => [
     unique().on(table.realmId, table.id, table.userId),
@@ -226,17 +226,13 @@ export const account = iamSchema.table(
     providerId: text("provider_id").notNull(),
     accessToken: text("access_token"),
     refreshToken: text("refresh_token"),
-    accessTokenExpiresAt: timestamp("access_token_expires_at", {
-      withTimezone: true,
-    }),
-    refreshTokenExpiresAt: timestamp("refresh_token_expires_at", {
-      withTimezone: true,
-    }),
+    accessTokenExpiresAt: dateTimeColumn("access_token_expires_at"),
+    refreshTokenExpiresAt: dateTimeColumn("refresh_token_expires_at"),
     scope: text("scope"),
     idToken: text("id_token"),
     password: text("password"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
   },
   (table) => [
     uniqueIndex("idx_application_account_application_id").on(table.realmId, table.id),
@@ -267,7 +263,7 @@ export const twoFactor = iamSchema.table(
     backupCodes: text("backup_codes").notNull(),
     verified: boolean("verified").notNull().default(false),
     failedVerificationCount: integer("failed_verification_count").notNull().default(0),
-    lockedUntil: timestamp("locked_until", { withTimezone: true }),
+    lockedUntil: dateTimeColumn("locked_until"),
     setupSessionId: text("setup_session_id"),
   },
   (t) => [
@@ -294,11 +290,11 @@ export const verification = iamSchema.table(
     sessionId: text("session_id"),
     continuationHash: text("continuation_hash"),
     recoveryTokenHash: text("recovery_token_hash"),
-    consumedAt: timestamp("consumed_at", { withTimezone: true }),
+    consumedAt: dateTimeColumn("consumed_at"),
     value: text("value").notNull(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    expiresAt: dateTimeColumn("expires_at").notNull(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
   },
   (table) => [
     foreignKey({
@@ -348,12 +344,12 @@ export const authDelivery = iamSchema.table(
       .notNull(),
     envelope: text("envelope").notNull(),
     keyVersion: integer("key_version").notNull(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }).notNull(),
+    expiresAt: dateTimeColumn("expires_at").notNull(),
     attempts: integer("attempts").notNull().default(0),
-    nextAttemptAt: timestamp("next_attempt_at", { withTimezone: true }).notNull().defaultNow(),
+    nextAttemptAt: dateTimeColumn("next_attempt_at").notNull().defaultNow(),
     projectId: uuid("project_id"),
     deliveryId: uuid("delivery_id").unique(),
-    forwardedAt: timestamp("forwarded_at", { withTimezone: true }),
+    forwardedAt: dateTimeColumn("forwarded_at"),
   },
   (t) => [
     foreignKey({
@@ -392,8 +388,8 @@ export const jwks = iamSchema.table(
     publicKey: text("public_key").notNull(),
     privateKey: text("private_key").notNull(),
     privateKeyKeyVersion: integer("private_key_key_version"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    expiresAt: timestamp("expires_at", { withTimezone: true }),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    expiresAt: dateTimeColumn("expires_at"),
   },
   (table) => [
     uniqueIndex("idx_application_jwks_application_id").on(table.realmId, table.id),

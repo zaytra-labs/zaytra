@@ -54,7 +54,7 @@ Cloudflare and forwards HTTP to Traefik inside Swarm.
 
 ## 3. Container registry and images
 
-1. Configure a container registry such as GHCR to keep the Zaytra runtime image private.
+1. Create a private repository/package for the Zaytra runtime, for example in GHCR.
 2. Set up a pipeline that builds `deploy/images/runtime.Dockerfile` and publishes a versioned image.
 3. Before deploying, obtain an explicit version tag or a full digest. The `latest` tag is not
    allowed. For production, an immutable reference such as `ghcr.io/ORG/zaytra@sha256:...` is
@@ -98,31 +98,6 @@ If PostgreSQL uses an IP allowlist, add the cluster node addresses before the fi
 
 The runtime environment needs the non-secret `PGHOST`, `PGUSER`, `PGDATABASE`, `PGSSL`, `PGSSLMODE`
 and the secrets `PGPASSWORD`, `DATABASE_URL`, `DBOS_DATABASE_URL`.
-
-### Cache: the `cache` schema and epoch change
-
-Cache tag versions and their change journal live in the business database, in the `cache` schema
-(`cache.tag_versions`, `cache.tag_changes`, `cache.epoch`, ADR-022). The schema is created by
-`zaytra db migrate` before the service migrations; it requires no separate roles or privileges. Each
-runtime process holds two more connections to the business database: the version pool
-(`cache.versions.pool_max`, 1 by default) and the `LISTEN cache_tag_changes` listener. `LISTEN` does
-not work through a transaction pooler: the connection must go to a direct endpoint.
-
-The namespace of L2 values in Upstash includes the database epoch `cache.epoch`. Restoring the
-database from a backup brings back the previous epoch and the previous version numbers, so after
-**every restore** of the business database, and to **clean up** `cache.tag_versions` (alert
-`ZaytraCacheTagVersionsRows`), run the epoch change procedure:
-
-```sql
-BEGIN;
-TRUNCATE cache.tag_versions;  -- only when cleaning up
-UPDATE cache.epoch SET value = gen_random_uuid();
-SELECT pg_notify('cache_tag_changes', '');
-COMMIT;
-```
-
-Processes see the new epoch on the next journal read, clear L1 and the version lease, and switch to
-the L2 namespace of the new epoch. The `cache.tag_version_seq` sequence is not reset.
 
 `gateway-admin` resolves the admin context through IAM on every request and has no database
 connection.

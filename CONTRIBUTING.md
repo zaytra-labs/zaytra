@@ -10,8 +10,9 @@ Please follow the [Code of Conduct](CODE_OF_CONDUCT.md).
 ## Getting started
 
 Follow the [development setup](DEVELOPMENT.md#getting-started) to install dependencies, start the
-local infrastructure and run the platform. You need Node.js 22.18 or later, Yarn 4.10.3 (pinned in
-`package.json`, enabled with `corepack enable`) and Docker with Compose.
+local infrastructure and run the platform. Use Node.js 24.x from 24.11.0, 22.x from 22.23.5 or 26
+and newer, Yarn 4.10.3 (pinned in `package.json`, enabled with `corepack enable`) and Docker with
+Compose. Package release checks use npm 11.
 
 ## Before you change code
 
@@ -62,8 +63,12 @@ the change for each affected package.
   it.
 
 Include package READMEs. Tests, fixtures and documentation outside the distribution normally need no
-changeset. CI checks the changed paths and rejects changeset-only pull requests. During beta,
-released changesets stay in the repository. Write a new entry for new work.
+changeset. CI checks the changed paths and rejects changeset-only pull requests. Write a new entry
+for new work. Changesets retains released notes until the prerelease cycle ends.
+
+From 0.1.0, patch releases must preserve the public API, configuration and stored data. During 0.x,
+breaking changes require a minor release, upgrade instructions and a tested migration for affected
+data. Verify upgrades from the previous stable release before publishing.
 
 ### Writing release notes
 
@@ -92,9 +97,7 @@ the versioned documents in `releases/`. See the [release guide](scripts/releases
 
 ## Database migrations
 
-Migrations are append-only. Do not edit a migration that has been released; add a new one. Changes
-to the DBOS system schema in `packages/dbos` are recorded in the fork's own migration list, not in
-the upstream DBOS numbering (see [`packages/dbos/README.md`](packages/dbos/README.md)).
+Migrations are append-only. Do not edit a migration that has been released; add a new one.
 
 ## Commits and pull requests
 

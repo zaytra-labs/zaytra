@@ -167,7 +167,7 @@ export function createGraphQLSchema(config: GraphQLSchemaConfig): void {
     parts.push("");
 
     if (includeDateTimeScalar) {
-      parts.push("scalar DateTime");
+      parts.push("scalar DateTime", "scalar LocalDateTime", "scalar CalendarDate");
       parts.push("");
     }
 
@@ -301,7 +301,7 @@ export function generateBaseTypesSchema(
   parts.push("");
 
   if (includeDateTimeScalar) {
-    parts.push("scalar DateTime");
+    parts.push("scalar DateTime", "scalar LocalDateTime", "scalar CalendarDate");
     parts.push("");
   }
 
@@ -397,7 +397,7 @@ export function generateGraphQLSchema(config: {
   parts.push("");
 
   if (includeDateTimeScalar) {
-    parts.push("scalar DateTime");
+    parts.push("scalar DateTime", "scalar LocalDateTime", "scalar CalendarDate");
     parts.push("");
   }
 

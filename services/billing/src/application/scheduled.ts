@@ -1,3 +1,4 @@
+import { instant, fromEpochMilliseconds, addMilliseconds } from "@zaytra/drizzle-query";
 import type { Snapshot } from "../domain.js";
 
 // The provider already renews at the new price. The organization keeps the plan it paid for
@@ -46,10 +47,13 @@ export function settle(
   now: number,
   readAt = now,
 ): PlanChange | null {
-  if (Date.parse(change.at) <= now) {
+  if (instant(change.at) <= fromEpochMilliseconds(now)) {
     return null;
   }
-  if (Date.parse(change.removedAt ?? change.requestedAt) + settling > readAt) {
+  if (
+    addMilliseconds(change.removedAt ?? change.requestedAt, settling) >
+    fromEpochMilliseconds(readAt)
+  ) {
     return change;
   }
   const unpaid = lowered(change);
@@ -86,7 +90,9 @@ export function scheduledChange(
   now = Date.now(),
 ) {
   const lower =
-    change?.subscription === sub.id && !change.removedAt && Date.parse(change.at) > now
+    change?.subscription === sub.id &&
+    !change.removedAt &&
+    instant(change.at) > fromEpochMilliseconds(now)
       ? change
       : null;
   // Keeping the plan also restores its price, so a sold-out price makes a cancellation final too.

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import { test } from "node:test";
 import { reports } from "../spec-results.mjs";
 import { checksOf } from "./evidence.mjs";
-import { mergedRuns } from "./pr-runs.mjs";
+import { mergedRuns, verifyReleaseChecks } from "./pr-runs.mjs";
 
 const repository = "example/platform";
 const merged = "a".repeat(40);
@@ -126,4 +126,49 @@ test("SC-rl01 checks run on pull requests and release has no post-merge dependen
       ),
     );
   }
+});
+
+test("SC-rl05 requires completed public PR workflows and successful jobs for the published tree", () => {
+  const jobs = [
+    "Build and test",
+    "Test coverage",
+    "Validate specs and spec changes",
+    "Package and client project",
+  ].map((name) => ({ name, conclusion: "success" }));
+  const verify = (options = {}, selected = jobs) =>
+    verifyReleaseChecks(repository, merged, lookup(options), (path) => {
+      const id = Number(path.match(/runs\/(\d+)\/jobs/)[1]);
+      return [
+        {
+          jobs: selected.filter(({ name }) => {
+            if (name === "Package and client project") return id === 2;
+            if (name === "Validate specs and spec changes") return id === 3;
+            return id === 1;
+          }),
+        },
+      ];
+    });
+  verify();
+  assert.throws(() => verify({ tree: "different" }), /ci is missing/);
+  assert.throws(
+    () => verify({ extra: [run("Smoke", 4, { conclusion: "failure" })] }),
+    /smoke is failure/,
+  );
+  assert.throws(
+    () => verify({ extra: [run("Specs", 4, { status: "in_progress" })] }),
+    /specs is missing/,
+  );
+  for (const job of jobs) {
+    for (const conclusion of ["skipped", "cancelled", "failure", null]) {
+      assert.throws(
+        () =>
+          verify(
+            {},
+            jobs.map((j) => (j === job ? { ...j, conclusion } : j)),
+          ),
+        (error) => error.message.includes(job.name),
+      );
+    }
+  }
+  assert.throws(() => verify({}, jobs.slice(1)), /Build and test/);
 });

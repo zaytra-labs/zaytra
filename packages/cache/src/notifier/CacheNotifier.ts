@@ -1,4 +1,4 @@
-import { metric } from "../metrics.js";
+import { safeMetric, type CacheMetricSink } from "../metrics.js";
 
 /**
  * Signal about a committed change. The change transaction does not contain `NOTIFY`: a transaction
@@ -14,6 +14,7 @@ export class CacheNotifier {
   constructor(
     private readonly send: (() => Promise<void>) | undefined,
     private readonly coalesceMs: number,
+    private readonly metric: CacheMetricSink = safeMetric(),
   ) {}
 
   signal(): void {
@@ -31,11 +32,11 @@ export class CacheNotifier {
     const started = performance.now();
     try {
       await this.send!();
-      metric("cache_versions_notify_total", 1, { result: "ok" });
+      this.metric("cache_versions_notify_total", 1, { result: "ok" });
     } catch {
-      metric("cache_versions_notify_total", 1, { result: "error" });
+      this.metric("cache_versions_notify_total", 1, { result: "error" });
     } finally {
-      metric("cache_versions_notify_duration_seconds", (performance.now() - started) / 1000);
+      this.metric("cache_versions_notify_duration_seconds", (performance.now() - started) / 1000);
     }
   }
 

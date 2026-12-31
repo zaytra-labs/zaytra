@@ -1,3 +1,4 @@
+import { instant, instantSchema, fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import {
   assign,
   planAt,
@@ -41,7 +42,7 @@ const override = z.strictObject({
   key: z.string(),
   term: z.unknown(),
   projectId: z.uuid().optional(),
-  expiresAt: z.iso.datetime({ offset: true }).optional(),
+  expiresAt: instantSchema.optional(),
 });
 export const assignment = z
   .strictObject({
@@ -50,9 +51,7 @@ export const assignment = z
     profileCode: code.optional(),
     profileVersionId: z.uuid().optional(),
     overrides: z.array(override).default([]),
-    effectiveAt: z
-      .union([z.literal("IMMEDIATE"), z.iso.datetime({ offset: true })])
-      .default("IMMEDIATE"),
+    effectiveAt: z.union([z.literal("IMMEDIATE"), instantSchema]).default("IMMEDIATE"),
     replacePending: z.boolean().default(false),
     externalRef: z.string().max(256).optional(),
     reason: z.string().trim().min(1).max(512),
@@ -124,8 +123,8 @@ type Row = {
   desired: Snapshot;
   installed: Snapshot | null;
   error: string | null;
-  updated_at: Date;
-  confirmed_at: Date | null;
+  updated_at: string;
+  confirmed_at: string | null;
   unavailable_keys: string[];
 };
 function validate(values: unknown, instance: boolean) {
@@ -505,7 +504,7 @@ export class Kernel {
         effectiveAt:
           !c.effectiveAt || c.effectiveAt === "IMMEDIATE"
             ? application.appliedAt
-            : new Date(c.effectiveAt).toISOString(),
+            : instant(c.effectiveAt),
       },
     };
     if (kind === "provision") {
@@ -643,7 +642,8 @@ export class Kernel {
                     !s ||
                     !available ||
                     !!lag ||
-                    Date.now() - Date.parse(s.observedAt) > this.config.freshnessSeconds * 1000,
+                    instant(s.observedAt) <
+                      fromEpochMilliseconds(Date.now() - this.config.freshnessSeconds * 1000),
                 };
               });
             });

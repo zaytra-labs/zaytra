@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { and, eq, inArray } from "drizzle-orm";
 import type {
   NotificationDefinitionKey,
@@ -76,7 +77,7 @@ export class StaffRepository extends BaseRepository {
       locale: input.locale,
       timezone: input.timezone,
       enabled: input.enabled,
-      updatedAt: new Date().toISOString(),
+      updatedAt: fromEpochMilliseconds(Date.now()),
     };
     let id = input.id;
     if (id) {

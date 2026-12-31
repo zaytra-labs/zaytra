@@ -65,7 +65,4 @@ export type {
   MiddlewareResult,
 } from "./types.js";
 
-export { Cached } from "./decorators/Cached.js";
-export { createCachedLoader } from "./createCachedLoader.js";
-
 export { createConnectionLoader } from "./createConnectionLoader.js";

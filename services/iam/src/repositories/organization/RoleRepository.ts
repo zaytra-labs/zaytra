@@ -1,8 +1,8 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { snapshotRbacCatalog, type RbacCatalog } from "@zaytra/rbac";
 import type { RoleViewKey, RoleView } from "./roleViews.js";
 import { groupRoleViews } from "./roleViews.js";
 import { project } from "../models/project.js";
-import { InvalidationScope, iamTags } from "@zaytra/cache";
 import {
   domainOf,
   type AccessScope,
@@ -202,7 +202,7 @@ export class RoleRepository extends OrganizationChildRepository {
         })
         .returning(),
     );
-    InvalidationScope.touch(iamTags.org(assignment.organizationId));
+
     return assignment;
   }
 
@@ -225,7 +225,7 @@ export class RoleRepository extends OrganizationChildRepository {
     const updated = one(
       await this.connection.update(userRole).set({ roleId: target.id }).where(key).returning(),
     );
-    InvalidationScope.touch(iamTags.org(updated.organizationId));
+
     return updated;
   }
 
@@ -242,13 +242,13 @@ export class RoleRepository extends OrganizationChildRepository {
     if (!current) {
       return false;
     }
-    const removed = one(
+    one(
       await this.connection
         .delete(userRole)
         .where(key)
         .returning({ organizationId: userRole.organizationId }),
     );
-    InvalidationScope.touch(iamTags.org(removed.organizationId));
+
     return true;
   }
 
@@ -284,9 +284,7 @@ export class RoleRepository extends OrganizationChildRepository {
       })
       .onConflictDoNothing({ target: [role.organizationId, role.domain, role.name] })
       .returning();
-    if (created) {
-      InvalidationScope.touch(iamTags.org(created.organizationId));
-    }
+
     return created ?? null;
   }
 
@@ -327,7 +325,7 @@ export class RoleRepository extends OrganizationChildRepository {
     if (created.length !== inputs.length) {
       throw new Error("Incomplete system role catalog");
     }
-    InvalidationScope.touch(iamTags.org(scope.organizationId));
+
     return created;
   }
 
@@ -450,11 +448,11 @@ export class RoleRepository extends OrganizationChildRepository {
     const updated = one(
       await this.connection
         .update(role)
-        .set({ displayName, description, updatedAt: new Date() })
+        .set({ displayName, description, updatedAt: fromEpochMilliseconds(Date.now()) })
         .where(and(roleKey(ref), eq(role.isSystem, false)))
         .returning(),
     );
-    InvalidationScope.touch(iamTags.org(updated.organizationId));
+
     return updated;
   }
 
@@ -480,7 +478,7 @@ export class RoleRepository extends OrganizationChildRepository {
         .where(and(roleKey(ref), eq(role.isSystem, false)))
         .returning({ organizationId: role.organizationId, name: role.name }),
     );
-    InvalidationScope.touch(iamTags.org(removed.organizationId));
+
     return { name: removed.name, affectedUserIds: affected.map((row) => row.userId).sort() };
   }
 
@@ -545,7 +543,7 @@ export class RoleRepository extends OrganizationChildRepository {
         throw new Error("Incomplete role permission set");
       }
     }
-    InvalidationScope.touch(iamTags.org(organizationId));
+
     return { changed: true };
   }
 }

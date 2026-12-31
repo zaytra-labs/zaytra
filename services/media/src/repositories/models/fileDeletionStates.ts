@@ -1,4 +1,5 @@
-import { boolean, uuid, varchar, text, timestamp, index, check } from "drizzle-orm/pg-core";
+import { dateTimeColumn } from "@zaytra/drizzle-query";
+import { boolean, uuid, varchar, text, index, check } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { mediaSchema } from "./schema";
 import { files } from "./files";
@@ -15,6 +16,7 @@ export const fileDeletionStates = mediaSchema.table(
       .references(() => files.id, { onDelete: "cascade" }),
     attemptId: uuid("attempt_id"),
     workflowId: text("workflow_id"),
+    storageRequestId: uuid("storage_request_id"),
     storagePending: boolean("storage_pending").notNull().default(false),
     generation: uuid("generation").notNull().defaultRandom(),
     // State machine: ACTIVE | SOFT_DELETED | DELETING
@@ -24,12 +26,9 @@ export const fileDeletionStates = mediaSchema.table(
     // Error details (message or JSON)
     lastDeletionError: text("last_deletion_error"),
     // When hard delete started (for stuck detection)
-    deletingStartedAt: timestamp("deleting_started_at", {
-      withTimezone: true,
-      mode: "string",
-    }),
+    deletingStartedAt: dateTimeColumn("deleting_started_at"),
     // When last error occurred (for cooldown)
-    failedAt: timestamp("failed_at", { withTimezone: true, mode: "string" }),
+    failedAt: dateTimeColumn("failed_at"),
   },
   (table) => [
     // GC query: all soft-deleted files
@@ -46,6 +45,17 @@ export const fileDeletionStates = mediaSchema.table(
       .where(sql`deletion_state = 'DELETING' AND deleting_started_at IS NOT NULL`),
 
     // ========== CHECK CONSTRAINTS ==========
+    check(
+      "deletion_claim",
+      sql`(deletion_state='DELETING' AND attempt_id IS NOT NULL AND workflow_id IS NOT NULL) OR
+      (deletion_state<>'DELETING' AND attempt_id IS NULL AND workflow_id IS NULL AND NOT storage_pending)`,
+    ),
+    check("deletion_request_pending", sql`storage_request_id IS NULL OR storage_pending`),
+    check(
+      "deletion_owner",
+      sql`(deletion_state='DELETING' AND btrim(workflow_id)<>'' AND deleting_started_at IS NOT NULL)
+      OR (deletion_state<>'DELETING' AND deleting_started_at IS NULL)`,
+    ),
     // error_code and failed_at must be paired
     check("chk_fds_error_fields_paired", sql`(deletion_error_code IS NULL) = (failed_at IS NULL)`),
     // DELETING state must have no error fields

@@ -1,15 +1,7 @@
+import { dateTimeColumn } from "@zaytra/drizzle-query";
 import type { AppManifest } from "@zaytra/app-sdk";
 import { sql } from "drizzle-orm";
-import {
-  boolean,
-  index,
-  jsonb,
-  primaryKey,
-  text,
-  timestamp,
-  uuid,
-  varchar,
-} from "drizzle-orm/pg-core";
+import { boolean, index, jsonb, primaryKey, text, uuid, varchar } from "drizzle-orm/pg-core";
 import { appsSchema } from "./schema.js";
 
 /**
@@ -29,18 +21,8 @@ export const appCatalog = appsSchema.table(
     description: text("description").notNull(),
     capabilities: text("capabilities").notNull(),
     manifest: jsonb("manifest").$type<AppManifest>().notNull(),
-    createdAt: timestamp("created_at", {
-      withTimezone: true,
-      mode: "string",
-    })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp("updated_at", {
-      withTimezone: true,
-      mode: "string",
-    })
-      .notNull()
-      .defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
   },
   (table) => [
     primaryKey({
@@ -64,10 +46,7 @@ export const appListView = appsSchema.view("app_list_view", {
   status: text("status").notNull(),
   installed: boolean("installed").notNull(),
   installationId: uuid("installation_id"),
-  updatedAt: timestamp("updated_at", {
-    withTimezone: true,
-    mode: "string",
-  }).notNull(),
+  updatedAt: dateTimeColumn("updated_at").notNull(),
 }).as(sql`
     SELECT
       catalog.project_id,

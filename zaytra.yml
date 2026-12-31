@@ -145,13 +145,7 @@ services:
       <<: *db_default
       schema: events
 
-  workflow-control:
-    ports:
-      conductor: 10031
-    control_plane:
-      database_ref: workflows
-      request_timeout_ms: 15000
-      executor_timeout_seconds: 60
+  workflow-control: {}
 
 # Business DB pool sizes per runtime process.
 database:
@@ -174,13 +168,10 @@ workflows:
   schema: dbos
   system_database_pool_size: 12
   system_database_polling_concurrency: 4
-  max_concurrent_queue_dispatches: 6
   client_database_pool_size: 5
   client_database_polling_concurrency: 2
   advisory_lock_pool_size: 4
   workflow_control_database_pool_size: 4
-  queue_polling_batch_size: 1000
-  queue_polling_coalesce_ms: 100
   queue_polling_interval_ms:
     aggregate_mutations: 1000
     background_operations: 1000
@@ -217,35 +208,3 @@ runtimes:
     provenance:
       - events
       - apps
-
-# Reads are enabled only after `on` is accepted. Tag versions are written in edit transactions in
-# all modes (ADR-022); Upstash stores only L2 values.
-cache:
-  mode: ${CACHE_MODE:-off}
-  namespace: ${ZAYTRA_COMMIT:-development}
-  upstash_url: ${UPSTASH_REDIS_REST_URL:-}
-  upstash_token: ${UPSTASH_REDIS_REST_TOKEN:-}
-  request_timeout_ms: 150
-  default_ttl_seconds: 600
-  max_entry_bytes: 262144
-  max_deps: 256
-  clock_skew_ms: 1000
-  breaker:
-    failure_threshold: 5
-    open_ms: 5000
-  # Tag versions in Postgres (cache.tag_versions) and the LISTEN/NOTIFY channel cache_tag_changes.
-  # Freshness of L1 in other processes comes from NOTIFY delivery; if the channel fails, a version
-  # from the lease is valid for dead_lease_ms; with a live channel, no longer than alive_max_age_ms
-  # after the read from the database.
-  versions:
-    pool_max: 1
-    notify_coalesce_ms: 10
-    tick_ms: 15000
-    read_timeout_ms: 2000
-    alive_ms: 32000
-    alive_max_age_ms: 60000
-    dead_lease_ms: 5000
-    reset_after_ms: 60000
-    window_max_rows: 2000
-    retention_seconds: 900
-  version_lease_max_tags: 50000

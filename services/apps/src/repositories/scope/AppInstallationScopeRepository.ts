@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { and, asc, eq, getTableColumns, inArray, isNull, notInArray } from "drizzle-orm";
 import type { TransactionManager } from "@zaytra/service-runtime";
 import type { Database } from "../../infrastructure/db/database.js";
@@ -91,7 +92,6 @@ export class AppInstallationScopeRepository extends BaseRepository {
   }
 
   async replace(installationId: string, scopes: readonly string[]): Promise<void> {
-    this.assertInvalidationScope();
     const normalized = [...new Set(scopes)].sort();
     const activeScope = and(
       eq(appInstallationScopes.installationId, installationId),
@@ -100,7 +100,7 @@ export class AppInstallationScopeRepository extends BaseRepository {
 
     await this.connection
       .update(appInstallationScopes)
-      .set({ revokedAt: new Date().toISOString() })
+      .set({ revokedAt: fromEpochMilliseconds(Date.now()) })
       .where(
         normalized.length > 0
           ? and(activeScope, notInArray(appInstallationScopes.scope, normalized))
@@ -115,24 +115,21 @@ export class AppInstallationScopeRepository extends BaseRepository {
           target: [appInstallationScopes.installationId, appInstallationScopes.scope],
           set: {
             revokedAt: null,
-            grantedAt: new Date().toISOString(),
+            grantedAt: fromEpochMilliseconds(Date.now()),
           },
         });
     }
-    await this.touchInstallation(installationId);
   }
 
   async revokeAll(installationId: string): Promise<void> {
-    this.assertInvalidationScope();
     await this.connection
       .update(appInstallationScopes)
-      .set({ revokedAt: new Date().toISOString() })
+      .set({ revokedAt: fromEpochMilliseconds(Date.now()) })
       .where(
         and(
           eq(appInstallationScopes.installationId, installationId),
           isNull(appInstallationScopes.revokedAt),
         ),
       );
-    await this.touchInstallation(installationId);
   }
 }

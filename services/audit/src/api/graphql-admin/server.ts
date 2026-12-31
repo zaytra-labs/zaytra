@@ -13,7 +13,11 @@ import { buildSubgraphSchema } from "@apollo/subgraph";
 import fastifyApollo, { fastifyApolloDrainPlugin } from "@as-integrations/fastify";
 import fastify from "fastify";
 import { join } from "node:path";
-import { assertRootResolvers, loadSubgraphTypeDefs } from "@zaytra/graphql-admin-foundation";
+import {
+  assertRootResolvers,
+  loadSubgraphTypeDefs,
+  withTemporalScalars,
+} from "@zaytra/graphql-admin-foundation";
 import { getServiceConfig, isDevelopment } from "@zaytra/service-config";
 import { getServiceAssetsDir } from "@zaytra/service-config/platform";
 import { setContext, ServiceContext } from "../../context/index.js";
@@ -49,9 +53,10 @@ export async function startServer(
   const schemaDirectory = join(getServiceAssetsDir("audit"), "schema");
   const documents = loadSubgraphTypeDefs(schemaDirectory);
   assertRootResolvers(documents, resolvers);
+  const sharedResolvers = withTemporalScalars(documents, resolvers);
   const modules = documents.map((typeDefs) => ({
     typeDefs,
-    resolvers,
+    resolvers: sharedResolvers,
   }));
   const apollo = new ApolloServer<ServiceContext>({
     introspection: true,

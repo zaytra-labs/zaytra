@@ -6,7 +6,15 @@ service: media
 owners:
   - media
 parent: "[[specs/canonical/services/media/index]]"
+related:
+  - "[[specs/canonical/services/media/known-issue-delete-deadline]]"
 implementation:
+  - services/media/src/repositories/FileDeletionStateRepository.ts
+  - services/media/src/repositories/models/fileDeletionStates.ts
+  - services/media/src/lifecycle/requestRemoval.ts
+  - services/media/src/lifecycle/storageAttempt.ts
+  - services/media/src/infrastructure/S3Client.ts
+  - services/media/src/infrastructure/s3/deleteOnce.ts
   - services/media/src/repositories/FileBackRefRepository.ts
   - services/media/src/workflows/file-hard-delete/FileHardDeleteWorkflow.ts
 includes:
@@ -76,8 +84,15 @@ allow one attempt to continue I/O after the lease expires; if the remaining leas
 for a new attempt, the workflow must renew the lease conditionally on the previous fence or finish
 without an external call.
 
-Every storage attempt must check the live workflow ID and the exact database start time. Local
-removal must check both under a row lock. A late error must not roll back a replacement lease.
+Each authorization, rejection, takeover and finalization must match the file, lifecycle generation,
+`DELETING` state, workflow ID, attempt ID and exact start time at microsecond precision. A workflow
+must compare its live identity to its recorded claim. A stale owner must not release the claim or
+affect the charge.
+
+#### SC-md12 — A workflow fork inherits an earlier claim
+
+A fork resumes from the successful claim of the original execution. Its workflow ID differs. It
+cannot issue a storage request, reject the claim or finalize the removal.
 
 #### SC-hd3p — Successful lock acquisition
 
@@ -107,6 +122,15 @@ Files themselves.
 Media must treat each attachment ID on a file reference as an independent reason to retain the file.
 Linking the same attachment twice is idempotent. Unlinking a single reference must match its
 attachment ID. Unversioned single and batch unlinks must leave versioned references in place.
+
+Creating a single link, a batch of links, a preview or a prepared source must serialize with
+deletion of the referenced file. The worker must check active use while holding the file lock at
+acquisition, before each storage attempt and again at local removal.
+
+#### SC-md18 — A reference races with deletion
+
+A new reference wins the file lock. The worker finds it and leaves the object intact. When deletion
+wins, the competing link or graph update cannot point to the removed file.
 
 #### SC-av7r — A delayed avatar unlink cannot release a newer attachment
 
@@ -141,6 +165,23 @@ deletion attempt by a presumed name or key. After the lock is confirmed, a separ
 step must delete exactly `objectKey` from `bucketName`. A storage response of "object not found"
 must be treated as the reached state and allow the local deletion to continue. For external
 providers, the workflow must not try to delete the remote provider resource or use S3.
+
+Each authorization must permit at most one network request. A redirect or a transient error must not
+trigger another request under that authorization. After a retry delay the worker must reconfirm the
+complete claim, remaining lease, active references and address. The deadline must cover signing,
+connection and response consumption and leave time before lease expiry. Diagnostics must omit
+credentials, object addresses and response payloads.
+
+#### SC-md14 — A redirect or incomplete response cannot authorize removal
+
+The provider responds with a redirect or stalls after sending headers. The worker contacts no second
+address and stops waiting at the deadline. A late success cannot release capacity.
+
+#### SC-md15 — Ownership changes during backoff
+
+The provider rejects one request with a transient error. A replacement claims the file during the
+delay. The original worker sends no further request. With the original claim still in place the next
+request requires a new authorization.
 
 #### SC-hd5u — Deleting an existing S3 object
 
@@ -185,7 +226,7 @@ The S3 delete completed, but the local transaction rolled back. On resumption, t
 delete treats the absence as success, and the File is deleted in one atomic transaction without
 partial dependencies.
 
-#### SC-hd6u — GC reset the lock during the S3 delete
+#### SC-hd6u — A delayed response arrives after transfer to another owner
 
 A delayed response reaches an obsolete attempt. The final transaction verifies the exact timestamp,
 workflow, attempt and lifecycle generation. It makes no changes. The storage outcome remains
@@ -201,6 +242,16 @@ and record the time and a safe diagnostic. Missing metadata, active references, 
 rejection is `RETRYABLE`. A timeout, worker interruption or ambiguous response after storage
 authorization must leave the file in `DELETING`. Only a fenced recovery may resume the immutable
 address. A stale rollback must have no effect.
+
+A rejection may reopen the trash only if it identifies the sole outstanding request and there was no
+earlier uncertain storage outcome. Retrying an uncertain operation must preserve this protection
+across ownership transfers.
+
+#### SC-md17 — A stale rejection arrives after re-entry
+
+A second worker resumes an authorized request with no recorded result. A late rejection of the
+original request cannot release the file. Changing the start by one microsecond, the generation, the
+attempt or the workflow also invalidates the old authorization.
 
 #### SC-hd7q — Transient S3 error
 

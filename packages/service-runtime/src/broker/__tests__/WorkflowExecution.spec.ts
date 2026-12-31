@@ -1,4 +1,3 @@
-import { CacheSession } from "@zaytra/cache";
 import { WORKFLOW_EXECUTION_SCOPE, type WorkflowExecutionContext } from "@zaytra/workflow-runtime";
 import type { WorkflowDeclaration } from "@zaytra/service-config";
 import { BrokerWorkflows } from "../BrokerWorkflows.js";
@@ -34,7 +33,7 @@ const adminContext = {
 
 class NestProbe extends BrokerWorkflows {
   async run() {
-    return { execution: this.workflowExecution, cache: CacheSession.current()?.context };
+    return { execution: this.workflowExecution };
   }
   async compensate() {
     return this.run();
@@ -81,23 +80,15 @@ it("SC-m0d1 restores an isolated Nest context for execution and compensation", a
   } as unknown as ServiceBroker;
   const host = new NestProbe(broker);
   const execution = bindWorkflowExecution("alpha", "iam", declaration, { adminContext });
-  const outer = new CacheSession({
-    organizationId: "selected",
-    projectId: "project",
-    user: "other",
-  });
-  await CacheSession.run(async () => {
-    for (const phase of ["run", "compensate"] as const) {
-      const result = await host[WORKFLOW_EXECUTION_SCOPE]([{}, execution], async () => {
-        expect(BrokerWorkflows.executionFor(broker)).toBe(execution);
-        expect(BrokerWorkflows.executionFor({} as ServiceBroker)).toBeUndefined();
-        return host[phase]();
-      });
-      expect(result).toEqual({ execution, cache: { instanceId: "alpha", user: "user" } });
-      expect(BrokerWorkflows.executionFor(broker)).toBeUndefined();
-      expect(CacheSession.current()).toBe(outer);
-    }
-  }, outer);
+  for (const phase of ["run", "compensate"] as const) {
+    const result = await host[WORKFLOW_EXECUTION_SCOPE]([{}, execution], async () => {
+      expect(BrokerWorkflows.executionFor(broker)).toBe(execution);
+      expect(BrokerWorkflows.executionFor({} as ServiceBroker)).toBeUndefined();
+      return host[phase]();
+    });
+    expect(result.execution).toBe(execution);
+    expect(BrokerWorkflows.executionFor(broker)).toBeUndefined();
+  }
 });
 
 it("SC-m0a3 preserves admission on a child, omitting the parent's command identity", () => {
@@ -180,16 +171,5 @@ it("SC-9d28 recovers the stored tenant scope without the original request", asyn
   const stored = JSON.parse(JSON.stringify(admitted)) as WorkflowExecutionContext;
   const host = new NestProbe(broker, "recovered");
   const recovered = () => host[WORKFLOW_EXECUTION_SCOPE]([{}, stored], () => host.run());
-  const own = {
-    instanceId: "alpha",
-    organizationId: "selected",
-    projectId: "project",
-    user: "user",
-  };
-
-  expect(CacheSession.current()).toBeUndefined();
-  expect((await recovered()).cache).toEqual(own);
-  // Work of another tenant around the recovery does not leak into it.
-  const other = new CacheSession({ organizationId: "other", projectId: "foreign", user: "other" });
-  expect((await CacheSession.run(recovered, other)).cache).toEqual(own);
+  expect((await recovered()).execution).toEqual(admitted);
 });

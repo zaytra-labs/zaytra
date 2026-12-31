@@ -81,7 +81,7 @@ export class Checkouts {
       price: string;
       quantity: number;
       requestId: string | null;
-      createdAt: Date | string;
+      createdAt: string;
     }>(sql`SELECT transaction_id AS id,checkout_key AS key,price,quantity,
         request_id AS "requestId",created_at AS "createdAt"
       FROM billing.checkouts WHERE scope=${this.scope} AND customer=${customer}

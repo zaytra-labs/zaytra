@@ -113,7 +113,7 @@ test("SC-w9r2 Paddle reads adjustments only for affected completed transactions"
             id: "txn",
             status: "completed",
             customerId: "buyer",
-            createdAt: "2026-01-01",
+            createdAt: "2026-01-01T00:00:00.123456Z",
             currencyCode: "USD",
             payments: [],
             details: {

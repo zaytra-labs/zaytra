@@ -17,6 +17,8 @@ related:
   - "[[specs/canonical/services/iam/contract-admin-oauth]]"
 api:
   - Query.currentUser
+related_adrs:
+  - "[[specs/docs/adrs/iam-authentication-storage]]"
 implementation:
   - services/iam/src/loaders/Loader.ts
   - services/iam/src/api/graphql-admin/contextMiddleware.ts

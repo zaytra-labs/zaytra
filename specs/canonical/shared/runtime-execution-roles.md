@@ -176,8 +176,7 @@ internal DBOS recovery queue.
 
 #### SC-d7p5 — Loss of an API replica
 
-An API replica stops after a durable step of a direct command has completed. Conductor initiates
-recovery on a compatible replica of the same API runtime. A background worker does not receive this
+An API replica stops after a durable step of a direct command has completed. DBOS recovers it when the same executor ID and application version restart in that API runtime. A background worker does not receive this
 command; the completed step is not repeated.
 
 ### BR-q8c1 — Background execution uses a closed list of shared queues

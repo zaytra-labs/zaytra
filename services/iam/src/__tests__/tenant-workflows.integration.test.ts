@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { registerAuditContract } from "@zaytra/event-contracts";
@@ -319,7 +320,7 @@ integration("Tenant workflows on PostgreSQL", () => {
         f.org,
         removed,
       ]);
-      await store.observeChanges([], async () => {
+      await store.observeChanges("unchanged", async () => {
         for (const userId of [f.target, f.foreignOwner, removed]) {
           expect(await create(userId, { name: slug(), displayName: "Shop" })).toMatchObject({
             projectId: null,
@@ -344,8 +345,8 @@ integration("Tenant workflows on PostgreSQL", () => {
         deleted_at: null,
         provisioning: false,
       });
-      expect(row.created_at).toBeInstanceOf(Date);
-      expect(row.updated_at).toBeInstanceOf(Date);
+      expect(row.created_at).toMatch(/T\d{2}:\d{2}:\d{2}\.\d{6}Z$/);
+      expect(row.updated_at).toMatch(/T\d{2}:\d{2}:\d{2}\.\d{6}Z$/);
       expect(await create(f.second, { name, displayName: "Other" })).toMatchObject({
         projectId: null,
         userErrors: [{ code: "DUPLICATE_VALUE", field: ["input", "name"] }],
@@ -356,7 +357,7 @@ integration("Tenant workflows on PostgreSQL", () => {
 
     it("SC-r7c3 does not take over the name of an inactive project", async () => {
       await rows("UPDATE iam.project SET status='inactive' WHERE id=$1", [f.p]);
-      await store.observeChanges([], async () => {
+      await store.observeChanges("unchanged", async () => {
         expect(await create(f.owner, { name: f.p, displayName: "Shop" })).toMatchObject({
           projectId: null,
           userErrors: [{ code: "DUPLICATE_VALUE" }],
@@ -417,7 +418,7 @@ integration("Tenant workflows on PostgreSQL", () => {
     it("SC-m7h2 a reader cannot edit an accessible project", async () => {
       await rows("UPDATE iam.user_role SET role_id=$2 WHERE id=$1", [f.assignmentId, f.viewer]);
       expect(await allowed(f.target, f.projectP, "project.profile", "read")).toBe(true);
-      await store.observeChanges([], async () => {
+      await store.observeChanges("unchanged", async () => {
         expect(await update(f.target, { name: slug(), displayName: "Changed" })).toMatchObject({
           projectId: null,
           applied: false,
@@ -436,7 +437,9 @@ integration("Tenant workflows on PostgreSQL", () => {
             organizationId: f.org,
             projectId: f.p,
           });
-          expect(await repository.project.close(f.org, new Date(), f.p)).toEqual([f.p]);
+          expect(
+            await repository.project.close(f.org, fromEpochMilliseconds(Date.now()), f.p),
+          ).toEqual([f.p]);
         },
         () => update(f.second, { name: slug(), displayName: "Changed" }),
         false,
@@ -934,7 +937,7 @@ integration("Tenant workflows on PostgreSQL", () => {
          AND organization_id=$1`,
         [f.org],
       );
-      await store.observeChanges([], async () => {
+      await store.observeChanges("unchanged", async () => {
         expect(
           await update(f.actor, [
             fields({ logoId: randomUUID() }),
@@ -1000,7 +1003,7 @@ integration("Tenant workflows on PostgreSQL", () => {
         f.actor,
       ]);
       intercept.mockReset();
-      await store.observeChanges([], async () => {
+      await store.observeChanges("unchanged", async () => {
         expect(await update(f.actor, operations, commandId)).toMatchObject({
           organization: null,
           userErrors: [{ code: "MEMBER_NOT_FOUND", field: ["operations", "1", "userId"] }],
@@ -1135,7 +1138,7 @@ integration("Tenant workflows on PostgreSQL", () => {
 
       it("SC-ar16 SC-q6ft a grant never replaces or repeats the current role", async () => {
         const before = await assignments(f.target);
-        await store.observeChanges([], async () => {
+        await store.observeChanges("unchanged", async () => {
           expect(
             await update(f.second, [member("memberAccessGrant", f.target, f.projectP, "viewer")]),
           ).toMatchObject({
@@ -1277,7 +1280,7 @@ integration("Tenant workflows on PostgreSQL", () => {
           "DELETE FROM iam.user_role WHERE organization_id=$1 AND user_id=$2 AND domain='org'",
           [f.org, f.second],
         );
-        await store.observeChanges([], async () => {
+        await store.observeChanges("unchanged", async () => {
           for (const operation of [
             member("memberRoleChange", f.owner, "org", "member"),
             member("memberRemove", f.owner),
@@ -1305,7 +1308,7 @@ integration("Tenant workflows on PostgreSQL", () => {
         const last = administrators[results.findIndex(({ userErrors }) => userErrors.length)]!;
         const kept = [await assignments(last), await membership(last)];
         expect(kept).toMatchObject([[{ domain: "org", name: "admin" }], [{ user_id: last }]]);
-        await store.observeChanges([], async () => {
+        await store.observeChanges("unchanged", async () => {
           expect(await update(f.actor, [member("memberAccessRemove", last, "org")])).toMatchObject({
             organization: null,
             userErrors: [{ code: "CANNOT_CHANGE_LAST_ADMIN_ROLE" }],
@@ -1356,7 +1359,7 @@ integration("Tenant workflows on PostgreSQL", () => {
         ]);
         expect(await reads()).toBe(false);
         expect(await assignments(f.target)).toMatchObject([{ id: f.qAssignment }]);
-        await store.observeChanges([], async () => {
+        await store.observeChanges("unchanged", async () => {
           expect(await update(f.actor, operations, commandId)).toEqual(result);
         });
         const self = [member("memberAccessRemove", f.actor, f.projectP)];
@@ -1364,7 +1367,7 @@ integration("Tenant workflows on PostgreSQL", () => {
       });
 
       it("SC-ma15 SC-mr14 keeps the owner and the owner's organization access", async () => {
-        await store.observeChanges([], async () => {
+        await store.observeChanges("unchanged", async () => {
           expect(
             await update(f.second, [member("memberAccessRemove", f.owner, "org")]),
           ).toMatchObject({
@@ -1441,7 +1444,7 @@ integration("Tenant workflows on PostgreSQL", () => {
     describe("roles", () => {
       it("SC-rc12 SC-rc19 creates a role with its permissions or not at all", async () => {
         const operations = [createRole("auditor", f.projectP, "project.data", "project.profile")];
-        await store.observeChanges([], async () => {
+        await store.observeChanges("unchanged", async () => {
           expect(await update(f.target, operations)).toMatchObject({
             organization: null,
             operationResults: [{ applied: false }],

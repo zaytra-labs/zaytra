@@ -4,7 +4,6 @@ import {
 } from "../services/ApplicationAuthAuditService.js";
 import { platformBinding } from "./platformBootstrap.js";
 import { OAuthInvariantError } from "./OAuthInvariantError.js";
-import { iamTags, InvalidationScope } from "@zaytra/cache";
 import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import {
   createApplicationAuthLiveStateInvalidationEvent,
@@ -138,7 +137,7 @@ export async function exchangeTokens(
         source ? "grant_refreshed" : "grant_issued",
         confirmed.userId,
       );
-      InvalidationScope.touch(iamTags.grant(confirmed.grantId));
+
       return { response: verified, replay: undefined };
     });
     if (result.replay && realm.kind === "application") {

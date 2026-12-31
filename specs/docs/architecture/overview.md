@@ -27,7 +27,7 @@ applications. The panel works with the Admin API (port 4001).
 **Typical operations:**
 
 - managing organizations, members, roles, and API keys;
-- managing project settings and languages;
+- managing project identity, access and lifecycle;
 - managing files, buckets, and CDN;
 - configuring notifications and installing Apps;
 - viewing change history and workflow state.
@@ -61,7 +61,7 @@ applications. The panel works with the Admin API (port 4001).
 ┌───────────────────────────────────────────────────────────────────┐
 │                        Services Layer                              │
 │  ┌────────┐ ┌────────┐ ┌────────┐ ┌────────┐ ┌──────────────┐     │
-│  │  IAM   │ │Project │ │ Media  │ │  Apps  │ │Notifications │ ... │
+│  │  IAM   │ │ Events │ │ Media  │ │  Apps  │ │Notifications │ ... │
 │  └────────┘ └────────┘ └────────┘ └────────┘ └──────────────┘     │
 └───────────────────────────────────────────────────────────────────┘
                │
@@ -83,7 +83,6 @@ applications. The panel works with the Admin API (port 4001).
 | **Database**       | PostgreSQL + Drizzle ORM                          |
 | **Workflows**      | DBOS SDK (durable execution)                      |
 | **Storage**        | S3-compatible (RustFS locally)                    |
-| **Cache**          | Redis (Upstash), cache-manager + Keyv             |
 | **Authentication** | better-auth                                       |
 | **RBAC**           | Casbin                                            |
 | **Validation**     | Zod                                               |

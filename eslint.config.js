@@ -1,19 +1,14 @@
 import tsParser from "@typescript-eslint/parser";
-import { cachedNoContext } from "./packages/graphql-resolver/eslint-rules/cached-no-context.js";
 import graphqlPlugin from "@graphql-eslint/eslint-plugin";
 import { noDuplicateTypesInSubgraph } from "./infra/federation/eslint-rules/no-duplicate-types-in-subgraph.js";
 
 export default [
-  // DBOS Transact is linted with its own configuration (packages/dbos/sdk/eslint.config.cjs).
-  { ignores: ["packages/dbos/**"] },
   {
     files: ["services/**/*.ts", "packages/**/*.ts"],
     ignores: ["**/generated/**", "**/dist/**"],
     languageOptions: { parser: tsParser },
     // Inline directives in TS sources target oxlint rules that ESLint does not load.
     linterOptions: { noInlineConfig: true },
-    plugins: { zaytra: { rules: { "cached-no-context": cachedNoContext } } },
-    rules: { "zaytra/cached-no-context": "error" },
   },
   {
     files: ["services/**/*.ts", "apps/**/*.ts"],

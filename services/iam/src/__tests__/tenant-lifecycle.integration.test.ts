@@ -1,3 +1,4 @@
+import { epochMicroseconds } from "@zaytra/drizzle-query";
 import { setServiceDeclarations } from "@zaytra/service-config";
 import { afterAll, beforeAll, describe, expect, it, jest } from "@jest/globals";
 import { randomUUID } from "node:crypto";
@@ -157,7 +158,7 @@ integration("Tenant lifecycle on PostgreSQL", () => {
       grant: {
         id: token.tokenFamilyId,
         scopes: token.scopes,
-        expiresAt: token.expiresAt.getTime(),
+        expiresAt: Number(epochMicroseconds(token.expiresAt) / 1000n),
         expirySource: token.expirySource,
       },
     };

@@ -4,9 +4,6 @@
  * (`.zaytra/build/project.json`). The CLI does not scan sources: the migrations directory, the journal schema and the DB
  * are recorded in the manifest at build time.
  *
- * Before units, the platform `cache` schema (tag versions and the journal
- * of their changes, ADR-022) is created in each business data database: it has no owner service, and a transaction of any unit may write tags.
- *
  * Conventions: unit migrations live in `migrations/domains/<NNNN_name>/*.sql`, the journal schema is the
  * service name (`-` → `_`) or `app_<code>` for an App, the table is `pgmigrations`. Connections are taken from
  * the project configuration, environment variables from the process and `.env` at the project root.
@@ -15,7 +12,6 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseEnv } from "node:util";
-import { CACHE_SCHEMA_SQL } from "@zaytra/cache/schema";
 import { parseConfigYaml } from "@zaytra/service-config";
 import {
   databaseConnectionUrl,
@@ -222,14 +218,10 @@ export function postgresVersionError(serverVersionNum: number): string | undefin
   return `PostgreSQL 18 or newer is required (migrations use uuidv7()); the server runs PostgreSQL ${major}`;
 }
 
-type CacheSchemaResult = "done" | "failed" | "unsupported";
+type DatabaseCheckResult = "done" | "failed" | "unsupported";
 
-/**
- * The `cache` schema in the business data database: the `CACHE_SCHEMA_SQL` statements are idempotent and run on
- * every start, before unit migrations. A server older than PostgreSQL 18 is `unsupported`.
- */
-async function migrateCacheSchema(databaseUrl: string): Promise<CacheSchemaResult> {
-  console.log("📦 Migrating platform cache schema...");
+async function checkDatabaseVersion(databaseUrl: string): Promise<DatabaseCheckResult> {
+  console.log("📦 Checking PostgreSQL version...");
   console.log(`   Database: ${databaseUrl.replace(/:[^:@]+@/, ":***@")}`);
   const { default: pg } = await import("pg");
   const client = new pg.Client({ connectionString: databaseUrl });
@@ -241,11 +233,10 @@ async function migrateCacheSchema(databaseUrl: string): Promise<CacheSchemaResul
       console.error(`   ❌ ${versionError}`);
       return "unsupported";
     }
-    await client.query(CACHE_SCHEMA_SQL);
     console.log(`   ✅ Done`);
     return "done";
   } catch (error: any) {
-    console.error(`   ❌ cache: ${error.message}`);
+    console.error(`   ❌ PostgreSQL: ${error.message}`);
     return "failed";
   } finally {
     await client.end().catch(() => {});
@@ -313,14 +304,14 @@ export async function runMigrations(target?: {
       .map((unit) => migrationDatabaseUrl(config, unit))
       .filter((url): url is string => url !== null),
   );
-  let cacheFailed = 0;
+  let checkFailed = 0;
   for (const databaseUrl of businessDatabases) {
-    const result = await migrateCacheSchema(databaseUrl);
+    const result = await checkDatabaseVersion(databaseUrl);
     if (result === "unsupported") {
       return false;
     }
     if (result === "failed") {
-      cacheFailed++;
+      checkFailed++;
     }
   }
   for (const unit of selected) {
@@ -330,8 +321,8 @@ export async function runMigrations(target?: {
   }
 
   console.log(`\n${"═".repeat(50)}\n`);
-  if (cacheFailed > 0) {
-    console.log(`⚠️  Platform cache schema failed in ${cacheFailed} database(s)`);
+  if (checkFailed > 0) {
+    console.log(`⚠️  PostgreSQL check failed in ${checkFailed} database(s)`);
     return false;
   }
   if (failed === 0) {

@@ -1,3 +1,4 @@
+import type { CacheEntry } from "./types.js";
 import superjson from "superjson";
 function assertPlain(value: unknown, seen = new WeakSet<object>()): void {
   if (value === null || typeof value !== "object") {
@@ -31,4 +32,33 @@ export function encode(value: unknown): string {
 }
 export function decode<T>(value: string): T {
   return superjson.parse<T>(value);
+}
+
+export interface EncodedEntry {
+  v: string;
+  d: string;
+  u: string;
+}
+export function encodeEntry(entry: CacheEntry): EncodedEntry {
+  return { v: encode(entry.v), d: JSON.stringify(entry.d), u: String(entry.u) };
+}
+export function entryBytes(fields: EncodedEntry) {
+  return Buffer.byteLength(fields.v) + Buffer.byteLength(fields.d) + Buffer.byteLength(fields.u);
+}
+
+/** Prepare a shared fill once, including concurrent readers and deferred L2 admission. */
+export function prepareEntry(entry: CacheEntry, limit: number) {
+  if (entry.complete) {
+    try {
+      const fields = encodeEntry(entry);
+      const bytes = entryBytes(fields);
+      if (bytes <= limit) {
+        return { entry: structuredClone(entry), bytes, fields };
+      }
+      entry = { ...entry, complete: false, r: "too-large" };
+    } catch {
+      entry = { ...entry, complete: false, r: "unserializable" };
+    }
+  }
+  return { entry, bytes: 0, fields: undefined };
 }

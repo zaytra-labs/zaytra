@@ -8,13 +8,14 @@ import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool, type PoolClient } from "pg";
 import { retryDurableOperation } from "../step/retryOperation.js";
 import { runStep } from "../step/runStep.js";
+import { registerTransactionErrorSerialization } from "./transactionFailures.js";
 import { runTransactionalStep } from "./runTransactionalStep.js";
 
 const databaseUrl = process.env.DBOS_TRANSACTIONAL_STEP_TEST_DATABASE_URL;
 const describeIntegration = databaseUrl ? describe : describe.skip;
 const workflowPrefix = `transactional-step-${process.pid}`;
 
-type Behavior = "success" | "failure" | "serialization-retry";
+type Behavior = "success" | "failure" | "40001" | "40P01";
 type CrashPoint = "before-commit" | "after-commit";
 type ExecuteQuery = Parameters<NodePgDatabase["execute"]>[0];
 
@@ -51,6 +52,8 @@ describeIntegration("TransactionalStep DBOS integration", () => {
   let interrupted: (key: string, point: CrashPoint) => Promise<number>;
   let typedResult: (key: string) => Promise<string>;
   let monitor: (key: string) => Promise<string[]>;
+  let classified: (key: string, code: string) => Promise<unknown>;
+  const liveFailures = new Map<string, unknown>();
   let retried: (key: string, sqlState: string) => Promise<string>;
   const callbackAttempts = new Map<string, number>();
   const crashes = new Map<string, Crash>();
@@ -117,10 +120,8 @@ describeIntegration("TransactionalStep DBOS integration", () => {
               throw new Error(`transactional failure attempt ${attempt}`);
             }
 
-            if (behavior === "serialization-retry" && attempt === 1) {
-              throw Object.assign(new Error("serialization failure"), {
-                code: "40001",
-              });
+            if ((behavior === "40001" || behavior === "40P01") && attempt === 1) {
+              throw Object.assign(new Error("transaction rolled back"), { code: behavior });
             }
 
             const rows = await transaction.execute<{ value: number }>(
@@ -228,6 +229,52 @@ describeIntegration("TransactionalStep DBOS integration", () => {
       { name: `${workflowPrefix}-monitor` },
     );
 
+    classified = DBOS.registerWorkflow(
+      async (key: string, code: string) => {
+        let outcome: unknown;
+        try {
+          await transactional(async () => {
+            if (nextAttempt(key) > 1) {
+              return;
+            }
+            if (code === "55P03") {
+              // The deferred trigger runs after the transaction callback returns.
+              await txManager.getConnection().execute(
+                query(
+                  sql.raw(`
+                CREATE TEMP TABLE deferred_lock_probe (id int) ON COMMIT DROP;
+                CREATE FUNCTION pg_temp.reject_commit() RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN RAISE EXCEPTION 'sensitive statement' USING ERRCODE='55P03'; END $$;
+                CREATE CONSTRAINT TRIGGER reject_commit AFTER INSERT ON deferred_lock_probe
+                  DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION pg_temp.reject_commit();
+                INSERT INTO deferred_lock_probe VALUES (1);
+              `),
+                ),
+              );
+              return;
+            }
+            if (code === "RESOURCE_BUSY") {
+              throw Object.assign(new Error("busy"), {
+                code,
+                retryable: true,
+                details: { reason: "locked" },
+              });
+            }
+            throw Object.assign(new Error("sensitive statement"), { code, retryable: false });
+          });
+        } catch (error) {
+          const { message, code, retryable, details } = error as Record<string, unknown>;
+          outcome = { message, code, retryable, details };
+        }
+        if (!liveFailures.has(key)) {
+          liveFailures.set(key, outcome);
+        }
+        await crashes.get(key)!.reach();
+        return outcome;
+      },
+      { name: `${workflowPrefix}-classified` },
+    );
+
     retried = DBOS.registerWorkflow(
       async (key: string, sqlState: string): Promise<string> =>
         retryDurableOperation(async () => {
@@ -247,6 +294,7 @@ describeIntegration("TransactionalStep DBOS integration", () => {
               return "applied";
             });
           } catch (error) {
+            await crashes.get(key)?.reach();
             const failure = error as { code?: string; cause?: { code?: string } };
             observedCodes.set(key, [
               ...(observedCodes.get(key) ?? []),
@@ -258,10 +306,13 @@ describeIntegration("TransactionalStep DBOS integration", () => {
       { name: `${workflowPrefix}-retried` },
     );
 
+    registerTransactionErrorSerialization();
     DBOS.setConfig({
       systemDatabaseUrl: url,
       systemDatabaseSchemaName: "dbos",
       name: `${workflowPrefix}-app`,
+      executorID: `${workflowPrefix}-slot-1`,
+      applicationVersion: `${workflowPrefix}-v1`,
     });
     await DBOS.launch();
   });
@@ -292,8 +343,8 @@ describeIntegration("TransactionalStep DBOS integration", () => {
     );
     const checkpoints = await client.query<{ output: string | null; error: string | null }>(
       `SELECT output, error
-       FROM dbos.transaction_completion
-       WHERE workflow_id = $1 AND function_num = 0`,
+       FROM dbos.operation_outputs
+       WHERE workflow_uuid = $1 AND function_id = 0`,
       [workflowId],
     );
 
@@ -322,8 +373,8 @@ describeIntegration("TransactionalStep DBOS integration", () => {
     );
     const checkpoints = await client.query<{ output: string | null; error: string | null }>(
       `SELECT output, error
-       FROM dbos.transaction_completion
-       WHERE workflow_id = $1 AND function_num = 0`,
+       FROM dbos.operation_outputs
+       WHERE workflow_uuid = $1 AND function_id = 0`,
       [workflowId],
     );
 
@@ -336,30 +387,31 @@ describeIntegration("TransactionalStep DBOS integration", () => {
     expect(callbackAttempts.get(key)).toBe(1);
   });
 
-  it("SC-9cf7: retries SQLSTATE 40001 without committing an intermediate write", async () => {
-    const key = `serialization-${randomUUID()}`;
-    const workflowId = `${workflowPrefix}-${randomUUID()}`;
+  it.each(["40001", "40P01"] as const)(
+    "SC-9cf7: retries SQLSTATE %s by default without committing an intermediate write",
+    async (code) => {
+      const key = `serialization-${randomUUID()}`;
+      const workflowId = `${workflowPrefix}-${randomUUID()}`;
 
-    await expect(
-      DBOS.withNextWorkflowID(workflowId, () => workflow(key, "serialization-retry")),
-    ).resolves.toBe(1);
+      await expect(DBOS.withNextWorkflowID(workflowId, () => workflow(key, code))).resolves.toBe(1);
 
-    const rows = await client.query<{ value: number }>(
-      "SELECT value FROM transactional_step_integration_rows WHERE key = $1",
-      [key],
-    );
-    const checkpoints = await client.query(
-      `SELECT output, error
-       FROM dbos.transaction_completion
-       WHERE workflow_id = $1 AND function_num = 0`,
-      [workflowId],
-    );
+      const rows = await client.query<{ value: number }>(
+        "SELECT value FROM transactional_step_integration_rows WHERE key = $1",
+        [key],
+      );
+      const checkpoints = await client.query(
+        `SELECT output, error
+       FROM dbos.operation_outputs
+       WHERE workflow_uuid = $1 AND function_id = 0`,
+        [workflowId],
+      );
 
-    expect(callbackAttempts.get(key)).toBe(2);
-    expect(rows.rows).toHaveLength(1);
-    expect(rows.rows[0]?.value).toBe(1);
-    expect(checkpoints.rows).toHaveLength(1);
-  });
+      expect(callbackAttempts.get(key)).toBe(2);
+      expect(rows.rows).toHaveLength(1);
+      expect(rows.rows[0]?.value).toBe(1);
+      expect(checkpoints.rows).toHaveLength(1);
+    },
+  );
 
   /** Runs a workflow until its crash point and abandons it there without any cleanup. */
   async function crashAt(key: string, start: () => Promise<{ getResult(): Promise<unknown> }>) {
@@ -402,7 +454,8 @@ describeIntegration("TransactionalStep DBOS integration", () => {
       expect(await committedState(key, workflowId)).toEqual(left);
 
       expect(await recover(workflowId)).toBe(1);
-      expect(await committedState(key, workflowId)).toEqual({ values: [1], checkpoints: 1 });
+      // DBOS 5.9 clears the datasource checkpoint once the workflow completes.
+      expect(await committedState(key, workflowId)).toEqual({ values: [1], checkpoints: 0 });
       expect(callbackAttempts.get(key)).toBe(attempts);
     },
     30_000,
@@ -435,26 +488,61 @@ describeIntegration("TransactionalStep DBOS integration", () => {
     expect(callbackAttempts.get(key)).toBe(2);
   }, 30_000);
 
+  it.each([
+    { code: "08006", source: "datasource" },
+    { code: "40001", source: "workflow" },
+    { code: "55P03", source: "datasource" },
+    { code: "55P03", source: "workflow" },
+    { code: "RESOURCE_BUSY", source: "datasource" },
+    { code: "RESOURCE_BUSY", source: "workflow" },
+  ])(
+    "SC-wed1: preserves $code and the retry decision through $source replay",
+    async ({ code, source }) => {
+      const key = randomUUID();
+      const workflowID = `${workflowPrefix}-${key}`;
+      await crashAt(key, () => DBOS.startWorkflow(classified, { workflowID })(key, code));
+      const { rows } = await client.query<{ error: string }>(
+        `SELECT error FROM dbos.transaction_completion WHERE workflow_id = $1
+         UNION ALL SELECT error FROM dbos.operation_outputs WHERE workflow_uuid = $1`,
+        [workflowID],
+      );
+      expect(rows).toHaveLength(2);
+      for (const { error } of rows) {
+        expect(error).not.toMatch(/sensitive statement|deferred_lock_probe|reject_commit/);
+      }
+      if (source === "datasource") {
+        // Model a crash after the datasource checkpoint but before DBOS records the step.
+        await client.query("DELETE FROM dbos.operation_outputs WHERE workflow_uuid = $1", [
+          workflowID,
+        ]);
+      }
+      const restored = await recover(workflowID);
+      const expected =
+        code === "RESOURCE_BUSY"
+          ? { message: "busy", code, retryable: true, details: { reason: "locked" } }
+          : {
+              message: "Database transaction failed",
+              code,
+              retryable: code === "55P03" ? undefined : false,
+            };
+      expect(callbackAttempts.get(key)).toBe(1);
+      expect(liveFailures.get(key)).toEqual(expected);
+      expect(restored).toEqual(expected);
+    },
+    30_000,
+  );
+
   it("SC-wed2: a replay without a recorded decision retries a lost connection, not a lock timeout", async () => {
     const replayFirstAttempt = async (key: string, sqlState: string) => {
-      const source = `${workflowPrefix}-${randomUUID()}`;
-      await DBOS.withNextWorkflowID(source, () => retried(key, sqlState)).catch(() => undefined);
-      // Only the transaction checkpoint survived the worker, without the decision after it.
-      const replay = `${workflowPrefix}-${randomUUID()}`;
-      const copied = await client.query(
-        `INSERT INTO dbos.transaction_completion (workflow_id, function_num, error)
-         SELECT $1, function_num, error FROM dbos.transaction_completion
-         WHERE workflow_id = $2 AND error IS NOT NULL`,
-        [replay, source],
-      );
-      expect(copied.rowCount).toBe(1);
-      observedCodes.delete(key);
-      return DBOS.withNextWorkflowID(replay, () => retried(key, sqlState));
+      const workflowID = `${workflowPrefix}-${randomUUID()}`;
+      await crashAt(key, () => DBOS.startWorkflow(retried, { workflowID })(key, sqlState));
+      expect(observedCodes.has(key)).toBe(false);
+      return recover<string>(workflowID);
     };
 
     const connection = `connection-${randomUUID()}`;
-    await expect(replayFirstAttempt(connection, "08006")).resolves.toBe("applied");
-    expect(observedCodes.get(connection)).toEqual(["08006"]);
+    await expect(retried(connection, "08006")).resolves.toBe("applied");
+    expect(callbackAttempts.get(connection)).toBe(2);
 
     const lock = `lock-${randomUUID()}`;
     await expect(replayFirstAttempt(lock, "55P03")).rejects.toMatchObject({ code: "55P03" });

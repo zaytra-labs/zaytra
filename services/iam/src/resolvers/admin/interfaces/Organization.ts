@@ -18,8 +18,8 @@ export interface Organization {
   membership: Membership;
 
   /** Timestamp when the organization was created */
-  createdAt: Date;
+  createdAt: string;
 
   /** Timestamp when the organization was last updated */
-  updatedAt: Date | null;
+  updatedAt: string | null;
 }

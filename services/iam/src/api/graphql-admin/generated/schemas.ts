@@ -1,3 +1,4 @@
+import * as temporal from '@zaytra/drizzle-query'
 import * as z from 'zod'
 import * as types from './types.js'
 
@@ -291,14 +292,14 @@ export function AuthorizeInputSchema(): z.ZodType<types.AuthorizeInput> {
 
 export function DateTimeFilterSchema(): z.ZodType<types.DateTimeFilter> {
   return z.object({
-    _eq: z.string().nullish(),
-    _gt: z.string().nullish(),
-    _gte: z.string().nullish(),
+    _eq: temporal.instantSchema.nullish(),
+    _gt: temporal.instantSchema.nullish(),
+    _gte: temporal.instantSchema.nullish(),
     _is: z.boolean().nullish(),
     _isNot: z.boolean().nullish(),
-    _lt: z.string().nullish(),
-    _lte: z.string().nullish(),
-    _neq: z.string().nullish()
+    _lt: temporal.instantSchema.nullish(),
+    _lte: temporal.instantSchema.nullish(),
+    _neq: temporal.instantSchema.nullish()
   })
 }
 

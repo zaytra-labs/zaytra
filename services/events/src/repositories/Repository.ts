@@ -1,3 +1,4 @@
+import { instant, instantParam } from "@zaytra/drizzle-query";
 import { eventScope, type EventScope } from "@zaytra/event-contracts";
 import {
   AUDIT_FACT,
@@ -140,7 +141,6 @@ export class Repository {
   private async persistPublication(
     event: DomainEvent,
   ): Promise<{ eventId: string; timestamp: string; eventSequence: number }> {
-    const realTimestamp = new Date();
     const payloadHash = computePayloadHash(event.payload);
 
     if (!payloadHash) {
@@ -184,7 +184,7 @@ export class Repository {
       }
       return {
         eventId: event.eventId,
-        timestamp: toISOString(existing.publishedAt),
+        timestamp: existing.publishedAt,
         eventSequence: existing.eventSequence,
       };
     }
@@ -205,7 +205,11 @@ export class Repository {
         ],
         set: { lastNumber: sql`${eventSubjectCounters.lastNumber}+1` },
       })
-      .returning({ lastNumber: eventSubjectCounters.lastNumber });
+      .returning({
+        lastNumber: eventSubjectCounters.lastNumber,
+        publishedAt: sql`clock_timestamp()`.mapWith(eventPublications.publishedAt),
+      });
+    const realTimestamp = counter!.publishedAt;
     const eventSequence = counter!.lastNumber;
     let auditReceipt: (typeof eventPublications.$inferInsert)["auditReceipt"];
     if (event.eventType === AUDIT_FACT) {
@@ -220,12 +224,12 @@ export class Repository {
         ...(event as DomainEvent<typeof AUDIT_FACT, AuditFactPayload>),
         actor: event.actor ?? { type: "service" },
         eventSequence,
-        timestamp: realTimestamp.toISOString(),
+        timestamp: realTimestamp,
       });
       auditReceipt = {
         instanceId: this.instanceId,
         source: event.source,
-        occurredAt: new Date(fact.applications[0]?.appliedAt ?? fact.occurredAt).toISOString(),
+        occurredAt: instant(fact.applications[0]?.appliedAt ?? fact.occurredAt),
         digest: auditRecordDigest(fact),
       };
     }
@@ -240,7 +244,7 @@ export class Repository {
         eventSequence,
       })
       .onConflictDoNothing()
-      .returning({ id: eventPublications.eventId });
+      .returning({ publishedAt: eventPublications.publishedAt });
     // Different scopes use distinct sequence locks but still share the publication key.
     if (!accepted.length) {
       throw new Error("Conflicting immutable publication");
@@ -271,7 +275,7 @@ export class Repository {
       actorId: event.actor?.id,
     });
 
-    return { eventId: event.eventId, timestamp: realTimestamp.toISOString(), eventSequence };
+    return { eventId: event.eventId, timestamp: accepted[0]!.publishedAt, eventSequence };
   }
 
   /**
@@ -328,7 +332,7 @@ export class Repository {
         lockedBy: pageId,
         dispatchStartedAt: sql`NOW()`,
         dispatchCompletedAt: null,
-        updatedAt: new Date(),
+        updatedAt: sql`now()`,
       })
       .where(
         inArray(
@@ -365,13 +369,13 @@ export class Repository {
     if (params.delivered.length) {
       await this.connection
         .update(domainEvents)
-        .set({ status: "dispatching", updatedAt: new Date() })
+        .set({ status: "dispatching", updatedAt: sql`now()` })
         .where(owned(params.delivered));
     }
     if (params.unsubscribed.length) {
       await this.connection
         .update(domainEvents)
-        .set({ status: "dispatched", dispatchCompletedAt: new Date(), updatedAt: new Date() })
+        .set({ status: "dispatched", dispatchCompletedAt: sql`now()`, updatedAt: sql`now()` })
         .where(owned(params.unsubscribed));
     }
   }
@@ -395,7 +399,7 @@ export class Repository {
       }
       const settled = await this.connection
         .update(domainEvents)
-        .set({ status, dispatchCompletedAt: new Date(), updatedAt: new Date() })
+        .set({ status, dispatchCompletedAt: sql`now()`, updatedAt: sql`now()` })
         .where(owned(eventIds))
         .returning({ eventId: domainEvents.eventId, redelivery: domainEvents.redelivery });
       if (status === "failed") {
@@ -498,7 +502,7 @@ export class Repository {
           eventDeliveryOutcomes.scopeId,
           eventDeliveryOutcomes.workflowId,
         ],
-        set: { ...values, createdAt: new Date() },
+        set: { ...values, createdAt: sql`now()` },
       });
   }
 
@@ -630,7 +634,7 @@ export class Repository {
     if (!entries.length) {
       return;
     }
-    const expiresAt = new Date(Date.now() + 30 * 24 * 60 * 60 * 1000);
+    const expiresAt = sql`now() + interval '720 hours'`;
     // Keep statements below PostgreSQL's bind-parameter limit during a large failure burst.
     for (let offset = 0; offset < entries.length; offset += 1000) {
       await this.connection
@@ -664,7 +668,7 @@ export class Repository {
             error: sql`excluded.error`,
             errorCode: sql`excluded.error_code`,
             attempts: sql`excluded.attempts`,
-            failedAt: new Date(),
+            failedAt: sql`now()`,
             dbosWorkflowId: sql`excluded.dbos_workflow_id`,
             dbosStepName: sql`excluded.dbos_step_name`,
             status: "failed",
@@ -695,7 +699,7 @@ export class Repository {
   }
 
   @Transactional()
-  async cleanupOldDomainEvents(cutoffDate: Date, batchSize: number): Promise<number> {
+  async cleanupOldDomainEvents(cutoffDate: string, batchSize: number): Promise<number> {
     const oldEventIds = this.connection
       .select({ eventId: domainEvents.eventId })
       .from(domainEvents)
@@ -719,7 +723,7 @@ export class Repository {
     const orphanOutcomes = await this.connection.execute(sql`
       DELETE FROM event_delivery_outcomes o WHERE (o.scope_type,o.scope_id,o.workflow_id) IN (
         SELECT x.scope_type,x.scope_id,x.workflow_id FROM event_delivery_outcomes x
-        WHERE x.created_at<${cutoffDate.toISOString()} AND NOT EXISTS (
+        WHERE x.created_at<${instantParam(cutoffDate)} AND NOT EXISTS (
           SELECT FROM domain_events d WHERE d.scope_type=x.scope_type AND d.scope_id=x.scope_id
           AND d.event_id=ANY(x.succeeded_event_ids || x.failed_event_ids)
           AND d.status IN ('claimed','dispatching')
@@ -737,10 +741,6 @@ export class Repository {
       event.subject.id,
     ]);
   }
-}
-
-function toISOString(value: Date | string): string {
-  return value instanceof Date ? value.toISOString() : new Date(value).toISOString();
 }
 
 function inScope(

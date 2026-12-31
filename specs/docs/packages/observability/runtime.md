@@ -98,9 +98,9 @@ subscriptions, and releases the registry. Gateways keep their separate HTTP port
 ## Operations and metrics
 
 A GraphQL operation is determined by `resolveOperation(operationName, document)` from the root
-schema field in the executed operation: `Query.mediaQuery`, `Mutation.iamMutation`,
+schema field in the executed operation: `Query.files`, `Mutation.fileCreate`,
 `Subscription.<field>`. Fields from fragment spreads and inline fragments at the root level are
-taken into account; aliases and `__typename` are ignored. Several root fields yield `<Root>.*`, an
+taken into account; aliases and `__typename` are ignored. Several distinct root fields yield `<Root>.*`, an
 operation with only `__typename` yields `<Root>.__typename`. If `operationName` matches no operation
 in the document, the label is `unknown`.
 
@@ -147,11 +147,12 @@ elements, strings up to 4096 characters). `error`/`err` are serialized as `type`
 `status_code`, GraphQL `extensions`, other own properties in `details`, the full `stack` (up to 50
 frames), the `cause`/`originalError` chain (up to 5 levels), and `errors` of an `AggregateError`.
 Values of keys such as `password`, `secret`, `token`, `authorization`, `cookie`, `apiKey`,
-`privateKey`, `credential`, `signature`, `dsn`, `cvv`, `cardNumber`, `iban` are replaced with
-`[REDACTED]`; in text, `Bearer`/`Basic` credentials, userinfo in URLs, and `password=`/`token=`
-assignments are masked. HTTP request, reply, and stream objects are reduced to `method`, `url`
-without the query, `route`, `status_code`. The `x-zaytra-e2e-test` header (URI-encoded test name)
-goes into the `e2e_test` field.
+`privateKey`, `credential`, `signature`, `dsn`, `cvv`, `cardNumber`, `iban`, `ticket`, `otp` and
+`code_verifier` are replaced with `[REDACTED]`. Text masking covers `Bearer`/`Basic` credentials,
+userinfo in URLs, password and token assignments, one-time codes and tickets, and the token segment
+of recovery paths. HTTP request, reply, and stream objects are reduced to `method`, `url` without
+the query, `route`, `status_code`. The `x-zaytra-e2e-test` header (URI-encoded test name) goes into
+the `e2e_test` field.
 
 The projection runs once in `formatters.log`: `logMethod` passes the original fields, and a mixin
 adds context. Previously, the repeated projection lost the stack in `redacted` mode as well.
@@ -166,8 +167,9 @@ message and causes. Free text is length-limited; URLs, emails, Bearer tokens, an
 assignments are masked. Existing logger calls must not pass PII in free text: full semantic
 redaction of such text is impossible without a contract.
 
-The HTTP callback scope keeps the request/trace context via AsyncLocalStorage. On entry, the W3C
-traceparent and a bounded request ID are validated; invalid values are replaced. The gateway carries
+The HTTP callback scope keeps the request/trace context via AsyncLocalStorage. The boundary accepts
+a UUID or 16 to 32 lowercase hexadecimal characters as the request ID. It creates a new UUID if
+the header is absent or invalid. Invalid trace parents are discarded. The gateway carries
 the context into subgraph headers, Fastify into the broker context source, and the broker into the
 existing transport envelope. The logger also reads the incoming broker scope. Startup and background
 logs do not create request IDs. The execution observer adds operation/result_code/duration_ms to

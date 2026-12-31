@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { Logger } from "@nestjs/common";
 import type { Notifications } from "@zaytra/broker-contracts";
 import type { ServiceBroker } from "@zaytra/service-runtime";
@@ -74,7 +75,7 @@ export class ApplicationDeliveryAdapter {
       recipient: string;
       locale: string;
       purpose: DeliveryPurpose;
-      expiresAt: Date;
+      expiresAt: string;
     },
   ) {
     const sender = await this.sender(realm);
@@ -88,7 +89,7 @@ export class ApplicationDeliveryAdapter {
     if (!(await notificationChannelAvailable(this.broker, this.logger, projectId, channel))) {
       throw new Error("Notification channel unavailable");
     }
-    if (expiresAt.getTime() <= Date.now()) {
+    if (expiresAt <= fromEpochMilliseconds(Date.now())) {
       return false;
     }
     const result = await this.broker.call<
@@ -113,7 +114,7 @@ export class ApplicationDeliveryAdapter {
         applicationId,
         reference,
         purpose,
-        expiresAt: expiresAt.toISOString(),
+        expiresAt,
       },
       idempotencyKey: reference,
       subject: { type: "applicationAuth", id: applicationId },

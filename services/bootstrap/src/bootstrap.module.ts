@@ -9,7 +9,6 @@ import {
   BrokerCoreModule,
   BrokerCoreModuleOptions,
   DatabaseModule,
-  CacheModule,
   WorkflowModule,
   type DatabaseModuleOptions,
 } from "@zaytra/service-runtime";
@@ -67,11 +66,6 @@ export class BootstrapModule {
       ),
       // Shared database pool - available to all services
       DatabaseModule.forRoot(options.database),
-      CacheModule.forRoot(
-        options.broker.config.cache,
-        runtimeHasRole(options.broker.config, "scheduler"),
-        options.database.db,
-      ),
       ...(runtimeHasRole(options.broker.config, "scheduler") ? [ScheduleModule.forRoot()] : []),
       ...options.services,
       // Start the shared broker listener after local service lifecycle hooks.

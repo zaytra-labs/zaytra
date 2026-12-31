@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { realmHttp, platformSubject } from "./support/realmHttp.js";
 import { seedOrganizationPolicy } from "./support/organizationPolicy.js";
 import { claimed } from "./support/deletion.js";
@@ -328,7 +329,7 @@ integration("IAM Realm installation and ownership", () => {
           token: id,
           realmId: a.realmId,
           userId: other.id,
-          expiresAt: new Date(Date.now() + 60_000),
+          expiresAt: fromEpochMilliseconds(Date.now() + 60_000),
         });
       });
     const target = eq(applicationUser.id, actor.id);
@@ -394,6 +395,73 @@ integration("IAM Realm installation and ownership", () => {
       { id: app.id, session: "app-login" },
       { id: owner.id, session: current },
     ]);
+  });
+
+  it("SC-tm14 preserves precise session deadlines through both scoped Better Auth adapters", async () => {
+    const platformId = await start();
+    const { a, organizationId } = await applications("precise");
+    for (const realm of [
+      { kind: "platform", id: platformId },
+      { kind: "application", id: a.realmId, applicationId: a.id, organizationId },
+    ] as const) {
+      const adapter = createScopedDrizzleAdapter(fixture.db, realm, {
+        keyring,
+        emailVerificationRequired: false,
+        signInProviders: new Set(["credential"]),
+      })({});
+      const id = "precise-" + realm.kind;
+      await (realm.kind === "platform" ? platform() : a.users).create({
+        id,
+        email: id + "@example.test",
+      });
+      await createSession(realm.id, id, id);
+      const where = [{ field: "id", value: id }];
+      const seed = async (value: string) =>
+        query("UPDATE iam.auth_session SET expires_at=$2::timestamptz WHERE id=$1", id, value);
+      const exact = async (value: string) =>
+        expect(
+          await query(
+            "SELECT expires_at=$2::timestamptz AS exact FROM iam.auth_session WHERE id=$1",
+            id,
+            value,
+          ),
+        ).toEqual([{ exact: true }]);
+      const first = "2035-02-01T10:00:00.123456Z",
+        next = "2035-02-01T10:00:00.123457Z";
+      await seed(first);
+      const record = await adapter.findOne<{ expiresAt: Date; createdAt: Date }>({
+        model: "session",
+        where,
+      });
+      expect(record!.expiresAt).toBeInstanceOf(Date);
+      await adapter.update({ model: "session", where, update: { ipAddress: "192.0.2.1" } });
+      await exact(first);
+      await seed(next);
+      await adapter.transaction(async (tx) => {
+        await tx.update({
+          model: "session",
+          where,
+          update: {
+            ipAddress: "192.0.2.2",
+            createdAt: record!.createdAt,
+            expiresAt: record!.expiresAt,
+          },
+        });
+        await tx.updateMany({
+          model: "session",
+          where,
+          update: { userAgent: "test", expiresAt: record!.expiresAt },
+        });
+      });
+      await exact(next);
+      const renewed = "2035-02-01T10:00:00.123000Z";
+      await adapter.update({
+        model: "session",
+        where,
+        update: { expiresAt: new Date(renewed), updatedAt: new Date() },
+      });
+      await exact(renewed);
+    }
   });
 
   it("applies joined profile filters before paging, updates partial names, isolates social images and supports bulk deletion", async () => {

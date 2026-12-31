@@ -146,7 +146,7 @@ zaytraTest(
 
 zaytraTest(
   {
-    sc: ["SC-b6m1", "SC-d9c5", "SC-c4m7", "SC-h9p5"],
+    sc: ["SC-b6m1", "SC-d9c5", "SC-c4m7", "SC-h9p5", "SC-tm19"],
     surface,
     aspects: ["happy-path", "tenant-isolation"],
     title: "combined filters intersect, include both time bounds and compare commands exactly",
@@ -157,7 +157,9 @@ zaytraTest(
     const history = historyReader(request, endpoints.gateway, owner.headers);
     const aggregate = mediaFact(owner).subject;
     const actor = { type: "user" as const, id: randomUUID() };
-    const [from, middle, to] = [1, 2, 3].map((day) => `2026-02-0${day}T00:00:00.000Z`);
+    const from = "2026-02-01T00:00:00.123456Z";
+    const middle = "2026-02-01T00:00:00.123457Z";
+    const to = "2026-02-01T00:00:00.123458Z";
     let sequence = 0;
     const fact = (occurredAt: string, options: Parameters<typeof mediaFact>[1] = {}) =>
       mediaFact(owner, { aggregate, actor, occurredAt, sequence: ++sequence, ...options });
@@ -166,8 +168,8 @@ zaytraTest(
       request,
       endpoints,
       ...matching,
-      fact("2026-01-31T23:59:59.999Z"),
-      fact("2026-02-03T00:00:00.001Z"),
+      fact("2026-02-01T00:00:00.123455Z"),
+      fact("2026-02-01T00:00:00.123459Z"),
       fact(middle!, { actor: { type: "user", id: randomUUID() } }),
       fact(middle!, {
         eventType: "cdnConfigurationDeleted",
@@ -187,6 +189,51 @@ zaytraTest(
     } as NonNullable<HistoryQueryVariables["where"]>;
     const page = await history({ first: 10, where });
     expect(eventIds(page)).toEqual(matching.map(({ eventId }) => eventId).reverse());
+    expect(page.edges.map(({ node }) => node.occurredAt)).toEqual([to, middle, from]);
+    const shifted = { ...where, occurredFrom: "2026-02-01T02:00:00.123456+02:00" };
+    expect(await history({ first: 10, where: shifted })).toEqual(page);
+    const after = await history({ first: 1, after: page.edges[0]!.cursor, where: shifted });
+    expect(after.edges).toEqual(page.edges.slice(1, 2));
+    const before = await history({ last: 1, before: page.edges[2]!.cursor, where });
+    expect(before.edges).toEqual(after.edges);
+    await withoutReading(endpoints.databases.business, historyTables, async () => {
+      const inverted = await graphqlResponse(
+        request,
+        endpoints.gateway,
+        HistoryDocument,
+        { first: 1, where: { occurredFrom: middle, occurredTo: from } },
+        owner.headers,
+      );
+      expect(inverted.body?.errors).toMatchObject([{ extensions: { code: "BAD_USER_INPUT" } }]);
+      for (const bad of [
+        12,
+        "2026-02-30T00:00:00Z",
+        "2026-02-01",
+        "2026-02-01T00:00:00",
+        "2026-02-01T00:00:00.1234567Z",
+      ]) {
+        for (const [document, variables] of [
+          [
+            "query TestDate($at:DateTime!){ auditEntries(first:1, where:{occurredFrom:$at}) { totalCount } }",
+            { at: bad },
+          ],
+          [
+            `{ auditEntries(first:1, where:{occurredFrom:${JSON.stringify(bad)}}) { totalCount } }`,
+            {},
+          ],
+        ] as const) {
+          const result = await graphqlResponse(
+            request,
+            endpoints.gateway,
+            document,
+            variables,
+            owner.headers,
+          );
+          expect(result.body?.data ?? null).toBeNull();
+          expect(result.body?.errors?.length).toBeGreaterThan(0);
+        }
+      }
+    });
     expect(page.totalCount).toBe(3);
     expect(
       await history({
@@ -381,7 +428,7 @@ zaytraTest(
     // Groups of five share one time, so only the event ID orders the entries inside a group.
     const facts = Array.from({ length: total }, (_, index) =>
       mediaFact(owner, {
-        occurredAt: new Date(Date.UTC(2026, 3, 1, 0, Math.floor(index / 5))).toISOString(),
+        occurredAt: `2026-04-01T00:00:00.${123456 + Math.floor(index / 5)}Z`,
         operations: [targetOperation(0, target)],
       }),
     );
@@ -404,8 +451,8 @@ zaytraTest(
       const complete = await read({ first: 100, where });
       expect(complete.edges).toHaveLength(count);
       expect(new Set(eventIds(complete)).size).toBe(count);
-      const times = complete.edges.map(({ node }) => Date.parse(node.occurredAt));
-      expect(times).toEqual([...times].sort((a, b) => b - a));
+      const times = complete.edges.map(({ node }) => node.occurredAt);
+      expect(times).toEqual([...times].sort().reverse());
       expect(await read({ first: 100, where })).toEqual(complete);
 
       const first = await read({ first: 50, where });

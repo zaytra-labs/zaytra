@@ -44,7 +44,6 @@ const isolated = [
 const files = [
   ...Array.from({ length: 14 }, (_, i) => file(`services/iam/graphql/queries/query-${i}`)),
   ...Array.from({ length: 8 }, (_, i) => file(`services/iam/browser/page-${i}`, "default", 7)),
-  file("services/iam/graphql/queries/query-1", "cache"),
   ...isolated,
   file("platform/recovery", "recovery"),
   file("platform/schedules", "schedule"),
@@ -55,7 +54,7 @@ test("SC-tc2p a stand never mixes modes, browser files or files that need their 
   for (const { mode, files: paths } of planBatches(files)) {
     assert.ok(paths.length <= 6);
     assert.equal(new Set(paths.map((path) => path.includes("/browser/"))).size, 1);
-    if (isolated.some(({ path }) => paths.includes(path)) || !["default", "cache"].includes(mode)) {
+    if (isolated.some(({ path }) => paths.includes(path)) || mode !== "default") {
       assert.equal(paths.length, 1);
     }
   }
@@ -87,8 +86,12 @@ test("SC-tc2v the next free stand takes the next batch exactly once", async () =
   await runQueue(batches, 2, async (batch, index, stand) => {
     assert.equal(batch, batches[index]);
     started.push([index, stand]);
-    if (index === 0) await first;
-    if (index === 3) release();
+    if (index === 0) {
+      await first;
+    }
+    if (index === 3) {
+      release();
+    }
   });
   assert.deepEqual(started, [
     [0, 0],
@@ -102,7 +105,9 @@ test("SC-tc2v a fatal error stops the queue but waits for active stands", async 
   const finished: number[] = [];
   await assert.rejects(
     runQueue(planBatches(files), 2, async (_batch, index) => {
-      if (index === 0) throw new Error("failed batch");
+      if (index === 0) {
+        throw new Error("failed batch");
+      }
       await new Promise<void>((resolve) => setImmediate(resolve));
       finished.push(index);
     }),
@@ -145,7 +150,7 @@ test("SC-tc2v concurrent stand reports and failed traces survive a shard failure
   t.after(() => rmSync(root, { recursive: true, force: true }));
   mkdirSync(join(root, "e2e/tests/platform"), { recursive: true });
   mkdirSync(join(root, "e2e/scripts"));
-  for (const name of ["capacity", "conductor", "contracts"]) {
+  for (const name of ["billing-load", "capacity", "contracts"]) {
     writeFileSync(
       join(root, "e2e/tests/platform", name + ".spec.ts"),
       'test("example", async () => {});',
@@ -162,7 +167,7 @@ test("SC-tc2v concurrent stand reports and failed traces survive a shard failure
     writeFileSync("ready-" + slot, "");
     while (!existsSync("ready-" + (1 - slot))) await delay(10);
     const shard = JSON.parse(readFileSync(".zaytra/e2e-shards/monolith-1.json", "utf8"));
-    const failed = file.endsWith("conductor.spec.ts");
+    const failed = file.endsWith("capacity.spec.ts");
     shard.tests = [{file, runId: String(slot), title: "example", status: failed ? "failed" : "passed"}];
     writeFileSync(process.env.ZAYTRA_COVERAGE_REPORT, JSON.stringify(shard), { flag: "wx" });
     if (failed) {

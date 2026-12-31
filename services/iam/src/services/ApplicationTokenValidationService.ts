@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds, epochMicroseconds } from "@zaytra/drizzle-query";
 import type { WorkflowAuthorizationContext } from "@zaytra/service-runtime";
 import { auditRevocation } from "./ApplicationAuthAuditService.js";
 import { tokenKey } from "../auth/tokenKey.js";
@@ -41,8 +42,8 @@ interface TokenBinding {
   sessionId: string;
   tokenFamilyId: string;
   scopes: readonly string[];
-  issuedAt: Date;
-  expiresAt: Date;
+  issuedAt: string;
+  expiresAt: string;
 }
 
 export interface ActiveApplicationTokenValidationResult extends TokenBinding {
@@ -71,7 +72,7 @@ export interface ClientTokenInput extends ValidateApplicationTokenInput {
 
 export function liveStateReason(
   state: ApplicationTokenLiveStateRecord,
-  now: Date,
+  now: string,
 ): ApplicationTokenValidationReasonCategory | null {
   if (!state.clientActive) {
     return "client_inactive";
@@ -118,13 +119,13 @@ export class ApplicationTokenValidationService {
    * Let storage failures propagate so they cannot become a durable denial.
    */
   async verifyWorkflowGrant(auth: WorkflowAuthorizationContext): Promise<boolean> {
-    const now = this.now();
+    const now = fromEpochMilliseconds(this.now().getTime());
     const { grant } = auth;
     const operator = auth.kind === "operator";
     if (
       (operator ? auth.mode !== "OPERATOR" : auth.mode !== "TENANT") ||
       !grant.scopes.length ||
-      grant.expiresAt <= now.getTime() ||
+      fromEpochMilliseconds(grant.expiresAt) <= now ||
       grant.expiresAt <= auth.admittedAt
     ) {
       return false;
@@ -142,13 +143,13 @@ export class ApplicationTokenValidationService {
       tokenFamilyId: grant.id,
       now,
     });
-    const checkedAt = this.now();
+    const checkedAt = fromEpochMilliseconds(this.now().getTime());
     return (
       liveStateReason(state, checkedAt) === null &&
       (!operator || (state.operatorEpoch != null && state.operatorEpoch === auth.roleEpoch)) &&
-      grant.expiresAt > checkedAt.getTime() &&
-      grant.expiresAt <= state.sessionExpiresAt!.getTime() &&
-      grant.expiresAt <= state.grantExpiresAt!.getTime() &&
+      fromEpochMilliseconds(grant.expiresAt) > checkedAt &&
+      fromEpochMilliseconds(grant.expiresAt) <= state.sessionExpiresAt! &&
+      fromEpochMilliseconds(grant.expiresAt) <= state.grantExpiresAt! &&
       grant.scopes.every((scope) => state.scopes.includes(scope))
     );
   }
@@ -196,7 +197,7 @@ export class ApplicationTokenValidationService {
       return this.inactive("malformed");
     }
     try {
-      const now = this.now();
+      const now = fromEpochMilliseconds(this.now().getTime());
       const refresh =
         type === "either"
           ? await this.repository.findRefreshTokenByHash(realm, tokenKey(token, "refresh_token"))
@@ -222,7 +223,7 @@ export class ApplicationTokenValidationService {
         return this.inactive("expired");
       }
       const state = await this.repository.readLiveState({ ...binding, audience, now });
-      const checkedAt = this.now();
+      const checkedAt = fromEpochMilliseconds(this.now().getTime());
       const reason = liveStateReason(state, checkedAt);
       if (reason) {
         return this.inactive(reason);
@@ -235,9 +236,9 @@ export class ApplicationTokenValidationService {
       }
       // Keep the cause of the effective deadline for requests still in flight at dispatch.
       // Prefer a terminal session or grant deadline over a simultaneous token expiry.
-      const sessionDeadline = state.sessionExpiresAt!.getTime();
-      const grantDeadline = state.grantExpiresAt!.getTime();
-      const deadline = Math.min(binding.expiresAt.getTime(), sessionDeadline, grantDeadline);
+      const sessionDeadline = state.sessionExpiresAt!;
+      const grantDeadline = state.grantExpiresAt!;
+      const deadline = [binding.expiresAt, sessionDeadline, grantDeadline].sort()[0]!;
       let expirySource: ActiveApplicationTokenValidationResult["expirySource"] = "token";
       if (deadline === sessionDeadline) {
         expirySource = "session";
@@ -256,7 +257,7 @@ export class ApplicationTokenValidationService {
         ...(realm.kind === "platform" && realm.mode === "OPERATOR"
           ? { operatorEpoch: state.operatorEpoch }
           : {}),
-        expiresAt: new Date(deadline),
+        expiresAt: deadline,
         expirySource,
       });
     } catch {
@@ -267,7 +268,7 @@ export class ApplicationTokenValidationService {
 
   private async accessBinding(
     input: ValidateApplicationTokenInput,
-    now: Date,
+    now: string,
   ): Promise<TokenBinding | InactiveApplicationTokenValidationResult> {
     const { realm, token } = input;
     const payload = await verifyRealmJwt(this.repository, realm, token, "access");
@@ -292,10 +293,10 @@ export class ApplicationTokenValidationService {
       return this.inactive("audience_mismatch");
     }
     if (
-      c.iat * 1000 > now.getTime() + 30000 ||
+      c.iat * 1000 > Number(epochMicroseconds(now) / 1000n) + 30000 ||
       c.iat >= c.exp ||
       c.exp > 8.64e12 ||
-      (c.nbf !== undefined && c.nbf * 1000 > now.getTime())
+      (c.nbf !== undefined && c.nbf * 1000 > Number(epochMicroseconds(now) / 1000n))
     ) {
       return this.inactive("malformed");
     }
@@ -306,14 +307,14 @@ export class ApplicationTokenValidationService {
       sessionId: c.sid,
       tokenFamilyId: c.token_family_id,
       scopes: c.scope.split(" "),
-      issuedAt: new Date(c.iat * 1000),
-      expiresAt: new Date(c.exp * 1000),
+      issuedAt: fromEpochMilliseconds(c.iat * 1000),
+      expiresAt: fromEpochMilliseconds(c.exp * 1000),
     };
   }
 
   private refreshBinding(
     row: ApplicationRefreshTokenRecord | null,
-    now: Date,
+    now: string,
     audience: string,
   ): TokenBinding | InactiveApplicationTokenValidationResult {
     if (!row) {
@@ -377,7 +378,7 @@ export class ApplicationTokenValidationService {
         realm,
         clientId,
         ...owner,
-        revokedAt: this.now(),
+        revokedAt: fromEpochMilliseconds(this.now().getTime()),
       });
       auditRevocation(changed, owner.userId);
       if (changed) {
@@ -428,7 +429,7 @@ export class ApplicationTokenValidationService {
     const revoked = await this.repository.revokeSession({
       realm,
       ...subject,
-      revokedAt: this.now(),
+      revokedAt: fromEpochMilliseconds(this.now().getTime()),
     });
     auditRevocation(revoked ? 1 : 0, subject.userId);
     await this.publish(realm, { kind: "session", ...subject });
@@ -449,7 +450,7 @@ export class ApplicationTokenValidationService {
       schemaVersion: 1,
       ...change,
       applicationId: realm.applicationId,
-      occurredAt: this.now().toISOString(),
+      occurredAt: fromEpochMilliseconds(this.now().getTime()),
     });
   }
 }

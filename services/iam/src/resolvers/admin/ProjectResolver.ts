@@ -62,7 +62,7 @@ export class ProjectResolver extends IAMType<ProjectResolverInput, Project> {
   }
 
   async createdAt() {
-    return new Date(await this.$get("createdAt"));
+    return this.$get("createdAt");
   }
 
   async updatedAt() {

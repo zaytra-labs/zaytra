@@ -1,3 +1,5 @@
+import { isDate } from "node:util/types";
+import { fromEpochMilliseconds, instant } from "@zaytra/drizzle-query";
 import { OAuthInvariantError } from "./OAuthInvariantError.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { OAuthClaimExtensionInput } from "@better-auth/oauth-provider";
@@ -74,7 +76,17 @@ export function assertTokenEndpoint(
   }
   state.scratch = memoryAdapter({
     oauthAccessToken: [],
-    oauthRefreshToken: state.original ? [structuredClone(state.original)] : [],
+    oauthRefreshToken: state.original
+      ? [
+          {
+            ...structuredClone(state.original),
+            createdAt: new Date(state.original.createdAt),
+            expiresAt: new Date(state.original.expiresAt),
+            authTime: state.original.authTime && new Date(state.original.authTime),
+            revoked: state.original.revoked && new Date(state.original.revoked),
+          },
+        ]
+      : [],
   })(options);
   state.entered = true;
 }
@@ -188,7 +200,19 @@ export async function runProvider(
     throw new OAuthInvariantError("Opaque access tokens are disabled");
   }
   const rows = await state.scratch.findMany<RefreshCandidate>({ model: "oauthRefreshToken" });
-  const candidates = rows.filter((row) => row.id !== source?.predecessorId);
+  // The memory adapter belongs to Better Auth. Convert only provider-owned fields,
+  // never use its millisecond copy of the original grant to update the predecessor.
+  const providerTime = (value: unknown) =>
+    isDate(value) ? fromEpochMilliseconds(value.getTime()) : instant(value);
+  const candidates = rows
+    .filter((row) => row.id !== source?.predecessorId)
+    .map((row) => ({
+      ...row,
+      createdAt: providerTime(row.createdAt),
+      expiresAt: providerTime(row.expiresAt),
+      authTime: row.authTime == null ? null : providerTime(row.authTime),
+      revoked: row.revoked == null ? null : providerTime(row.revoked),
+    }));
   return { response, confirmed, candidates };
 }
 

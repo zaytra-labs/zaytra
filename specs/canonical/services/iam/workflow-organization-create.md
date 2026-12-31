@@ -13,6 +13,8 @@ related:
   - "[[specs/canonical/services/iam/contract-admin-oauth]]"
   - "[[specs/canonical/services/iam/contract-live-authorization]]"
   - "[[specs/canonical/services/iam/workflow-create-roles]]"
+related_adrs:
+  - "[[specs/docs/adrs/iam-authentication-storage]]"
 api:
   - Mutation.organizationCreate
 implementation:
@@ -182,7 +184,7 @@ Until Media confirms the group and IAM commits readiness, IAM must reserve the o
 hide the organization from ordinary reads, lists, counts and membership lookups. IAM must not issue
 an Admin context for it or accept ordinary changes, including deletion, access management,
 application creation and project creation. Only the creating workflow may confirm or compensate the
-pending organization. Confirmation must invalidate cached results for the organization.
+pending organization. Subsequent reads must reflect confirmation.
 
 #### SC-oc25 — Organization visibility while Media is pending
 

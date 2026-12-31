@@ -141,7 +141,11 @@ export function Workflow(
       }
 
       const route = assertWorkflowAdmission(workflowId, this.constructor.name, this.name, args);
-      const executionQueue = DBOS.workflowQueueName;
+      const status = await DBOS.getWorkflowStatus(workflowId);
+      if (!status) {
+        throw new Error("Missing execution status for signed workflow");
+      }
+      const executionQueue = status.queueName;
       // Direct execution after recovery uses the internal DBOS queue.
       const actualQueue = executionQueue?.startsWith("_dbos_") ? undefined : executionQueue;
       if (route.queueName !== actualQueue) {

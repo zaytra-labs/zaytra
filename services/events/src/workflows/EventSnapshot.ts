@@ -1,3 +1,4 @@
+import { instant } from "@zaytra/drizzle-query";
 import { createHash } from "node:crypto";
 import { scopeContext, canonicalJson, type DomainEvent } from "@zaytra/event-contracts";
 import type { DomainEventRecord } from "../repositories/models/domainEvents.js";
@@ -28,7 +29,7 @@ export function toDomainEvent(record: DomainEventRecord): DomainEvent {
     eventId: record.eventId,
     eventType: record.eventType,
     eventSequence: record.eventSequence,
-    timestamp: new Date(record.timestamp).toISOString(),
+    timestamp: instant(record.timestamp),
     source: record.source,
     payload: record.payload,
     emitKey: record.emitKey,

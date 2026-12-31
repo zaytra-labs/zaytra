@@ -31,14 +31,10 @@ slowdown.
 
 ## Where exactly the load arises
 
-`workflows.dbos_database_url` directs DBOS system state and the `workflow_control` schema to
-`zaytra_dbos`. The transactional datasource works with the business database; the
-`dbos.transaction_completion` table is committed there together with domain changes. Therefore not
-every DBOS checkpoint is written to the system database.
-
-In the local compose, both databases are in the same PostgreSQL: separation by database name does
-not separate CPU, disk, WAL, and the connection limit. In deployment, the DBOS URL is set
-separately; the physical placement cannot be determined from the repository alone.
+Local Compose uses the business database for DBOS and Workflow Control by default. An explicit
+`workflows.dbos_database_url` can isolate system state. The transactional datasource always commits
+`dbos.transaction_completion` together with domain changes in the business database. Separate
+databases on one PostgreSQL server still share CPU, disk, WAL and connection limits.
 
 Sources: [configuration](../../../zaytra.yml),
 [database initialization](../../../infra/postgres/init.sql),
@@ -62,14 +58,7 @@ over a full scan of N rows with pages of B is approximately N²/(2B). For N=1 mi
 is about 5 billion positions. This is an estimate of offset pagination work, not the number of
 physical disk reads: the specific plan and cache can change the cost substantially.
 
-Fix: the observer and projection were removed. Each administrative list reads `workflow_status`
-directly from the system database with a tenant filter, `totalCount`, and keyset pagination by the
-selected field and `workflow_uuid`. The detail view and parent/fork links are also read point-wise
-from DBOS, so a change to an old workflow is visible immediately after commit and requires no
-refresh.
-
-Source:
-[direct DBOS read](../../../services/workflow-control/src/repositories/WorkflowRunRepository.ts).
+The observer, projection and administrative workflow reads have been removed.
 
 ## 2. Observation itself generates writes and WAL — fixed
 
@@ -89,15 +78,7 @@ scan, in addition to the current projection. Audit is kept for 30 days. At a hyp
 rate of 1 read/s, this is 86,400 audit rows per day and 2.592 million over 30 days. Observer
 responses exclude workflow input/output but contain the other returned fields.
 
-Fix: the observer, `workflow_run`, scan/refresh state, and the related audit were removed. Reading
-`workflow_status` creates no copy of rows and generates no Workflow Control WAL. Automatic control
-reads store only the type, request ID, error, and item count in the audit; user control responses
-continue to be stored in full.
-
-Sources:
-[direct read](../../../services/workflow-control/src/repositories/WorkflowRunRepository.ts),
-[read route](../../../services/workflow-control/src/control/commandRouter.ts),
-[audit and cleanup](../../../services/workflow-control/src/repositories/ControlRepository.ts).
+The observer and command audit have been removed. Only bounded recovery transport remains.
 
 ## 3. DBOS history cleanup
 
@@ -248,7 +229,7 @@ of this audit.
 | Sizes of tables, indexes, and TOAST                                                        | Growth of operation_outputs, workflow_status, and request_audit    |
 | WAL bytes per interval and host disk/CPU metrics                                           | Physical cost of persisting results and audit                      |
 | ENQUEUED/PENDING per queue, age of the oldest entry                                        | Whether executors cannot keep up or are waiting on dependencies    |
-| Actual application_policy and queue settings                                               | Whether cleanup is enabled and whether limits match the code       |
+| Scheduler retention and queue settings                                                     | Whether cleanup is enabled and whether limits match the code       |
 
 After the changes made, the OFFSET history scan, the unconditional rewriting of observations, the
 full audit of automatic responses, the 50-millisecond transport polling, and the unbounded cleanup

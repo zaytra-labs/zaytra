@@ -34,6 +34,7 @@ const DrizzleColumns = Symbol.for("drizzle:Columns");
 type DrizzleColumnInfo = {
   name: string;
   dataType: string;
+  withTimezone?: boolean;
   columnType: string;
 };
 
@@ -41,7 +42,16 @@ type DrizzleColumnInfo = {
 // Types
 // =============================================================================
 
-export type GraphQLFieldType = "ID" | "String" | "Int" | "Float" | "Boolean" | "DateTime" | "JSON";
+export type GraphQLFieldType =
+  | "ID"
+  | "String"
+  | "Int"
+  | "Float"
+  | "Boolean"
+  | "DateTime"
+  | "CalendarDate"
+  | "LocalDateTime"
+  | "JSON";
 
 export type GraphQLGeneratorOptions = {
   /**
@@ -93,6 +103,33 @@ export type GraphQLGeneratorOptions = {
 // Base GraphQL filter types
 // =============================================================================
 
+function temporalFilter(name: string) {
+  return `"""Filter operators for ${name} fields"""
+input ${name}Filter {
+  """Equals"""
+  _eq: ${name}
+  """Not equals"""
+  _neq: ${name}
+  """Greater than (after)"""
+  _gt: ${name}
+  """Greater than or equal (on or after)"""
+  _gte: ${name}
+  """Less than (before)"""
+  _lt: ${name}
+  """Less than or equal (on or before)"""
+  _lte: ${name}
+  """In array"""
+  _in: [${name}!]
+  """Not in array"""
+  _notIn: [${name}!]
+  """Is null"""
+  _is: Boolean
+  """Is not null"""
+  _isNot: Boolean
+  """Between range (inclusive)"""
+  _between: [${name}!]
+}`;
+}
 const BASE_FILTER_TYPES = `
 """Filter operators for String fields"""
 input StringFilter {
@@ -206,31 +243,7 @@ input BooleanFilter {
   _isNot: Boolean
 }
 
-"""Filter operators for DateTime fields"""
-input DateTimeFilter {
-  """Equals"""
-  _eq: DateTime
-  """Not equals"""
-  _neq: DateTime
-  """Greater than (after)"""
-  _gt: DateTime
-  """Greater than or equal (on or after)"""
-  _gte: DateTime
-  """Less than (before)"""
-  _lt: DateTime
-  """Less than or equal (on or before)"""
-  _lte: DateTime
-  """In array"""
-  _in: [DateTime!]
-  """Not in array"""
-  _notIn: [DateTime!]
-  """Is null"""
-  _is: Boolean
-  """Is not null"""
-  _isNot: Boolean
-  """Between range (inclusive)"""
-  _between: [DateTime!]
-}
+${["DateTime", "LocalDateTime", "CalendarDate"].map(temporalFilter).join("\n\n")}
 
 """Sort direction"""
 enum SortDirection {
@@ -275,10 +288,8 @@ const COLUMN_TYPE_MAP: Record<string, GraphQLFieldType> = {
   PgBoolean: "Boolean",
 
   // Date/Time types -> DateTime
-  PgTimestamp: "DateTime",
-  PgTimestampString: "DateTime",
-  PgDate: "DateTime",
-  PgDateString: "DateTime",
+  PgDate: "CalendarDate",
+  PgDateString: "CalendarDate",
   PgTime: "String", // Time without date is just string
   PgInterval: "String",
 
@@ -310,7 +321,13 @@ function extractColumnsFromTable(table: Table): Record<string, DrizzleColumnInfo
 /**
  * Get GraphQL type from Drizzle column type
  */
-function getGraphQLTypeFromColumn(columnType: string): GraphQLFieldType {
+function getGraphQLTypeFromColumn({
+  columnType,
+  withTimezone,
+}: DrizzleColumnInfo): GraphQLFieldType {
+  if (columnType === "PgTimestamp" || columnType === "PgTimestampString") {
+    return withTimezone ? "DateTime" : "LocalDateTime";
+  }
   return COLUMN_TYPE_MAP[columnType] ?? "String";
 }
 
@@ -369,7 +386,9 @@ function getFilterType(fieldType: GraphQLFieldType): string {
     case "Boolean":
       return "BooleanFilter";
     case "DateTime":
-      return "DateTimeFilter";
+    case "LocalDateTime":
+    case "CalendarDate":
+      return fieldType + "Filter";
     case "JSON":
       return "StringFilter"; // JSON fields use string filter for simple cases
     default:
@@ -440,7 +459,7 @@ function extractFieldsWithTypes<Q>(query: Q): FieldInfo[] {
     if (column) {
       return {
         name,
-        graphqlType: getGraphQLTypeFromColumn(column.columnType),
+        graphqlType: getGraphQLTypeFromColumn(column),
         columnType: column.columnType,
       };
     }

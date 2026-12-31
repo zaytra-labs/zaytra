@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { seedOrganizationPolicy } from "./support/organizationPolicy.js";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "@jest/globals";
 import { createHash, randomBytes } from "node:crypto";
@@ -375,7 +376,7 @@ integration("Headless social callbacks with Better Auth and PostgreSQL", () => {
     );
     const reference = await contexts.createAccountTicket(runtime.realm, {
       grantId: grant.id,
-      tokenExpiresAt: new Date(Date.now() + 60_000),
+      tokenExpiresAt: fromEpochMilliseconds(Date.now() + 60_000),
       clientId,
       userId: user.id,
       sessionId: session.id,

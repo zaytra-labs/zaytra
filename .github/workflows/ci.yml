@@ -27,6 +27,8 @@ jobs:
     timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
 
       - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
@@ -47,7 +49,6 @@ jobs:
           BASE: ${{ github.event.pull_request.base.sha }}
         run: |
           if [ -n "$BASE" ]; then
-            git fetch --depth=1 origin "$BASE"
             node scripts/releases/check.mjs "$BASE"
           else
             node scripts/releases/check.mjs
@@ -99,6 +100,11 @@ jobs:
       - name: Build
         run: yarn zaytra build
 
+      - name: Check temporal columns and generated types
+        run: |
+          yarn tsx scripts/check-temporal-models.ts
+          yarn workspace @zaytra/app-zaytra-smtp exec tsc --noEmit
+
       - name: Generated files are up to date
         run: |
           yarn zaytra codegen
@@ -123,9 +129,7 @@ jobs:
       - name: Test
         env:
           NODE_OPTIONS: ${{ env.NODE_TEST_REPORTERS }}
-        run:
-          yarn workspaces foreach --all --exclude '@dbos-inc/*' --exclude '@zaytra/services' run
-          test
+        run: yarn workspaces foreach --all --exclude '@zaytra/services' run test
 
       - name: Test Admin
         run: yarn --cwd admin test:run
@@ -156,6 +160,8 @@ jobs:
         run: |
           docker compose exec -T postgres createdb -U postgres zaytra_billing_test
           yarn workspace @zaytra/billing-service exec tsx --test tests/storage.test.ts
+          yarn workspace @zaytra/service-runtime test --runInBand --runTestsByPath src/database/temporal.integration.test.ts
+          yarn workspace @zaytra/app-zaytra-smtp exec tsx --conditions=zaytra-source --test src/persistence.test.ts
           yarn workspace @zaytra/audit-service test
           yarn workspace @zaytra/media-service test:storage --runInBand
           yarn workspace @zaytra/events-service test --runInBand --runTestsByPath src/__tests__/events-storage.integration.test.ts
@@ -170,7 +176,6 @@ jobs:
         run: |
           docker compose exec -T postgres createdb -U postgres zaytra_transaction_test
           yarn workspace @zaytra/workflow-runtime test --runInBand --runTestsByPath src/transaction/transactionalStep.integration.test.ts
-          yarn workspace @dbos-inc/drizzle-datasource test --reporters=default --reporters="$GITHUB_WORKSPACE/scripts/test-results/jest.mjs" --runInBand --runTestsByPath tests/transaction-replay.test.ts
 
       - name: Test command admission, scheduled runs and history retention against PostgreSQL
         env:

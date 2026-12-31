@@ -48,8 +48,8 @@ admission and when applying the update.
 
 #### SC-m0u1 — The first profile edit precedes tenant selection
 
-A signed-in user without an organization edits a name. The workflow and cache use the current
-account without tenant keys. Selecting a project later does not change the account target.
+A signed-in user without an organization edits a name. The workflow uses the current account without
+tenant keys. Selecting a project later does not change the account target.
 
 #### SC-up12 — Anonymous update
 

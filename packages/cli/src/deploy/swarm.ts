@@ -144,6 +144,8 @@ export function swarm(env: Environment, input: Json, layout: ImageLayout = frame
       rt.health_port ?? 8081,
     );
     s.environment.ZAYTRA_RUNTIME = name;
+    // Replacement tasks keep their replica slot, while the task ID changes on each restart.
+    s.environment.ZAYTRA_EXECUTOR_SLOT = "{{.Task.Slot}}";
     s.environment.ZAYTRA_PLATFORM_MANIFEST = `${zaytraDist}/platform.json`;
     if (env.cluster.runtimeNodes) {
       s.deploy.replicas = 1;

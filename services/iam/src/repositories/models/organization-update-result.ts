@@ -1,4 +1,5 @@
-import { jsonb, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
+import { dateTimeColumn } from "@zaytra/drizzle-query";
+import { jsonb, primaryKey, text, uuid } from "drizzle-orm/pg-core";
 import type { OrganizationUpdateOutcome } from "../../authorization/organizationUpdateOutcome.js";
 import { iamSchema } from "./schema.js";
 
@@ -10,10 +11,10 @@ export const organizationUpdateResult = iamSchema.table(
     commandId: text("command_id").notNull(),
     inputHash: text("input_hash").notNull(),
     outcome: jsonb("outcome").$type<OrganizationUpdateOutcome>().notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    mediaSettledAt: timestamp("media_settled_at", { withTimezone: true }),
-    eventAcceptedAt: timestamp("event_accepted_at", { withTimezone: true }),
-    completedAt: timestamp("completed_at", { withTimezone: true }),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    mediaSettledAt: dateTimeColumn("media_settled_at"),
+    eventAcceptedAt: dateTimeColumn("event_accepted_at"),
+    completedAt: dateTimeColumn("completed_at"),
   },
   (table) => [
     primaryKey({

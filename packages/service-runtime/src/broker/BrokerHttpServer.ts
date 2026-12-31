@@ -1,4 +1,3 @@
-import { Cache, CacheSession, captureCacheEnvelope } from "@zaytra/cache";
 import { normalizeBrokerTransportContext } from "./BrokerTransportContext.js";
 import { assertWorkflowReadScope } from "./WorkflowReadAuthorization.js";
 import type { WorkflowReadScope } from "./WorkflowAuthorization.js";
@@ -146,20 +145,11 @@ export class BrokerHttpServer implements OnApplicationBootstrap, OnModuleDestroy
           throw new BrokerProtocolError("Runtime is not authorized to create provenance");
         }
         const broker = this.directory.resolve(operationService(envelope.payload.operation));
-        const dispatch = () =>
-          CacheSession.run(() =>
-            captureCacheEnvelope(() =>
-              broker.dispatchAction(envelope.payload.operation, envelope.payload.params, context),
-            ),
-          );
-        let result;
-        if (context.cache === "no-store") {
-          result = await Cache.noStore(dispatch);
-        } else if (context.cache === "workflow") {
-          result = await Cache.workflowReads(dispatch);
-        } else {
-          result = await dispatch();
-        }
+        const result = await broker.dispatchAction(
+          envelope.payload.operation,
+          envelope.payload.params,
+          context,
+        );
         return sendSuccess(response, 200, result);
       }
       if (request.method === "POST" && url.pathname === BROKER_WORKFLOW_START_PATH) {
@@ -408,13 +398,6 @@ function validateActionContext(
   }
   if (invocation.context.caller.kind !== "action" && invocation.context.caller.kind !== "event") {
     throw new BrokerProtocolError("Unsupported broker caller kind");
-  }
-  if (
-    invocation.context.cache !== undefined &&
-    invocation.context.cache !== "no-store" &&
-    invocation.context.cache !== "workflow"
-  ) {
-    throw new BrokerProtocolError("Invalid broker cache mode");
   }
   if (invocation.context.eventHandler !== undefined && invocation.context.eventHandler !== true) {
     throw new BrokerProtocolError("Invalid event handler context");

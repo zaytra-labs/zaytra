@@ -11,6 +11,7 @@ import {
   type HistoryQueryVariables,
 } from "../codegen/graphql.js";
 import { expect } from "./api.js";
+import { brokerClient } from "./broker.js";
 import { connectDatabase, query } from "./database.js";
 import { graphql } from "./graphql.js";
 
@@ -140,40 +141,23 @@ export async function deliver(
   events: { source: string }[],
   idempotencyKey: string = randomUUID(),
 ): Promise<IngestionResult> {
-  const { runtime, url, token } = brokers[0]!;
-  const requestId = randomUUID();
-  const deadline = Date.now() + 20_000;
-  const response = await request.post(`${url}/internal/broker/v1/actions/call`, {
-    headers: {
-      authorization: `Bearer ${token}`,
-      "x-zaytra-runtime": runtime,
-      "x-zaytra-request-id": requestId,
-      "x-zaytra-deadline": String(deadline),
+  const { status, result, error } = await brokerClient(request, { brokers }).call<IngestionResult>(
+    "audit.auditFactRecorded:batch",
+    {
+      events,
+      deliveries: events.map((_, index) => ({
+        jobId: randomUUID(),
+        attempt: 1,
+        maxAttempts: 10,
+        idempotencyKey: idempotencyKey && `${idempotencyKey}:${index}`,
+      })),
     },
-    data: {
-      version: 1,
-      requestId,
-      deadline,
-      payload: {
-        requestId,
-        deadline,
-        sourceService: "events",
-        operation: "audit.auditFactRecorded:batch",
-        params: {
-          events,
-          deliveries: events.map((_, index) => ({
-            jobId: randomUUID(),
-            attempt: 1,
-            maxAttempts: 10,
-            idempotencyKey: idempotencyKey && `${idempotencyKey}:${index}`,
-          })),
-        },
-        context: { caller: { kind: "event", service: events[0]!.source } },
-      },
-    },
-  });
-  expect(response.status(), await response.text()).toBe(200);
-  return (await response.json()).data.result;
+    "events",
+    { kind: "event", service: events[0]!.source },
+  );
+  expect(status, error?.code).toBe(200);
+  expect(result).toBeDefined();
+  return result!;
 }
 
 /** Stores the facts and fails the test when Audit does not acknowledge every one of them. */

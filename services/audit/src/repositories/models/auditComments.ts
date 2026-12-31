@@ -1,5 +1,6 @@
+import { dateTimeColumn } from "@zaytra/drizzle-query";
 import { sql } from "drizzle-orm";
-import { check, index, text, timestamp, unique, uuid, varchar } from "drizzle-orm/pg-core";
+import { check, index, text, unique, uuid, varchar } from "drizzle-orm/pg-core";
 import { auditSchema } from "./schema.js";
 
 export const auditComments = auditSchema.table(
@@ -15,9 +16,7 @@ export const auditComments = auditSchema.table(
     authorUserId: text("author_user_id").notNull(),
     message: text("message").notNull(),
     clientMutationId: text("client_mutation_id").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
-      .notNull()
-      .defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
   },
   (table) => [
     check("audit_comments_message_length", sql`length(btrim(${table.message})) BETWEEN 1 AND 5000`),

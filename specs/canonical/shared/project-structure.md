@@ -4,6 +4,9 @@ type: shared
 title: Structure of the client project and its units
 owners:
   - cli
+includes:
+  - spec: "tm10"
+    ref: "[[specs/canonical/shared/temporal-values]]"
 related:
   - "[[specs/canonical/shared/resource-limits]]"
   - "[[specs/canonical/services/iam/contract-admin-oauth]]"
@@ -182,22 +185,23 @@ Playwright configuration. `zaytra e2e test` runs the scenario with the admin gat
 published `zaytra` package must provide the `zaytra` command, which runs the `@zaytra/cli` version
 it depends on. The command must create a client project only in a nonexistent or empty directory and
 write a fixed structure: `package.json` with the `zaytra` version that was run, the `@zaytra/cli`
-version it depends on and the required peer dependencies of `zaytra`, `zaytra.yml`, `.env.example`,
-`.env`, local development infrastructure, an image `Dockerfile`, and a deployment profile. `.env`
-must contain keys generated for this project without which the platform does not start, and the
-values from `.env.example` must be preserved. After dependencies are installed, the project must
-pass `zaytra codegen`, `zaytra db migrate`, and `zaytra dev` without manual preparation. The
-generated runtime must assign the project lifecycle to IAM and must not require a separate project
-service, database or subgraph. The generated project must share a stable confidential client secret
-between Admin and IAM. Only the Admin server receives the independent versioned cookie encryption
-key. Only development may load the Admin secrets from `.env.admin`. Staging and production must
-obtain them through the deployment environment. The local template must work with a direct Next.js
-server and the integrated launcher without requiring a reverse proxy. Both local environment files
-must be private and excluded from Git and image builds. CLI logs must never contain either secret.
-The generated environment example must document the local Mailpit settings and the explicit local
-transport exception. The default installation must allow local signup without SMTP. Generated
-ingress and runtime configuration must expose platform and application authentication prefixes and
-the platform OAuth metadata path without publishing internal IAM routes.
+version it depends on, the platform Node.js engine range and the required peer dependencies of
+`zaytra`, `zaytra.yml`, `.env.example`, `.env`, local development infrastructure, an image
+`Dockerfile`, and a deployment profile. `.env` must contain keys generated for this project without
+which the platform does not start, and the values from `.env.example` must be preserved. After
+dependencies are installed, the project must pass `zaytra codegen`, `zaytra db migrate`, and
+`zaytra dev` without manual preparation. The generated runtime must assign the project lifecycle to
+IAM and must not require a separate project service, database or subgraph. The generated project
+must share a stable confidential client secret between Admin and IAM. Only the Admin server receives
+the independent versioned cookie encryption key. Only development may load the Admin secrets from
+`.env.admin`. Staging and production must obtain them through the deployment environment. The local
+template must work with a direct Next.js server and the integrated launcher without requiring a
+reverse proxy. Both local environment files must be private and excluded from Git and image builds.
+CLI logs must never contain either secret. The generated environment example must document the local
+Mailpit settings and the explicit local transport exception. The default installation must allow
+local signup without SMTP. Generated ingress and runtime configuration must expose platform and
+application authentication prefixes and the platform OAuth metadata path without publishing internal
+IAM routes.
 
 The generated configuration must contain an approval of the included SMTP App with an owner, the
 supplier, the version and the data it receives. Staging and production start only an approved App.
@@ -217,12 +221,13 @@ with inconsistent client settings fails without printing the supplied values.
 #### SC-pj8a — Creating a project in a new directory
 
 On a machine without Zaytra packages, the developer runs `npx zaytra create demo`. The `demo/`
-directory gets `package.json` with identical versions of `zaytra` and `@zaytra/cli`, `zaytra.yml`,
-`docker-compose.yml`, `Dockerfile`, `deploy/stage.yml`, and `.env` with the admin context signing
-key, the application auth root key, and the SMTP credentials encryption key. The generated
-configuration lists IAM once and contains no separate Project runtime assignment. The developer can
-enable local verification using the commented Mailpit settings. Until then, SMTP is unset and email
-verification is optional.
+directory gets `package.json` with the selected platform and its exact CLI dependency. The project
+declares the same Node.js range as the platform, `^22.23.5 || ^24.11.0 || >=26.0.0`. It also gets
+`zaytra.yml`, `docker-compose.yml`, `Dockerfile`, `deploy/stage.yml`, and `.env` with the admin
+context signing key, the application auth root key, and the SMTP credentials encryption key. The
+generated configuration lists IAM once and contains no separate Project runtime assignment. The
+developer can enable local verification using the commented Mailpit settings. Until then, SMTP is
+unset and email verification is optional.
 
 #### SC-pj8b — The directory already contains files
 
@@ -311,9 +316,9 @@ removes an obsolete type or extends an existing method.
 `zaytra` and `@zaytra/cli` are versioned independently, and only a package with a new version is
 published. Publishing must be rejected if `zaytra` does not depend on the current `@zaytra/cli`
 version or the `CHANGELOG.md` of a package being published has no entries for its version. A
-prerelease version must be published under the `beta` dist-tag. A change to the sources of a
-package, including the public API reports of the `zaytra` package, without a changeset that names
-the package must not pass the PR check.
+prerelease version must be published under the `beta` dist-tag and a stable version under `latest`.
+A change to the sources of a package, including the public API reports of the `zaytra` package,
+without a changeset that names the package must not pass the PR check.
 
 #### SC-pj8h — A platform package that requires another CLI version
 
@@ -371,17 +376,17 @@ not start bootstrap again.
 `zaytra dev` runs under a process manager, which sends `SIGTERM` to the CLI. The CLI stops
 bootstrap, waits for it to exit and exits; no bootstrap process is left holding the project ports.
 
-### BR-pj9e — Generated resolver types accept a database date
+### BR-pj9e — Temporal fields in generated resolver types are strings
 
-Code generation of a unit's GraphQL types must type a `DateTime` result as a string or a `Date`, so
-a resolver can return the value a database driver reads; a `DateTime` input stays an ISO 8601
-string.
+Generated GraphQL types must expose `DateTime`, `CalendarDate` and `LocalDateTime` as strings for
+both input and output. Generated input schemas must validate and normalize these values, including
+lists of bounds. A JavaScript `Date` must fail type checking as a resolver result.
 
 #### SC-pj9e — A resolver returns a timestamp column
 
-A project resolver of a field of type `DateTime!` returns the `createdAt` column that Drizzle reads
-as a `Date`. The project type check passes without a conversion, and the API returns an ISO 8601
-string.
+A project resolver returns a `createdAt` value that Drizzle reads as `2026-01-02T03:04:05.123456Z`.
+Its result type checks and the API returns all six fractional digits. Returning a `Date` object
+instead causes a type error.
 
 ### BR-pj8m — The local project starts with one database
 
@@ -389,10 +394,10 @@ The project config must default `shared.db.default.database` to `postgres` when 
 unset or empty. Compose must pass any override to the PostgreSQL image. The application, DBOS and
 Workflow Control must use the same database by default. A developer must be able to select a
 separately provisioned system database through `DBOS_DATABASE_URL`. The RustFS console port must be
-optional. The generated configuration must expose the Conductor port for worker orchestration and
-configure history retention under workflows. It must include a stable local workflow deployment ID
-so a developer can start every role with the same configuration. Storage health checks and bucket
-creation must reach their local targets directly even when HTTP proxies are configured.
+optional. The generated configuration must configure history retention under workflows. It must
+include a stable local workflow deployment ID so a developer can start every role with the same
+configuration. Storage health checks and bucket creation must reach their local targets directly
+even when HTTP proxies are configured.
 
 #### SC-pj8m — First startup on a host with a proxy and an occupied console port
 

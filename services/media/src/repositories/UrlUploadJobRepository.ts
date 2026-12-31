@@ -61,7 +61,7 @@ export class UrlUploadJobRepository {
   async read(context: RunScriptContext, id: string): Promise<UrlUploadJob | null> {
     // A single SQL snapshot: a terminal job is never returned with stale items.
     const { rows } = await this.connection.execute<UrlUploadJob & Record<string, unknown>>(sql`
-      SELECT j.id, j.status, j.admitted, j.created_at::text, j.finished_at::text,
+      SELECT j.id, j.status, j.admitted, j.created_at, j.finished_at,
         (SELECT json_agg(json_build_object('position', i.position, 'source_url', i.source_url,
           'status', i.status, 'file_id', i.file_id, 'error_code', i.error_code) ORDER BY i.position)
          FROM media.url_upload_item i WHERE i.job_id = j.id) AS items

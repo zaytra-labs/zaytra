@@ -5,16 +5,19 @@
  */
 import { build } from "esbuild";
 import { copyFileSync, cpSync, rmSync } from "node:fs";
+import { isBuiltin } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import manifest from "../package.json" with { type: "json" };
 
 const packageDir = join(dirname(fileURLToPath(import.meta.url)), "..");
 
-await build({
+const { metafile } = await build({
   absWorkingDir: packageDir,
   entryPoints: ["src/cli.ts"],
   outfile: "dist/cli.js",
   bundle: true,
+  metafile: true,
   platform: "node",
   format: "esm",
   target: "node22",
@@ -32,6 +35,26 @@ await build({
     },
   ],
 });
+
+// Bundled workspaces can add external imports that only resolve inside the monorepo.
+const missing = new Set();
+for (const output of Object.values(metafile.outputs)) {
+  for (const { path, external } of output.imports) {
+    if (!external || isBuiltin(path)) {
+      continue;
+    }
+    const name = path
+      .split("/")
+      .slice(0, path.startsWith("@") ? 2 : 1)
+      .join("/");
+    if (!Object.hasOwn(manifest.dependencies, name)) {
+      missing.add(name);
+    }
+  }
+}
+if (missing.size) {
+  throw new Error(`Missing CLI dependencies: ${[...missing].toSorted().join(", ")}`);
+}
 
 // Apache-2.0 section 4(a): every copy of the package carries the license text.
 copyFileSync(join(packageDir, "../../LICENSE"), join(packageDir, "LICENSE"));

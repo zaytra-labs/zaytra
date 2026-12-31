@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import Stripe from "stripe";
 import type { Config, Debt, Change } from "../domain.js";
 import { stripePlan, stripeReader, idOf } from "./stripe-sync.js";
@@ -217,7 +218,7 @@ export function stripeProvider(
           id: invoice.id,
           amountMinor: invoice.amount_remaining,
           currency: invoice.currency.toUpperCase(),
-          createdAt: new Date(invoice.created * 1000).toISOString(),
+          createdAt: fromEpochMilliseconds(invoice.created * 1000),
           url: invoice.hosted_invoice_url ?? null,
         });
       }

@@ -1,3 +1,4 @@
+import { instant } from "@zaytra/drizzle-query";
 import { describe, expect, it, jest } from "@jest/globals";
 import * as serviceConfig from "@zaytra/service-config";
 import type { AppManifest } from "@zaytra/app-sdk";
@@ -49,7 +50,7 @@ describe("Public address of an App", () => {
     // A term within the ceiling is leased exactly as requested.
     const validUntil = new Date(Date.now() + maxLeaseMs / 2).toISOString();
     await order(validUntil);
-    expect(leaseActiveUrl).toHaveBeenCalledWith("installation", validUntil);
+    expect(leaseActiveUrl).toHaveBeenCalledWith("installation", instant(validUntil));
     expect(provider).toHaveBeenCalledTimes(1);
     expect(provider.mock.calls[0]![0]).toMatch(/\/apps\/greeter\/installation\/token\/callback$/);
   });

@@ -1,3 +1,4 @@
+import { instant } from "@zaytra/drizzle-query";
 import type { Paddle, SubscriptionItem } from "@paddle/paddle-node-sdk";
 import type { OwnershipReference, Snapshot, Purchase } from "../domain.js";
 import type { Provider } from "./contract.js";
@@ -67,7 +68,9 @@ export function paddleReader(paddle: Paddle): Provider["readPage"] {
           status: sub.status,
           prices: items.map((i) => i.price.id),
           quantities: items.map((i) => i.quantity ?? 1),
-          endsAt: sub.currentBillingPeriod?.endsAt ?? null,
+          endsAt: sub.currentBillingPeriod?.endsAt
+            ? instant(sub.currentBillingPeriod.endsAt)
+            : null,
           cancelAtEnd: sub.scheduledChange?.action === "cancel",
         });
       }
@@ -127,15 +130,15 @@ export function paddleReader(paddle: Paddle): Provider["readPage"] {
         throw Error("Incomplete Paddle transaction");
       }
       const captures = tx.payments.flatMap((p) =>
-        p.status === "captured" && p.capturedAt ? [Date.parse(p.capturedAt)] : [],
+        p.status === "captured" && p.capturedAt ? [instant(p.capturedAt)] : [],
       );
       purchases.push({
         id: tx.id,
         // A customer's Paddle balance can cover the entire purchase before card collection.
         amount: tx.details.totals.total,
         currency: tx.currencyCode,
-        createdAt: tx.createdAt,
-        paidAt: captures.length ? new Date(Math.max(...captures)).toISOString() : null,
+        createdAt: instant(tx.createdAt),
+        paidAt: captures.sort().at(-1) ?? null,
         refunds: [],
         lines: tx.details.lineItems.map((i) => ({
           id: i.id,

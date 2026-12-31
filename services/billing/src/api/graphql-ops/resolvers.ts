@@ -38,7 +38,7 @@ export default {
         pending: !!row.pending,
         overdue: row.overdue,
         review: [...row.review, ...creditReviews(row.purchase_reviews)],
-        syncedAt: row.synced_at ? new Date(row.synced_at).toISOString() : null,
+        syncedAt: row.synced_at,
       };
     },
   },

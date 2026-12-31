@@ -21,12 +21,6 @@ export const PEER_PACKAGES = [
   "zod",
 ] as const;
 
-/**
- * Packages whose dependencies are declared not in the package that imports them. The DBOS SDK loads
- * OpenTelemetry, while the versions of those libraries are declared by `@dbos-inc/otel`.
- */
-const DECLARATION_FALLBACKS = ["packages/dbos/otel"];
-
 export interface ExternalImport {
   readonly specifier: string;
   readonly importer: string;
@@ -89,7 +83,6 @@ export function collectDependencies(
   imports: readonly ExternalImport[],
 ): PackageDependencies {
   const resolutions = readManifest(rootDir).resolutions ?? {};
-  const fallbacks = DECLARATION_FALLBACKS.map((dir) => readManifest(join(rootDir, dir)));
   const byPackage = new Map<string, ExternalImport[]>();
   for (const entry of imports) {
     if (isBuiltin(entry.specifier)) {
@@ -110,9 +103,7 @@ export function collectDependencies(
     for (const { importer } of entries) {
       const manifestDir = nearestManifestDir(importer);
       const manifest = readManifest(manifestDir);
-      const range =
-        declaredRange(manifest, name) ??
-        fallbacks.map((fallback) => declaredRange(fallback, name)).find(Boolean);
+      const range = declaredRange(manifest, name);
       const owner = relative(rootDir, manifestDir) || ".";
       if (!range) {
         errors.push(`${name} is imported by ${owner} but not declared in its package.json`);
@@ -156,8 +147,8 @@ export function collectDependencies(
       `Dependencies of zaytra are inconsistent:\n  - ${[...new Set(errors)].join("\n  - ")}`,
     );
   }
-  // Keep the gateway plugins on the tested Fusion Runtime 2 family. Newer plugin
-  // patches pull in Fusion Runtime 3.0.18 and unpublished workspace: references.
+  // The gateway's plugin ranges also admit releases built for a different Fusion
+  // Runtime and logger. Ship the same combination that the workspace tests.
   if (dependencies["@graphql-hive/gateway"]) {
     for (const plugin of [
       "@graphql-hive/plugin-aws-sigv4",
@@ -219,8 +210,8 @@ export function mergeShellDependencies(
 }
 
 /**
- * The `zaytra` bin delegates to `@zaytra/cli`, so the package depends on the CLI of its own version
- * (the two are released together, `scripts/release.ts`). The bin resolves the CLI at runtime, so
+ * The `zaytra` bin delegates to the exact version of the CLI workspace. A platform-only
+ * release can keep the previous CLI version. The bin resolves the CLI at runtime, so
  * the bundle has no import that `collectDependencies` would see.
  */
 export function withCliDependency(

@@ -186,11 +186,6 @@ export interface WorkflowQueueEnqueueOptions {
   deduplicationID?: string;
   priority?: number;
   delaySeconds?: number;
-  /**
-   * Hold `deduplicationID` only while the workflow is delayed: callers within `delaySeconds` join
-   * one workflow, a caller after it is enqueued starts a new one.
-   */
-  releaseDeduplicationOnStart?: boolean;
 }
 
 export type WorkflowDuplicationPolicy = "reject" | "return-existing";
@@ -314,19 +309,15 @@ export interface WorkflowModuleConfig {
   applicationVersion?: string;
   /** DBOS application version keyed by target application name. */
   workflowApplicationVersions?: Readonly<Record<string, string>>;
-  conductor?: { key: string; url?: string };
   executorId: string;
   admissionSecret: string;
   worker: boolean;
   drainTimeoutMs: number;
-  /** PostgreSQL connection string for DBOS and workflow-control system state. */
+  /** PostgreSQL connection string for DBOS system state. */
   dbosDatabaseUrl: string;
   dbosPooledDatabaseUrl?: string;
   systemDatabasePoolSize: number;
   systemDatabasePollingConcurrency: number;
-  maxConcurrentQueueDispatches: number;
-  queuePollingBatchSize?: number;
-  queuePollingCoalesceMs?: number;
   clientDatabasePoolSize: number;
   clientDatabasePollingConcurrency: number;
   advisoryLockPoolSize: number;

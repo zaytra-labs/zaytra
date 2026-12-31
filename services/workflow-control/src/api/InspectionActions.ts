@@ -1,5 +1,5 @@
 import { Inject, Injectable } from "@nestjs/common";
-import { getConfig, getServiceConfig, workflowApplicationName } from "@zaytra/service-config";
+import { getConfig, workflowApplicationName } from "@zaytra/service-config";
 import {
   Action,
   BrokerActions,
@@ -9,7 +9,7 @@ import {
   type BrokerCallContext,
 } from "@zaytra/service-runtime";
 import type { OperatorContext } from "@zaytra/request-context";
-import { Repository } from "../repositories/index.js";
+import { WORKFLOW_CONTROL_DATABASE, type Database } from "../infrastructure/db/database.js";
 import { InspectionRepository, runFilter } from "../repositories/InspectionRepository.js";
 import { inspectPayload } from "../control/inspection.js";
 import { dependencyHealth } from "../control/health.js";
@@ -33,13 +33,12 @@ function topology() {
   }));
 }
 
-/** Dedicated broker reads. This surface has no Conductor connection and
- * never looks up a handle in the workflow registry. */
+/** Read-only operator queries. */
 @Injectable()
 export class InspectionActions extends BrokerActions {
   constructor(
     @InjectBroker("workflow-control") broker: ServiceBroker,
-    @Inject(Repository) private readonly repository: Repository,
+    @Inject(WORKFLOW_CONTROL_DATABASE) private readonly database: Database,
   ) {
     super(broker);
   }
@@ -49,13 +48,10 @@ export class InspectionActions extends BrokerActions {
     if (!config.workflows?.instance_id) {
       throw Error("Missing execution deployment");
     }
-    const { service, global } = getServiceConfig("workflow-control");
-    const control = service as { control_plane?: { database_ref?: string } };
-    return new InspectionRepository(this.repository.txManager.getConnection(), {
+    return new InspectionRepository(this.database, {
       instance: config.workflows.instance_id,
       schema: config.workflows.schema ?? "dbos",
-      databaseRef: control.control_plane?.database_ref ?? "workflows",
-      environment: global.environment,
+
       applications: topology().flatMap((runtime) =>
         runtime.application ? [runtime.application] : [],
       ),
@@ -108,7 +104,7 @@ export class InspectionActions extends BrokerActions {
   @Action("dependencyHealth", { readOnly: true })
   async dependencyHealth({ operator }: Request, ctx: BrokerCallContext) {
     await this.authorize(operator, ctx);
-    return dependencyHealth(this.repository.txManager.getConnection(), this.broker);
+    return dependencyHealth(this.database, this.broker);
   }
 
   @Action("runs", { readOnly: true })

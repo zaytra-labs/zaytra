@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { scopeContext } from "@zaytra/event-contracts";
 import { randomUUID } from "node:crypto";
 import { Injectable } from "@nestjs/common";
@@ -104,7 +105,7 @@ export class EventsBrokerActions extends BrokerActions {
   }): Promise<{ deleted: number }> {
     const retentionDays = params.retentionDays ?? 90;
     const batchSize = params.batchSize ?? 5000;
-    const cutoffDate = new Date(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
+    const cutoffDate = fromEpochMilliseconds(Date.now() - retentionDays * 24 * 60 * 60 * 1000);
     const deleted = await this.repository.cleanupOldDomainEvents(cutoffDate, batchSize);
     return { deleted };
   }

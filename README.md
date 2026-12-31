@@ -41,7 +41,8 @@ agent adds your services next to them, and the platform enforces the rules your 
   its own resources.
 - **Multi-tenancy**: isolated organizations and projects in one installation.
 - **Audit** with changes to tracked records and a separate platform security journal.
-- **Durable workflows**: background work resumes from saved checkpoints after a restart.
+- **Durable workflows** resume from checkpoints when the same executor slot restarts with the same
+  application version. See [workflow recovery](deploy/framework/RECOVERY.md#interrupted-executors).
 - **Events, notifications, media**: reliable domain events, email and SMS templates, S3-compatible
   file storage.
 - **Apps**: integrations such as payments, email or CRM plug in as Apps, not patches to the core.
@@ -54,9 +55,9 @@ agent adds your services next to them, and the platform enforces the rules your 
 
 ## Quickstart
 
-Use Node.js 22.18+ and Docker with Compose. Compose starts PostgreSQL 18 and the local services. Use
-npm 11, Yarn or pnpm. With npm 10, follow the
-[installation guide](https://zaytra.com/docs/start/installation/) to avoid missing dependencies.
+Use Node.js 24.x from 24.11.0, npm 11 and Docker with Compose. Node.js 22.x from 22.23.5 and Node.js
+26 or newer are also supported. Compose starts PostgreSQL 18 and the local services. See the
+[installation guide](https://zaytra.com/docs/start/installation/) for Yarn and pnpm.
 
 ```bash
 npx zaytra@beta create my-saas
@@ -77,8 +78,8 @@ ZAYTRA_MODE=edge npx zaytra-runtime
 Open [localhost:8080](http://localhost:8080), register, complete your profile and create an
 organization and a project. Keep the generated `.env` and `.env.admin` private.
 
-When moving from beta.7, use fresh PostgreSQL and workflow storage. Keep your old data separate.
-Regenerate the schema and clients together.
+Moving from an earlier beta requires fresh workflow storage. Read the [upgrade guide](UPGRADING.md) before
+connecting to an existing database.
 
 See the [full quickstart](https://zaytra.com/docs/start/quickstart/) to add your first service.
 
@@ -117,8 +118,8 @@ recovery rehearsals and the audit itself.
 
 ## Status
 
-Zaytra is in public beta. APIs may change between releases; every public API change is listed in the
-[changelog](CHANGELOG.md).
+Zaytra is in public beta. APIs and storage requirements may change between releases. Review the
+[changelog](CHANGELOG.md) and [upgrade guide](UPGRADING.md) before updating.
 
 ## Contributing
 

@@ -1,3 +1,4 @@
+import { pgInstant, fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { snapshotRbacCatalog } from "@zaytra/rbac";
 import type { TransactionManager, WorkflowAuthorizationContext } from "@zaytra/service-runtime";
 import { and, eq, inArray, sql } from "drizzle-orm";
@@ -160,17 +161,17 @@ export async function authorize(
       sessionId: auth.sessionId,
       userId: auth.subject,
       tokenFamilyId: auth.grant.id,
-      now: new Date(),
+      now: fromEpochMilliseconds(Date.now()),
     },
     true,
   );
-  const now = new Date();
+  const now = fromEpochMilliseconds(Date.now());
   if (
     liveStateReason(state, now) ||
     !auth.grant.scopes.length ||
-    auth.grant.expiresAt > state.sessionExpiresAt!.getTime() ||
-    auth.grant.expiresAt > state.grantExpiresAt!.getTime() ||
-    !(auth.grant.expiresAt > now.getTime()) ||
+    fromEpochMilliseconds(auth.grant.expiresAt) > state.sessionExpiresAt! ||
+    fromEpochMilliseconds(auth.grant.expiresAt) > state.grantExpiresAt! ||
+    !(fromEpochMilliseconds(auth.grant.expiresAt) > now) ||
     !auth.grant.scopes.every((scope) => state.scopes.includes(scope))
   ) {
     deny();
@@ -252,8 +253,8 @@ export function listOperators(manager: Manager, auth: Operator, after?: string) 
     // Raw timestamptz columns arrive as strings.
     return result.rows.map((row) => ({
       ...row,
-      assignedAt: new Date(row.assignedAt).toISOString(),
-      expiresAt: row.expiresAt && new Date(row.expiresAt).toISOString(),
+      assignedAt: pgInstant(row.assignedAt),
+      expiresAt: row.expiresAt && pgInstant(row.expiresAt),
     }));
   });
 }

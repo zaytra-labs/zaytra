@@ -234,7 +234,6 @@ zaytraTest(
         ]),
       );
     const before = await state();
-    // The second round reads what the first one could have cached.
     for (let round = 0; round < 2; round++) {
       for (const [index, library] of libraries.entries()) {
         const { files: found } = await graphql(

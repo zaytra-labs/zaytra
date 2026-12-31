@@ -1,3 +1,4 @@
+import { initializeHistoryStorage } from "./historyStorage.js";
 import { Pool } from "pg";
 import { IntegrationAdmission } from "../registry/IntegrationAdmission.js";
 import { initializeRuntimeStorage } from "./runtimeStorage.js";
@@ -31,6 +32,7 @@ export async function initializeWorkflowDatabase(
   }
   const pool = new Pool({ connectionString: config.dbosDatabaseUrl, max: 1 });
   try {
+    await initializeHistoryStorage(pool, config.schema ?? "dbos");
     await initializeRuntimeStorage(pool);
     await new IntegrationAdmission(pool, config.schema).reconcile();
   } finally {

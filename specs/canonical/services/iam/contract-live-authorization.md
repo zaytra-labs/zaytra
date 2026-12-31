@@ -16,6 +16,8 @@ related:
   - "[[specs/canonical/services/iam/contract-auth-realms]]"
   - "[[specs/canonical/services/iam/contract-realm-account]]"
   - "[[specs/canonical/services/iam/contract-platform-credentials]]"
+related_adrs:
+  - "[[specs/docs/adrs/iam-live-authorization]]"
 implementation:
   - services/iam/src/repositories/lifecycle/admission.ts
   - packages/rbac/src/adminGrant.ts
@@ -26,9 +28,8 @@ implementation:
   - infra/federation/plugins/admin-context/AdminRequestHeaders.ts
   - infra/federation/plugins/admin-context/index.ts
   - packages/broker-contracts/src/actions/iam.ts
-  - packages/cache/src/tags.ts
   - packages/request-context/src/adminAccessContext.ts
-  - packages/request-context/src/cache.ts
+  - packages/request-context/src/adminContextEnvelope.ts
   - services/iam/migrations/domains/0900_authentication/0903_authentication__grant_policy.sql
   - services/iam/migrations/domains/0900_authentication/0904_authentication__session_detachment.sql
   - services/iam/src/actions/index.ts
@@ -50,7 +51,6 @@ implementation:
   - services/iam/src/auth/tokenResponse.ts
   - services/iam/src/auth/verifyRealmJwt.ts
   - services/iam/src/auth/scopedDrizzleAdapter.ts
-  - services/iam/src/cache/queries.ts
   - services/iam/src/kernel/Kernel.ts
   - services/iam/src/kernel/types.ts
   - services/iam/src/repositories/ApplicationTokenValidationRepository.ts
@@ -67,7 +67,7 @@ implementation:
   - services/iam/src/scripts/user/GetCurrentUserScript.ts
   - services/iam/src/services/ApplicationTokenValidationService.ts
   - services/iam/src/services/PlatformEmailVerification.ts
-  - services/iam/src/workflows/CacheMutationWorkflows.ts
+  - services/iam/src/workflows/FileReferencesCleanupWorkflow.ts
 ---
 
 ## Requirements
@@ -230,10 +230,10 @@ valid when opened. Rotation must claim exactly one live predecessor in the expec
 issue at most one successor and sign the response in one transaction. The source must still be
 unexpired at the conditional write. The verified signed claims, resource, response and stored
 lineage must agree before commit. A failed issuance must roll back consumption, successor creation,
-credential changes and tag updates. A replacement must not restore any scope removed in an earlier
-exchange. Each deadline must be the earliest applicable provider, session or grant deadline. IAM
-must return the remaining whole seconds for both tokens using the same instant immediately before
-forming the response.
+credential changes. A replacement must not restore any scope removed in an earlier exchange. Each
+deadline must be the earliest applicable provider, session or grant deadline. IAM must return the
+remaining whole seconds for both tokens using the same instant immediately before forming the
+response.
 
 #### SC-f2va — Factor changes revoke both platform sessions
 
@@ -287,10 +287,9 @@ IAM applies this new decision once. A targeted command identifies exactly one de
 
 #### SC-lv50 — Issuance fails after the predecessor was selected
 
-A successor insert, signing operation or dependency journal write fails. The response contains no
-new credential. Whether signing fails before or after the successor insert, no pending provider
-write may outlive rollback. The original token remains usable and a later successful exchange
-creates exactly one successor.
+A successor insert or signing operation fails. The response contains no new credential. Whether
+signing fails before or after the successor insert, no pending provider write may outlive rollback.
+The original token remains usable and a later successful exchange creates exactly one successor.
 
 ### BR-lv51 — The gateway distinguishes failed identity from unavailable selection
 

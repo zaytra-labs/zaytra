@@ -1,3 +1,5 @@
+import { fromEpochMilliseconds, instantParam } from "@zaytra/drizzle-query";
+import { expiredFile, retainedTrash } from "../lifecycle/retention.js";
 import { moveToTrash } from "../lifecycle/FileLifecycle.js";
 import { sql } from "drizzle-orm";
 import type { Repository } from "./Repository.js";
@@ -5,17 +7,31 @@ import type { Database } from "../infrastructure/db/database.js";
 import type { RemovalTarget } from "../lifecycle/requestRemoval.js";
 import type { AssetGroup } from "./models/index.js";
 
+export type ScanPosition = { revision: string; stamp: string | null; fileId: string | null };
 export type Phase = "stale" | "pending" | "expired" | "trash";
 export class CollectionRepository {
   constructor(private readonly repo: Repository) {}
   private get db() {
     return this.repo.txManager.getConnection() as Database;
   }
-  private expires(at: string) {
-    return sql`((f.access='PRIVATE' AND (f.expires_at<=${at}::timestamptz OR
-      (f.evidence AND f.created_at<${at}::timestamptz-interval '24 hours'))) OR
-      (f.origin='DERIVED' AND f.auto_collect))`;
+  async scanPosition(): Promise<ScanPosition> {
+    await this.db.execute(
+      sql`INSERT INTO media.deletion_scan DEFAULT VALUES ON CONFLICT DO NOTHING`,
+    );
+    const { rows } = await this.db.execute<ScanPosition>(sql`SELECT revision::text,
+      after_started_at AS stamp, after_file_id AS "fileId" FROM media.deletion_scan WHERE singleton`);
+    return rows[0]!;
   }
+
+  /** A delayed coordinator may revisit work but cannot move the position backwards. */
+  async advanceScan(revision: string, next: { fileId: string; stamp: string } | null) {
+    const { rows } = await this.db.execute<{ revision: string }>(sql`
+      UPDATE media.deletion_scan SET revision=revision+1, after_started_at=${instantParam(next?.stamp ?? null)},
+        after_file_id=${next?.fileId ?? null}
+      WHERE singleton AND revision=${revision}::bigint RETURNING revision::text`);
+    return rows[0]?.revision ?? null;
+  }
+
   async batch(phase: Phase, at: string, after: string | null, groupId?: string, stamp?: string) {
     const cursor = sql`(${after}::uuid IS NULL OR file_id>${after})`;
     if (phase === "pending") {
@@ -23,20 +39,19 @@ export class CollectionRepository {
         await this.db.execute<
           RemovalTarget & Record<string, unknown>
         >(sql`SELECT file_id AS "fileId",generation,
-      organization_id AS "organizationId" FROM media.deletion_receipt WHERE accepted_at IS NULL AND created_at<=${at}::timestamptz AND ${cursor}
+      organization_id AS "organizationId" FROM media.deletion_receipt WHERE accepted_at IS NULL AND created_at<=${instantParam(at)} AND ${cursor}
       AND (${groupId ?? null}::uuid IS NULL OR asset_group_id=${groupId ?? null}) ORDER BY file_id LIMIT 100`)
       ).rows;
     }
     const predicate = {
-      stale: sql`d.deletion_state='DELETING' AND d.deleting_started_at<${at}::timestamptz-interval '6 hours'`,
-      expired: sql`d.deletion_state='ACTIVE' AND ${this.expires(at)}
+      stale: sql`d.deletion_state='DELETING' AND d.deleting_started_at<${instantParam(at)}-interval '6 hours'`,
+      expired: sql`d.deletion_state='ACTIVE' AND ${expiredFile(at)}
           AND NOT EXISTS (SELECT FROM media.file_back_refs r WHERE r.file_id=f.id)
           AND NOT EXISTS (SELECT FROM media.logo_attachment a WHERE a.file_id=f.id AND released_by IS NULL)
           AND NOT EXISTS (SELECT FROM media.files p WHERE p.preview_file_id=f.id AND p.deleted_at IS NULL)
           AND NOT EXISTS (SELECT FROM media.media_sources s JOIN media.files p ON p.id=s.media_file_id
             WHERE s.source_file_id=f.id AND p.deleted_at IS NULL)`,
-      trash: sql`d.deletion_state='SOFT_DELETED' AND (f.deleted_at<${at}::timestamptz-interval '30 days' OR ${this.expires(at)})
-        AND (d.deletion_error_code IS NULL OR (d.deletion_error_code='RETRYABLE' AND d.failed_at<${at}::timestamptz-interval '6 hours'))`,
+      trash: retainedTrash(at),
     }[phase];
     const order = {
       stale: sql`d.deleting_started_at`,
@@ -44,19 +59,36 @@ export class CollectionRepository {
       expired: sql`f.created_at`,
     }[phase];
     const seek = stamp
-      ? sql`(${order},d.file_id)>(${stamp}::timestamptz,${after}::uuid)`
+      ? sql`(${order},d.file_id)>(${instantParam(stamp)},${after}::uuid)`
       : sql`TRUE`;
-    return (
-      await this.db.execute<
-        RemovalTarget & Record<string, unknown>
-      >(sql`SELECT ${order}::text AS stamp,d.storage_pending AS "storagePending", d.file_id AS "fileId",d.generation,
+    const { rows } = await this.db.execute<{
+      stamp: string;
+      storagePending: boolean;
+      fileId: string;
+      generation: string;
+      organizationId: string;
+      projectId: string | null;
+      workflowId: string | null;
+      attemptId: string | null;
+    }>(sql`SELECT ${order} AS stamp,d.storage_pending AS "storagePending", d.file_id AS "fileId",d.generation,
       CASE WHEN g.owner_type='project' THEN g.owner_id END AS "projectId",
-      g.organization_id AS "organizationId",CASE WHEN d.deletion_state='DELETING' THEN json_build_object(
-        'fileId',d.file_id,'generation',d.generation,'attemptId',d.attempt_id,'startedAt',d.deleting_started_at::text,'workflowId',d.workflow_id)
-        END AS previous FROM media.file_deletion_states d JOIN media.files f ON f.id=d.file_id
+      g.organization_id AS "organizationId", d.workflow_id AS "workflowId", d.attempt_id AS "attemptId"
+      FROM media.file_deletion_states d JOIN media.files f ON f.id=d.file_id
       JOIN media.asset_groups g ON g.id=f.asset_group_id WHERE g.organization_id IS NOT NULL AND ${seek} AND ${predicate}
-      ORDER BY ${order},d.file_id LIMIT 100`)
-    ).rows;
+      ORDER BY ${order},d.file_id LIMIT 100`);
+    return rows.map(({ workflowId, attemptId, ...target }): RemovalTarget => ({
+      ...target,
+      previous:
+        workflowId && attemptId
+          ? {
+              fileId: target.fileId,
+              generation: target.generation,
+              startedAt: target.stamp,
+              workflowId,
+              attemptId,
+            }
+          : undefined,
+    }));
   }
 
   async deferUnresolved(targets: RemovalTarget[]) {
@@ -85,7 +117,7 @@ export class CollectionRepository {
       closing &&
       state.deletionErrorCode === "RETRYABLE" &&
       state.failedAt &&
-      new Date(state.failedAt).getTime() > Date.now() - 6 * 3600_000
+      state.failedAt >= fromEpochMilliseconds(Date.now() - 6 * 3600_000)
     ) {
       return false;
     }
@@ -95,7 +127,7 @@ export class CollectionRepository {
       }
       const eligible = await this.db
         .execute(sql`SELECT FROM media.files f JOIN media.asset_groups g ON g.id=f.asset_group_id
-        WHERE f.id=${fileId} AND g.organization_id=${organizationId} AND ${this.expires(at)}`);
+        WHERE f.id=${fileId} AND g.organization_id=${organizationId} AND ${expiredFile(at)}`);
       if (!eligible.rows.length) {
         return false;
       }

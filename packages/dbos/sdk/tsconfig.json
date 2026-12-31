@@ -1,8 +1,0 @@
-{
-  "extends": "../tsconfig.shared.json",
-  "compilerOptions": {
-    "outDir": "./dist"
-  },
-  "include": ["src/**/*", "schemas/**/*", "dbos-config.schema.json"],
-  "exclude": ["dist/**"]
-}

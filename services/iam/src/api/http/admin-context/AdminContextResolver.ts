@@ -1,4 +1,4 @@
-import { getCache, iamTags, uncached } from "@zaytra/cache";
+import { epochMicroseconds } from "@zaytra/drizzle-query/time";
 import { decodeGlobalIdByType, GlobalIdEntity } from "@zaytra/graphql-global-id";
 import { snapshotRbacCatalog } from "@zaytra/rbac";
 import {
@@ -62,24 +62,15 @@ export class AdminContextResolver {
       }
     }
 
-    // Keep dependency information in the envelope, but never let a version lease prove access.
-    uncached("live-authorization");
-    const cache = getCache();
     const grant = Object.freeze({
       id: token.tokenFamilyId,
       scopes: token.scopes,
-      expiresAt: token.expiresAt.getTime(),
+      expiresAt: Number(epochMicroseconds(token.expiresAt) / 1000n),
       expirySource: token.expirySource,
     });
-    cache.expireAt(Math.min(grant.expiresAt, Date.now() + 30_000));
     const [profile, candidate] = await Promise.all([
-      repository.user.findById(token.userId, { cache: "no-store" }),
+      repository.user.findById(token.userId),
       input.projectName ? repository.project.findContextProject(input.projectName) : null,
-      cache.depend(iamTags.realm(token.realm.id)),
-      cache.depend(iamTags.client(token.clientId)),
-      cache.depend(iamTags.grant(token.tokenFamilyId)),
-      cache.depend(iamTags.session(token.sessionId)),
-      ...(token.consentId ? [cache.depend(iamTags.consent(token.consentId))] : []),
     ]);
     if (!profile || profile.id !== token.userId) {
       throw new AdminIdentityError("SESSION_INVALID");

@@ -1,3 +1,4 @@
+import * as temporal from '@zaytra/drizzle-query'
 import * as z from 'zod'
 import * as types from './types.js'
 
@@ -137,19 +138,35 @@ export function BooleanFilterSchema(): z.ZodType<types.BooleanFilter> {
   })
 }
 
-export function DateTimeFilterSchema(): z.ZodType<types.DateTimeFilter> {
+export function CalendarDateFilterSchema(): z.ZodType<types.CalendarDateFilter> {
   return z.object({
-    _between: z.array(z.string()).nullish(),
-    _eq: z.string().nullish(),
-    _gt: z.string().nullish(),
-    _gte: z.string().nullish(),
-    _in: z.array(z.string()).nullish(),
+    _between: z.array(temporal.calendarDateSchema).nullish(),
+    _eq: temporal.calendarDateSchema.nullish(),
+    _gt: temporal.calendarDateSchema.nullish(),
+    _gte: temporal.calendarDateSchema.nullish(),
+    _in: z.array(temporal.calendarDateSchema).nullish(),
     _is: z.boolean().nullish(),
     _isNot: z.boolean().nullish(),
-    _lt: z.string().nullish(),
-    _lte: z.string().nullish(),
-    _neq: z.string().nullish(),
-    _notIn: z.array(z.string()).nullish()
+    _lt: temporal.calendarDateSchema.nullish(),
+    _lte: temporal.calendarDateSchema.nullish(),
+    _neq: temporal.calendarDateSchema.nullish(),
+    _notIn: z.array(temporal.calendarDateSchema).nullish()
+  })
+}
+
+export function DateTimeFilterSchema(): z.ZodType<types.DateTimeFilter> {
+  return z.object({
+    _between: z.array(temporal.instantSchema).nullish(),
+    _eq: temporal.instantSchema.nullish(),
+    _gt: temporal.instantSchema.nullish(),
+    _gte: temporal.instantSchema.nullish(),
+    _in: z.array(temporal.instantSchema).nullish(),
+    _is: z.boolean().nullish(),
+    _isNot: z.boolean().nullish(),
+    _lt: temporal.instantSchema.nullish(),
+    _lte: temporal.instantSchema.nullish(),
+    _neq: temporal.instantSchema.nullish(),
+    _notIn: z.array(temporal.instantSchema).nullish()
   })
 }
 
@@ -193,6 +210,22 @@ export function IntFilterSchema(): z.ZodType<types.IntFilter> {
     _lte: z.number().nullish(),
     _neq: z.number().nullish(),
     _notIn: z.array(z.number()).nullish()
+  })
+}
+
+export function LocalDateTimeFilterSchema(): z.ZodType<types.LocalDateTimeFilter> {
+  return z.object({
+    _between: z.array(temporal.localDateTimeSchema).nullish(),
+    _eq: temporal.localDateTimeSchema.nullish(),
+    _gt: temporal.localDateTimeSchema.nullish(),
+    _gte: temporal.localDateTimeSchema.nullish(),
+    _in: z.array(temporal.localDateTimeSchema).nullish(),
+    _is: z.boolean().nullish(),
+    _isNot: z.boolean().nullish(),
+    _lt: temporal.localDateTimeSchema.nullish(),
+    _lte: temporal.localDateTimeSchema.nullish(),
+    _neq: temporal.localDateTimeSchema.nullish(),
+    _notIn: z.array(temporal.localDateTimeSchema).nullish()
   })
 }
 

@@ -1,3 +1,4 @@
+import { resultRows } from "./batch-executor.js";
 import type { FluentFieldsDef } from "./fluent-types.js";
 import type { QuerySource } from "../subquery.js";
 import type { RuntimeWhereInput } from "../subquery-types.js";
@@ -185,14 +186,7 @@ export class QueryBuilder<
   async query(db: DrizzleExecutor, input?: TypedInput<Fields, Defs> | null): Promise<Types[]> {
     const { sql } = this.buildRawQuery(input);
     this.log("executingQuery", { input });
-    const result = await db.execute(sql);
-    if (Array.isArray(result)) {
-      return result as Types[];
-    }
-    if (result && typeof result === "object" && "rows" in result) {
-      return (result as { rows: Types[] }).rows;
-    }
-    return [];
+    return resultRows(await db.execute(sql));
   }
 
   /**
@@ -214,14 +208,7 @@ export class QueryBuilder<
   ): Promise<InferSelectResultFlat<Types, Select>[]> {
     const { sql } = this.buildRawQuery(input as unknown as TypedInput<Fields, Defs>);
     this.log("executingQuery", { input });
-    const result = await db.execute(sql);
-    if (Array.isArray(result)) {
-      return result as InferSelectResultFlat<Types, Select>[];
-    }
-    if (result && typeof result === "object" && "rows" in result) {
-      return (result as { rows: InferSelectResultFlat<Types, Select>[] }).rows;
-    }
-    return [];
+    return resultRows(await db.execute(sql));
   }
 
   private buildRawQuery(input: TypedInput<Fields, Defs> | undefined | null): {

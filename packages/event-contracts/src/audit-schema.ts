@@ -1,3 +1,4 @@
+import { instantSchema } from "@zaytra/drizzle-query/validation";
 import { isGlobalIdType } from "@zaytra/graphql-global-id";
 import { z } from "zod";
 import type { AggregateMutationAuditValue } from "./types.js";
@@ -69,7 +70,7 @@ const auditApplicationSchema = z
     groupId: z.string().min(1).max(512),
     positions: z.array(z.number().int().nonnegative()).min(1),
     subject: auditIdentitySchema,
-    appliedAt: z.iso.datetime({ offset: true }),
+    appliedAt: instantSchema,
     // Zod runs a refinement even after a failed format check, so the range check guards itself.
     applicationSequence: z
       .string()

@@ -1,3 +1,4 @@
+import { instant } from "@zaytra/drizzle-query/time";
 import { createHash } from "node:crypto";
 import { canonicalJson } from "./idempotency.js";
 import type { AUDIT_FACT, AuditFactPayload } from "./platform.js";
@@ -36,7 +37,7 @@ export function projectAuditFact(
     parentWorkflowId: parsed.parentWorkflowId ?? null,
     correlationId: parsed.context.correlationId,
     schemaVersion: audit.schemaVersion,
-    occurredAt: new Date(parsed.timestamp).toISOString(),
+    occurredAt: instant(parsed.timestamp),
     applications: audit.applications ?? [],
     operations,
   };

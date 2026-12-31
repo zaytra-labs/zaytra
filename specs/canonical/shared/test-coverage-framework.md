@@ -155,8 +155,8 @@ specification index.
 Local reports must flag verified specs with failures and suggest verification when all own scenarios
 pass. CI must check specification structure and implementation changes separately from runtime
 coverage. It must not validate specification statuses, request evidence for them or suggest status
-changes in coverage reports. CI must use the same test results for the coverage report and
-the threshold check, including the Billing storage test against an isolated database.
+changes in coverage reports. CI must use the same test results for the coverage report and the
+threshold check, including the Billing storage test against an isolated database.
 
 #### SC-tc2g — Sequential single-file runs merge cleanly
 
@@ -241,11 +241,11 @@ The complete-run check must require a report marked complete and evidence for ea
 declaration in each required mode. Skipped and interrupted tests must not satisfy this check. The
 platform runner must use one Playwright worker per batch and start each batch on fresh databases. CI
 must run up to two batches concurrently per shard. Parallel batches must use separate ports, S3
-storage, cache namespaces, logs, traces and report files. The runner must publish a complete report
-only after successful execution and a comparison with the expected tests. Files may share a batch
-only in the same mode. A file that changes the whole installation must run alone. A run may be split
-into shards; only their merged report is compared with the expected tests. A failed batch must keep
-its logs and traces without the credentials of its stand. A dry run must validate the configured
+storage, logs, traces and report files. The runner must publish a complete report only after
+successful execution and a comparison with the expected tests. Files may share a batch only in the
+same mode. A file that changes the whole installation must run alone. A run may be split into
+shards; only their merged report is compared with the expected tests. A failed batch must keep its
+logs and traces without the credentials of its stand. A dry run must validate the configured
 execution modes against the selected E2E files before starting any services. Fixtures must preserve
 the observed operation, transport status and error codes without recording request bodies. Ops
 GraphQL calls must target the owning service at `/internal/ops/graphql`.
@@ -289,7 +289,7 @@ real sign-in.
 
 A page declares a canonical scenario and a local interaction. An API test links the canonical
 scenario, but neither UI requirement has a browser link until an active browser test targets it. The
-browser test passes in the default mode. Both UI requirements remain unconfirmed until the cache
+browser test passes in the default mode. Both UI requirements remain unconfirmed until the recovery
 mode also passes with their IDs. A test of an Ops page signs an operator in on the Ops origin and
 confirms its requirements in the same way.
 

@@ -16,289 +16,276 @@ import { AdminContextSigner } from "./plugins/admin-context/AdminContextSigner.j
 
 import { accountOperation, createAdminContextPlugin } from "./plugins/admin-context/index.js";
 
-for (const mode of ["off", "on"]) {
-  it(
-    "SC-lv43 SC-lv51 SC-lv52 verifies each request and signs only live contexts with cache " + mode,
-    async (t) => {
-      const { publicKey, privateKey } = generateKeyPairSync("ed25519");
-      const verifier = new AdminContextVerifier({
-        publicKeys: { test: publicKey.export({ type: "spki", format: "pem" }).toString() },
-      });
-      const serviceToken = randomBytes(32).toString("base64url");
-      const bearer = randomBytes(32).toString("base64url");
-      const organizationId = randomUUID();
-      const grant = {
-        id: randomUUID(),
-        scopes: ["openid"],
-        expiresAt: Math.floor(Date.now() / 1000) * 1000 + 30_000,
-        expirySource: "token",
-      };
-      const envelope = {
-        catalogFingerprint: snapshotRbacCatalog().fingerprint,
-        result: {
-          user: { id: "operator", name: "" },
-          grant,
-          sessionId: "session",
-          organizationId,
-          project: { id: randomUUID(), organizationId, name: "test", displayName: "Test" },
-          permissions: [],
-          isOrganizationOwner: true,
-        },
-        cache: { d: [], u: grant.expiresAt, complete: false, r: "live-authorization" },
-      };
-      let reply: { status: number; body: unknown; retry?: string } = {
-        status: 200,
-        body: envelope,
-      };
-      const requests: Record<string, string>[] = [];
-      let release: (() => void) | undefined;
-      let block: (() => void) | undefined;
-      const server = createServer(async (req, res) => {
-        if (
-          req.url === "/internal/admin-context/owner-recovery" &&
-          req.headers.authorization === "Bearer " + serviceToken
-        ) {
-          let raw = "";
-          for await (const part of req) {
-            raw += part;
-          }
-          const { accessToken, input } = JSON.parse(raw);
-          if (accessToken !== bearer || input.operation !== "list") {
-            return void res.writeHead(403).end();
-          }
-          return void res
-            .writeHead(200, { "content-type": "application/json" })
-            .end(JSON.stringify({ organizations: [] }));
-        }
-        if (
-          req.headers.authorization !== "Bearer " + serviceToken ||
-          req.url !== "/internal/admin-context/resolve"
-        ) {
-          res.writeHead(401).end();
-          return;
-        }
-        let raw = "";
-        for await (const part of req) {
-          raw += part;
-        }
-        requests.push(JSON.parse(raw));
-        const snapshot = reply;
-        if (block) {
-          const entered = block;
-          block = undefined;
-          await new Promise<void>((resolve) => {
-            release = resolve;
-            entered();
-          });
-        }
-        res
-          .writeHead(snapshot.status, {
-            "content-type": "application/json",
-            ...(snapshot.retry ? { "retry-after": snapshot.retry } : {}),
-          })
-          .end(JSON.stringify(snapshot.body));
-      });
-      server.listen(0, "127.0.0.1");
-      await once(server, "listening");
-      const address = server.address();
-      assert.ok(address && typeof address === "object");
-      const values = {
-        CACHE_MODE: mode,
-        ADMIN_CONTEXT_RESOLVER_URL: "http://127.0.0.1:" + address.port,
-        ADMIN_CONTEXT_RESOLVER_INTERNAL_TOKEN: serviceToken,
-        ADMIN_CONTEXT_PRIVATE_KEY: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
-        ADMIN_CONTEXT_ACTIVE_KID: "test",
-      };
-      const previous = new Map(Object.keys(values).map((name) => [name, process.env[name]]));
-      Object.assign(process.env, values);
-      const logs: unknown[] = [];
-      try {
-        const gateway = createAdminContextPlugin({
-          logger: { error: (attrs) => logs.push(attrs), warn: (attrs) => logs.push(attrs) },
-        });
-        const invoke = async (authorization?: string) => {
-          const id = randomUUID();
-          const request = new Request("http://gateway.test/graphql", {
-            method: "POST",
-            headers: {
-              ...(authorization === undefined ? {} : { authorization }),
-              "x-request-id": id,
-              "x-project-name": "test",
-              "x-organization-id": "selected",
-            },
-          });
-          let response: Response | undefined;
-          await gateway.plugin.onRequest!({
-            request,
-            fetchAPI: { Response },
-            endResponse: (value: Response) => {
-              response = value;
-            },
-          } as never);
-          return {
-            id,
-            response: response as Response | undefined,
-            signed: gateway.contextFor(request),
-          };
-        };
-        const recovery = async (headers: Record<string, string>, body: object) => {
-          const request = new Request("http://gateway.test/graphql", {
-            method: "POST",
-            headers: {
-              "content-type": "application/json",
-              "x-zaytra-owner-recovery": "1",
-              ...headers,
-            },
-            body: JSON.stringify(body),
-          });
-          let response: Response | undefined;
-          await gateway.plugin.onRequest!({
-            request,
-            fetchAPI: { Response },
-            endResponse: (r: Response) => {
-              response = r;
-            },
-          } as never);
-          assert.equal(gateway.contextFor(request), undefined);
-          assert.ok(response);
-          return response;
-        };
-        const auth = { authorization: "Bearer " + bearer };
-        const list = { operation: "list" };
-        const result = await recovery(auth, list);
-        assert.equal(result.headers.get("cache-control"), "no-store");
-        assert.deepEqual(await result.json(), { organizations: [] });
-        assert.equal((await recovery({}, list)).status, 401);
-        assert.equal(
-          (await recovery({ ...auth, "x-organization-id": "selected" }, list)).status,
-          403,
-        );
-        assert.equal(
-          (await recovery(auth, { ...list, query: "{ currentUser { id } }" })).status,
-          400,
-        );
-        assert.equal((await recovery(auth, { operation: "balance", organizationId })).status, 403);
-        assert.equal((await invoke()).signed, undefined);
-        for (const header of ["", "Bearer", "Basic unsupported", "Bearer one, Bearer two"]) {
-          const invalid = await invoke(header);
-          assert.ok(invalid.response);
-          assert.equal(invalid.response.status, 401);
-          assert.equal((await invalid.response.json()).errors[0].extensions.code, "TOKEN_INVALID");
-        }
-        assert.equal(requests.length, 0);
-        const send = () => invoke("Bearer " + bearer);
-        for (let count = 0; count < 2; count++) {
-          const allowed = await send();
-          assert.equal(allowed.response, undefined);
-          assert.ok(allowed.signed);
-          const context = verifier.verify(allowed.signed);
-          assert.equal(context.jti, allowed.id);
-          assert.equal(context.sessionId, "session");
-          assert.deepEqual(context.grant, grant);
-          assert.ok(context.exp * 1000 <= grant.expiresAt);
-          assert.equal(JSON.stringify(context).includes(bearer), false);
-          assert.equal(requests[count].organizationId, "selected");
-          assert.equal(requests[count].projectName, "test");
-        }
-        assert.equal(requests.length, 2);
-        const entered = new Promise<void>((resolve) => {
-          block = resolve;
-        });
-        const prior = send();
-        await entered;
-        reply = { status: 401, body: { code: "GRANT_REVOKED" } };
-        const rejected = await send();
-        assert.equal(rejected.response?.status, 401);
-        assert.equal(rejected.signed, undefined);
-        release?.();
-        assert.ok((await prior).signed);
-        assert.equal((await send()).response?.status, 401);
-        // A whole-second JWT deadline remains usable until that second. A shorter
-        // session or grant can leave no safe whole second to sign for the subgraph.
-        const tick = Math.floor(Date.now() / 1000) * 1000;
-        const clock = t.mock.method(Date, "now", () => tick + 800);
-        const setDeadline = (expirySource: string, expiresAt: number) => {
-          reply = {
-            status: 200,
-            body: {
-              ...envelope,
-              result: { ...envelope.result, grant: { ...grant, expirySource, expiresAt } },
-            },
-          };
-        };
-        try {
-          setDeadline("token", tick + 1000);
-          const live = await send();
-          assert.ok(live.signed);
-          assert.equal(verifier.verify(live.signed).exp, tick / 1000 + 1);
-          const priorLogs = logs.length;
-          const expectExpired = async (cause: string, deadline: number, code: string) => {
-            setDeadline(cause, deadline);
-            const expired = await send();
-            assert.equal(expired.signed, undefined);
-            assert.ok(expired.response);
-            assert.equal(expired.response.status, 401);
-            assert.equal((await expired.response.json()).errors[0].extensions.code, code);
-          };
-          await expectExpired("token", tick, "TOKEN_EXPIRED");
-          await expectExpired("session", tick + 900, "SESSION_INVALID");
-          await expectExpired("grant", tick + 900, "GRANT_REVOKED");
-          assert.equal(logs.length, priorLogs);
-        } finally {
-          clock.mock.restore();
-        }
-        for (const [status, code, clientStatus, clientCode, retry] of [
-          [401, "TOKEN_EXPIRED", 401, "TOKEN_EXPIRED"],
-          [401, "TOKEN_INVALID", 401, "TOKEN_INVALID"],
-          [401, "SESSION_INVALID", 401, "SESSION_INVALID"],
-          [403, "ADMIN_CONTEXT_SCOPE_INVALID", 403, "ADMIN_CONTEXT_SCOPE_INVALID"],
-          [401, "UNAUTHORIZED", 503, "AUTH_UNAVAILABLE"],
-          [429, "RATE_LIMITED", 429, "RATE_LIMITED", "13"],
-          [503, "AUTH_UNAVAILABLE", 503, "AUTH_UNAVAILABLE", "2"],
-          [500, "TOKEN_EXPIRED", 503, "AUTH_UNAVAILABLE"],
-          [200, "malformed", 503, "AUTH_UNAVAILABLE"],
-        ] as const) {
-          reply = { status, body: { code, detail: "private diagnostic" }, retry };
-          const failed = await send();
-          assert.equal(failed.signed, undefined);
-          assert.equal(failed.response?.status, clientStatus);
-          assert.equal(failed.response?.headers.get("x-zaytra-execution"), "rejected");
-          assert.equal(failed.response?.headers.get("retry-after"), retry ?? null);
-          assert.equal(failed.response?.headers.get("cache-control"), "no-store");
-          assert.deepEqual(await failed.response?.json(), {
-            data: null,
-            errors: [{ message: clientCode, extensions: { code: clientCode } }],
-          });
-        }
-        assert.ok(
-          logs.some(
-            (entry) =>
-              typeof entry === "object" &&
-              entry !== null &&
-              "result_code" in entry &&
-              entry.result_code === "AUTH_CONFIGURATION_ERROR",
-          ),
-        );
-        reply = { status: 200, body: envelope };
-        assert.ok((await send()).signed);
-        for (const value of [bearer, serviceToken, "private diagnostic"]) {
-          assert.equal(JSON.stringify(logs).includes(value), false);
-        }
-      } finally {
-        release?.();
-        for (const [name, value] of previous) {
-          if (value === undefined) {
-            delete process.env[name];
-          } else {
-            process.env[name] = value;
-          }
-        }
-        server.closeAllConnections();
-        await new Promise<void>((resolve) => server.close(() => resolve()));
-      }
+it("SC-lv43 SC-lv51 SC-lv52 verifies each request and signs only live contexts", async (t) => {
+  const { publicKey, privateKey } = generateKeyPairSync("ed25519");
+  const verifier = new AdminContextVerifier({
+    publicKeys: { test: publicKey.export({ type: "spki", format: "pem" }).toString() },
+  });
+  const serviceToken = randomBytes(32).toString("base64url");
+  const bearer = randomBytes(32).toString("base64url");
+  const organizationId = randomUUID();
+  const grant = {
+    id: randomUUID(),
+    scopes: ["openid"],
+    expiresAt: Math.floor(Date.now() / 1000) * 1000 + 30_000,
+    expirySource: "token",
+  };
+  const envelope = {
+    catalogFingerprint: snapshotRbacCatalog().fingerprint,
+    result: {
+      user: { id: "operator", name: "" },
+      grant,
+      sessionId: "session",
+      organizationId,
+      project: { id: randomUUID(), organizationId, name: "test", displayName: "Test" },
+      permissions: [],
+      isOrganizationOwner: true,
     },
-  );
-}
+  };
+  let reply: { status: number; body: unknown; retry?: string } = {
+    status: 200,
+    body: envelope,
+  };
+  const requests: Record<string, string>[] = [];
+  let release: (() => void) | undefined;
+  let block: (() => void) | undefined;
+  const server = createServer(async (req, res) => {
+    if (
+      req.url === "/internal/admin-context/owner-recovery" &&
+      req.headers.authorization === "Bearer " + serviceToken
+    ) {
+      let raw = "";
+      for await (const part of req) {
+        raw += part;
+      }
+      const { accessToken, input } = JSON.parse(raw);
+      if (accessToken !== bearer || input.operation !== "list") {
+        return void res.writeHead(403).end();
+      }
+      return void res
+        .writeHead(200, { "content-type": "application/json" })
+        .end(JSON.stringify({ organizations: [] }));
+    }
+    if (
+      req.headers.authorization !== "Bearer " + serviceToken ||
+      req.url !== "/internal/admin-context/resolve"
+    ) {
+      res.writeHead(401).end();
+      return;
+    }
+    let raw = "";
+    for await (const part of req) {
+      raw += part;
+    }
+    requests.push(JSON.parse(raw));
+    const snapshot = reply;
+    if (block) {
+      const entered = block;
+      block = undefined;
+      await new Promise<void>((resolve) => {
+        release = resolve;
+        entered();
+      });
+    }
+    res
+      .writeHead(snapshot.status, {
+        "content-type": "application/json",
+        ...(snapshot.retry ? { "retry-after": snapshot.retry } : {}),
+      })
+      .end(JSON.stringify(snapshot.body));
+  });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address === "object");
+  const values = {
+    ADMIN_CONTEXT_RESOLVER_URL: "http://127.0.0.1:" + address.port,
+    ADMIN_CONTEXT_RESOLVER_INTERNAL_TOKEN: serviceToken,
+    ADMIN_CONTEXT_PRIVATE_KEY: privateKey.export({ type: "pkcs8", format: "pem" }).toString(),
+    ADMIN_CONTEXT_ACTIVE_KID: "test",
+  };
+  const previous = new Map(Object.keys(values).map((name) => [name, process.env[name]]));
+  Object.assign(process.env, values);
+  const logs: unknown[] = [];
+  try {
+    const gateway = createAdminContextPlugin({
+      logger: { error: (attrs) => logs.push(attrs), warn: (attrs) => logs.push(attrs) },
+    });
+    const invoke = async (authorization?: string) => {
+      const id = randomUUID();
+      const request = new Request("http://gateway.test/graphql", {
+        method: "POST",
+        headers: {
+          ...(authorization === undefined ? {} : { authorization }),
+          "x-request-id": id,
+          "x-project-name": "test",
+          "x-organization-id": "selected",
+        },
+      });
+      let response: Response | undefined;
+      await gateway.plugin.onRequest!({
+        request,
+        fetchAPI: { Response },
+        endResponse: (value: Response) => {
+          response = value;
+        },
+      } as never);
+      return {
+        id,
+        response: response as Response | undefined,
+        signed: gateway.contextFor(request),
+      };
+    };
+    const recovery = async (headers: Record<string, string>, body: object) => {
+      const request = new Request("http://gateway.test/graphql", {
+        method: "POST",
+        headers: {
+          "content-type": "application/json",
+          "x-zaytra-owner-recovery": "1",
+          ...headers,
+        },
+        body: JSON.stringify(body),
+      });
+      let response: Response | undefined;
+      await gateway.plugin.onRequest!({
+        request,
+        fetchAPI: { Response },
+        endResponse: (r: Response) => {
+          response = r;
+        },
+      } as never);
+      assert.equal(gateway.contextFor(request), undefined);
+      assert.ok(response);
+      return response;
+    };
+    const auth = { authorization: "Bearer " + bearer };
+    const list = { operation: "list" };
+    const result = await recovery(auth, list);
+    assert.equal(result.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await result.json(), { organizations: [] });
+    assert.equal((await recovery({}, list)).status, 401);
+    assert.equal((await recovery({ ...auth, "x-organization-id": "selected" }, list)).status, 403);
+    assert.equal((await recovery(auth, { ...list, query: "{ currentUser { id } }" })).status, 400);
+    assert.equal((await recovery(auth, { operation: "balance", organizationId })).status, 403);
+    assert.equal((await invoke()).signed, undefined);
+    for (const header of ["", "Bearer", "Basic unsupported", "Bearer one, Bearer two"]) {
+      const invalid = await invoke(header);
+      assert.ok(invalid.response);
+      assert.equal(invalid.response.status, 401);
+      assert.equal((await invalid.response.json()).errors[0].extensions.code, "TOKEN_INVALID");
+    }
+    assert.equal(requests.length, 0);
+    const send = () => invoke("Bearer " + bearer);
+    for (let count = 0; count < 2; count++) {
+      const allowed = await send();
+      assert.equal(allowed.response, undefined);
+      assert.ok(allowed.signed);
+      const context = verifier.verify(allowed.signed);
+      assert.equal(context.jti, allowed.id);
+      assert.equal(context.sessionId, "session");
+      assert.deepEqual(context.grant, grant);
+      assert.ok(context.exp * 1000 <= grant.expiresAt);
+      assert.equal(JSON.stringify(context).includes(bearer), false);
+      assert.equal(requests[count].organizationId, "selected");
+      assert.equal(requests[count].projectName, "test");
+    }
+    assert.equal(requests.length, 2);
+    const entered = new Promise<void>((resolve) => {
+      block = resolve;
+    });
+    const prior = send();
+    await entered;
+    reply = { status: 401, body: { code: "GRANT_REVOKED" } };
+    const rejected = await send();
+    assert.equal(rejected.response?.status, 401);
+    assert.equal(rejected.signed, undefined);
+    release?.();
+    assert.ok((await prior).signed);
+    assert.equal((await send()).response?.status, 401);
+    // A whole-second JWT deadline remains usable until that second. A shorter
+    // session or grant can leave no safe whole second to sign for the subgraph.
+    const tick = Math.floor(Date.now() / 1000) * 1000;
+    const clock = t.mock.method(Date, "now", () => tick + 800);
+    const setDeadline = (expirySource: string, expiresAt: number) => {
+      reply = {
+        status: 200,
+        body: {
+          ...envelope,
+          result: { ...envelope.result, grant: { ...grant, expirySource, expiresAt } },
+        },
+      };
+    };
+    try {
+      setDeadline("token", tick + 1000);
+      const live = await send();
+      assert.ok(live.signed);
+      assert.equal(verifier.verify(live.signed).exp, tick / 1000 + 1);
+      const priorLogs = logs.length;
+      const expectExpired = async (cause: string, deadline: number, code: string) => {
+        setDeadline(cause, deadline);
+        const expired = await send();
+        assert.equal(expired.signed, undefined);
+        assert.ok(expired.response);
+        assert.equal(expired.response.status, 401);
+        assert.equal((await expired.response.json()).errors[0].extensions.code, code);
+      };
+      await expectExpired("token", tick, "TOKEN_EXPIRED");
+      await expectExpired("session", tick + 900, "SESSION_INVALID");
+      await expectExpired("grant", tick + 900, "GRANT_REVOKED");
+      assert.equal(logs.length, priorLogs);
+    } finally {
+      clock.mock.restore();
+    }
+    for (const [status, code, clientStatus, clientCode, retry] of [
+      [401, "TOKEN_EXPIRED", 401, "TOKEN_EXPIRED"],
+      [401, "TOKEN_INVALID", 401, "TOKEN_INVALID"],
+      [401, "SESSION_INVALID", 401, "SESSION_INVALID"],
+      [403, "ADMIN_CONTEXT_SCOPE_INVALID", 403, "ADMIN_CONTEXT_SCOPE_INVALID"],
+      [401, "UNAUTHORIZED", 503, "AUTH_UNAVAILABLE"],
+      [429, "RATE_LIMITED", 429, "RATE_LIMITED", "13"],
+      [503, "AUTH_UNAVAILABLE", 503, "AUTH_UNAVAILABLE", "2"],
+      [500, "TOKEN_EXPIRED", 503, "AUTH_UNAVAILABLE"],
+      [200, "malformed", 503, "AUTH_UNAVAILABLE"],
+    ] as const) {
+      reply = { status, body: { code, detail: "private diagnostic" }, retry };
+      const failed = await send();
+      assert.equal(failed.signed, undefined);
+      assert.equal(failed.response?.status, clientStatus);
+      assert.equal(failed.response?.headers.get("x-zaytra-execution"), "rejected");
+      assert.equal(failed.response?.headers.get("retry-after"), retry ?? null);
+      assert.equal(failed.response?.headers.get("cache-control"), "no-store");
+      assert.deepEqual(await failed.response?.json(), {
+        data: null,
+        errors: [{ message: clientCode, extensions: { code: clientCode } }],
+      });
+    }
+    assert.ok(
+      logs.some(
+        (entry) =>
+          typeof entry === "object" &&
+          entry !== null &&
+          "result_code" in entry &&
+          entry.result_code === "AUTH_CONFIGURATION_ERROR",
+      ),
+    );
+    reply = { status: 200, body: envelope };
+    assert.ok((await send()).signed);
+    for (const value of [bearer, serviceToken, "private diagnostic"]) {
+      assert.equal(JSON.stringify(logs).includes(value), false);
+    }
+  } finally {
+    release?.();
+    for (const [name, value] of previous) {
+      if (value === undefined) {
+        delete process.env[name];
+      } else {
+        process.env[name] = value;
+      }
+    }
+    server.closeAllConnections();
+    await new Promise<void>((resolve) => server.close(() => resolve()));
+  }
+});
 
 const { publicKey, privateKey } = generateKeyPairSync("ed25519");
 const signingKey = privateKey.export({ type: "pkcs8", format: "pem" }).toString();
@@ -520,7 +507,6 @@ it("SC-crb5 rejects a response from an incompatible IAM catalog before signing",
       parseResolvedAdminAccessContextEnvelope({
         catalogFingerprint: "other",
         result: context(),
-        cache: { d: [], u: Date.now() + 30000, complete: false, r: "live-authorization" },
       }),
     /catalogs differ/,
   );

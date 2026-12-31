@@ -41,7 +41,7 @@ export function socialProviderEnabled(
 export function linkDenial(
   runtime: AuthRealmRuntime,
   provider: ApplicationAuthProviderName,
-  createdAt: Date,
+  createdAt: string,
   verified: boolean,
 ) {
   if (!socialProviderEnabled(runtime, provider)) {
@@ -58,7 +58,7 @@ export function linkDenial(
 
 type SocialRequest =
   | { action: "sign_in"; oauthQuery: string; callbackURL?: string; errorCallbackURL?: string }
-  | { action: "account_link"; callbackURL: string; createdAt: Date; verified: boolean };
+  | { action: "account_link"; callbackURL: string; createdAt: string; verified: boolean };
 
 export async function beginSocialRedirect(
   runtime: AuthRealmRuntime,
@@ -152,7 +152,7 @@ export async function unlinkConnection(
   runtime: AuthRealmRuntime,
   headers: Headers,
   provider: ApplicationAuthProviderName,
-  createdAt: Date,
+  createdAt: string,
 ): Promise<ApplicationAuthAuditReasonCategory> {
   if (!isFreshApplicationSession(createdAt)) {
     return "session_not_fresh";

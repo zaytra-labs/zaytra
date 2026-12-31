@@ -34,65 +34,25 @@ class InvoiceService {
 
 ## Starting workflows
 
-### start()
-
-Starts a workflow and returns a handle immediately:
-
-```typescript
-const handle = await registry.start<TInput, TOutput>(
-  name: string,
-  params: TInput,
-  idempotencyContext: IdempotencyContext
-): Promise<WorkflowHandle<TOutput>>
-```
-
-**Example:**
+Resolvers, controllers and service handlers call `ServiceBroker`. The broker binds the verified
+caller, deployment, authorization and service scope before it forwards a start to the API owner.
+Only runtime code should call the underlying registry. A raw start without an execution context
+fails before enqueue.
 
 ```typescript
-const handle = await this.registry.start<InvoiceInput, SagaResult<InvoiceResult>>(
+// Inside the runtime, after broker admission
+const handle = await registry.start<InvoiceInput, InvoiceResult>(
   "invoices.createInvoice",
-  invoiceInput,
-  {
-    source: "client",
-    clientKey: req.headers["idempotency-key"],
-    tenantId: ctx.organizationId,
-    apiKeyId: ctx.apiKey.id,
-  },
+  input,
+  idempotency,
+  options,
+  execution,
 );
-
-// Return the workflow ID immediately
-return { workflowId: handle.workflowId };
 ```
 
-### run()
-
-Starts a workflow and waits for it to complete:
-
-```typescript
-const result = await registry.run<TInput, TOutput>(
-  name: string,
-  params: TInput,
-  idempotencyContext: IdempotencyContext
-): Promise<TOutput>
-```
-
-**Example:**
-
-```typescript
-const result = await this.registry.run<InvoiceInput, SagaResult<InvoiceResult>>(
-  "invoices.createInvoice",
-  invoiceInput,
-  {
-    source: "workflow",
-    workflowId: parentWorkflowId,
-    stepId: "createInvoice",
-  },
-);
-
-if (result.success) {
-  console.log("Invoice created:", result.data.invoiceId);
-}
-```
+`start` returns a handle. The registry's `run` method takes the same arguments and waits for the
+result. A recoverable window command also needs the broker's fresh authorization callback on
+`start` so that joining a previous command preserves the original binding.
 
 ## Starting a direct workflow from a checkpointed step
 
@@ -116,7 +76,7 @@ or `run()` call, a queue can be passed as the fourth argument:
 await registry.start(name, input, idempotencyContext, {
   queueName: "bulk_operations",
   partition: "project",
-});
+}, execution);
 ```
 
 Without `queueName`, the command runs in the API via DBOS. With a queue, the command is durably
@@ -163,7 +123,7 @@ interface WorkflowHandle<TResult> {
 Waits for the workflow to complete and returns the result:
 
 ```typescript
-const handle = await registry.start("invoices.createInvoice", input, ctx);
+const handle = await registry.start("invoices.createInvoice", input, idempotency, options, execution);
 
 // Non-blocking: continue with other work
 doOtherWork();
@@ -171,6 +131,11 @@ doOtherWork();
 // Wait for completion
 const result = await handle.getResult();
 ```
+
+For an accepted workflow that is still running, the client polls for the result every 200 ms
+during the first second of the wait. Longer waits use the SDK default interval and recheck
+retention every five seconds. Result polling uses the client's concurrency limit. This setting
+does not affect idle queues.
 
 ### getStatus()
 
@@ -188,36 +153,14 @@ console.log(status?.status);
 
 ### retrieve()
 
-Returns a handle to an existing workflow by ID:
-
-```typescript
-const handle = registry.retrieve<TResult>(workflowId: string): WorkflowHandle<TResult>
-```
-
-**Example:**
-
-```typescript
-@Get(":workflowId/status")
-async getStatus(@Param("workflowId") workflowId: string) {
-  const handle = this.registry.retrieve<SagaResult<InvoiceResult>>(workflowId);
-  const status = await handle.getStatus();
-
-  return {
-    workflowId,
-    status: status?.status ?? "UNKNOWN",
-  };
-}
-
-@Get(":workflowId/result")
-async getResult(@Param("workflowId") workflowId: string) {
-  const handle = this.registry.retrieve<SagaResult<InvoiceResult>>(workflowId);
-  return handle.getResult();  // Waits for completion
-}
-```
+The internal runtime can use `registry.retrieve<TResult>(workflowId)` to obtain a handle for
+recovery. Request handlers must use `broker.getWorkflowStatus` or `broker.getWorkflowResult` with
+the operation name, workflow ID and verified caller options. A workflow ID alone grants no read
+access.
 
 ### Deleted history
 
-The history of a completed workflow is deleted by Workflow Control (after one hour by default). If
+The history of a completed workflow is deleted by the scheduler (after one hour by default). If
 there is no record, `getResult()` fails with `WorkflowResultUnavailableError`
 (`WORKFLOW_RESULT_UNAVAILABLE`, not retryable) instead of waiting forever; the broker returns the
 same error for local and remote result reads. `getStatus()` returns `null`, which means "not
@@ -228,7 +171,7 @@ deleted. An outcome needed after completion is stored in a domain table:
 ### scheduledTasks
 
 `registry.scheduledTasks` (`ScheduledTaskRuns`) claims, releases and closes scheduled task buckets
-in `workflow_control.scheduled_task_run` via a direct connection to the system database. Services
+in `workflow_runtime.scheduled_task_run` via a direct connection to the system database. Services
 use it via `broker.startScheduledWorkflow` and `broker.completeScheduledTask`.
 
 ## Registry methods
@@ -247,7 +190,7 @@ Checks whether a workflow is registered:
 
 ```typescript
 if (registry.has("invoices.createInvoice")) {
-  await registry.start("invoices.createInvoice", input, ctx);
+  await registry.start("invoices.createInvoice", input, idempotency, options, execution);
 } else {
   throw new Error("Invoice workflow not registered");
 }
@@ -263,25 +206,23 @@ console.log(workflows);
 // ["invoices.createInvoice", "invoices.cancelInvoice", "quota.syncQuota", ...]
 ```
 
-## Workflow tenant attributes
+## Workflow execution scope
 
-Every project-scoped workflow must carry the shared input context
-`context: { organizationId, projectId }`. The types `WorkflowTenantInput` and
-`WorkflowTenantContext` are available for this contract; the extended `DurableWorkflowContext`
-inherits the same tenant contract.
+Start commands through the broker. The registry requires a verified execution context, checks its
+deployment and declaration and signs the input and context together for the assigned worker. An
+account has instance scope and a tenant has organization scope, optionally narrowed to a project. A
+service operation must explicitly permit the source service and target scope. Workers validate the
+same binding before running user code.
 
-When admitting a command, `WorkflowRegistry` extracts the single consistent values of
-`organizationId` and `projectId` from the persisted input and writes them to DBOS attributes as
-`zaytraOrganizationId` and `zaytraProjectId`. The verified authorization context takes precedence
-over the input. Nested orchestration inputs, including event groups, are supported by the same
-mechanism.
+DBOS attributes for the source service, instance, scope, organization, project, authorization kind
+and subject come exclusively from this binding. An instance operation has no tenant attributes. The
+registry rejects contradictory input context and ignores nested business objects when determining
+scope. Custom attributes cannot override these values. Workflow reads must match the admitted
+caller, operation, scope and subject.
 
-If the input contains several different `organizationId` or `projectId` values, the registry does
-not assign a tenant from the input: an ambiguous workflow must not be shown as belonging to a single
-project. Global maintenance workflows without a project scope also remain without `zaytraProjectId`.
-
-Workflow Control uses only these DBOS attributes and does not parse the stored input on every read.
-The change applies to new starts; existing DBOS rows are not rewritten.
+For a recoverable command, the original context is kept with the command window. A retry from a
+renewed session of the same subject can join the original command. A new session does not replace
+the grant attached to work already admitted.
 
 ## Shared projection queue
 
@@ -306,9 +247,8 @@ then reads a non-empty string from the durable input at that path and appends it
 key. Events reads `orderingKey` for delivery and handler attempts. The dispatch coordinator is
 enqueued in a non-partitioned queue with per-organization deduplication, because DBOS does not allow
 `deduplicationID` together with a partition key. Dispatch, delivery and attempts use separate
-physical queues with a budget of 32. `organizationId` and `projectId` are extracted by the same safe
-input traversal that produces the tenant attributes. A missing or ambiguous ID or discriminator
-rejects the command before enqueue. A manual `queuePartitionKey` is not allowed for queues with the
+physical queues with a budget of 32. The verified service scope supplies `organizationId` and
+`projectId`. A missing scope ID or discriminator rejects the command before enqueue. A manual `queuePartitionKey` is not allowed for queues with the
 `workflow` strategy.
 
 Each scope partition has concurrency `1`. The full workflow name is part of the key, so a child
@@ -327,171 +267,44 @@ DBOS workflow statuses:
 | `RETRIES_EXCEEDED` | The maximum number of retries was exhausted |
 | `CANCELLED`        | Workflow was cancelled                      |
 
-## Controller pattern
+## Controller and GraphQL patterns
 
-A common pattern for exposing workflow operations via a REST API:
-
-```typescript
-@Controller("invoices")
-export class InvoicesController {
-  constructor(private readonly registry: WorkflowRegistry) {}
-
-  @Post()
-  async createInvoice(
-    @Body() input: InvoiceInput,
-    @Headers("idempotency-key") idempotencyKey: string,
-    @Req() req: AuthenticatedRequest,
-  ) {
-    const handle = await this.registry.start<InvoiceInput, SagaResult<InvoiceResult>>(
-      "invoices.createInvoice",
-      input,
-      {
-        source: "client",
-        clientKey: idempotencyKey,
-        tenantId: req.user.organizationId,
-        apiKeyId: req.apiKey.id,
-      },
-    );
-
-    return {
-      workflowId: handle.workflowId,
-      status: "PENDING",
-    };
-  }
-
-  @Get(":workflowId")
-  async getWorkflow(@Param("workflowId") workflowId: string) {
-    const handle = this.registry.retrieve<SagaResult<InvoiceResult>>(workflowId);
-    const status = await handle.getStatus();
-
-    if (!status) {
-      throw new NotFoundException("Workflow not found");
-    }
-
-    return {
-      workflowId,
-      status: status.status,
-      // Don't include result unless completed
-      ...(status.status === "SUCCESS" && {
-        result: await handle.getResult(),
-      }),
-    };
-  }
-
-  @Get(":workflowId/await")
-  async awaitWorkflow(@Param("workflowId") workflowId: string) {
-    const handle = this.registry.retrieve<SagaResult<InvoiceResult>>(workflowId);
-
-    // Long-poll: wait for completion
-    const result = await handle.getResult();
-
-    return {
-      workflowId,
-      status: result.success ? "SUCCESS" : "ERROR",
-      result,
-    };
-  }
-}
-```
-
-## GraphQL pattern
-
-Usage with a GraphQL resolver:
+Pass the identity from the authenticated request. Let the broker and registry derive the caller
+and target from the verified context. Keep the same operation and identity when checking status
+or retrieving the result.
 
 ```typescript
-@Resolver()
-class InvoiceMutationResolver {
-  constructor(private readonly registry: WorkflowRegistry) {}
-
-  @Mutation()
-  async invoiceCreate(
-    @Args("input") input: InvoiceInput,
-    @Context() ctx: GraphQLContext,
-  ): Promise<InvoiceCreatePayload> {
-    const handle = await this.registry.start<InvoiceInput, SagaResult<InvoiceResult>>(
-      "invoices.createInvoice",
-      input,
-      {
-        source: "client",
-        clientKey: ctx.idempotencyKey,
-        tenantId: ctx.organizationId,
-        apiKeyId: ctx.apiKeyId,
-      },
-    );
-
-    return {
-      workflowId: handle.workflowId,
-      userErrors: [],
-    };
-  }
-}
-
-@Resolver("InvoiceWorkflow")
-class InvoiceWorkflowResolver {
-  constructor(private readonly registry: WorkflowRegistry) {}
-
-  @ResolveField()
-  async status(@Parent() workflow: { workflowId: string }): Promise<string> {
-    const handle = this.registry.retrieve(workflow.workflowId);
-    const status = await handle.getStatus();
-    return status?.status ?? "UNKNOWN";
-  }
-
-  @ResolveField()
-  async result(@Parent() workflow: { workflowId: string }): Promise<InvoiceResult | null> {
-    const handle = this.registry.retrieve<SagaResult<InvoiceResult>>(workflow.workflowId);
-    const status = await handle.getStatus();
-
-    if (status?.status !== "SUCCESS") {
-      return null;
-    }
-
-    const result = await handle.getResult();
-    return result.success ? result.data : null;
-  }
-}
+const operation = "invoices.createInvoice";
+const options = { adminContext: ctx.adminContext };
+const { workflowId } = await broker.startWorkflow(
+  operation,
+  input,
+  { source: "client", clientKey: ctx.idempotencyKey, apiKeyId: ctx.apiKeyId },
+  options,
+);
+const status = await broker.getWorkflowStatus(operation, workflowId, options);
+const response = await broker.getWorkflowResult<InvoiceResult>(operation, workflowId, options);
+if (!response.pending) return response.result;
+return { workflowId, status: status?.status };
 ```
+
+When a resolver needs the completed value in the same request, `broker.runWorkflow` waits for the
+result. A child workflow passes the admitted parent via `workflowContext`. Its caller is the
+service starting the child.
 
 ## Event handler pattern
 
-Starting workflows from event handlers:
+A service operation may allow an event handler by declaring `serviceAccess` for the handler's
+service and scope. Provide the resource target when there is no user session. The broker verifies
+the target against IAM.
 
 ```typescript
-@Injectable()
-class InvoiceEventHandlers extends EventHandlers {
-  constructor(
-    @InjectBroker("invoices") broker: ServiceBroker,
-    private readonly registry: WorkflowRegistry,
-  ) {
-    super(broker);
-  }
-
-  @EventHandler("charge.succeeded")
-  async onChargeSucceeded(event: ChargeSucceededEvent): Promise<void> {
-    await this.registry.start(
-      "invoices.processInvoice",
-      { invoiceId: event.invoiceId },
-      {
-        source: "content",
-        resourceId: event.invoiceId,
-        operation: "process",
-      },
-    );
-  }
-
-  @EventHandler("invoice.cancelled")
-  async onInvoiceCancelled(event: InvoiceCancelledEvent): Promise<void> {
-    await this.registry.run(
-      "invoices.processRefund",
-      { invoiceId: event.invoiceId, reason: event.reason },
-      {
-        source: "content",
-        resourceId: event.invoiceId,
-        operation: "refund",
-      },
-    );
-  }
-}
+await broker.startWorkflow(
+  "invoices.processInvoice",
+  { invoiceId: event.invoiceId },
+  { source: "content", resourceId: event.invoiceId, operation: "process" },
+  { workflowContext: { scope: { kind: "organization", organizationId: event.organizationId } } },
+);
 ```
 
 ## Related documentation
@@ -501,31 +314,7 @@ class InvoiceEventHandlers extends EventHandlers {
 - [[specs/docs/packages/workflow-runtime/workflows]] — Workflow implementation
 - [[specs/docs/packages/workflow-runtime/sagas]] — Saga implementation
 
-## Pausing physical queues
+## Queue execution
 
-Trusted infrastructure code calls `WorkflowRegistry.pauseQueue(name)`, `wakeQueue(name)` and
-`getQueueControlState(name)`. The result is `{ queueId, name, paused }`. The client uses the
-application of the current runtime: another application's owned queue is rejected atomically with
-the write; a shared queue is available to infrastructure. These methods are not routed through the
-tenant workflow API or the broker.
-
-A pause forbids new claims after commit but does not stop already admitted work. Enqueue, delayed
-transitions and retries continue. A restart, re-registration with `always_update` and a concurrency
-change preserve the pause. Wake resets the contention backoff and requests an early poll while
-preserving limits. Repeating wake on an active queue does not speed up the next poll.
-
-Deleting a queue ends its identity and pause while preserving its workflows. Re-creating the name
-creates an active queue that can process the previous backlog. Cancel and dead-letter preserve the
-route; resume without an override uses it, so a regular resume does not bypass the pause and stays
-consistent with the signed admission. An explicit move requires a valid admission.
-
-`queue_polling_batch_size` (1000) limits the number of queues in a readiness query;
-`queue_polling_coalesce_ms` (50 ms) sets the shared window for collecting due deadlines. Individual
-`queue_polling_interval_ms` values are preserved; coalescing adds up to one window of delay. Each
-executor allows one readiness query, separate dispatch lanes and one metadata query. The pool size
-must account for them together with wait/read polling, delayed transitions and control writes.
-
-PostgreSQL holds the source of truth. Post-commit notifications speed up batched metadata reads, and
-a reconcile every 1000 ms restores state after missed signals. A queue without a local worker budget
-waits for a slot to free up without running readiness SQL. Readiness and metadata errors use an
-independent bounded backoff; notifications do not bypass it.
+The official DBOS scheduler claims work using the configured per-queue polling interval.
+The workflow decorator checks the actual queue against the signed route before entering the body.

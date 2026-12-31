@@ -5,9 +5,9 @@ The Zaytra platform in a single package: services, Apps, DBOS, gateway configura
 
 ## New project
 
-Use Node.js 22.18+ and Docker with Compose. Compose starts PostgreSQL 18 and the local services. Use
-npm 11, Yarn or pnpm. With npm 10, follow the
-[installation guide](https://zaytra.com/docs/start/installation/) to avoid missing dependencies.
+Use Node.js 24.x from 24.11.0, npm 11 and Docker with Compose. Node.js 22.x from 22.23.5 and Node.js
+26 or newer are also supported. Compose starts PostgreSQL 18 and the local services. See the
+[installation guide](https://zaytra.com/docs/start/installation/) for Yarn and pnpm.
 
 ```bash
 npx zaytra@beta create my-saas
@@ -28,8 +28,9 @@ ZAYTRA_MODE=edge npx zaytra-runtime
 Open [localhost:8080](http://localhost:8080), register, complete your profile and create an
 organization and a project. Keep the generated `.env` and `.env.admin` private.
 
-When moving from beta.7, use fresh PostgreSQL and workflow storage. Keep your old data separate.
-Regenerate the schema and clients together.
+Moving from an earlier beta requires fresh workflow storage. Read the
+[upgrade guide](https://github.com/zaytra-labs/zaytra/blob/main/UPGRADING.md) before connecting to
+an existing database.
 
 The `zaytra` command runs `@zaytra/cli` of the exact version this package depends on. Inside a
 project it runs the project's `@zaytra/cli`.
@@ -37,11 +38,10 @@ project it runs the project's `@zaytra/cli`.
 ## Installation
 
 ```bash
-npm install zaytra @nestjs/common @nestjs/core drizzle-orm graphql reflect-metadata
+npm install zaytra @nestjs/common @nestjs/core drizzle-orm graphql reflect-metadata zod
 ```
 
-Node.js 22.18 or newer is required. TypeScript needs `@types/node`, `zaytra/eslint` needs
-`eslint` 9.
+TypeScript needs `@types/node`. The `zaytra/eslint` entry point requires ESLint 9.
 
 ## Subpath
 
@@ -56,13 +56,13 @@ Node.js 22.18 or newer is required. TypeScript needs `@types/node`, `zaytra/esli
 | `zaytra/context`, `zaytra/rbac`                               | Request context and authorization                                |
 | `zaytra/events`, `zaytra/broker`                              | Public events and broker contracts                               |
 | `zaytra/graphql`, `zaytra/drizzle`                            | GraphQL subgraph, Global ID, Drizzle queries                     |
-| `zaytra/cache`, `zaytra/observability`                        | Cache, logs, metrics, Sentry                                     |
+| `zaytra/observability`                                        | Logs, metrics, Sentry                                            |
 | `zaytra/reference-data`, `zaytra/rich-text`, `zaytra/app-sdk` | Reference data, rich text, Apps SDK                              |
 | `zaytra/safe-http`, `zaytra/rate-limit`, `zaytra/phone`       | Outbound HTTP to third-party URLs, request limits, phone numbers |
 | `zaytra/eslint`, `zaytra/tsconfig`                            | ESLint and TypeScript configurations                             |
 
-Internal platform packages (`@zaytra/*`, `@dbos-inc/*`) are bundled into the package; import only
-the `zaytra/*` subpaths. Type registries are extended via a subpath:
+Internal platform packages (`@zaytra/*`) are bundled into the package; import only the `zaytra/*`
+subpaths. Type registries are extended via a subpath:
 
 ```ts
 declare module "zaytra/rbac" {
@@ -105,5 +105,4 @@ npx zaytra-runtime
 
 ## License
 
-Apache-2.0. The bundled DBOS Transact is distributed under MIT; its license is in
-`dist/dbos/LICENSE`.
+Apache-2.0. DBOS Transact is an external MIT-licensed dependency.

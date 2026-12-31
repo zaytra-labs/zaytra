@@ -1,7 +1,7 @@
 import { LimitsService } from "@zaytra/service-config";
 import type { DomainEvent } from "@zaytra/event-contracts";
 import { randomUUID } from "node:crypto";
-import { CacheSession } from "@zaytra/cache";
+import { loaderScope } from "@zaytra/service-runtime";
 import type {
   Config,
   RuntimeRole,
@@ -588,8 +588,7 @@ export class ServiceHost implements ServiceRuntime {
 }
 
 function trackLoader(loader: unknown): void {
-  const session = CacheSession.current();
-  if (!session || !loader || typeof loader !== "object") {
+  if (!loader || typeof loader !== "object") {
     return;
   }
   const candidates =
@@ -597,13 +596,7 @@ function trackLoader(loader: unknown): void {
       ? [loader]
       : Object.values(loader);
   for (const candidate of candidates) {
-    if (
-      candidate &&
-      typeof candidate === "object" &&
-      typeof (candidate as { clearAll?: unknown }).clearAll === "function"
-    ) {
-      session.loaders.add(candidate as { clearAll(): unknown });
-    }
+    loaderScope.track(candidate);
   }
 }
 

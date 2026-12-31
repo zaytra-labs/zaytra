@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { APIError } from "better-auth/api";
 import { verifyOAuthQueryParams } from "@better-auth/oauth-provider";
 import { readBetterAuthRedirect } from "../../../../auth/AuthOperations.js";
@@ -114,8 +115,8 @@ export class ApplicationAuthorizationContextService {
       context.channel !== "headless" ||
       context.clientId !== clientId ||
       context.resource !== runtime.resource ||
-      Date.now() - new Date(context.startedAt).getTime() >=
-        HEADLESS_TRANSACTION_MAX_LIFETIME_SECONDS * 1_000
+      context.startedAt <=
+        fromEpochMilliseconds(Date.now() - HEADLESS_TRANSACTION_MAX_LIFETIME_SECONDS * 1_000)
     ) {
       throw new ApplicationHeadlessTransactionExpiredError();
     }
@@ -172,8 +173,9 @@ export class ApplicationAuthorizationContextService {
     const now = Date.now();
     if (
       context.secretKeyVersion !== runtime.secretKeyVersion ||
-      context.expiresAt.getTime() <= now ||
-      context.startedAt.getTime() + HEADLESS_TRANSACTION_MAX_LIFETIME_SECONDS * 1000 <= now
+      context.expiresAt <= fromEpochMilliseconds(now) ||
+      context.startedAt <=
+        fromEpochMilliseconds(now - HEADLESS_TRANSACTION_MAX_LIFETIME_SECONDS * 1000)
     ) {
       throw new ApplicationAuthRequestError("Authorization context expired");
     }
@@ -212,7 +214,7 @@ export class ApplicationAuthorizationContextService {
       signed.nonce !== context.nonce ||
       signed.codeChallenge !== context.codeChallenge ||
       signed.scopes.join(" ") !== context.scopes.join(" ") ||
-      context.expiresAt.getTime() <= Date.now()
+      context.expiresAt <= fromEpochMilliseconds(Date.now())
     ) {
       throw new ApplicationAuthRequestError("Authorization request changed");
     }

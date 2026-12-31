@@ -44,18 +44,19 @@ messages are merged first, then the translations of the selected language. Navig
 screen does not add the previous scopes to the new catalog. Loaded files and in-flight requests are
 cached by the `(locale, scope)` pair; finished compositions are also reused.
 
-While loading, the existing `Spin` indicator is used. A loading error shows a retry button; other
+While loading, the shared `Spinner` indicator is used. A loading error shows a retry button; other
 component errors are passed to the regular handlers. Switching the language loads the current
 scopes, including the scopes of open windows. An unsupported regional locale is resolved through the
 parent language, then through `en`; the `lang` and `dir` attributes match the package actually
 selected.
 
-The shared Ant Design `ConfigProvider` gets the language from `react-intl`, and the direction from
-the metadata of the same package. `localization/antd-locale.ts` maps the built-in languages `en` and
-`de` to Ant Design catalogs and registers Day.js locales for calendars. When the language changes,
-Ant Design components update together with the Admin translations. For a regional locale the parent
-language is used; if there is no match, the English Ant Design catalog is used. When adding a new
-language, add the corresponding Ant Design catalog and Day.js locale to this mapping.
+The shell theme sets the `dir` attribute of the document from the metadata of the selected package,
+and the shadcn/ui components follow it. Their own strings come from the Admin catalogs.
+`localization/date-locale.ts` maps the built-in languages `en` and `de` to `react-day-picker`
+locales for calendars and registers the Day.js locales used to format dates. When the language
+changes, date pickers update together with the Admin translations. For a regional locale the parent
+language is used; if there is no match, the English locale is used. When adding a new language, add
+the corresponding `react-day-picker` and Day.js locales to this mapping.
 
 The application module loader wraps pages, modal windows, and slot contributions in a single
 localization boundary. If the English catalog declares `app:<appCode>`, the boundary loads it

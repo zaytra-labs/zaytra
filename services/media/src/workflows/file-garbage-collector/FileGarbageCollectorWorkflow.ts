@@ -1,3 +1,6 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
+import { deletionOwnerInactive } from "../../lifecycle/deletionOwner.js";
+import { storageStep } from "../../lifecycle/storageAttempt.js";
 import { ProfileCollection } from "../../lifecycle/ProfileCollection.js";
 import { Inject, Injectable } from "@nestjs/common";
 import {
@@ -36,7 +39,7 @@ export class FileGarbageCollectorGlobalWorkflow extends BrokerWorkflows {
 
   @Workflow("fileGarbageCollectorGlobal")
   async run(input: FileGarbageCollectorInput): Promise<FileGarbageCollectorOutput> {
-    const at = new Date(await DBOS.now()).toISOString();
+    const at = fromEpochMilliseconds(await DBOS.now());
     let after: string | null = null;
     for (let i = 0; i < 10; i++) {
       const attempts = await this.reservations(after, at);
@@ -92,11 +95,19 @@ export class FileGarbageCollectorGlobalWorkflow extends BrokerWorkflows {
     skipped += outcomes.filter((x) => x === "skipped").length;
     failed += outcomes.filter((x) => x === "failed").length;
     for (const phase of ["stale", "pending", "trash", "expired"] as const) {
-      after = null;
-      let stamp: string | undefined;
-      for (let index = 0; index < (phase === "stale" ? 10 : 50); index++) {
+      const scan = phase === "stale" ? await this.scanPosition() : null;
+      let revision = scan?.revision;
+      after = scan?.fileId ?? null;
+      let stamp = scan?.stamp ?? undefined;
+      // Recovery has its own scan budget. All other candidates share the
+      // per-run limit, including profiles and pending receipts.
+      const pages = phase === "stale" ? 10 : 50 - batchesProcessed;
+      for (let index = 0; index < pages; index++) {
         const targets: RemovalTarget[] = await this.batch(phase, at, after, stamp);
         if (!targets.length) {
+          if (revision !== undefined) {
+            await this.advanceScan(revision, null);
+          }
           break;
         }
         after = targets[targets.length - 1]!.fileId;
@@ -104,29 +115,26 @@ export class FileGarbageCollectorGlobalWorkflow extends BrokerWorkflows {
         if (phase !== "stale") {
           batchesProcessed++;
         }
-        if (index === (phase === "stale" ? 9 : 49)) {
+        if (index === pages - 1) {
           this.logger.warn({ phase }, "Media collection reached its batch limit");
         }
         const ready: RemovalTarget[] = [];
+        const inactive = phase === "stale" ? new Set(await this.inactiveOwners(targets)) : null;
         for (const target of targets) {
-          if (phase === "stale" && target.previous && !target.storagePending) {
-            const status = (
-              await DBOS.getWorkflowStatus(target.previous.workflowId).catch(() => null)
-            )?.status;
-            if (
-              status &&
-              ["SUCCESS", "ERROR", "CANCELLED", "MAX_RECOVERY_ATTEMPTS_EXCEEDED"].includes(status)
-            ) {
-              if (await this.reset(target.previous)) {
-                stuckReset++;
-              }
-            } else {
+          if (inactive) {
+            if (!target.previous || !inactive.has(target.previous.workflowId)) {
               this.logger.warn(
                 { fileId: target.fileId },
                 "Media deletion workflow active or unknown",
               );
+              continue;
             }
-            continue;
+            if (!target.storagePending) {
+              if (await this.reset(target.previous, at)) {
+                stuckReset++;
+              }
+              continue;
+            }
           }
           if (phase === "expired" && !(await this.expire(target, at))) {
             this.logger.warn({ fileId: target.fileId }, "Media retention blocked or changed");
@@ -151,7 +159,9 @@ export class FileGarbageCollectorGlobalWorkflow extends BrokerWorkflows {
             ...(await Promise.all(
               verified.slice(offset, offset + 10).map(async (target) => {
                 try {
-                  const result = await this.remove(target);
+                  const result = await this.remove(
+                    phase === "pending" ? target : { ...target, gcAt: at },
+                  );
                   if (!result.deleted) {
                     this.logger.warn(
                       { fileId: target.fileId, phase, reason: result.skipped },
@@ -171,6 +181,18 @@ export class FileGarbageCollectorGlobalWorkflow extends BrokerWorkflows {
         deleted += results.filter((outcome) => outcome === "deleted").length;
         skipped += results.filter((outcome) => outcome === "skipped").length;
         failed += results.filter((outcome) => outcome === "failed").length;
+        if (revision !== undefined) {
+          // Commit only after the resets and child calls. A replay can revisit
+          // this page but an older coordinator cannot rewind a newer scan.
+          const advanced = await this.advanceScan(
+            revision,
+            targets.length === 100 ? { fileId: after, stamp: stamp! } : null,
+          );
+          if (advanced === null) {
+            break;
+          }
+          revision = advanced;
+        }
         if (targets.length < 100) {
           break;
         }
@@ -186,7 +208,7 @@ export class FileGarbageCollectorGlobalWorkflow extends BrokerWorkflows {
   private profileBatch(at: string) {
     return this.profiles.batch(at);
   }
-  @SideEffectStep()
+  @SideEffectStep(storageStep)
   private removeProfile(id: string, at: string) {
     return this.profiles.remove(id, at);
   }
@@ -239,13 +261,36 @@ export class FileGarbageCollectorGlobalWorkflow extends BrokerWorkflows {
     return this.collection.deferUnresolved(targets);
   }
   @TransactionalStep()
-  private reset(token: import("../../types/deletion.js").DeleteAttempt) {
-    return this.transactionKernel.repository.fileDeletionState.failClaim(
-      token,
-      "stuck deleting timeout",
-      false,
-      "RETRYABLE",
+  private scanPosition() {
+    return this.collection.scanPosition();
+  }
+
+  @TransactionalStep()
+  private advanceScan(revision: string, next: { fileId: string; stamp: string } | null) {
+    return this.collection.advanceScan(revision, next);
+  }
+
+  @WorkflowStep()
+  private async inactiveOwners(targets: RemovalTarget[]) {
+    const ids = new Set(targets.flatMap(({ previous }) => (previous ? [previous.workflowId] : [])));
+    const owners = await pMap(
+      ids,
+      async (id) => {
+        try {
+          return (await deletionOwnerInactive(id)) ? id : null;
+        } catch {
+          this.logger.warn({}, "Unable to inspect Media deletion owner");
+          return null;
+        }
+      },
+      { concurrency: 10 },
     );
+    return owners.filter((id) => id !== null);
+  }
+
+  @TransactionalStep()
+  private reset(token: import("../../types/deletion.js").DeleteAttempt, at: string) {
+    return this.transactionKernel.repository.fileDeletionState.resetStale(token, at);
   }
   @TransactionalStep()
   private expire(target: RemovalTarget, at: string) {

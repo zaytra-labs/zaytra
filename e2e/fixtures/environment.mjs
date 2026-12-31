@@ -24,18 +24,11 @@ export function environment(topology, configure) {
   config.services.media.s3.endpoint = config.shared.s3.default.endpoint;
   config.global.log_level = "warn";
   config.workflows.drain_timeout_ms = 1000;
-  config.services["workflow-control"].control_plane = {
-    ...config.services["workflow-control"].control_plane,
-    executor_timeout_seconds: 40,
-  };
   const runId = randomUUID().replaceAll("-", "");
   const databases = {
     business: `migration_${runId}_business`,
     zaytra_dbos: `migration_${runId}_dbos`,
   };
-  if (process.env.E2E_CACHE === "1") {
-    config.cache = { mode: "on", namespace: databases.business };
-  }
   config.shared.db.default.database = databases.business;
   for (const service of Object.values(config.services)) {
     if (service.db) {

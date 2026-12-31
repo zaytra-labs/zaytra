@@ -1,3 +1,4 @@
+import { instantParam } from "@zaytra/drizzle-query";
 import { createHash } from "node:crypto";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
@@ -41,7 +42,7 @@ type Batch = {
 };
 
 function key(position: Position) {
-  return sql`(${position.at}::timestamptz, ${position.actionId}::text)`;
+  return sql`(${instantParam(position.at)}, ${position.actionId}::text)`;
 }
 
 /** Advance by scanned keys even if the whole page is settled or still in progress. */
@@ -68,7 +69,7 @@ export async function reconcileIamSecurity(
       ORDER BY e.recorded_at ${order}, e.action_id ${order}
       LIMIT ${pageSize}
     )
-    SELECT e.recorded_at::text AS at, e.action_id AS "actionId",
+    SELECT e.recorded_at AS at, e.action_id AS "actionId",
            e.security->>'eventId' AS id, e.security->'transaction'->>'source' AS source,
            e.security->'transaction'->>'xid' AS xid,
            EXISTS (
@@ -191,8 +192,8 @@ export class IamReconciler {
     // Writers use server time at insertion and a four-second transaction
     // timeout. Seal only older ranges so a late commit cannot fall behind us.
     const { rows } = await db.execute<{ recent: string; cutoff: string }>(sql`
-      SELECT (statement_timestamp() - interval '2 minutes')::text AS recent,
-             (statement_timestamp() - interval '5 seconds')::text AS cutoff`);
+      SELECT (statement_timestamp() - interval '2 minutes') AS recent,
+             (statement_timestamp() - interval '5 seconds') AS cutoff`);
     const cutoff = { at: rows[0]!.cutoff, actionId: "" };
     if (!this.live) {
       this.live = { at: rows[0]!.recent, actionId: "" };

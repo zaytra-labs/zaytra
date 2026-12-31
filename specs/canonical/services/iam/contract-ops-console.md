@@ -14,6 +14,8 @@ related:
   - "[[specs/canonical/services/iam/contract-operator-access]]"
   - "[[specs/canonical/shared/project-structure]]"
   - "[[specs/canonical/shared/admin-extensions-runtime]]"
+related_adrs:
+  - "[[specs/docs/adrs/admin-platform-oauth]]"
 api:
   - ops:Mutation.testSystemMail
   - ops:Query.operatorExtensions

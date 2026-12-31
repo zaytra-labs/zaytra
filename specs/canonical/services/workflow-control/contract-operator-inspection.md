@@ -21,8 +21,6 @@ implementation:
   - services/workflow-control/src/workflow-control.module.ts
   - services/media/src/actions/index.ts
   - services/media/src/infrastructure/S3Client.ts
-  - packages/cache/src/store/CacheStore.ts
-  - packages/cache/src/store/UpstashValueStore.ts
   - scripts/ops-graphql-contract.mjs
   - services/workflow-control/src/api/InspectionActions.ts
   - services/workflow-control/src/control/health.ts
@@ -38,8 +36,7 @@ implementation:
 ### BR-wi11 — Empty intervention allowlist
 
 The Ops schema and broker must expose only observation of retained work. No operator, including an
-Owner, may resume or cancel a workflow. Inspection must not call the Conductor administration port
-or change automatic executor recovery.
+Owner, may resume or cancel a workflow. Inspection must not initiate recovery or change execution state.
 
 #### SC-wi11 — An Owner opens workflow inspection
 
@@ -51,6 +48,16 @@ action. Automatic recovery after an executor stops remains independent.
 A live operator authorized for health reads may list retained runs for this instance across
 services. Results must page deterministically, hide payloads and omit raw workflow keys. Missing or
 expired history must return no record and must never start work.
+
+Inspection must render retained integer millisecond clocks as UTC strings with six fractional
+digits. The original signed millisecond value and tie-breaker must determine the cursor and the
+identity used to inspect an individual run.
+
+#### SC-tm18 — A cursor crosses the Unix epoch
+
+A retained run started one millisecond before the epoch and was updated at the epoch. The list shows
+`1969-12-31T23:59:59.999000Z` and `1970-01-01T00:00:00.000000Z`. Opening the returned ID finds that
+run and paging after it returns only older positions.
 
 #### SC-wi12 — Expiry during inspection
 
@@ -87,8 +94,8 @@ or oversized data yields no raw text.
 ### BR-wi15 — Independent health observations
 
 Authorized operators must be able to observe runtime topology, executor heartbeats and separate
-PostgreSQL, Redis and S3 health results without receiving connection details. A failed dependency
-must not suppress the other observations. An executor must be listed with the runtime that hosts its
+PostgreSQL and S3 health results without receiving connection details. A failed dependency must not
+suppress the other observations. An executor must be listed with the runtime that hosts its
 application, whatever its executor ID is.
 
 #### SC-wi15 — A dependency fails

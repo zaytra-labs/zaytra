@@ -106,10 +106,7 @@ Admin dependencies still take up space during the build. CI prints free space an
 after the build, including a failed run, and the production dependency installation prints the size
 of the root `node_modules`.
 
-DBOS Transact lives in the monorepo as the `packages/dbos/*` packages (`sdk`, `otel`,
-`drizzle-datasource`, `knex-datasource`). The Dockerfile includes their manifests in the dependency
-installation together with the other packages, their sources in the backend build, and the built
-artifacts and `packages/dbos/LICENSE` in the runtime.
+The runtime installs the official DBOS SDK and Drizzle adapter from npm.
 
 The root `yarn.lock` and the separate `admin/yarn.lock` remain in the Docker context.
 
@@ -160,6 +157,4 @@ supported. Local secrets, dependencies, caches and previously built files are ex
 - [[specs/docs/configuration/drizzle-config]] — Migration generation
 - [[specs/docs/architecture/overview]] — Technology stack overview
 
-The circular import check analyzes Zaytra sources. The compiled DBOS `packages/dbos/*/dist` is
-excluded in the same way as `node_modules`: its internal cycles are not part of the service source
-graph. The cycle check in `services/` and `packages/` is kept.
+The circular import check analyzes Zaytra sources and excludes external dependencies.

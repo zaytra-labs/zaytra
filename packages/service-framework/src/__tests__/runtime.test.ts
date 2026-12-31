@@ -1,4 +1,3 @@
-import { CacheSession } from "@zaytra/cache";
 import "reflect-metadata";
 import { afterEach, describe, expect, it } from "@jest/globals";
 import { setServiceDeclarations, type RuntimeRole } from "@zaytra/service-config";
@@ -511,28 +510,20 @@ describe("ServiceHost", () => {
       await runtime.close();
     });
 
-    it("SC-m0d1 restores an account cache for the body and compensation, then releases it", async () => {
+    it("SC-m0d1 restores the account context for the body and compensation, then releases it", async () => {
       const { runtime, instance } = await scopedWorkflow();
       const execution = {
         callerService: "demo",
         scope: { kind: "instance", instanceId: "test" },
         authorization: { ...session, kind: "account" },
       };
-      const outer = new CacheSession({
-        organizationId: "old",
-        projectId: "old-project",
-        user: "other",
-      });
-      await CacheSession.run(async () => {
-        for (const phase of ["run", "compensate"]) {
-          await instance[WORKFLOW_EXECUTION_SCOPE]([{}, execution], async () => {
-            expect(runtime.contexts.require().execution).toBe(execution);
-            expect(CacheSession.current()?.context).toEqual({ instanceId: "test", user: "user-1" });
-            return phase;
-          });
-          expect(CacheSession.current()).toBe(outer);
-        }
-      }, outer);
+      for (const phase of ["run", "compensate"]) {
+        await instance[WORKFLOW_EXECUTION_SCOPE]([{}, execution], async () => {
+          expect(runtime.contexts.require().execution).toBe(execution);
+          return phase;
+        });
+        expect(runtime.contexts.current()).toBeUndefined();
+      }
       await runtime.close();
     });
     it("passes input, execution and instance to the workflow hook and merges its fields", async () => {

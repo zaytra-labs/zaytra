@@ -141,7 +141,12 @@ test("SC-wi15 dependency failures are isolated and safe to display", async () =>
       throw Error("private diagnostic");
     },
   });
-  assert.equal(rows[0]!.state, "HEALTHY");
-  assert.equal(rows[2]!.state, "UNAVAILABLE");
+  assert.deepEqual(
+    rows.map(({ dependency, state }) => [dependency, state]),
+    [
+      ["PostgreSQL (workflows)", "HEALTHY"],
+      ["S3 (Media)", "UNAVAILABLE"],
+    ],
+  );
   assert.ok(!JSON.stringify(rows).includes("private"));
 });

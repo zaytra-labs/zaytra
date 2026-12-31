@@ -830,6 +830,15 @@ a snapshot must not create a checkpoint with the full payload. Log cleanup must 
 events and events in `claimed` or `dispatching`. After the results of all attempts are stored, a
 repeat of a completed delivery uses the DBOS results without reading the snapshot.
 
+The event time in the snapshot must be normalized to six-digit UTC before measuring its encoded size
+or computing its fingerprint.
+
+#### SC-tm20 — Retry preserves the snapshot timestamp and encoded size
+
+Dispatch reads a publication and later reads it again after a duplicate acknowledgement. The
+original event time, encoded byte count and fingerprint are identical. An equivalent offset produces
+the same fingerprint. A one-microsecond change fails verification before a subscriber runs.
+
 #### SC-esr1 — Retry with the original context and order
 
 A batch contains several events with a user, an actor, a sequence, and a causation. The read returns

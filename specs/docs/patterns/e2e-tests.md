@@ -6,7 +6,9 @@ tags:
   - playwright
 related:
   - specs/canonical
+  - specs/canonical/shared/test-coverage-framework
   - specs/docs/architecture/multi-tenancy
+  - specs/docs/architecture/test-coverage-framework
 ---
 
 # E2e test requirements
@@ -49,15 +51,32 @@ unambiguous. With parameterization, the ID must be present in the name of every 
 
 A canonical spec does not contain links to executable tests. A test may reference a stable scenario
 ID in its name or metadata. An empty, commented-out, `skip`, or placeholder test is not evidence of
-an accepted scenario.
+a passing scenario. Review the results before marking a spec `verified`. See `specs/AGENTS.md`.
 
 ## Structure and placement
 
-- Spec files must be located in `e2e/tests/v.1/<domain>/` and have the `.spec.ts` suffix.
-- GraphQL operations should be located in `e2e/queries/<domain>/` in separate `.gql` files.
+- Canonical spec files are organized by owning unit and surface category under `e2e/tests/`:
+  - `e2e/tests/services/<service>/graphql/{queries,mutations,subscriptions}/<operation-kebab>.spec.ts`
+  - `e2e/tests/services/<service>/ops/{queries,mutations}/<operation-kebab>.spec.ts`
+  - `e2e/tests/services/<service>/workflows/<workflow-kebab>.spec.ts`
+  - `e2e/tests/services/<service>/schedules/<schedule-kebab>.spec.ts`
+  - `e2e/tests/services/<service>/http/<tag-or-group-kebab>.spec.ts`
+  - `e2e/tests/services/<service>/browser/<flow-kebab>.spec.ts`
+  - `e2e/tests/apps/<code>/{lifecycle.spec.ts,graphql/...,workflows/...,capabilities/...,http/...,browser/...}`
+  - `e2e/tests/platform/<contract-kebab>.spec.ts` for cross-service contracts. Existing files under
+    `e2e/tests/v.1/` are treated as legacy and must not receive new tests.
+- GraphQL operations should be located in `e2e/queries/<unit>/` in separate `.gql` files.
 - Shared setup and actions should be extracted to `e2e/fixtures/`; local details of a single
   scenario should stay next to the test.
-- The generated files `e2e/codegen/` and `e2e/queries/filenames.ts` must not be edited manually.
+- Use `describeSurface` and `zaytraTest` from `e2e/fixtures/testing.ts` (or standard Playwright
+  annotations) to bind suites and test cases to public surfaces, workflows, `SC-*` IDs, and test
+  aspects (`happy-path`, `auth-unauthenticated`, `auth-forbidden`, `tenant-isolation`, `validation`,
+  `idempotency`, `error`, `recovery`).
+- Use `zaytra test scaffold <operation-or-spec-id> [--with-query]` to create new canonical spec
+  files, `zaytra test inventory` to inspect discovered surfaces, `zaytra test coverage` to inspect
+  static and runtime coverage, and `zaytra test check --base <ref>` to enforce layout and coverage
+  gates on new operations.
+- Regenerate `e2e/codegen/` with `yarn e2e:migration:codegen` after changing query documents.
 - `describe` and file names must denote a capability or a public API, and the test name must denote
   the specific behavior and expected result.
 
@@ -71,8 +90,8 @@ Every test must be independent of execution order, the number of workers, and th
 tests. Do not use state created by another test, fixed globally unique values, or a shared mutable
 tenant.
 
-- For Admin API scenarios, use a new session and `api.session.setupUserAndProject()` or a narrower
-  setup from `api.session`.
+- For Admin API scenarios, use a fresh session from `session(request, endpoints)` or a narrower
+  fixture.
 - Unique emails, slugs, handles, idempotency keys, and other values with a uniqueness constraint
   must be generated for the specific test.
 - A test must create only the data its scenario needs. Large universal seed sets are acceptable only
@@ -84,40 +103,26 @@ tenant.
 
 ## Running GraphQL operations
 
-For GraphQL, use the typed `api.admin` or `api.client` interface and an operation from
-`e2e/queries/`. The operation's string path must match an entry in `e2e/queries/filenames.ts`.
+Use typed documents from `e2e/codegen/graphql.ts` and the `graphql` fixture for Admin requests. For
+Ops, pass the owning service origin and signed operator context header to `opsGraphql`. The fixture
+posts to `/internal/ops/graphql`. Use `graphqlResponse` to assert expected GraphQL or transport
+errors. Check the HTTP status, stable error code and applicable path or field. Keep the expected
+response assertions in the test.
 
 ```typescript
-import { expect } from "@playwright/test";
-import { test } from "@fixtures/base.extend";
-
-test.describe("Project creation", () => {
-  test.beforeEach(async ({ api }) => {
-    await api.session.setupUser();
-    await api.session.setupOrganization();
-  });
-
-  test("SC-e8n2 creates a project with the minimal valid input", async ({ api }) => {
-    const { data } = await api.admin.mutation("project-api/ProjectCreate", {
-      variables: {
-        input: {
-          organizationId: api.session.organizationId!,
-          name: `test-project-${crypto.randomUUID()}`,
-          displayName: "Test Project",
-          locales: ["uk"],
-        },
-      },
-    });
-
-    expect(data.projectMutation.projectCreate.userErrors).toEqual([]);
-    expect(data.projectMutation.projectCreate.project?.id).toBeTruthy();
-  });
-});
+zaytraTest(
+  {
+    sc: "SC-bzqg",
+    title: "anonymous query hides the current user",
+    aspect: "auth-unauthenticated",
+    surface: "Query.currentUser",
+  },
+  async ({ request, endpoints }) => {
+    const data = await graphql(request, endpoints.gateway, CurrentDocument, {});
+    expect(data).toEqual({ currentUser: null });
+  },
+);
 ```
-
-A negative scenario that expects a GraphQL transport error must explicitly pass
-`throwOnError: false` and verify the specific error contract. For a domain error, the test must
-verify `userErrors`, including the stable `code` and `field` when the field is part of the contract.
 
 ## Assertion requirements
 
@@ -169,23 +174,8 @@ full text of an unstable infrastructure message.
 A scenario is stored in one place and runs in all compatible environments without duplication.
 Separate directories or copies of spec files for stage are not created.
 
-A local run (`--target local` or a run without `--target`) executes all tests. Remote environments
-work on an explicit opt-in basis: a test is included in a stage run only with the `@stage` tag. The
-`@local` tag is not used.
-
-```typescript
-test(
-  "SC-e8n2 creates a project with the minimal valid input",
-  { tag: ["@stage"] },
-  async ({ api }) => {
-    // ...
-  },
-);
-
-test.describe("Change history", { tag: ["@stage"] }, () => {
-  // ...
-});
-```
+The migration runner provisions a local environment. A remote runner must explicitly select only
+scenarios marked `@stage` and supply compatible fixtures. The `@local` tag is not used.
 
 - A tag is set via the `tag` parameter of `test` or `test.describe`. Writing tags into the test name
   is not allowed.
@@ -195,11 +185,6 @@ test.describe("Change history", { tag: ["@stage"] }, () => {
   `test` calls rather than on a shared `describe`, so that local scenarios do not inherit `@stage`.
 - A test with direct access to PostgreSQL, the test action proxy, callback simulators, local mail,
   or process control does not get `@stage`.
-
-Selection is done by the `grep: /@stage/` filter in the project configuration of
-`e2e/playwright.config.ts`, which is enabled with `E2E_TARGET=stage`. A user-supplied `--grep` is
-applied in addition and only narrows the selection, so a test without `@stage` does not get into a
-stage run.
 
 The `@prod` tag is not introduced until there is a separate target for production. A production
 target requires explicit run confirmation, separate credentials, and a restriction to scenarios that
@@ -219,10 +204,10 @@ yarn e2e:migration distributed e2e/tests/services/iam/graphql/queries/current-us
 For complete evidence, `yarn e2e:migration:suite <topology>` invokes the same runner for batches of
 up to six files of one mode. One Playwright worker runs all files in a batch sequentially.
 `--parallel=2` lets two stands run separate batches concurrently. Each uses its own ports,
-databases, cache namespace, S3 server and report. A test must not depend on the total number of
-records. A file that changes the shared admission clock or installation settings belongs in
-`OWN_STAND` of `e2e/scripts/batches.ts`. Review the plan with `--dry-run`. Update `requiredModes`
-when moving files.
+databases, S3 server and report. A test must not depend on the total number of records. A file that
+changes the shared admission clock or installation settings belongs in `OWN_STAND` of
+`e2e/scripts/batches.ts`. Review the plan with `--dry-run`. Update `requiredModes` when moving
+files.
 
 When changing or adding an e2e test, the author must:
 

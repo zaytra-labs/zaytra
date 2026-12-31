@@ -177,7 +177,7 @@ abstract class FileResolverBase<T extends string | File = string> extends MediaT
 
   async failedAt() {
     const state = await this.$ctx.loaders.state.load(this.fileId);
-    return state?.failedAt ? new Date(state.failedAt) : null;
+    return state?.failedAt ?? null;
   }
 
   /**

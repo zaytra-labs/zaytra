@@ -2,8 +2,20 @@ import assert from "node:assert/strict";
 import { platform } from "./notes.mjs";
 import { prepare } from "./version.mjs";
 
-// Package versions can lag behind the release manifests. Replay each subsequent
-// beta from the retained notes on the base.
+// A public beta may contain fixes absent from the mirror's base. They must already have been
+// committed as changesets before the import and must still be retained throughout the prerelease cycle.
+export function checkFinalBeta(existing, release, before, current, source) {
+  const notes = current.notes.filter(
+    (note) => current.recorded.includes(note.id) && !before.recorded.includes(note.id),
+  );
+  for (const note of notes) {
+    assert.deepEqual(note, source(note.id), "Changed prerelease note: " + note.id);
+  }
+  checkImport(existing, [release], { ...before, notes }, current);
+}
+
+// A mirror can have historical manifests but still carry the initial package
+// versions. Replay each subsequent beta from the retained notes on the base.
 export function checkImport(existing, added, before, current) {
   const versions = { ...before.versions };
   const recorded = new Set();

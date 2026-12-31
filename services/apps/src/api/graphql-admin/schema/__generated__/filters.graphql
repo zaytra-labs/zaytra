@@ -138,6 +138,58 @@ input DateTimeFilter {
   _between: [DateTime!]
 }
 
+"""Filter operators for LocalDateTime fields"""
+input LocalDateTimeFilter {
+  """Equals"""
+  _eq: LocalDateTime
+  """Not equals"""
+  _neq: LocalDateTime
+  """Greater than (after)"""
+  _gt: LocalDateTime
+  """Greater than or equal (on or after)"""
+  _gte: LocalDateTime
+  """Less than (before)"""
+  _lt: LocalDateTime
+  """Less than or equal (on or before)"""
+  _lte: LocalDateTime
+  """In array"""
+  _in: [LocalDateTime!]
+  """Not in array"""
+  _notIn: [LocalDateTime!]
+  """Is null"""
+  _is: Boolean
+  """Is not null"""
+  _isNot: Boolean
+  """Between range (inclusive)"""
+  _between: [LocalDateTime!]
+}
+
+"""Filter operators for CalendarDate fields"""
+input CalendarDateFilter {
+  """Equals"""
+  _eq: CalendarDate
+  """Not equals"""
+  _neq: CalendarDate
+  """Greater than (after)"""
+  _gt: CalendarDate
+  """Greater than or equal (on or after)"""
+  _gte: CalendarDate
+  """Less than (before)"""
+  _lt: CalendarDate
+  """Less than or equal (on or before)"""
+  _lte: CalendarDate
+  """In array"""
+  _in: [CalendarDate!]
+  """Not in array"""
+  _notIn: [CalendarDate!]
+  """Is null"""
+  _is: Boolean
+  """Is not null"""
+  _isNot: Boolean
+  """Between range (inclusive)"""
+  _between: [CalendarDate!]
+}
+
 """Sort direction"""
 enum SortDirection {
   asc

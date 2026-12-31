@@ -1,5 +1,5 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { and, eq, inArray, sql, type SQL } from "drizzle-orm";
-import { InvalidationScope, iamTags } from "@zaytra/cache";
 import { applicationCapacity } from "../organization/capacity.js";
 import { APIError, BetterAuthError } from "@better-auth/core/error";
 import { lockOperatorChanges } from "./operatorAccess.js";
@@ -29,8 +29,8 @@ interface Write {
   phoneNumber?: string | null;
   phoneNumberVerified?: boolean;
   syntheticEmail?: boolean;
-  createdAt?: Date;
-  updatedAt?: Date;
+  createdAt?: string;
+  updatedAt?: string;
   firstName?: string | null;
   lastName?: string | null;
   name?: string;
@@ -43,7 +43,7 @@ type Projection = Pick<ApplicationUser, ApplicationUserProjectionField>;
 export interface ProjectionChange {
   readonly userId: string;
   readonly changedFields: readonly ApplicationUserProjectionField[];
-  readonly updatedAt: Date;
+  readonly updatedAt: string;
 }
 
 export const changedProjectionFields = (before: Projection, after: Projection) =>
@@ -169,9 +169,7 @@ export class AuthUserRepository extends BaseRepository {
       if (!ids.length) {
         return [];
       }
-      if (this.scope.kind === "platform") {
-        InvalidationScope.touch(...ids.map((id) => iamTags.user(id)));
-      }
+
       const owned = and(eq(authUser.realmId, this.realm), inArray(authUser.id, ids));
       if (!patch) {
         await this.connection.delete(authUser).where(owned);
@@ -201,7 +199,7 @@ export class AuthUserRepository extends BaseRepository {
           phoneNumber: patch.phoneNumber,
           phoneNumberVerified: patch.phoneNumberVerified,
           syntheticEmail: patch.syntheticEmail,
-          updatedAt: patch.updatedAt ?? new Date(),
+          updatedAt: patch.updatedAt ?? fromEpochMilliseconds(Date.now()),
         })
         .where(owned);
       const fields = profileFields(patch);

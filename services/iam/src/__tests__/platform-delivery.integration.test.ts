@@ -1,3 +1,4 @@
+import { epochMicroseconds, fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { afterAll, beforeAll, describe, expect, it, jest } from "@jest/globals";
 import { eq } from "drizzle-orm";
 import { authUser } from "../repositories/models/auth.js";
@@ -31,7 +32,7 @@ describe("Platform email configuration", () => {
     reference: random(),
     purpose: "verify" as const,
     recipient: "recipient@example.test",
-    expiresAt: new Date(Date.now() + 900000),
+    expiresAt: fromEpochMilliseconds(Date.now() + 900000),
     secret: random(),
     locale: "en",
   };
@@ -223,7 +224,9 @@ integration("Platform mail before the first organization", () => {
     expect((await fixture.pool.query("SELECT id FROM iam.auth_session")).rowCount).toBe(0);
     await dispatch(true);
     const [lease] = await snapshot();
-    expect(lease.next_attempt_at.getTime()).toBeGreaterThan(Date.now() + 50_000);
+    expect(Number(epochMicroseconds(lease.next_attempt_at) / 1000n)).toBeGreaterThan(
+      Date.now() + 50_000,
+    );
     expect(lease.attempts).toBe(1);
     await due();
     smtp.failOnce();
@@ -516,7 +519,9 @@ integration("Platform mail before the first organization", () => {
     await dispatch(true);
     const [lease] = await snapshot();
     expect(lease.attempts).toBe(5);
-    expect(lease.next_attempt_at.getTime()).toBeGreaterThan(Date.now() + 50000);
+    expect(Number(epochMicroseconds(lease.next_attempt_at) / 1000n)).toBeGreaterThan(
+      Date.now() + 50000,
+    );
     const stale = { id, attempt: 4 };
     expect(await delivery.send(stale)).toBe("cancelled");
     for (const outcome of ["cancelled", "retry", "sent"] as const) {
@@ -560,7 +565,9 @@ integration("Platform mail before the first organization", () => {
     expect(response.statusCode).toBe(200);
     const [{ id, expires_at: deadline, verification_id: proofId }] = await snapshot();
     await fixture.pool.query("UPDATE iam.auth_delivery SET attempts=1 WHERE id=$1", [id]);
-    const now = jest.spyOn(Date, "now").mockReturnValue(deadline.getTime() - 1000);
+    const now = jest
+      .spyOn(Date, "now")
+      .mockReturnValue(Number(epochMicroseconds(deadline) / 1000n) - 1000);
     try {
       await delivery.record({ id, attempt: 1 }, "retry");
     } finally {

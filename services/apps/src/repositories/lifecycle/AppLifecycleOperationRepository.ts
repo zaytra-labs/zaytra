@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { and, desc, eq, getTableColumns, inArray } from "drizzle-orm";
 import type { AppInstallationStatus, AppLifecycleOperationType } from "@zaytra/app-sdk";
 import {
@@ -215,8 +216,8 @@ export class AppLifecycleOperationRepository extends BaseRepository {
       .update(appLifecycleOperations)
       .set({
         status: "RUNNING",
-        startedAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        startedAt: fromEpochMilliseconds(Date.now()),
+        updatedAt: fromEpochMilliseconds(Date.now()),
       })
       .where(and(eq(appLifecycleOperations.id, id), eq(appLifecycleOperations.status, "PENDING")))
       .returning({ id: appLifecycleOperations.id });
@@ -228,8 +229,8 @@ export class AppLifecycleOperationRepository extends BaseRepository {
       .update(appLifecycleOperations)
       .set({
         status: "SUCCEEDED",
-        completedAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        completedAt: fromEpochMilliseconds(Date.now()),
+        updatedAt: fromEpochMilliseconds(Date.now()),
       })
       .where(eq(appLifecycleOperations.id, id));
   }
@@ -244,8 +245,8 @@ export class AppLifecycleOperationRepository extends BaseRepository {
         status: "FAILED",
         errorCode: error.code,
         errorMessage: error.message,
-        completedAt: new Date().toISOString(),
-        updatedAt: new Date().toISOString(),
+        completedAt: fromEpochMilliseconds(Date.now()),
+        updatedAt: fromEpochMilliseconds(Date.now()),
       })
       .where(eq(appLifecycleOperations.id, id));
   }

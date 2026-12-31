@@ -17,6 +17,7 @@ export const KERNEL_PACKAGES = ["zaytra", "@zaytra/cli"] as const;
 export const ZAYTRA_PACKAGE_JSON_ENV = "ZAYTRA_PACKAGE_JSON";
 
 interface ZaytraManifest {
+  engines: { node: string };
   version: string;
   dependencies: Record<string, string>;
   devDependencies: Record<string, string>;
@@ -54,6 +55,11 @@ function zaytraPackage(root?: string): ZaytraManifest {
   return running?.dependencies?.["@zaytra/cli"] === cliPackage.version
     ? running
     : (builtZaytraPackage as unknown as ZaytraManifest);
+}
+
+/** Use the runtime package's Node.js range, including when a newer platform uses this CLI. */
+export function projectNodeRange(): string {
+  return zaytraPackage().engines.node;
 }
 
 /** Required peer dependencies of `zaytra`: process-wide singleton libraries. */

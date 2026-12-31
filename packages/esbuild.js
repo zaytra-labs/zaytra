@@ -10,8 +10,6 @@ const __dirname = dirname(fileURLToPath(import.meta.url));
 const buildToolsDir = join(__dirname, "service-build-tools");
 
 async function loadBuildTools() {
-  // Runtime packages consume the public API of the checked-out DBOS workspace.
-  await execAsync("yarn build:dbos", { cwd: dirname(__dirname) });
   // This script builds every workspace package, including @zaytra/service-build-tools.
   // Bootstrap that package with tsc before importing its esbuild plugins so the
   // package builder can start from a clean checkout without a committed dist/.

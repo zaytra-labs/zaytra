@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, beforeEach, describe, expect, it, jest } from "@jest/globals";
 import { setServiceDeclarations } from "@zaytra/service-config";
@@ -83,7 +84,7 @@ integration("Admin reads on PostgreSQL", () => {
       realmId: models.platformRealmId,
       userId,
       token: v7(),
-      expiresAt: new Date(Date.now() + 3_600_000),
+      expiresAt: fromEpochMilliseconds(Date.now() + 3_600_000),
     });
     return id;
   }
@@ -102,7 +103,7 @@ integration("Admin reads on PostgreSQL", () => {
           scopes: ["openid"],
           userId,
           sessionId,
-          expiresAt: new Date(Date.now() + 60_000),
+          expiresAt: fromEpochMilliseconds(Date.now() + 60_000),
           expirySource: "session",
         }),
       },
@@ -203,10 +204,10 @@ integration("Admin reads on PostgreSQL", () => {
     }
     return application.id;
   }
-  /** The final local release of a claimed purge, including its cache invalidation. */
+  /** The final local release of a claimed purge. */
   async function removeProject(id: string, org = f.org) {
     await claimed(store.db, { organizationId: org, projectId: id });
-    expect(await store.project.close(org, new Date(), id)).toEqual([id]);
+    expect(await store.project.close(org, fromEpochMilliseconds(Date.now()), id)).toEqual([id]);
   }
   async function createProject(org: string, createdAt: string, status = "active") {
     const id = v7();

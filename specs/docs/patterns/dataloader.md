@@ -301,13 +301,7 @@ async region() {
 - [[specs/docs/patterns/repository]] — Repository getByIds() pattern
 - [[specs/docs/architecture/service-structure]] — Where loaders live
 
-## Cached loaders
+## Loader lifetime
 
-For the vertical user/project scenario, use `createCachedLoader` from `@zaytra/graphql-resolver`. It
-batches calls through DataLoader and passes misses to `cache.getManySettled`: a per-key error
-rejects only that key, and the `{ wave }` option merges misses from several loaders of the same
-stage. Only complete tagged entries are kept between requests. DataLoader's own memo is disabled for
-these reads: expiry, dependencies, and generation are checked by `CacheSession`. After a successful
-write, the initiator calls `afterWrite`, which clears the registered loaders. A read from an old
-generation may complete for its own waiter, but it does not populate the new memo. Full contract:
-[[specs/docs/patterns/caching]].
+Use one DataLoader per request. Register loaders with `loaderScope.track` so successful broker
+writes clear earlier reads.

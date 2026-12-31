@@ -1,3 +1,10 @@
+import {
+  instant,
+  fromEpochMilliseconds,
+  epochMicroseconds,
+  addMilliseconds,
+} from "@zaytra/drizzle-query";
+import { businessPoolOptions } from "@zaytra/service-runtime";
 import { Client } from "pg";
 import { z } from "zod";
 import {
@@ -73,13 +80,15 @@ async function retire(report: Report, input: Snapshot) {
   const receipts = input.accepted.filter(
     (r) => r.kind !== "events" || r.details.scope === "INSTANCE",
   );
-  if (receipts.some((r) => !r.retainUntil || Date.parse(r.retainUntil) > Date.now())) {
+  if (receipts.some((r) => !r.retainUntil || r.retainUntil > fromEpochMilliseconds(Date.now()))) {
     throw Error("UNEXPIRED_HOUR");
   }
   if (!receipts.length) {
     return 0;
   }
   const client = new Client({
+    types: businessPoolOptions.types,
+    options: businessPoolOptions.options,
     connectionString: setting.parse(process.env.HISTORY_RETENTION_URL),
     application_name: "history-retention",
     connectionTimeoutMillis: 5000,
@@ -154,14 +163,13 @@ async function main() {
     events: setting.parse(process.env.HISTORY_EVENTS_URL),
     audit: setting.parse(process.env.HISTORY_AUDIT_URL),
   };
-  const end = endOrId ?? first.to;
-  const count = (Date.parse(end) - Date.parse(first.from)) / hour;
+  const end = instant(endOrId ?? first.to);
+  const count = Number(epochMicroseconds(end) - epochMicroseconds(first.from)) / (hour * 1000);
   if (
     !Number.isInteger(count) ||
     count < 1 ||
     count > 24 ||
-    new Date(Date.parse(end)).toISOString() !== end ||
-    Date.parse(end) > Date.now() ||
+    end > fromEpochMilliseconds(Date.now()) ||
     (mode === "retire" && count !== 1)
   ) {
     throw Error("INVALID_CLOSED_RANGE");
@@ -169,7 +177,7 @@ async function main() {
 
   const windows = new Set<string>();
   for (let n = 0; n < count; n++) {
-    windows.add(new Date(Date.parse(first.from) + n * hour).toISOString());
+    windows.add(addMilliseconds(first.from, n * hour));
   }
   if (mode === "export") {
     try {

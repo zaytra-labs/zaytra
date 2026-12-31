@@ -66,7 +66,7 @@ function record(position: number, payload: unknown): DomainEventRecord {
     eventType: "fileUpdated",
     eventSequence: position,
     source: "media",
-    timestamp: new Date("2026-01-01T00:00:00.000Z"),
+    timestamp: "2026-01-01T00:00:00.123456Z",
     scopeType: "organization",
     scopeId: "org",
     userId: "user",
@@ -86,8 +86,8 @@ function record(position: number, payload: unknown): DomainEventRecord {
     subjectId: "file",
     actorType: "user",
     actorId: "user",
-    createdAt: new Date(),
-    updatedAt: new Date(),
+    createdAt: "2026-01-01T00:00:00.123456Z",
+    updatedAt: "2026-01-01T00:00:00.123456Z",
     redelivery: 0,
   };
 }

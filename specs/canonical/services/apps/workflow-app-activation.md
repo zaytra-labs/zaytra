@@ -78,3 +78,17 @@ must retain its original identity through acknowledgement loss and later holds.
 A scheduler loses a launch reply and the organization is suspended. The next scheduler recovers
 the accepted run without another launch. A later occurrence during the hold is recorded as
 skipped. After release the next due period runs once.
+
+### BR-tm15 — One installation activation has one schedule identity
+
+Schedule synchronization must identify activation by the suspension instant when present, otherwise
+by the installation instant. Two missing instants must share one empty marker. A database timezone
+change must preserve the marker, generation and next scheduled time. An actual change of the
+selected instant must advance the generation once. A launch retry must preserve the original
+generation, workflow identifier and six-digit UTC `scheduledFor`.
+
+#### SC-tm15 — Synchronization retains sub-millisecond activation changes
+
+Two schedulers read the same active installation in UTC and Europe/Kyiv. Neither resets its
+schedule. Its installation instant moves by one microsecond. Two more synchronizations advance the
+generation once. After a suspension and resume the chosen instant is the suspension time.

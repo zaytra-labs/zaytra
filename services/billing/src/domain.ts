@@ -1,3 +1,4 @@
+import { instantSchema as instant } from "@zaytra/drizzle-query/validation";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 
@@ -8,7 +9,6 @@ const id = z
   .max(160)
   .refine((value) => !value.includes("${"), "Unresolved billing configuration variable");
 const code = z.string().regex(/^[a-z][a-z0-9_-]{0,62}$/);
-const instant = z.iso.datetime({ offset: true });
 const unit = z.enum(["count", "bytes"]);
 const amount = z.int().nonnegative();
 const override = z.strictObject({

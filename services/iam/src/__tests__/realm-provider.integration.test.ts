@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { consoleLogger } from "@zaytra/service-runtime";
 import { auditReceiver } from "./support/auditReceiver.js";
 import { ApplicationAuthAuditService } from "../services/ApplicationAuthAuditService.js";
@@ -365,7 +366,7 @@ integration("Better Auth with real IAM storage", () => {
         organizationId: runtime.realm.organizationId,
         applicationUserId: user.id,
         changedFields: ["lastName"],
-        updatedAt: rows[0].updated_at.toISOString(),
+        updatedAt: rows[0].updated_at,
       },
     ]);
 
@@ -581,8 +582,18 @@ integration("Better Auth with real IAM storage", () => {
       ]),
     );
     const outcomes = await Promise.all([
-      unlinkConnection(target, headers, "facebook", session.createdAt),
-      unlinkConnection(target, headers, "google", session.createdAt),
+      unlinkConnection(
+        target,
+        headers,
+        "facebook",
+        fromEpochMilliseconds(session.createdAt.getTime()),
+      ),
+      unlinkConnection(
+        target,
+        headers,
+        "google",
+        fromEpochMilliseconds(session.createdAt.getTime()),
+      ),
     ]);
     expect(outcomes.toSorted()).toEqual(["last_login_method", "success"]);
     expect(
@@ -1378,7 +1389,7 @@ integration("Better Auth with real IAM storage", () => {
       userId: claims.sub!,
       sessionId: String(claims.sid),
       tokenFamilyId: String(claims.token_family_id),
-      now: new Date(),
+      now: fromEpochMilliseconds(Date.now()),
     });
     expect(state.tokenFamilyActive).toBe(true);
     const { adapter } = await runtime.auth.$context;
@@ -1674,9 +1685,9 @@ integration("Better Auth with real IAM storage", () => {
       (await fixture.pool.query("SELECT expires_at FROM iam.oauth_grant WHERE id=$1", [id])).rows[0]
         .expires_at,
     ).getTime();
-    await contexts.cleanup(new Date(expiry + 60 * 60 * 1000));
+    await contexts.cleanup(fromEpochMilliseconds(expiry + 60 * 60 * 1000));
     expect(await count()).toBe(2);
-    await contexts.cleanup(new Date(expiry + 25 * 60 * 60 * 1000));
+    await contexts.cleanup(fromEpochMilliseconds(expiry + 25 * 60 * 60 * 1000));
     expect(await count()).toBe(0);
   });
   it("SC-7zru preserves the public verification window and rotates both signing-key envelopes", async () => {

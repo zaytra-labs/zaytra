@@ -71,7 +71,6 @@
     }
   },
   "dependencies": {
-    "@zaytra/cache": "*",
     "@zaytra/rbac": "*",
     "dataloader": "^2.2.3"
   },

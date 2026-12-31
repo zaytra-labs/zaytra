@@ -1,13 +1,6 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { lockOperatorChanges } from "./operatorAccess.js";
 import { lockSessionOwner, prepareSessionClosure } from "../auth-session/lockSessions.js";
-import {
-  Cacheable,
-  Invalidates,
-  InvalidationScope,
-  iamTags,
-  type CacheableOptions,
-} from "@zaytra/cache";
-import { userById } from "../../cache/queries.js";
 import { and, eq, inArray, ne } from "drizzle-orm";
 import type { TransactionManager } from "@zaytra/service-runtime";
 import type { Database } from "../../infrastructure/db/database.js";
@@ -22,8 +15,8 @@ export interface User {
   emailVerified: boolean;
   image: string | null;
   locale: string | null;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: string;
+  updatedAt: string;
 }
 
 /** Platform profile and operator commands. Authentication belongs to the realm provider. */
@@ -33,8 +26,7 @@ export class UserRepository {
     private readonly txManager: TransactionManager<Database>,
   ) {}
 
-  @Cacheable(userById, (id: string) => id)
-  async findById(id: string, _options?: CacheableOptions): Promise<User | null> {
+  async findById(id: string): Promise<User | null> {
     const [row] = await this.txManager.getConnection().select().from(user).where(eq(user.id, id));
     return row ? this.mapDbUser(row) : null;
   }
@@ -75,9 +67,6 @@ export class UserRepository {
     return row ? this.mapDbUser(row) : null;
   }
 
-  @Invalidates(({ args }: { args: [string, ...unknown[]]; result: unknown }) => [
-    iamTags.user(args[0]),
-  ])
   async updateProfile(
     userId: string,
     updates: {
@@ -91,7 +80,7 @@ export class UserRepository {
       const tx = this.txManager.getConnection();
       const [identity] = await tx
         .update(authUser)
-        .set({ updatedAt: new Date() })
+        .set({ updatedAt: fromEpochMilliseconds(Date.now()) })
         .where(and(eq(authUser.id, userId), eq(authUser.realmId, platformRealmId)))
         .returning({ id: authUser.id });
       if (!identity) {
@@ -113,9 +102,6 @@ export class UserRepository {
     });
   }
 
-  @Invalidates(({ args }: { args: [string, ...unknown[]]; result: unknown }) => [
-    iamTags.user(args[0]),
-  ])
   async delete(userId: string): Promise<boolean> {
     const rows = await this.txManager
       .getConnection()
@@ -140,7 +126,7 @@ export class UserRepository {
       const [changed] = await this.txManager
         .getConnection()
         .update(authUser)
-        .set({ status, updatedAt: new Date() })
+        .set({ status, updatedAt: fromEpochMilliseconds(Date.now()) })
         .where(
           and(
             eq(authUser.id, userId),
@@ -149,9 +135,7 @@ export class UserRepository {
           ),
         )
         .returning({ id: authUser.id });
-      if (changed) {
-        InvalidationScope.touch(iamTags.user(userId));
-      }
+
       return Boolean(changed);
     });
   }

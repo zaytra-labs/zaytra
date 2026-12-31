@@ -6,6 +6,8 @@ owners:
   - service-runtime
 implementation:
   - services/bootstrap/src/history/historyRetention.ts
+  - packages/workflow-runtime/src/module/historyRetention.ts
+  - packages/workflow-runtime/src/module/historyStorage.ts
 ---
 
 ## Requirements
@@ -50,7 +52,8 @@ ago.
 
 Two applications share a schema. Only the configured application loses its expired history. A
 workflow started three days ago and completed half an hour ago stays available with a one-hour
-window. At the exact boundary the record is kept.
+window. The DBOS completion clock counts epoch milliseconds. A record exactly at the cutoff is kept,
+and one completed a millisecond earlier is eligible for cleanup.
 
 ### BR-gcp2 — Retention preserves the dependencies of live executions
 

@@ -133,8 +133,8 @@ async function state(k: Kernel, organizationId?: string | null) {
       desired: snapshot(policyAt(s.desired)),
       installed: snapshot(s.installed),
       effective: snapshot(s.effective),
-      updatedAt: new Date(s.updatedAt).toISOString(),
-      confirmedAt: s.confirmedAt ? new Date(s.confirmedAt).toISOString() : null,
+      updatedAt: s.updatedAt,
+      confirmedAt: s.confirmedAt,
       observations: s.observations.map((o) => ({
         ...o,
         projectId:

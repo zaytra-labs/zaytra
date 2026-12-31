@@ -1,6 +1,9 @@
+import { randomUUID } from "node:crypto";
+import { getClient, getDb } from "./test/setup.js";
 import { describe, it, expect } from "vitest";
 import { pgTable, text, uuid, timestamp } from "drizzle-orm/pg-core";
 import {
+  applyDefaultFilters,
   notDeleted,
   withProjectScope,
   combineAnd,
@@ -62,11 +65,34 @@ describe("combineAnd", () => {
   });
 });
 
-// NOTE: applyDefaultFilters tests require Drizzle table internals which don't work with ESM + ts-jest
-// Run these as integration tests with real database connection
-describe.skip("applyDefaultFilters (integration)", () => {
-  it("placeholder", () => {
-    expect(true).toBe(true);
+describe("applyDefaultFilters", () => {
+  it("retains project scope when including deleted rows", async () => {
+    const db = getDb();
+    await getClient().exec(
+      "CREATE TEMP TABLE test (id uuid PRIMARY KEY, project_id uuid NOT NULL, name text, deleted_at timestamp)",
+    );
+    const projectId = randomUUID();
+    await db.insert(testTable).values([
+      { id: randomUUID(), projectId, name: "active" },
+      { id: randomUUID(), projectId, name: "deleted", deletedAt: new Date() },
+      { id: randomUUID(), projectId: randomUUID(), name: "another project" },
+    ]);
+    const rows = (includeDeleted?: boolean) =>
+      db
+        .select({ name: testTable.name })
+        .from(testTable)
+        .where(applyDefaultFilters(testTable, { projectId, includeDeleted }))
+        .orderBy(testTable.name);
+    expect(await rows()).toEqual([{ name: "active" }]);
+    expect(await rows(true)).toEqual([{ name: "active" }, { name: "deleted" }]);
+  });
+
+  it("requires a real column for a requested project scope", () => {
+    const items = pgTable("items", { owner: uuid("owner") });
+    const projectId = randomUUID();
+    expect(() => applyDefaultFilters(items, { projectId })).toThrow(/project scope column/);
+    expect(applyDefaultFilters(items, { projectId, projectIdColumn: "owner" })).toBeDefined();
+    expect(applyDefaultFilters(items, {})).toBeUndefined();
   });
 });
 

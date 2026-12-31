@@ -22,7 +22,7 @@
     "url": "https://github.com/zaytra-labs/zaytra/issues"
   },
   "engines": {
-    "node": ">=22.18"
+    "node": "^22.23.5 || ^24.11.0 || >=26.0.0"
   },
   "type": "module",
   "bin": {
@@ -50,10 +50,12 @@
     "@graphql-codegen/typescript-resolvers": "^4.0.9",
     "@graphql-hive/logger": "^2.0.0",
     "@graphql-mesh/compose-cli": "^2.0.0",
-    "@module-federation/enhanced": "2.9.7",
+    "@module-federation/runtime-tools": "2.9.7",
     "@rspack/core": "2.3.7",
     "canonicalize": "^2.0.0",
     "chalk": "^5.3.0",
+    "class-transformer": "^0.5.1",
+    "class-validator": "^0.14.1",
     "commander": "^12.1.0",
     "dpdm": "^4.2.0",
     "esbuild": "^0.24.0",
@@ -74,7 +76,6 @@
   "devDependencies": {
     "@types/node": "^22.12.0",
     "@zaytra/admin-contract": "workspace:*",
-    "@zaytra/cache": "workspace:*",
     "@zaytra/drizzle-query": "workspace:*",
     "@zaytra/graphql-admin-foundation": "workspace:*",
     "@zaytra/service-build-tools": "0.0.1",

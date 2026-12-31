@@ -204,7 +204,7 @@ test("SC-k7y2 a scheduled gate uses the real assignment payload and preserves pe
   }
   assert.equal(action.input.profileCode, "v2");
   assert.deepEqual(action.input.overrides, overrides);
-  assert.equal(action.input.effectiveAt, effectiveAt);
+  assert.equal(action.input.effectiveAt, "2030-01-01T00:00:00.000000Z");
   const scheduled = policy();
   scheduled.profile!.scheduled.push({ profileCode: "other", effectiveAt, overrides: [] });
   assert.equal(decide(c, orgId, "2", desired, observation(org, scheduled), [], 0), null);

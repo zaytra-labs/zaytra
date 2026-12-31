@@ -2,9 +2,9 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
 import { drizzle } from "drizzle-orm/pglite";
-import { InspectionRepository } from "./InspectionRepository.js";
+import { InspectionRepository, runFilter } from "./InspectionRepository.js";
 
-test("SC-wi12 SC-wi14 reads only retained runs of the deployment, with tie-safe opaque cursors", async () => {
+test("SC-tm18 SC-wi12 SC-wi14 reads only retained runs of the deployment, with tie-safe opaque cursors", async () => {
   const pg = new PGlite();
   try {
     await pg.exec(`CREATE SCHEMA history;
@@ -29,10 +29,8 @@ test("SC-wi12 SC-wi14 reads only retained runs of the deployment, with tie-safe 
         ('unscoped','{}');`);
     const repository = new InspectionRepository(drizzle(pg) as never, {
       instance: "test",
-      databaseRef: "workflows",
       schema: "history",
       applications: ["engine"],
-      environment: "test",
     });
     const first = await repository.runs({ limit: 1 });
     assert.ok(first.nextCursor);
@@ -50,6 +48,17 @@ test("SC-wi12 SC-wi14 reads only retained runs of the deployment, with tie-safe 
     assert.ok(!JSON.stringify(values).includes("sensitive"));
     assert.equal(values.find((p) => p?.failed)?.input, null);
     assert.equal(JSON.parse(values.find((p) => !p?.failed)!.input!).phase, "claim");
+    await pg.exec(`SET TIME ZONE 'Europe/Kyiv';
+      INSERT INTO history.workflow_status (workflow_uuid, created_at, updated_at)
+      VALUES ('before-epoch', -1, 0), ('ancient', -62135596800000, 253402300799999);`);
+    const before = await repository.runs({ cursor: second.items[0]!.id, limit: 1 });
+    assert.equal(before.items[0]!.startedAt, "1969-12-31T23:59:59.999000Z");
+    assert.equal(before.items[0]!.updatedAt, "1970-01-01T00:00:00.000000Z");
+    const ancient = await repository.runs(runFilter.parse({ cursor: before.nextCursor }));
+    assert.equal(ancient.items[0]!.startedAt, "0001-01-01T00:00:00.000000Z");
+    assert.equal(ancient.items[0]!.updatedAt, "9999-12-31T23:59:59.999000Z");
+    const located = await repository.runs(runFilter.parse({ id: before.items[0]!.id }));
+    assert.deepEqual(located.items, before.items);
     await pg.exec("DELETE FROM history.workflow_status");
     assert.equal(await repository.redactedPayload(first.items[0]!.id), null);
     assert.equal((await repository.runs({ id: first.items[0]!.id, limit: 1 })).items.length, 0);

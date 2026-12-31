@@ -29,7 +29,7 @@ if count < limit then return {1, math.max(0, ttl)} end
 return {0, math.max(0, ttl)}
 `;
 
-/** Shared counters of all IAM replicas, independent of the application version and cache mode. */
+/** Shared counters of all IAM replicas, independent of the application version. */
 export class RedisApplicationAuthRateLimitAdapter implements ApplicationAuthRateLimitPort {
   constructor(
     private readonly url: string,

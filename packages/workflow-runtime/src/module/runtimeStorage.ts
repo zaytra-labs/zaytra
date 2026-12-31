@@ -11,6 +11,11 @@ export async function initializeRuntimeStorage(pool: Pool): Promise<void> {
     );
     await client.query(`
 CREATE SCHEMA IF NOT EXISTS workflow_runtime;
+CREATE TABLE IF NOT EXISTS workflow_runtime.executor_observation (
+ deployment text NOT NULL, system_schema text NOT NULL, application text NOT NULL,
+ executor_id text NOT NULL, version text NOT NULL, observed_at timestamptz NOT NULL,
+ PRIMARY KEY (deployment,system_schema,application,executor_id,version)
+);
 CREATE TABLE IF NOT EXISTS workflow_runtime.scheduled_task_run (
   task text NOT NULL,
   scope text NOT NULL,

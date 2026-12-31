@@ -13,8 +13,8 @@ implementation:
   - packages/workflow-runtime/src/registry/CommandResults.ts
   - packages/workflow-runtime/src/registry/CommandEffects.ts
   - packages/service-runtime/src/workflows/AggregateUpdateWorkflow.ts
-  - packages/dbos/sdk/src/datasource.ts
-  - packages/dbos/drizzle-datasource/index.ts
+  - packages/workflow-runtime/src/transaction/runTransactionalStep.ts
+  - packages/workflow-runtime/src/transaction/transactionFailures.ts
   - packages/workflow-runtime/src/step/runStep.ts
   - packages/workflow-runtime/src/step/retryOperation.ts
   - packages/workflow-runtime/src/registry/CommandWindow.ts
@@ -110,7 +110,7 @@ operations. Each local database step must invoke a scenario owned by the workflo
 service core and restore the subject and resource scope from the verified execution context.
 Instance work must remain independent of tenant selection. An organization scope must name its
 organization and may name a project belonging to it. Untrusted input must never add a subject,
-organization or project to the restored context or its cache keys.
+organization or project to the restored context.
 
 #### SC-9d28 — Tenant context after recovery
 
@@ -120,9 +120,9 @@ tenant.
 
 #### SC-m0d1 — Account and service contexts survive a restart
 
-An account workflow resumes without an HTTP request. Its cache and scripts use the deployment and
-original user without a tenant. A service-only workflow in the same process restores its own scope
-without inheriting the user's session or treating business data as authorization.
+An account workflow resumes without an HTTP request. Its scripts use the deployment and original
+user without a tenant. A service-only workflow in the same process restores its own scope without
+inheriting the user's session or treating business data as authorization.
 
 ### BR-af4d — A write is atomic with a durable checkpoint
 
@@ -494,18 +494,20 @@ A durable step must store the error code, the retryable flag, and structured err
 Restoring the step must not change the caller's decision about a retry, manual resolution, or an
 undetermined effect of the invocation.
 
-A wrapped database or connection error must retain its classification without storing SQL,
-parameters or driver causes in the transaction error, the transaction step or the recorded retry
-decision. The workflow must receive the same database error live and on replay. A transaction that
-loses its connection without an error code must be classified as a connection failure. An explicit
-decision to stop retrying must take precedence over a transient cause.
+A wrapped database or connection error, including a failure during commit, must retain its
+classification without storing SQL, parameters or driver causes in the transaction error, the
+transaction step or the recorded retry decision. The workflow must receive the same database error
+live and on replay. A transaction that loses its connection without an error code must be classified
+as a connection failure. An explicit decision to stop retrying must take precedence over a transient
+cause.
 
 #### SC-wed2 — A worker stops before recording its retry decision
 
 A transaction records a connection failure. The worker stops before recording whether to retry. On
 replay the caller still sees the connection error code and retries. A recorded lock timeout remains
-distinguishable from a connection failure. No record of either workflow contains the SQL of the
-failed statement.
+distinguishable from a connection failure. A deferred constraint fails at commit. A restart from
+either the datasource checkpoint or the workflow step preserves its SQLSTATE without repeating the
+write. No record contains the failed statement or the trigger body.
 
 #### SC-wed1 — A configuration error restored from history
 

@@ -1,3 +1,4 @@
+import { instant, fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import type { Billing } from "../billing.js";
 import { subscriptionPlans, type Snapshot } from "../domain.js";
 import type { Guard } from "./exclusive.js";
@@ -16,12 +17,13 @@ export async function syncSeats(
 ) {
   const plans = subscriptionPlans(b.config);
   const renewing = (sub: { status: string; endsAt: string | null; cancelAtEnd: boolean }) => {
-    const left = sub.endsAt ? Date.parse(sub.endsAt) - now : 0;
+    const end = sub.endsAt && instant(sub.endsAt);
     return (
       ["active", "trialing"].includes(sub.status) &&
       !sub.cancelAtEnd &&
-      left > b.provider.renewalLockMs &&
-      left <= window
+      end &&
+      end > fromEpochMilliseconds(now + b.provider.renewalLockMs) &&
+      end <= fromEpochMilliseconds(now + window)
     );
   };
   if (![...plans.values()].some((p) => p.perSeat) || !known.some(renewing)) {

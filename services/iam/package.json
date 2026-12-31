@@ -25,7 +25,6 @@
     "@nestjs/common": "^12.6.3",
     "@zaytra/admin-contract": "*",
     "@zaytra/broker-contracts": "workspace:*",
-    "@zaytra/cache": "*",
     "@zaytra/drizzle-query": "*",
     "@zaytra/event-contracts": "*",
     "@zaytra/graphql-admin-foundation": "workspace:*",
@@ -37,6 +36,7 @@
     "@zaytra/safe-http": "workspace:*",
     "@zaytra/service-config": "*",
     "@zaytra/service-runtime": "*",
+    "@zaytra/workflow-runtime": "*",
     "better-auth": "1.7.30",
     "better-call": "1.4.7",
     "casbin": "^5.32.0",
@@ -58,6 +58,8 @@
     "zod": "^4.6.7"
   },
   "devDependencies": {
+    "@dbos-inc/dbos-sdk": "5.9.0",
+    "@dbos-inc/drizzle-datasource": "5.9.0",
     "@electric-sql/pglite": "^0.2.15",
     "@jest/globals": "^30.1.2",
     "@types/jest": "^30.0.0",

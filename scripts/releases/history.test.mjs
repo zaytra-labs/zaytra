@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { checkImport } from "./import.mjs";
+import { checkFinalBeta, checkImport } from "./import.mjs";
 import { test } from "node:test";
 import { compare, history, validate } from "./history.mjs";
 import { cli, parseNote, platform, renderNotes, renderRoot, sections } from "./notes.mjs";
@@ -184,7 +184,7 @@ test("an @zaytra/auth note is released with zaytra, whose admin shell bundles it
   assert.match(renderNotes(release, "@zaytra/auth"), /A sign-in improvement/);
 });
 
-test("imports consecutive betas with only their exact retained notes when versions lag", () => {
+test("a stale mirror imports consecutive public betas and only their exact retained notes", () => {
   const baseline = [{ id: v4, packages: both(v4), entries: [old] }];
   const other = { ...entry, id: "another" };
   const start = { versions: both("0.1.0-beta.1"), recorded: [], notes: [entry, old, other] };
@@ -200,4 +200,21 @@ test("imports consecutive betas with only their exact retained notes when versio
   );
   assert.throws(() => check([latest, release], { ...end, recorded: ["another"] }), /prerelease/);
   assert.throws(() => check([latest, release], { ...end, versions: both(v5) }), /versions/);
+});
+
+test("pre exit can sync a final beta only from separately committed and retained notes", () => {
+  const baseline = [{ id: v4, packages: both(v4), entries: [old] }];
+  const mirror = { ...before, notes: [old] };
+  const check = (item, state, source) => checkFinalBeta(baseline, item, mirror, state, source);
+  check(release, after, () => entry);
+  assert.throws(() => check(release, after, () => old), /Changed prerelease note/);
+  assert.throws(() => check(release, { ...after, notes: [old] }, () => entry));
+  assert.throws(
+    () => check({ ...release, entries: [old] }, after, () => entry),
+    /Already released/,
+  );
+  assert.throws(
+    () => check({ ...release, entries: [{ ...entry, sections: [] }] }, after, () => entry),
+    /differs/,
+  );
 });

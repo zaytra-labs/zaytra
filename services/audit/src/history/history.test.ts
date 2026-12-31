@@ -15,7 +15,7 @@ import { confirmVersion, type Archive } from "./s3.js";
 
 const window = closedHour(
   "primary",
-  "2024-01-02T03:00:00.000Z",
+  "2024-01-02T03:00:00.000000Z",
   Date.parse("2024-01-02T04:00:00Z"),
 );
 const row: Entry = {
@@ -23,9 +23,9 @@ const row: Entry = {
   kind: "events",
   eventId: "a".repeat(32),
   digest: "b".repeat(64),
-  recordedAt: "2024-01-02T03:04:06.000Z",
-  occurredAt: "2024-01-02T03:04:05.000Z",
-  retainUntil: "2025-03-01T00:00:00.000Z",
+  recordedAt: "2024-01-02T03:04:06.000000Z",
+  occurredAt: "2024-01-02T03:04:05.000000Z",
+  retainUntil: "2025-03-01T00:00:00.000000Z",
   details: {
     schemaVersion: 1,
     action: "changeOperatorRole",
@@ -62,8 +62,8 @@ class MemoryArchive implements Archive {
     const receipt = {
       versionId: String(this.versions.length + 1),
       hash: fingerprint(value),
-      archivedAt: "2024-01-02T04:05:00.000Z",
-      retainUntil: "2030-01-01T00:00:00.000Z",
+      archivedAt: "2024-01-02T04:05:00.000000Z",
+      retainUntil: "2030-01-01T00:00:00.000000Z",
     };
     this.versions.push({ value, receipt });
     if (this.loseResponse) {
@@ -143,7 +143,7 @@ test("SC-h8rt a lost acknowledgement and a late denial never replay or replace a
   assert.deepEqual(timeline, ["critical", "info", "warning"]);
   await reports.append(window, {
     ...repaired.assessment,
-    observedAt: "2099-01-01T00:00:00.000Z",
+    observedAt: "2099-01-01T00:00:00.000000Z",
     issues: [{ stage: "source", code: "unavailable" }],
   });
   assert.equal(await hasConfirmedReport(reports, repaired.assessment), false);

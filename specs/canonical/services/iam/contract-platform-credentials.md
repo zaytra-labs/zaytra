@@ -18,17 +18,14 @@ implementation:
   - infra/federation/plugins/admin-context/AdminContextClient.ts
   - infra/federation/plugins/admin-context/AdminContextSigner.ts
   - infra/federation/plugins/admin-context/index.ts
-  - packages/cache/src/Cache.ts
-  - packages/cache/src/types.ts
   - packages/rbac/src/authorization.ts
   - packages/rbac/src/registry.ts
   - packages/request-context/src/adminAccessContext.ts
   - packages/request-context/src/adminContextCodec.ts
-  - packages/request-context/src/cache.ts
+  - packages/request-context/src/adminContextEnvelope.ts
   - services/iam/src/api/http/admin-context/AdminContextResolver.ts
   - services/iam/src/api/http/admin-context/adminContextHttpPlugin.ts
   - services/iam/src/authorization/AuthorizationPolicy.ts
-  - services/iam/src/cache/queries.ts
   - services/iam/src/repositories/auth-session/AuthSessionRepository.ts
   - services/iam/src/repositories/authorization/AuthorizationStateReader.ts
   - services/iam/src/repositories/user/UserRepository.ts
@@ -78,9 +75,9 @@ session and its grants are preserved.
 #### SC-c9a2 — Successful password change
 
 After the password change, the new password passes verification and the old one does not. The
-current session remains, the user's other sessions are revoked, and the user's cache tag version is
-bumped in the same transaction. An email sign-in that checked the previous password before the
-change cannot create a session after the change commits.
+current session remains and the other sessions are revoked in the same transaction. An email sign-in
+that checked the previous password before the change cannot create a session after the change
+commits.
 
 #### SC-s7pc — A credential update lacks durable evidence
 
@@ -96,8 +93,8 @@ verification, a regular user can replace it immediately and the new address star
 operator or a user subject to mandatory verification must confirm the pending address from the same
 active session before it replaces the previous address. A former operator, whose assignment has
 expired, is a regular user. Missing or failed delivery keeps the previous login. Successful
-replacement must revoke all other sessions, advance the credentials version and invalidate the
-user's cache tag. Passwords must stay out of durable inputs.
+replacement must revoke all other sessions and advance the credentials version. Passwords must stay
+out of durable inputs.
 
 #### SC-7zre — An operator changes email
 

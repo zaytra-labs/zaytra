@@ -1,55 +1,36 @@
-import { getCache } from "./runtime.js";
-import type { CachedQuery } from "./types.js";
+import type { Cache } from "./Cache.js";
+import type { CachedQuery, CacheContext } from "./types.js";
 
-/**
- * Read mode of a single call. The values follow the Fetch API: `default` uses the cache if it is
- * allowed; `no-store` reads the source and does not write the cache. `Cache.noStore()` and an open
- * transaction of this repository's manager make the read live regardless of the passed mode; so
- * does a workflow, unless the definition declared a reference read (`workflowRead: "cached"`).
- */
-export type CacheMode = "default" | "no-store";
 export interface CacheableOptions {
-  readonly cache?: CacheMode;
+  readonly cache?: "default" | "no-store";
 }
-
 type CacheableMethod<P extends unknown[], R> = (...args: [...P, CacheableOptions?]) => Promise<R>;
 
-/** The repository's transaction manager; the same `txManager` convention as in `@Transactional`. */
-interface TransactionalRepository {
-  readonly txManager?: { isInTransaction(): boolean };
-}
-
-/**
- * Caches a repository read method. `CacheableOptions` options come right after the key arguments:
- * their position is checked when the class is loaded. The method body always performs a live read.
- */
-export function Cacheable<P extends unknown[], A>(
-  definition: CachedQuery<A>,
+/** The key mapper declares the number of required positional key arguments.
+ * Supply keyCount for a mapper with default or rest arguments. */
+export function Cacheable<P extends unknown[], A, C extends object = CacheContext>(
+  definition: CachedQuery<A, C>,
   key: (...args: P) => A,
+  resolve: (receiver: unknown) => Cache<C>,
+  keyCount = key.length,
 ) {
+  if (!Number.isSafeInteger(keyCount) || keyCount < 0) {
+    throw new RangeError("CACHEABLE_KEY_COUNT");
+  }
   return function <R>(
     _target: object,
     property: string | symbol,
     descriptor: TypedPropertyDescriptor<CacheableMethod<P, R>>,
-  ): TypedPropertyDescriptor<CacheableMethod<P, R>> {
+  ) {
     const original = descriptor.value;
     if (typeof original !== "function") {
       throw new TypeError(`@Cacheable cannot decorate "${String(property)}"`);
     }
-    if (original.length !== key.length + 1) {
-      throw new TypeError(
-        `CACHEABLE_SIGNATURE:${String(property)}: options must follow ${key.length} key arguments`,
-      );
-    }
-    descriptor.value = function (this: unknown, ...all: [...P, CacheableOptions?]): Promise<R> {
-      const args = all.slice(0, key.length) as P;
-      const options = all[key.length] as CacheableOptions | undefined;
+    descriptor.value = function (this: unknown, ...all: [...P, CacheableOptions?]) {
+      const cache = resolve(this);
       const load = () => original.apply(this, all);
-      const cache = getCache();
-      // Only its own transaction: a read through it sees its writes and locks.
-      if ((this as TransactionalRepository | undefined)?.txManager?.isInTransaction() === true) {
-        return cache.uncached(definition, "transaction", load);
-      }
+      const options = all[keyCount] as CacheableOptions | undefined;
+      const args = all.slice(0, keyCount) as P;
       return options?.cache === "no-store"
         ? cache.live(definition, key(...args), load)
         : cache.get(definition, key(...args), load);

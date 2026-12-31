@@ -3,7 +3,6 @@ import { DBOS } from "@dbos-inc/dbos-sdk";
 import { WORKFLOW_EXECUTION_SCOPE, Workflow } from "./decorators.js";
 import { configureWorkflowExecution, signWorkflowAdmission } from "./admission.js";
 import type { WorkflowModuleConfig } from "../core/types.js";
-import { WorkflowsConfigSchema } from "@zaytra/service-config";
 
 jest.spyOn(DBOS, "workflow").mockReturnValue((_target, _key, descriptor) => descriptor);
 
@@ -65,7 +64,11 @@ it.each([
   "SC-qp10: direct=%s actual queue=%s admission allowed=%s",
   async (direct, actual, allowed) => {
     configure(direct);
-    jest.spyOn(DBOS, "workflowQueueName", "get").mockReturnValue(actual);
+    jest
+      .spyOn(DBOS, "getWorkflowStatus")
+      .mockResolvedValue({ queueName: actual } as NonNullable<
+        Awaited<ReturnType<typeof DBOS.getWorkflowStatus>>
+      >);
     const route = { applicationName: "app", ...(direct ? {} : { queueName: "queue" }) };
     const args = [
       { value: 1 },
@@ -83,43 +86,13 @@ it.each([
   },
 );
 
-const base = {
-  dbos_database_url: "postgres://unused",
-  instance_id: "test",
-  app_name: "app",
-  execution_version: "v1",
-  admission_secret: secret,
-};
-it("SC-qp06: Zaytra config applies defaults and preserves individual queue intervals", () => {
-  expect(WorkflowsConfigSchema.parse(base)).toMatchObject({
-    queue_polling_batch_size: 1000,
-    queue_polling_coalesce_ms: 50,
-  });
-  expect(
-    WorkflowsConfigSchema.parse({
-      ...base,
-      queue_polling_batch_size: 3,
-      queue_polling_coalesce_ms: 1,
-      queue_polling_interval_ms: { special: 30000 },
-    }),
-  ).toMatchObject({
-    queue_polling_batch_size: 3,
-    queue_polling_coalesce_ms: 1,
-    queue_polling_interval_ms: { special: 30000 },
-  });
-});
-it.each(["queue_polling_batch_size", "queue_polling_coalesce_ms"])(
-  "SC-qp06: rejects invalid %s",
-  (key) => {
-    for (const value of [0, -1, 1.5, NaN, Infinity, -Infinity]) {
-      expect(WorkflowsConfigSchema.safeParse({ ...base, [key]: value }).success).toBe(false);
-    }
-  },
-);
-
 it("runs the workflow body inside the instance execution scope with the workflow arguments", async () => {
   configure(true);
-  jest.spyOn(DBOS, "workflowQueueName", "get").mockReturnValue(undefined);
+  jest
+    .spyOn(DBOS, "getWorkflowStatus")
+    .mockResolvedValue({ queueName: undefined } as NonNullable<
+      Awaited<ReturnType<typeof DBOS.getWorkflowStatus>>
+    >);
   const seen: unknown[][] = [];
   let inside = false;
   const instance = Object.assign(new RoutedWorkflow(), {
@@ -146,7 +119,11 @@ it("runs the workflow body inside the instance execution scope with the workflow
 
 it("SC-m0a3: compensation re-enters the verified execution scope on failure", async () => {
   configure(true);
-  jest.spyOn(DBOS, "workflowQueueName", "get").mockReturnValue(undefined);
+  jest
+    .spyOn(DBOS, "getWorkflowStatus")
+    .mockResolvedValue({ queueName: undefined } as NonNullable<
+      Awaited<ReturnType<typeof DBOS.getWorkflowStatus>>
+    >);
   const seen: unknown[] = [];
   const instance = Object.assign(new RoutedWorkflow(), {
     [WORKFLOW_EXECUTION_SCOPE](args: unknown[], work: () => Promise<unknown>) {

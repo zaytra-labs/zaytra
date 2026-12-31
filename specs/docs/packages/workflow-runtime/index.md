@@ -109,9 +109,9 @@ The module does the following:
 - Shuts down DBOS on module destroy (`DBOS.shutdown()`)
 
 `dbosDatabaseUrl` points to the dedicated workflow system database. It holds the standard DBOS
-tables and the `workflow_control` schema. Business tables use the `DatabaseModule` connection; the
-local `dbos.transaction_completion` stays in the business database because it is committed
-atomically with the domain changes of the transactional step.
+tables and the `workflow_runtime` schema. Business tables use the
+`DatabaseModule` connection; the local `dbos.transaction_completion` stays in the business database
+because it is committed atomically with the domain changes of the transactional step.
 
 ## Quick example
 

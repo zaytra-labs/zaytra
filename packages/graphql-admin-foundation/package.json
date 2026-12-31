@@ -18,6 +18,7 @@
     "clean": "rm -rf dist"
   },
   "dependencies": {
+    "@zaytra/drizzle-query": "workspace:*",
     "@zaytra/reference-data": "workspace:*",
     "graphql": "^16.9.0",
     "graphql-tag": "^2.12.6"

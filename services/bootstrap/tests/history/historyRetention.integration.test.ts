@@ -2,29 +2,17 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { Pool, escapeIdentifier } from "pg";
-import { createRequire } from "node:module";
+import { DBOSClient } from "@dbos-inc/dbos-sdk";
 import { prepareHistoryRetention } from "../../src/history/historyRetention.js";
 import { retentionConfig } from "./retentionConfig.js";
-import type { HistoryRetentionOptions } from "../../../../packages/dbos/sdk/src/history_retention.js";
-const require = createRequire(import.meta.url);
-const {
+import {
+  type HistoryRetentionOptions,
   retainWorkflowHistory,
   collectHistoryStatusBatch,
   historyMutationLockKey,
   historyRetentionLockKey,
-} =
-  require("../../../../packages/dbos/sdk/dist/src/history_retention.js") as typeof import("../../../../packages/dbos/sdk/src/history_retention.js");
-const { migrationTracks } =
-  require("../../../../packages/dbos/sdk/dist/src/sysdb_migrations/internal/migrations.js") as typeof import("../../../../packages/dbos/sdk/src/sysdb_migrations/internal/migrations.js");
-const { runSysMigrationTracksPg } =
-  require("../../../../packages/dbos/sdk/dist/src/sysdb_migrations/migration_runner.js") as typeof import("../../../../packages/dbos/sdk/src/sysdb_migrations/migration_runner.js");
-
-const { SystemDatabase } =
-  require("../../../../packages/dbos/sdk/dist/src/system_database.js") as typeof import("../../../../packages/dbos/sdk/src/system_database.js");
-const { DBOSJSON } =
-  require("../../../../packages/dbos/sdk/dist/src/serialization.js") as typeof import("../../../../packages/dbos/sdk/src/serialization.js");
-const { GlobalLogger } =
-  require("../../../../packages/dbos/sdk/dist/src/telemetry/logs.js") as typeof import("../../../../packages/dbos/sdk/src/telemetry/logs.js");
+} from "../../../../packages/workflow-runtime/src/module/historyRetention.js";
+import { initializeWorkflowDatabase } from "../../../../packages/workflow-runtime/src/module/initializeWorkflowDatabase.js";
 
 // Isolated databases on local PostgreSQL only. Never run this against stage.
 test(
@@ -111,14 +99,7 @@ test(
     try {
       await admin.query(`CREATE DATABASE ${escapeIdentifier(systemName)}`);
       await admin.query(`CREATE DATABASE ${escapeIdentifier(businessName)}`);
-      const migrationClient = await system.connect();
-      try {
-        await runSysMigrationTracksPg(migrationClient, migrationTracks(), "dbos", {
-          onWarn: () => {},
-        });
-      } finally {
-        migrationClient.release();
-      }
+      await initializeWorkflowDatabase({ dbosDatabaseUrl: dbUrl(systemName), schema: "dbos" });
       await business.query(`CREATE SCHEMA dbos; CREATE TABLE dbos.transaction_completion(
       workflow_id text, function_num int, output text, error text, created_at bigint,
       PRIMARY KEY(workflow_id,function_num))`);
@@ -131,6 +112,7 @@ test(
           await status("grandchild", "SUCCESS", old, "short", "child");
           await status("fresh-completion", "SUCCESS", now);
           await status("boundary", "SUCCESS", cutoff);
+          await status("just-expired", "SUCCESS", cutoff - 1);
           await status("long", "SUCCESS", old, "long");
           await status("disabled", "SUCCESS", old, "disabled");
           await status("unregistered", "SUCCESS", old, "unknown");
@@ -181,6 +163,7 @@ test(
           ]) {
             assert.equal(await exists(id), true, id);
           }
+          assert.equal(await exists("just-expired"), false);
           for (const id of ["expired", "cancelled", "error", "retries", "orphan"]) {
             assert.equal(await exists(id), false, id);
             for (const table of [
@@ -377,17 +360,13 @@ test(
       );
 
       await t.test(
-        "SC-gcp3/SC-gcp5/SC-gcp6: real SDK resume, fork and import are consistent with cleanup",
+        "SC-gcp3/SC-gcp5/SC-gcp6: real SDK resume, fork and ID reuse are consistent with cleanup",
         async () => {
-          const sdk = new SystemDatabase(
-            dbUrl(systemName),
-            new GlobalLogger(),
-            DBOSJSON,
-            2,
-            competitor,
-            "dbos",
-            false,
-          );
+          const sdk = await DBOSClient.create({
+            systemDatabaseUrl: dbUrl(systemName),
+            systemDatabasePool: competitor,
+            systemDatabaseSchemaName: "dbos",
+          });
           await status("resume-real", "CANCELLED");
           await payload("resume-real");
           await sdk.resumeWorkflows(["resume-real"]);
@@ -449,10 +428,10 @@ test(
 
           await status("import-real");
           await payload("import-real");
-          const exported = await sdk.exportWorkflow("import-real");
+
           await system.query("DELETE FROM dbos.workflow_status WHERE workflow_uuid='import-real'");
           await system.query("INSERT INTO dbos.history_gc_pending VALUES ('import-real')");
-          await assert.rejects(sdk.importWorkflow(exported), /history has expired/);
+          await assert.rejects(status("import-real"), /history has expired/);
           assert.equal(await exists("import-real"), false);
           await fullPass();
         },
@@ -461,15 +440,11 @@ test(
       await t.test(
         "SC-gcp5: an expired parent outside the page can still resume and protects the child",
         async () => {
-          const sdk = new SystemDatabase(
-            dbUrl(systemName),
-            new GlobalLogger(),
-            DBOSJSON,
-            2,
-            competitor,
-            "dbos",
-            false,
-          );
+          const sdk = await DBOSClient.create({
+            systemDatabaseUrl: dbUrl(systemName),
+            systemDatabasePool: competitor,
+            systemDatabaseSchemaName: "dbos",
+          });
           await status("zzz-resumable", "CANCELLED");
           await status("000-dependent", "SUCCESS", old, "short", "zzz-resumable");
           await payload("000-dependent");
@@ -508,15 +483,11 @@ test(
       await t.test(
         "SC-gcp4/SC-gcp5: a large FK cascade is cleaned up in batches and closed for resume/fork",
         async () => {
-          const sdk = new SystemDatabase(
-            dbUrl(systemName),
-            new GlobalLogger(),
-            DBOSJSON,
-            2,
-            competitor,
-            "dbos",
-            false,
-          );
+          const sdk = await DBOSClient.create({
+            systemDatabaseUrl: dbUrl(systemName),
+            systemDatabasePool: competitor,
+            systemDatabaseSchemaName: "dbos",
+          });
           // Select this fixture first regardless of how the database collates punctuation.
           await status("000-!metadata", "CANCELLED", old - 1);
           await payload("000-!metadata");
@@ -549,7 +520,7 @@ test(
             12,
           );
           await assert.rejects(sdk.resumeWorkflows(["000-!metadata"]), /history has expired/);
-          await assert.rejects(sdk.forkWorkflow("000-!metadata", 1), /does not exist/);
+          await assert.rejects(sdk.forkWorkflow("000-!metadata", 1), /history has expired/);
           await fullPass();
           assert.equal(await exists("000-!metadata"), false);
           assert.equal(

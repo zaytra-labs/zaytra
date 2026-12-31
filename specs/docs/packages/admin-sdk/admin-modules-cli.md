@@ -9,7 +9,7 @@ tags:
 # Project admin modules: `zaytra admin build`, `dev`, `codegen`
 
 Client admin modules are Module Federation remotes that the prebuilt shell from the `zaytra` package
-loads without a rebuild. The CLI builds them with rspack + `@module-federation/enhanced` and writes
+loads without a rebuild. The CLI builds them with Rspack's Module Federation plugin and writes
 `.zaytra/build/admin/extensions.json`; the `apps` service merges this file with
 `contributions.adminUi` and the Apps manifest and serves it to the shell through the
 `adminExtensions` query (D11 in [[specs/docs/adrs/framework-distribution]]). The module description
@@ -97,6 +97,33 @@ When catalogs are present, the CLI generates `.zaytra/admin/<module>/locales.mjs
 unknown language yields an empty catalog. The list of languages goes into `extensions.json`
 (`locales`) and into the descriptor.
 
+## Service placements without a project
+
+SDK 4 exposes `useProjectContext()` and `useOrganizationContext()`. For a module shared by multiple
+surfaces, narrow `useAdminContext().scope` first. The GraphQL client of the mounted surface uses its
+own session and target. A change of selection disposes the previous module scope. Project modals and
+navigation require a project.
+
+A service module may expose several scopes in one build. Apps keep project placements only. For
+`workspace.organization.sections` and `workspace.organization.tabs` declare `requiredPermissions`
+with organization resources or `ownerOnly: true`. Enforce the corresponding rights in every resolver
+independently.
+
+```ts
+const slots = [
+  {
+    id: "invoices",
+    slot: "workspace.organization.tabs",
+    label: "Invoices",
+    module: "./invoices",
+    requiredPermissions: [{ resource: "org.billing", action: "read" }],
+  },
+];
+```
+
+See [[specs/docs/architecture/limits-and-billing|Limits and customer billing]] for the optional
+account recovery binding.
+
 ## `zaytra admin build`
 
 For each module:
@@ -120,19 +147,22 @@ by `AdminExtensionsManifestSchema` from `@zaytra/service-config/platform`, the s
 
 The rspack config started from the spike R8 config:
 
-- `ModuleFederationPlugin` from `@module-federation/enhanced/rspack`, `name` is `adminRemoteName`,
-  `manifest: true`, `dts: false`, `output.publicPath: "auto"`;
+- The built-in `container.ModuleFederationPlugin` uses `adminRemoteName`, `manifest: true` and
+  `output.publicPath: "auto"`. The CLI resolves `@module-federation/runtime-tools` from its own
+  dependencies so projects do not need to install additional build plugins.
 - shared is `ADMIN_SHARED_MODULES` from `admin/src/sdk/shared.ts` (the public API of `zaytra/admin`)
   with `singleton: true`, `import: false` and `requiredVersion: ^<shell version>` from
-  `ADMIN_SHARED_VERSIONS`. The remote ships no copies of React, antd, Apollo, `react-intl`,
+  `ADMIN_SHARED_VERSIONS`. The remote ships no copies of React, Apollo, `react-intl`,
   `react-hook-form`, `zaytra/admin` and fails immediately if the shell did not provide a module. The
   CLI embeds the same list source as the shell, so the CLI must be the version `zaytra` requires;
 - `builtin:swc-loader` with the automatic JSX runtime: `react/jsx-runtime` is bundled into the
   remote, so `react` must be installed in the project, with the same major as the shell's React (the
   element format is stable within a major); `zaytra admin build` and `admin dev` check this before
-  building. Packages referenced by the `zaytra/admin` types (`antd`, `@apollo/client`, `react-intl`,
+  building. Packages referenced by the `zaytra/admin` types (`@apollo/client`, `react-intl`,
   `react-hook-form`, `ag-grid-*`, `@types/react`, `@graphql-typed-document-node/core`) are optional
-  `peerDependencies` of the `zaytra` package with the shell's versions;
+  `peerDependencies` of the `zaytra` package with the shell's versions; the UI kit (`radix-ui`,
+  `class-variance-authority`, `sonner`, `cmdk`, `react-day-picker`, `react-icons`) is bundled into
+  `zaytra/admin` and its packages are regular dependencies of `zaytra` for the types;
 - CSS (`css/auto`) and assets (`asset/resource`) use rspack's built-in types;
 - in production all file names, including `remoteEntry`, contain `[contenthash:16]`, and the
   manifest lists all of them (`exposes[].assets.js.sync/async`, `metaData.remoteEntry.name`). So the

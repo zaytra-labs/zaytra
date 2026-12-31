@@ -9,6 +9,8 @@ const scalars = {
   JSON: { input: "Record<string, unknown>", output: "Record<string, unknown>" },
   Date: { input: "string", output: "string" },
   DateTime: { input: "string", output: "string" },
+  CalendarDate: "string",
+  LocalDateTime: "string",
   Timestamp: { input: "string", output: "string" },
   Email: { input: "string", output: "string" },
   BigInt: { input: "string", output: "string" },

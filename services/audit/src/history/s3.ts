@@ -1,3 +1,4 @@
+import { instant, addMilliseconds, fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { execFile } from "node:child_process";
 import { createHash } from "node:crypto";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -55,21 +56,21 @@ export function confirmVersion(
       ChecksumSHA256: z.string(),
     })
     .parse(raw);
-  const created = new Date(metadata.LastModified);
-  const retained = new Date(metadata.ObjectLockRetainUntilDate);
+  const created = instant(metadata.LastModified);
+  const retained = instant(metadata.ObjectLockRetainUntilDate);
   if (
     versionId !== metadata.VersionId ||
     metadata.ChecksumSHA256 !== Buffer.from(hash, "hex").toString("base64") ||
-    retained.getTime() <= now ||
-    retained.getTime() < created.getTime() + days * 86_400_000
+    retained <= fromEpochMilliseconds(now) ||
+    retained < addMilliseconds(created, days * 86_400_000)
   ) {
     throw Error("UNCONFIRMED_ARCHIVE_VERSION");
   }
   return version.parse({
     hash,
     versionId,
-    archivedAt: created.toISOString(),
-    retainUntil: retained.toISOString(),
+    archivedAt: created,
+    retainUntil: retained,
   });
 }
 

@@ -8,6 +8,8 @@ documentation for reusable packages. It provides context for the actual normativ
 
 - [[specs/docs/architecture/service-structure|Architecture]]
 - [[specs/docs/architecture/executable-specifications|How executable specifications work]]
+- [[specs/docs/architecture/tenant-lifecycle|Tenant lifecycle]]
+- [[specs/docs/architecture/limits-and-billing|Limits and customer billing]]
 - [[specs/docs/adrs/decisions|Architecture decisions]]
 - [[specs/docs/configuration/bootstrap-config|Configuration]]
 - [[specs/docs/patterns/script|Implementation patterns]]
@@ -18,7 +20,9 @@ documentation for reusable packages. It provides context for the actual normativ
 - [[specs/docs/packages/graphql-resolver/index|Type Resolver]]
 - [[specs/docs/architecture/app-manifest|Apps: boundaries and manifest fields]]
 - [[specs/docs/adrs/framework-distribution|Delivering the framework to customers]]
+- [[specs/docs/adrs/iam-authentication-storage|IAM authentication storage and platform initialization]]
 - [[specs/docs/adrs/iam-headless-application-auth|IAM: headless authentication of application users]]
+- [[specs/docs/packages/auth/index|Authentication components and route handler]]
 - [[specs/docs/packages/admin-sdk/admin-modules-cli|Project admin modules: build, dev, codegen]]
 - [[specs/docs/inventory/audit-business-logic-readiness-review|Audit business logic coverage review]]
 

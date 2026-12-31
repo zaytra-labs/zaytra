@@ -121,7 +121,6 @@ export async function startNotificationsRuntime(
     dbosDatabaseUrl: databaseUrl,
     systemDatabasePoolSize: 24,
     systemDatabasePollingConcurrency: 8,
-    maxConcurrentQueueDispatches: 8,
     clientDatabasePoolSize: 8,
     clientDatabasePollingConcurrency: 4,
     advisoryLockPoolSize: 2,

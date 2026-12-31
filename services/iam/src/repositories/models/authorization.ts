@@ -1,10 +1,10 @@
+import { dateTimeColumn } from "@zaytra/drizzle-query";
 import {
   text,
   boolean,
   check,
   foreignKey,
   primaryKey,
-  timestamp,
   index,
   unique,
   uniqueIndex,
@@ -42,9 +42,9 @@ export const organization = iamSchema.table(
     /** Media file ID for organization logo (references media service) */
     logoId: text("logo_id"),
     logoAttachmentId: text("logo_attachment_id"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
-    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
+    deletedAt: dateTimeColumn("deleted_at"),
   },
   (table) => [
     check(
@@ -77,22 +77,9 @@ export const application = iamSchema.table(
     /** Human-readable application name */
     displayName: varchar("display_name", { length: 256 }).notNull(),
     description: text("description"),
-    createdAt: timestamp("created_at", {
-      withTimezone: true,
-      mode: "string",
-    })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp("updated_at", {
-      withTimezone: true,
-      mode: "string",
-    })
-      .notNull()
-      .defaultNow(),
-    deletedAt: timestamp("deleted_at", {
-      withTimezone: true,
-      mode: "string",
-    }),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
+    deletedAt: dateTimeColumn("deleted_at"),
   },
   (table) => [
     index("idx_application_org").on(table.organizationId),
@@ -122,8 +109,8 @@ export const organizationMember = iamSchema.table(
     /** Organization owner flag. Only one member per org can have is_owner=true */
     isOwner: boolean("is_owner").notNull().default(false),
     invitedBy: varchar("invited_by", { length: 128 }),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
   },
   (table) => [
     index("idx_org_member_org").on(table.organizationId),
@@ -156,8 +143,8 @@ export const role = iamSchema.table(
     displayName: varchar("display_name", { length: 256 }),
     description: text("description"),
     isSystem: boolean("is_system").notNull().default(false),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
   },
   (table) => [
     index("idx_role_org").on(table.organizationId),
@@ -190,7 +177,7 @@ export const rolePermission = iamSchema.table(
     roleId: uuid("role_id").notNull(),
     resource: varchar("resource", { length: 128 }).notNull(),
     action: varchar("action", { length: 16 }).notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
   },
   (table) => [
     primaryKey({
@@ -226,7 +213,7 @@ export const userRole = iamSchema.table(
     // Domain scope: "org" for organization-level, or "project:{id}" for project-level
     domain: varchar("domain", { length: 256 }).notNull(),
     grantedBy: varchar("granted_by", { length: 128 }),
-    grantedAt: timestamp("granted_at", { withTimezone: true }).notNull().defaultNow(),
+    grantedAt: dateTimeColumn("granted_at").notNull().defaultNow(),
   },
   (table) => [
     index("idx_user_role_org_user").on(table.organizationId, table.userId),

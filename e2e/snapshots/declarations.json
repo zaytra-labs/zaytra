@@ -2226,9 +2226,6 @@
   },
   {
     "groups": [],
-    "migrations": {
-      "database": "workflows"
-    },
     "queues": [],
     "roles": [
       "api",

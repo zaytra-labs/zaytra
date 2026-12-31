@@ -1,3 +1,4 @@
+import { instantSchema } from "@zaytra/drizzle-query/validation";
 import { z } from "zod";
 
 // Admin and Ops share the platform MFA requirement. Ops keeps its own
@@ -41,7 +42,7 @@ export const noticeContent = z.strictObject({
     .max(160)
     .regex(/^[^\r\n]+$/),
   text: z.string().trim().min(1).max(8192),
-  sendAt: z.iso.datetime({ offset: true }),
+  sendAt: instantSchema,
 });
 export const instanceNotice = z.strictObject({
   instance: z.string().min(1),

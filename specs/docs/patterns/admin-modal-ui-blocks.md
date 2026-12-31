@@ -99,6 +99,8 @@ const { form, errors, frameProps } = useModalForm<RoleFormValues>({
 - `useModalForm` itself synchronizes the stack's dirty state, blocks closing while `onSubmit` runs,
   and after success resets the form, shows the `successMessage` toast, and closes the modal via
   `forcePop`. `submitKind` sets the button label (`create` for creation).
+- When saving requires a fresh page context, return `{ redirectTo }` from `onSubmit`. The form
+  clears its dirty state and replaces the page without a success toast or stack navigation.
 - `useModalForm` options: `values` is external data (entity loading), and the form resyncs without
   losing unsaved input; `successMessage` is a key or `{ id, values }` with ICU parameters;
   `trackDirty: false` is for confirmation forms (typing "DELETE"). `onSave` / `onDelete` /
@@ -112,19 +114,25 @@ const { form, errors, frameProps } = useModalForm<RoleFormValues>({
 - The mapping of an error path to a form field is set by `fieldMap` (`"details.name": "name"`);
   without it, the full path is used, then trailing segments that match field names. Do not write new
   `map*UserErrorsToFormErrors` helpers or `field.at(-1)` allowlists: the single parser is
-  `mapServerErrors` (`layouts/modals/forms/server-errors.ts`).
+  `mapServerErrors` (`ui-kit/server-form/server-errors.ts`).
 - `RhfField` (`@/ui-kit/rhf-field`) replaces the Controller + `FieldLabel` + manual error-div
   combination; `admin.*` error keys (including those from zod schemas) are translated automatically.
 - `FormErrorBanner` (`@/ui-kit/form-error-banner`) shows transport errors and field-less
   `userErrors` separately. `FormRow` (`@/ui-kit/form-row`) lays out fields in 1, 2, or 3 columns and
   collapses into one on a narrow screen.
-- `FormStack` (`@/ui-kit/form-stack`) sets the vertical gap between form elements: `token.margin`
-  (24 px), the same for regular fields, groups, hints, and nested `FormRow`. `FormRow` uses the same
-  gap between rows and columns. Both containers remove the bottom margin of nested `Form.Item`: the
-  spacing is set only by the container. No manual spacing between fields is added inside these
-  containers. Composite elements with their own labels and hints keep their internal spacing.
+- `FormStack` (`@/ui-kit/form-stack`) sets the vertical gap between form elements: 24 px, the same
+  for regular fields, groups, hints, and nested `FormRow`. `FormRow` uses the same gap between rows
+  and columns. Both containers remove the bottom margin of nested `FormField`
+  (`data-slot="form-field"`): the spacing is set only by the container. No manual spacing between
+  fields is added inside these containers. Composite elements with their own labels and hints keep
+  their internal spacing.
+- A form on a page uses `useServerForm` (`@/ui-kit/server-form`), which `useModalForm` is built on.
+  It gives `form`, `errors`, `saving`, `submit` and `discard`; `discard` returns the stored values
+  and clears the errors.
+- A short form, such as a reason or an invitation, opens as a compact dialog: register the modal
+  with `presentation: "dialog"` and render `ModalDialog` instead of `ModalFrame`.
 - Toasts are shown by `useToast` (`@/ui-kit/toast`): it accepts an intl key or ready-made server
-  text. The static antd `message` is not used.
+  text. It renders through `sonner`; do not call `toast` from `sonner` directly.
 
 ## Stack safety
 
@@ -138,9 +146,9 @@ const { form, errors, frameProps } = useModalForm<RoleFormValues>({
 - After a modal is removed, focus returns to the element it was opened from (`useRestoreFocus`) if
   focus was lost and remained on `body`. If the opening code has already moved focus (for example, a
   filter picker after confirming a selection), it is not overridden. Modals restored from the URL
-  and triggers removed from the DOM do not receive focus. antd's built-in focus return is disabled
-  (`focusTriggerAfterClose={false}`): it would fire after the close animation on top of the
-  already-moved focus.
+  and triggers removed from the DOM do not receive focus. The Radix dialog's built-in focus return
+  is disabled (`onCloseAutoFocus` calls `preventDefault`): it would fire after the close animation
+  on top of the already-moved focus.
 
 ## Registry
 
@@ -162,11 +170,11 @@ const { form, errors, frameProps } = useModalForm<RoleFormValues>({
 - `useConfirm` (`@/ui-kit/confirm`):
   `await confirm({ kind, title, content, okText, confirmText, onConfirm })`. `destructive` renders a
   dangerous button, `typeToConfirm` requires typing `confirmText`. If `onConfirm` throws, `confirm`
-  returns `false`, and the caller shows the error. `modal.confirm` and `Popconfirm` are not allowed
-  in new code.
+  returns `false`, and the caller shows the error. Ad-hoc `AlertDialog` and `Popover` confirmations
+  are not allowed in new code.
 - `DangerZone` (`@/ui-kit/danger-zone`): `rows` with a button and confirmation via `useConfirm`;
   `confirmDisabled` for rows that open their own modal.
-- `InfoNote` is the only action-less hint, and `ToggleSetting` is the only switch with a title and
+- `InfoNote` is the only action-less hint, and `CheckboxCard` is the only option with a title and
   description.
 - `PickerField` (`@/shared/components/picker-field`): an entity selection field on top of
   `EntityPickerModal`. Pickers are opened via `useEntityPicker({ entityType })`; separate picker
@@ -236,7 +244,7 @@ const { form, errors, frameProps } = useModalForm<RoleFormValues>({
   from the item. Domain draft modals are wrappers over it.
 - `PreviewTile` (`@/ui-kit/preview-tile`): a "how it will look" preview, the value as text or a
   chip, `empty` and `error` states; HTML email previews are out of scope. KPIs in modals:
-  `KPITile size="compact"` in an `auto-fit` grid; do not use antd `Statistic`.
+  `KPITile size="compact"` in an `auto-fit` grid; do not build ad-hoc statistic blocks.
 - `RuleBuilder` (`@/ui-kit/rule-builder`): the only condition tree editor (groups
   `match: all | any`, a "field, operator, value" row). The domain passes a registry
   `fields: IRuleField[]` (type, operators, `createValue`, `renderValue` for complex values) and
@@ -269,9 +277,9 @@ const { form, errors, frameProps } = useModalForm<RoleFormValues>({
 
 ## Not allowed in new modals
 
-- Custom `modal.confirm` and `Popconfirm`: use `useConfirm`.
-- `createStyles` for the frame, header, or modal padding.
+- A custom `AlertDialog` or confirmation popover: use `useConfirm`.
+- Own classes or inline styles for the frame, header, or modal padding.
 - A manual error-div instead of `FormField` / `RhfField`.
 - Custom `useForm` + `setDirty` + `message.*` instead of `useModalForm`.
 - Hardcoded strings: all texts go through intl.
-- Direct antd `Empty` instead of `EmptyState` / `ErrorState`.
+- An ad-hoc empty block instead of `EmptyState` / `ErrorState`.

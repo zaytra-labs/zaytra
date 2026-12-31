@@ -3,7 +3,11 @@ import { ApolloServer, type ApolloServerPlugin } from "@apollo/server";
 import { ApolloServerPluginInlineTraceDisabled } from "@apollo/server/plugin/disabled";
 import { buildSubgraphSchema } from "@apollo/subgraph";
 import { fastifyApolloHandler, fastifyApolloDrainPlugin } from "@as-integrations/fastify";
-import { assertRootResolvers, loadSubgraphTypeDefs } from "@zaytra/graphql-admin-foundation";
+import {
+  assertRootResolvers,
+  loadSubgraphTypeDefs,
+  withTemporalScalars,
+} from "@zaytra/graphql-admin-foundation";
 import { ResolverError } from "@zaytra/graphql-resolver";
 import {
   OPERATOR_CONTEXT_HEADER,
@@ -88,16 +92,16 @@ export async function startAdminGraphqlServer(
 
   const documents = loadSubgraphTypeDefs(server.schemaDirectory);
   assertRootResolvers(documents, server.resolvers.resolvers);
+  const sharedResolvers = withTemporalScalars(documents, server.resolvers.resolvers);
   const modules = documents.map((typeDefs) => ({
     typeDefs,
-    resolvers: server.resolvers.resolvers,
+    resolvers: sharedResolvers,
   }));
   const apollo = new ApolloServer<ServiceContext>({
     introspection:
       options.introspection === "development"
         ? isDevelopment(server.global as never)
         : (options.introspection ?? true),
-    // @ts-expect-error Apollo resolver typing does not model Type Resolver classes.
     schema: buildSubgraphSchema(modules),
     plugins: [
       ...(extensions.graphql ?? []),

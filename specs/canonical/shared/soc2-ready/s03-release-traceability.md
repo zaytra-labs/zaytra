@@ -26,7 +26,7 @@ includes:
 
 Protected branches and release tags must require independent approval from the relevant owners.
 Material code changes must invalidate stale approval. Promotion must identify the requirement,
-reviewed changes, approved differences, immutable artifact, configuration revision,
+internal and public changes, approved differences, immutable artifact, configuration revision,
 secret names and database version. Emergency publication must be attributable, time bounded and
 independently reviewed.
 

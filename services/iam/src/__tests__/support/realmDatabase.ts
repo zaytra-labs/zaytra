@@ -1,7 +1,7 @@
 import { randomBytes } from "node:crypto";
 import { globSync, readFileSync } from "node:fs";
+import { businessPoolOptions } from "@zaytra/service-runtime";
 import { Pool } from "pg";
-import { CACHE_SCHEMA_SQL, Cache, MemoryCacheStore, setCacheInstance } from "@zaytra/cache";
 import { drizzle } from "drizzle-orm/node-postgres";
 import * as schema from "../../repositories/models/index.js";
 import { readPlatformSettings } from "../../auth/platformBootstrap.js";
@@ -30,10 +30,12 @@ export async function realmDatabase(
   const connection = new URL(url);
   connection.pathname = "/" + name;
   const pool = new Pool({
+    ...businessPoolOptions,
     connectionString: connection.toString(),
     application_name: "iam_test_first",
   });
   const replicaPool = new Pool({
+    ...businessPoolOptions,
     connectionString: connection.toString(),
     application_name: "iam_test_second",
   });
@@ -56,8 +58,6 @@ export async function realmDatabase(
       }
       await pool.query(migration);
     }
-    await pool.query(CACHE_SCHEMA_SQL);
-    setCacheInstance(new Cache(new MemoryCacheStore()));
     return { db, second, pool, replicaPool, close };
   } catch (error) {
     await close();

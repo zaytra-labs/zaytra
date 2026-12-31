@@ -36,7 +36,7 @@ export function lifecycleCases(setup: StorageSetup) {
           ),
         ),
       );
-    await store.observeChanges([], async () => {
+    await store.observeChanges("unchanged", async () => {
       expect(await remove(f.second)).toEqual({ result: { error: "FORBIDDEN" } });
       expect(await remove(f.owner, f.org, f.other)).toEqual({ result: { error: "FORBIDDEN" } });
       expect(await remove(f.owner, " " + f.org)).toEqual({ result: { error: "INVALID_HANDLE" } });
