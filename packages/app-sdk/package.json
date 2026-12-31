@@ -14,7 +14,7 @@
     "@zaytra/admin-contract": "*",
     "@zaytra/drizzle-query": "workspace:*",
     "@zaytra/workflow-runtime": "*",
-    "drizzle-orm": "^0.45.2",
+    "drizzle-orm": "^0.45.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
