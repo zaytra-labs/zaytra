@@ -2,6 +2,7 @@
 id: "ttnr"
 type: feature
 title: "Admin API query `Query.apps`"
+status: verified
 service: apps
 owners:
   - apps

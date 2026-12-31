@@ -2,6 +2,7 @@
 id: "3qs5"
 type: feature
 title: "`applicationUserDelete` workflow"
+status: verified
 service: iam
 owners:
   - iam

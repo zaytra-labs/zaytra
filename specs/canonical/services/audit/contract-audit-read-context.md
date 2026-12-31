@@ -2,6 +2,7 @@
 id: "ghqd"
 type: feature
 title: "Verified tenant context for audit reads"
+status: verified
 service: audit
 owners:
   - audit

@@ -2,6 +2,7 @@
 id: "ia8n"
 type: contract
 title: Application realm authentication notifications
+status: verified
 service: iam
 owners:
   - iam

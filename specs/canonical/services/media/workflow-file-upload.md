@@ -2,6 +2,7 @@
 id: "q8mu"
 type: feature
 title: "Binary file creation and profile avatar upload"
+status: verified
 service: media
 owners:
   - media

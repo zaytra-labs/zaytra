@@ -2,6 +2,7 @@
 id: "3i6u"
 type: shared
 title: "`where` conditions for Admin API lists"
+status: verified
 owners:
   - service-runtime
 related:

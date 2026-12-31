@@ -2,6 +2,7 @@
 id: "urzr"
 type: feature
 title: "Internal `bucketCreate` workflow"
+status: verified
 service: media
 owners:
   - media

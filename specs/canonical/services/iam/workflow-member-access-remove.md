@@ -2,6 +2,7 @@
 id: "566r"
 type: feature
 title: "`memberAccessRemove` organization update operation"
+status: verified
 service: iam
 owners:
   - iam

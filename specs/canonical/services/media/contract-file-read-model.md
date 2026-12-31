@@ -2,6 +2,7 @@
 id: "m7rf"
 type: feature
 title: "Admin API `File` read model contract"
+status: verified
 service: media
 owners:
   - media

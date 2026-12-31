@@ -2,6 +2,7 @@
 id: "18xc"
 type: feature
 title: Workflow `ingestEvent`
+status: verified
 service: notifications
 owners:
   - notifications

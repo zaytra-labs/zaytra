@@ -2,6 +2,7 @@
 id: "2ub3"
 type: feature
 title: "Internal `cdnConfigurationCreate` workflow"
+status: verified
 service: media
 owners:
   - media

@@ -2,6 +2,7 @@
 id: "bg26"
 type: feature
 title: "Admin API query `Query.auditEntries`"
+status: verified
 service: audit
 owners:
   - audit

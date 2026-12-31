@@ -2,6 +2,7 @@
 id: "ap7t"
 type: library
 title: Test Twilio App specification
+status: verified
 owners:
   - apps
 implementation:

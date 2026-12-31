@@ -2,6 +2,7 @@
 id: "s9l2"
 type: shared
 title: Admin interface localization
+status: verified
 owners:
   - admin
 related_adrs:

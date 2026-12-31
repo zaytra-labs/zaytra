@@ -2,6 +2,7 @@
 id: "69s2"
 type: feature
 title: Workflow `enqueue`
+status: verified
 service: notifications
 owners:
   - notifications

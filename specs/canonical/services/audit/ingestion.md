@@ -2,6 +2,7 @@
 id: "k9p4"
 type: feature
 title: Change history event ingestion
+status: verified
 service: audit
 owners:
   - audit

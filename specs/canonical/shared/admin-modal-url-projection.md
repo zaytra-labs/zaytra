@@ -2,6 +2,7 @@
 id: "mupr"
 type: shared
 title: Restoring selected Admin modals from the URL
+status: verified
 owners:
   - admin
 tags:
