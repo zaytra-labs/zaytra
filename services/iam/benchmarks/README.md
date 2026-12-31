@@ -5,8 +5,8 @@ named `zaytra_iam_rbac_bench`. Supply its connection string in `IAM_RBAC_BENCH_D
 fixture step checks the name and version and only inserts new data. Use a fresh database for another
 seed. No production service imports the archived code or benchmark.
 
-Set `IAM_RBAC_BASELINE_REF` to a compatible Git revision that contains the previous
-`CasbinService` implementation and its single and batch authorization scripts.
+Set `IAM_RBAC_BASELINE_REF` to a compatible Git revision that contains the previous `CasbinService`
+implementation and its single and batch authorization scripts.
 
 ```sh
 set -e
