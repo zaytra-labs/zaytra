@@ -30,7 +30,8 @@ affected package in the same version PR. The GitHub action reads the package sec
 
 ## Next beta
 
-Keep `mode: pre` and `tag: beta` in `.changeset/pre.json`. The public version PR runs
+Keep `mode: pre` and `tag: beta` in `.changeset/pre.json`. Leave `privatePackages.version` set to
+`false` in `.changeset/config.json` during beta. The public version PR runs
 `yarn version:packages` against the beta.9 baseline. Preview the changes with
 `yarn changeset status --since origin/main`. Expect `0.1.0-beta.10` for the platform and CLI.
 Check that the CLI pin matches and the changelog contains only newly consumed notes.
@@ -43,10 +44,11 @@ alongside the source changes, keeping all retained notes. The public version PR 
 package versions and the absence of private package bumps.
 
 Changesets CLI 2.31.1 omits skipped private workspaces from the prerelease counter map. When
-exiting, an absent counter is treated as a nonzero counter. Keep `privatePackages.version` enabled
-so unchanged workspaces have a zero counter. The release-note parser rejects changesets for private
-workspaces. The version command checks that their versions stay unchanged. Tagging them is disabled
-and the publisher only accepts the three public packages.
+exiting, an absent counter is treated as a nonzero counter. If still using this CLI version, set
+`privatePackages.version` to `true` in the same PR as `mode: exit` so unchanged workspaces have a
+zero counter. The release-note parser rejects changesets for private workspaces. The version command
+checks that their versions stay unchanged. Tagging them is disabled and the publisher only accepts
+the three public packages.
 
 ## Publication and recovery
 
