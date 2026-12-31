@@ -2,6 +2,7 @@
 id: "yd6x"
 type: feature
 title: "Admin API query `Query.file`"
+status: verified
 service: media
 owners:
   - media

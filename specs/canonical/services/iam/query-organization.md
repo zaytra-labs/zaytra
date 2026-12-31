@@ -2,6 +2,7 @@
 id: "nyvy"
 type: feature
 title: "Admin API query `Query.organization`"
+status: verified
 service: iam
 owners:
   - iam

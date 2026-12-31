@@ -2,6 +2,7 @@
 id: "qpc1"
 type: shared
 title: Workflow queue admission
+status: verified
 implementation:
   - packages/workflow-runtime/src/workflow/decorators.ts
 owners:

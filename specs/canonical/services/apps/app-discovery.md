@@ -2,6 +2,7 @@
 id: "apd4"
 type: feature
 title: Config-driven discovery of apps and their workflows
+status: verified
 service: apps
 owners:
   - apps

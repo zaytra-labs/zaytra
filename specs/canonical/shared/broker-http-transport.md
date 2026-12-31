@@ -2,6 +2,7 @@
 id: "d7q2"
 type: shared
 title: Shared HTTP transport contract of the service broker
+status: verified
 owners:
   - service-runtime
 depends_on:

@@ -2,6 +2,7 @@
 id: "n8cn"
 type: feature
 title: "Platform identity for Admin reads"
+status: verified
 service: iam
 owners:
   - iam

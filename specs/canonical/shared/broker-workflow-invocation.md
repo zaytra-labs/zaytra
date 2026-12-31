@@ -2,6 +2,7 @@
 id: "p6r4"
 type: shared
 title: Contract for local and remote broker workflow start
+status: verified
 owners:
   - service-runtime
   - dbos

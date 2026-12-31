@@ -2,6 +2,7 @@
 id: "3z04"
 type: feature
 title: "`fileHardDelete` workflow"
+status: verified
 service: media
 owners:
   - media

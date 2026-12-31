@@ -2,6 +2,7 @@
 id: "t9b6"
 type: shared
 title: Tenant isolation
+status: verified
 owners:
   - service-runtime
 tags:

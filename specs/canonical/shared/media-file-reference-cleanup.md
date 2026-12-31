@@ -2,6 +2,7 @@
 id: "q8fd"
 type: shared
 title: Cleanup of external references to Media files
+status: verified
 owners:
   - media
 tags:

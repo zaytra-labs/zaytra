@@ -2,6 +2,7 @@
 id: "nd7r"
 type: contract
 title: Notification definition registry
+status: verified
 service: notifications
 owners:
   - notifications

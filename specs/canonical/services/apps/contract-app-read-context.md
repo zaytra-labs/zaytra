@@ -2,6 +2,7 @@
 id: "m4lx"
 type: feature
 title: "App catalog and installation permissions"
+status: verified
 service: apps
 owners:
   - apps

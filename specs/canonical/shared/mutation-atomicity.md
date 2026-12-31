@@ -2,6 +2,7 @@
 id: "m7q4"
 type: shared
 title: Mutation atomicity on failure
+status: verified
 owners:
   - service-runtime
 tags:

@@ -2,6 +2,7 @@
 id: "3mt8"
 type: feature
 title: "`memberRoleChange` organization update operation"
+status: verified
 service: iam
 owners:
   - iam

@@ -2,6 +2,7 @@
 id: "4rql"
 type: feature
 title: Workflow `deliverProvider`
+status: verified
 service: notifications
 owners:
   - notifications

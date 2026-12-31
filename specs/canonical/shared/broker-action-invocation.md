@@ -2,6 +2,7 @@
 id: "j4u8"
 type: shared
 title: Contract for local and remote broker action invocation
+status: verified
 owners:
   - service-runtime
 includes:

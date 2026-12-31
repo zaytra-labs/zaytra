@@ -2,6 +2,7 @@
 id: "cpc7"
 type: feature
 title: Capability contracts published by their owners
+status: verified
 service: apps
 owners:
   - apps

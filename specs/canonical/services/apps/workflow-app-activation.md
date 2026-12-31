@@ -2,6 +2,7 @@
 id: "3bta"
 type: feature
 title: Workflow `appActivation`
+status: verified
 service: apps
 owners:
   - apps

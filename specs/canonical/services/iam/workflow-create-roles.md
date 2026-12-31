@@ -2,6 +2,7 @@
 id: "5wv5"
 type: feature
 title: "System catalogs during organization and project creation"
+status: verified
 service: iam
 owners:
   - iam

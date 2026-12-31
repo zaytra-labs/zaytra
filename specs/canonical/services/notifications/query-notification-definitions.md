@@ -2,6 +2,7 @@
 id: "1rv3"
 type: feature
 title: "Admin API query `Query.notificationDefinitions`"
+status: verified
 service: notifications
 owners:
   - notifications

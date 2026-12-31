@@ -2,6 +2,7 @@
 id: "uych"
 type: feature
 title: "Admin API query `Query.projects`"
+status: verified
 service: iam
 owners:
   - iam

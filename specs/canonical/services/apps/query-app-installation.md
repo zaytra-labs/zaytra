@@ -2,6 +2,7 @@
 id: "oqi6"
 type: feature
 title: "Admin API query `Query.appInstallation`"
+status: verified
 service: apps
 owners:
   - apps
