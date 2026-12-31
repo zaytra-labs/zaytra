@@ -1,4 +1,4 @@
-import { InvalidationScope, iamTags } from "@zaytra/cache";
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { prepareRealmClosure } from "./auth-session/lockSessions.js";
 import { APPLICATION_OAUTH_SCOPES } from "../auth/applicationOAuthPolicy.js";
 import { eq, sql } from "drizzle-orm";
@@ -62,10 +62,10 @@ export async function updateApplicationPolicy(
   if (!realm) {
     return [];
   }
-  InvalidationScope.touch(iamTags.realm(realm.id));
+
   await db
     .update(authConfiguration)
-    .set({ ...fields, updatedAt: new Date() })
+    .set({ ...fields, updatedAt: fromEpochMilliseconds(Date.now()) })
     .where(eq(authConfiguration.realmId, realm.id));
   return readPolicy(db, applicationId);
 }

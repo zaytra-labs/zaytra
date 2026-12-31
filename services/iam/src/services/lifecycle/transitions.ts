@@ -1,5 +1,5 @@
+import { instantParam } from "@zaytra/drizzle-query";
 import { sql } from "drizzle-orm";
-import { iamTags, InvalidationScope } from "@zaytra/cache";
 import type { CommandApplicationFact, EventEmitInput } from "@zaytra/event-contracts";
 import { randomUUID } from "node:crypto";
 import type { Kernel } from "../../kernel/Kernel.js";
@@ -165,13 +165,6 @@ export async function transition(kernel: Kernel, input: LifecycleInput): Promise
     result: LifecycleResult,
     event?: Event,
   ): Decision => {
-    InvalidationScope.touch(
-      iamTags.org(organizationId),
-      iamTags.organizationProjects(organizationId),
-    );
-    if (projectId) {
-      InvalidationScope.touch(iamTags.project(projectId), iamTags.projectName(target.name));
-    }
     return {
       result,
       fact: {
@@ -219,8 +212,8 @@ export async function transition(kernel: Kernel, input: LifecycleInput): Promise
     const [row] = (
       await db.execute<{ suspended: boolean }>(sql`
       UPDATE ${table(change)} SET holds=holds || ${JSON.stringify({ [layer]: record })}::jsonb,
-        resumed_at=CASE WHEN ${active} THEN resumed_at ELSE ${changedAt}::timestamptz END,
-        updated_at=${changedAt} WHERE id=${target.id} RETURNING suspended`)
+        resumed_at=CASE WHEN ${active} THEN resumed_at ELSE ${instantParam(changedAt)} END,
+        updated_at=${instantParam(changedAt)} WHERE id=${target.id} RETURNING suspended`)
     ).rows;
     const effectiveSuspended = inherited || row.suspended;
     return applied(
@@ -261,8 +254,8 @@ export async function transition(kernel: Kernel, input: LifecycleInput): Promise
       await db.execute<{ deadline: string }>(sql`
       UPDATE ${table(change)} SET lifecycle_state='PENDING_DELETION',
         request_id=${requestId},lifecycle_generation=${lifecycleGeneration},
-        cutoff_at=${cutoffAt},updated_at=${cutoffAt},
-        purge_deadline_at=${cutoffAt}::timestamptz + interval '720 hours'
+        cutoff_at=${instantParam(cutoffAt)},updated_at=${instantParam(cutoffAt)},
+        purge_deadline_at=${instantParam(cutoffAt)} + interval '720 hours'
       WHERE id=${target.id} RETURNING
         to_char(purge_deadline_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS deadline`)
     ).rows;
@@ -286,8 +279,8 @@ export async function transition(kernel: Kernel, input: LifecycleInput): Promise
   // Compare the same PostgreSQL instant used by the fact. JS dates would lose microseconds.
   const restored = await db.execute(sql`
     UPDATE ${table(change)} SET lifecycle_state='ACTIVE',lifecycle_generation=${lifecycleGeneration},
-      request_id=NULL,cutoff_at=NULL,purge_deadline_at=NULL,resumed_at=${restoredAt},updated_at=${restoredAt}
-    WHERE id=${target.id} AND purge_deadline_at>${restoredAt} RETURNING id`);
+      request_id=NULL,cutoff_at=NULL,purge_deadline_at=NULL,resumed_at=${instantParam(restoredAt)},updated_at=${instantParam(restoredAt)}
+    WHERE id=${target.id} AND purge_deadline_at>${instantParam(restoredAt)} RETURNING id`);
   if (!restored.rows.length) {
     return { result: { error: "EXPIRED" } };
   }

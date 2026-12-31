@@ -1,17 +1,8 @@
-/** A second IAM process with PostgreSQL versions and no notification listener. */
 import "reflect-metadata";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { Pool } from "pg";
 import Fastify from "fastify";
 import { drizzle } from "drizzle-orm/node-postgres";
-import {
-  Cache,
-  CacheSession,
-  MemoryValueStore,
-  PostgresVersionStore,
-  setCacheInstance,
-  type Dependencies,
-} from "@zaytra/cache";
 import { TransactionManager } from "@zaytra/service-runtime";
 import { encodeGlobalIdByType, GlobalIdEntity } from "@zaytra/graphql-global-id";
 import { authorizeAdminContext } from "@zaytra/rbac";
@@ -36,7 +27,7 @@ type Probe = {
   org: string;
   p: string;
   name: string;
-  mode: "on" | "off" | "transaction" | "live";
+  mode: "context" | "transaction" | "live";
 };
 const pool = new Pool({
   connectionString: process.env.IAM_RBAC_TEST_DATABASE_URL,
@@ -62,12 +53,8 @@ const signer = new AdminContextSigner(
 const verifier = new AdminContextVerifier({
   publicKeys: { fixture: publicKey.export({ type: "spki", format: "pem" }).toString() },
 });
-const versions = new PostgresVersionStore(pool, 5000);
-const epoch = await versions.epoch();
-let cache: Cache | undefined;
 let reads = 0;
 let original: string | undefined;
-let coverage: Dependencies | undefined;
 await app.register(adminContextHttpPlugin, {
   serviceToken,
   kernel: {
@@ -77,13 +64,6 @@ await app.register(adminContextHttpPlugin, {
 });
 
 async function probe({ sub, sid, org, p, name, mode }: Probe) {
-  const setting = mode === "off" ? "off" : "on";
-  if (cache?.options.mode !== setting) {
-    cache?.close();
-    cache = setCacheInstance(
-      new Cache({ values: new MemoryValueStore(), versions, epoch }, { mode: setting }),
-    );
-  }
   const check = {
     domain: `project:${p}` as const,
     resource: "project.data" as const,
@@ -136,7 +116,6 @@ async function probe({ sub, sid, org, p, name, mode }: Probe) {
       throw new Error(`IAM context response ${response.statusCode}`);
     }
     const value = response.json();
-    coverage = value.cache;
     return parseResolvedAdminAccessContextEnvelope(value);
   };
   const load = async () => {
@@ -147,15 +126,11 @@ async function probe({ sub, sid, org, p, name, mode }: Probe) {
   original ??= current;
   const signed = current ? verifier.verify(current) : null;
   const fixed = original ? verifier.verify(original) : null;
-  const object = await CacheSession.run(() =>
-    project.findIdentityById({ id: p, organizationId: org }),
-  );
+  const object = await project.findIdentityById({ id: p, organizationId: org });
   return {
     pid: process.pid,
     live,
     reads,
-    complete: coverage?.complete,
-    tags: coverage?.d.map(([key]) => key).sort(),
     signed: signed
       ? [
           authorizeAdminContext(signed, check),
@@ -175,7 +150,6 @@ async function probe({ sub, sid, org, p, name, mode }: Probe) {
 
 process.on("message", async (input: Probe | "stop") => {
   if (input === "stop") {
-    cache?.close();
     await app.close();
     await pool.end();
     process.disconnect();

@@ -59,7 +59,7 @@ implementation:
   - services/iam/src/repositories/user/lockIdentityProfiles.ts
   - services/iam/src/repositories/application-user/ApplicationUserRepository.ts
   - services/iam/src/repositories/user/UserRepository.ts
-  - services/iam/src/workflows/CacheMutationWorkflows.ts
+  - services/iam/src/workflows/FileReferencesCleanupWorkflow.ts
   - services/iam/src/services/PlatformEmailVerification.ts
   - services/iam/src/operator.ts
   - packages/cli/src/commands/iam.ts
@@ -406,3 +406,18 @@ immediately.
 A provider reflects a login code or verification link in a receipt or error. Neither a successful
 send nor a retry leaves that value in durable inputs, snapshots, outputs, errors or audit events. A
 reset or resend request has the same public outcome for a known and an unknown address.
+
+### BR-tm14 — Authentication updates preserve independent deadlines
+
+In both realms, an update to session metadata must leave the current expiry unchanged even if the
+caller echoes a previously read timestamp. Bulk updates and transactional operations must follow the
+same rule. An explicit renewal must store the requested library-owned time with the precision
+supplied by the library. Deadline and revocation checks must distinguish instants one microsecond
+apart.
+
+#### SC-tm14 — A concurrent renewal survives a metadata update
+
+A provider reads a session ending in `.123456Z`. Another transaction advances the expiry to
+`.123457Z`. Updating metadata through the provider with the old value leaves `.123457Z` stored. A
+separate renewal with the millisecond value `.123Z` stores `.123000Z`. Both platform and application
+sessions follow these rules.

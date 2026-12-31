@@ -29,8 +29,7 @@
     "admin/.next/**",
     "admin/.next-e2e-*/**",
     "admin/out/**",
-    "admin/next-env.d.ts",
-    "packages/dbos/**"
+    "admin/next-env.d.ts"
   ],
   "overrides": [
     {

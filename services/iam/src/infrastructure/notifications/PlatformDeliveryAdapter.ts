@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
 import { createTransport, type SendMailOptions } from "nodemailer";
@@ -72,7 +73,7 @@ export interface PlatformMessage {
   reference: string;
   recipient: string;
   locale: string;
-  expiresAt: Date;
+  expiresAt: string;
   purpose: Exclude<DeliveryPurpose, "phone_otp"> | "invitation" | "security" | "test" | "notice";
   notice?: { subject: string; text: string };
   secret: string;
@@ -127,7 +128,7 @@ export function platformEmail(message: PlatformMessage) {
     dateStyle: "medium",
     timeStyle: "long",
     timeZone: "UTC",
-  }).format(message.expiresAt);
+  }).format(new Date(message.expiresAt));
   const prompt =
     ["verify", "change"].includes(message.purpose) && !message.secret.startsWith("http")
       ? copy.operator
@@ -275,7 +276,7 @@ export class PlatformDeliveryAdapter {
       throw new PlatformMailRejected();
     }
     await this.withTransport(async (smtp) => {
-      if (message.expiresAt.getTime() <= Date.now()) {
+      if (message.expiresAt <= fromEpochMilliseconds(Date.now())) {
         throw new PlatformMailRejected();
       }
       const result = await smtp.sendMail({

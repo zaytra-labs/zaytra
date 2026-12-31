@@ -188,7 +188,10 @@ zaytraTest(
         (
           await query(
             business,
-            `SELECT d.id, d.realm_id, d.purpose, d.expires_at, d.delivery_id, r.application_id
+            // The binding includes the exact UTC instant. A pg Date discards microseconds.
+            `SELECT d.id, d.realm_id, d.purpose,
+                    to_char(d.expires_at AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS expires_at,
+                    d.delivery_id, r.application_id
              FROM iam.auth_delivery d JOIN iam.auth_realm r ON r.id = d.realm_id
              WHERE d.project_id = $1`,
             [projectId],
@@ -208,7 +211,7 @@ zaytraTest(
         realmId: bound.realm_id,
         applicationId: bound.application_id,
         purpose: bound.purpose,
-        expiresAt: bound.expires_at.toISOString(),
+        expiresAt: bound.expires_at,
       };
       const bind = async (deliveryId: string, recipient: string) => {
         const { status, body } = await call(

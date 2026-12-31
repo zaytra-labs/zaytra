@@ -1,5 +1,4 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { TagChanges } from "../cache/TagChanges.js";
 import "reflect-metadata";
 import type { DrizzleDataSource, TransactionConfig } from "@dbos-inc/drizzle-datasource";
 import { getSagaContext } from "../saga/SagaExecutionContext.js";
@@ -63,21 +62,16 @@ export function createTransactionalStep<
 
       freezeTransactionalStepInputs(args);
 
-      // The transaction manager performs the bump and writes the journal row into the step
-      // transaction; after commit the change versions go to the process lease and a signal is sent.
-      // When a completed step is replayed, the other processes pick up the change from the journal.
-      const { value, rows } = await TagChanges.capture(() =>
-        runTransactionalStep(
-          () => transactionalStepBody.run(true, () => originalMethod.apply(this, args)),
-          {
-            methodName,
-            name: metadata.name,
-            isolationLevel: metadata.isolationLevel,
-            txManager: () => metadata.txManager(self),
-            dataSource: () => metadata.dataSource(self),
-            mapDatabase: metadata.mapDatabase,
-          },
-        ),
+      const value = await runTransactionalStep(
+        () => transactionalStepBody.run(true, () => originalMethod.apply(this, args)),
+        {
+          methodName,
+          name: metadata.name,
+          isolationLevel: metadata.isolationLevel,
+          txManager: () => metadata.txManager(self),
+          dataSource: () => metadata.dataSource(self),
+          mapDatabase: metadata.mapDatabase,
+        },
       );
 
       if (hasCompensation) {
@@ -90,7 +84,6 @@ export function createTransactionalStep<
         );
       }
 
-      TagChanges.committed(rows);
       return value;
     };
 

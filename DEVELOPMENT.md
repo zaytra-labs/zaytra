@@ -15,8 +15,8 @@ below.
   API, worker, and scheduler roles in one process. The `runtimes` configuration also supports
   separate processes for these roles.
 - **DBOS** runs durable commands and background work. **PostgreSQL** stores business data, an
-  S3-compatible store (RustFS locally) keeps files, and **Redis** supports caching and Apps HTTP
-  ingress rate limits.
+  S3-compatible store (RustFS locally) keeps files, and **Redis** enforces rate limits for the Apps
+  HTTP ingress.
 - Each service owns its domain and data. Cross-service operations go through the owning service's
   API rather than writing directly to another service's tables.
 
@@ -32,7 +32,10 @@ For more detail, see the [architecture overview](specs/docs/architecture/overvie
 
 ## Getting started
 
-You need Node.js 22.18+, Yarn 4.10.3 (pinned in `package.json`), and Docker with Compose. The root
+Read the [upgrade guide](UPGRADING.md) before connecting a beta installation to PostgreSQL.
+
+Use Node.js 24.x from 24.11.0, 22.x from 22.23.5 or 26 and newer, Yarn 4.10.3 (pinned in
+`package.json`), and Docker with Compose. Use npm 11 to test the published packages. The root
 `docker-compose.yml` starts PostgreSQL 18, RustFS (S3-compatible storage), Redis with an
 Upstash-compatible REST API, and Mailpit.
 
@@ -164,6 +167,9 @@ Use the verified platform user's global ID from Admin. The trusted launcher must
 yarn zaytra iam bootstrap-owner --user-id '<platform-user-global-id>'
 ```
 
+See the
+[instance Owner bootstrap rules](specs/docs/adrs/iam-authentication-storage.md#initial-instance-owner).
+
 ## Common commands
 
 Run these commands from the repository root:
@@ -204,7 +210,7 @@ Packages and services provide their own `test` scripts, for example
 | [`deploy/`](deploy/)                     | Deployment configuration and tooling              |
 
 The local `monolith` runtime includes `apps`, `audit`, `billing`, `events`, `iam`, `media`,
-`notifications`, `operations` and `workflow-control`. The authoritative service and role list is in
+`notifications` and `operations`. The authoritative service and role list is in
 the `runtimes` section of [`zaytra.yml`](zaytra.yml).
 
 ## Documentation and changes

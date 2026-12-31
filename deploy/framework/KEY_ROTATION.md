@@ -17,18 +17,18 @@ keeps its record and confirms retirement.
 
 ## Key families
 
-| Secret                                                                     | Protects                               | Planned interval | Overlap of old and new                         | Old value may be removed when                                   |
-| -------------------------------------------------------------------------- | -------------------------------------- | ---------------- | ---------------------------------------------- | --------------------------------------------------------------- |
-| `IAM_APPLICATION_AUTH_ROOT_KEYS`                                           | Realm secrets and encrypted IAM data   | 12 months        | Yes, by version                                | `rotate-keys` no longer lists the version, and no backup needs it |
-| `ADMIN_AUTH_COOKIE_KEYS`, `OPS_AUTH_COOKIE_KEYS`                           | Admin and Ops browser sessions         | 6 months         | Yes, by key ID                                 | The longest session issued with the old key has ended           |
-| `ADMIN_CONTEXT_PRIVATE_KEY`, `ADMIN_CONTEXT_PUBLIC_KEYS`                   | Signed Admin request context           | 6 months         | Yes, by key ID in the public set               | Every gateway signs with the new key for more than two minutes  |
-| `ADMIN_AUTH_CLIENT_SECRET`, `OPS_AUTH_CLIENT_SECRET`                       | OAuth clients of Admin and Ops         | 12 months        | No, IAM and Admin switch together              | Both processes run with the new value                           |
-| `ZAYTRA_BROKER_TOKEN`, `ZAYTRA_BROKER_TOKENS`                              | Calls between runtimes                 | 12 months        | No, all runtimes switch together               | Every runtime runs with the new values                          |
-| `ZAYTRA_WORKFLOW_ADMISSION_SECRET`                                         | Admission of durable workflows         | 12 months        | No, all runtimes switch together               | Admitted workflows are finished and every runtime is replaced   |
-| `ADMIN_CONTEXT_RESOLVER_INTERNAL_TOKEN`, `OPS_GATEWAY_TOKEN`               | Private IAM endpoints                  | 12 months        | No, both sides switch together                 | Both sides run with the new value                               |
-| `APPS_SECRET_MASTER_KEY`                                                   | Stored App secrets                     | On compromise    | No, stored secrets cannot be re-encrypted      | Every App secret is entered again                               |
-| `PGPASSWORD`, `DATABASE_URL`, `DBOS_DATABASE_URL`, `S3_*`, `UPSTASH_*`     | Databases, object storage and cache    | 90 days          | Yes, with a second login or access key         | The provider shows no use of the old credential                 |
-| `IAM_PLATFORM_SMTP_URL`, `GRAFANA_*`, `SENTRY_DSN`                         | External providers                     | 12 months        | Yes, with a second provider credential         | The provider shows no use of the old credential                 |
+| Secret                                                                 | Protects                                  | Planned interval | Overlap of old and new                    | Old value may be removed when                                     |
+| ---------------------------------------------------------------------- | ----------------------------------------- | ---------------- | ----------------------------------------- | ----------------------------------------------------------------- |
+| `IAM_APPLICATION_AUTH_ROOT_KEYS`                                       | Realm secrets and encrypted IAM data      | 12 months        | Yes, by version                           | `rotate-keys` no longer lists the version, and no backup needs it |
+| `ADMIN_AUTH_COOKIE_KEYS`, `OPS_AUTH_COOKIE_KEYS`                       | Admin and Ops browser sessions            | 6 months         | Yes, by key ID                            | The longest session issued with the old key has ended             |
+| `ADMIN_CONTEXT_PRIVATE_KEY`, `ADMIN_CONTEXT_PUBLIC_KEYS`               | Signed Admin request context              | 6 months         | Yes, by key ID in the public set          | Every gateway signs with the new key for more than two minutes    |
+| `ADMIN_AUTH_CLIENT_SECRET`, `OPS_AUTH_CLIENT_SECRET`                   | OAuth clients of Admin and Ops            | 12 months        | No, IAM and Admin switch together         | Both processes run with the new value                             |
+| `ZAYTRA_BROKER_TOKEN`, `ZAYTRA_BROKER_TOKENS`                          | Calls between runtimes                    | 12 months        | No, all runtimes switch together          | Every runtime runs with the new values                            |
+| `ZAYTRA_WORKFLOW_ADMISSION_SECRET`                                     | Admission of durable workflows            | 12 months        | No, all runtimes switch together          | Admitted workflows are finished and every runtime is replaced     |
+| `ADMIN_CONTEXT_RESOLVER_INTERNAL_TOKEN`, `OPS_GATEWAY_TOKEN`           | Private IAM endpoints                     | 12 months        | No, both sides switch together            | Both sides run with the new value                                 |
+| `APPS_SECRET_MASTER_KEY`                                               | Stored App secrets                        | On compromise    | No, stored secrets cannot be re-encrypted | Every App secret is entered again                                 |
+| `PGPASSWORD`, `DATABASE_URL`, `DBOS_DATABASE_URL`, `S3_*`, `UPSTASH_*` | Databases, object storage and rate limits | 90 days          | Yes, with a second login or access key    | The provider shows no use of the old credential                   |
+| `IAM_PLATFORM_SMTP_URL`, `GRAFANA_*`, `SENTRY_DSN`                     | External providers                        | 12 months        | Yes, with a second provider credential    | The provider shows no use of the old credential                   |
 
 The intervals are defaults. An environment may set shorter ones.
 
@@ -79,12 +79,12 @@ reviewed database change, before the application starts.
 ## When a key has leaked
 
 1. Open an incident and name its owner. Record the time and the source of the report.
-2. Limit the use of the key first: revoke it at its provider, or switch to a new value with a deploy.
-   Do not wait for the overlap period. Remove the old value from the deployment as soon as the new
-   one works, even if that ends sessions.
+2. Limit the use of the key first: revoke it at its provider, or switch to a new value with a
+   deploy. Do not wait for the overlap period. Remove the old value from the deployment as soon as
+   the new one works, even if that ends sessions.
 3. Apply the extra steps for the family:
-   - **IAM root keys**: rotate with `--end-application-sessions`. Assume that data encrypted with the
-     leaked version is known to the attacker if they could also read the database or a backup.
+   - **IAM root keys**: rotate with `--end-application-sessions`. Assume that data encrypted with
+     the leaked version is known to the attacker if they could also read the database or a backup.
      Replace provider credentials, revoke platform sessions and ask users to enrol their
      authenticator again. Token signing keys rotate every 30 days: replace the current ones at once
      with a reviewed change of `iam.auth_jwks`, and restart IAM.

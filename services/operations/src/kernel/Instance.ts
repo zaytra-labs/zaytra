@@ -1,3 +1,4 @@
+import { instantParam } from "@zaytra/drizzle-query";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import { isDeepStrictEqual } from "node:util";
@@ -75,7 +76,7 @@ export function changeInstance(
 interface Row {
   desired: InstalledPolicy;
   installed: InstalledPolicy | null;
-  confirmedAt: Date | null;
+  confirmedAt: string | null;
   error: string | null;
 }
 export async function readInstance(k: Kernel, lock = false) {
@@ -102,7 +103,7 @@ export function applyInstance(
     if (kind === "scheduleInstanceNotice") {
       const [row] = (
         await k.db.execute<{ id: string }>(sql`INSERT INTO operations.instance_notice
-        (instance,subject,body,send_at) VALUES (${k.instance},${change.subject},${change.text},${change.sendAt})
+        (instance,subject,body,send_at) VALUES (${k.instance},${change.subject},${change.text},${instantParam(change.sendAt)})
         RETURNING id`)
       ).rows;
       const application = await k.commandResults.application(
@@ -142,11 +143,15 @@ export function applyInstance(
 }
 
 const noticeColumns = sql`id,instance,subject,body AS text,
-  to_char(send_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS "sendAt"`;
+  send_at AS "sendAt"`;
 export async function listNotices(k: Kernel) {
   return (
     await k.db.execute<
-      InstanceNotice & { acceptedAt: Date | null; recipients: number | null; error: string | null }
+      InstanceNotice & {
+        acceptedAt: string | null;
+        recipients: number | null;
+        error: string | null;
+      }
     >(sql`
     SELECT ${noticeColumns}, accepted_at AS "acceptedAt",recipients,last_error AS error
     FROM operations.instance_notice WHERE instance=${k.instance} ORDER BY created_at DESC,id DESC LIMIT 50`)

@@ -72,7 +72,7 @@ Example repository implementation:
 ```typescript
 // repositories/region/RegionRepository.ts
 
-import { and, eq, inArray, count } from "drizzle-orm";
+import { and, eq, inArray, count, sql } from "drizzle-orm";
 import { BaseRepository } from "../BaseRepository.js";
 import { regions, type Region, type NewRegion } from "../models/index.js";
 
@@ -120,7 +120,6 @@ export class RegionRepository extends BaseRepository {
 
   async create(data: { code: string; name: string; isDefault?: boolean }): Promise<Region> {
     const id = await this.generateUuidV7();
-    const now = new Date().toISOString();
 
     const newRegion: NewRegion = {
       projectId: this.projectId,
@@ -128,8 +127,6 @@ export class RegionRepository extends BaseRepository {
       code: data.code,
       name: data.name,
       isDefault: data.isDefault ?? false,
-      createdAt: now,
-      updatedAt: now,
     };
 
     const result = await this.connection.insert(regions).values(newRegion).returning();
@@ -141,9 +138,7 @@ export class RegionRepository extends BaseRepository {
     id: string,
     data: { code?: string; name?: string; isDefault?: boolean },
   ): Promise<Region | null> {
-    const updateData: Partial<NewRegion> = {
-      updatedAt: new Date().toISOString(),
-    };
+    const updateData: Partial<NewRegion> = {};
 
     if (data.code !== undefined) updateData.code = data.code;
     if (data.name !== undefined) updateData.name = data.name;
@@ -151,7 +146,7 @@ export class RegionRepository extends BaseRepository {
 
     const result = await this.connection
       .update(regions)
-      .set(updateData)
+      .set({ ...updateData, updatedAt: sql`now()` })
       .where(and(eq(regions.projectId, this.projectId), eq(regions.id, id)))
       .returning();
 
@@ -190,7 +185,7 @@ export class RegionRepository extends BaseRepository {
   async clearDefault(): Promise<void> {
     await this.connection
       .update(regions)
-      .set({ isDefault: false, updatedAt: new Date().toISOString() })
+      .set({ isDefault: false, updatedAt: sql`now()` })
       .where(and(eq(regions.projectId, this.projectId), eq(regions.isDefault, true)));
   }
 }
@@ -260,13 +255,13 @@ import {
   text,
   boolean,
   integer,
-  timestamp,
   index,
   unique,
   check,
   foreignKey,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
+import { dateTimeColumn } from "@zaytra/drizzle-query";
 import { quotaSchema } from "./schema";
 
 export const regions = quotaSchema.table(
@@ -277,12 +272,8 @@ export const regions = quotaSchema.table(
     code: varchar("code", { length: 32 }).notNull(),
     name: text("name").notNull(),
     isDefault: boolean("is_default").notNull().default(false),
-    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" })
-      .notNull()
-      .defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
   },
   (table) => [
     unique("regions_project_id_code_key").on(table.projectId, table.code),
@@ -381,14 +372,25 @@ const ids = await this.generateUuidV7s(items.length);
 
 ### 4. Timestamp Handling
 
-```typescript
-const now = new Date().toISOString();
+Keep the six-digit UTC string returned by `dateTimeColumn`. Prefer a database default for a creation
+time and `returning()` for the persisted value. A conditional update compares the original string in
+SQL, including the last three fractional digits.
 
-const entity = {
-  createdAt: now,
-  updatedAt: now,
-};
+```typescript
+const [changed] = await this.connection
+  .update(regions)
+  .set({ name, updatedAt: sql`clock_timestamp()` })
+  .where(
+    and(
+      eq(regions.projectId, this.projectId),
+      eq(regions.id, id),
+      eq(regions.updatedAt, expectedAt),
+    ),
+  )
+  .returning();
 ```
+
+See [[specs/docs/packages/drizzle-query/dates-and-times]] for raw parameters and civil times.
 
 ## Standard repository methods
 
@@ -410,17 +412,3 @@ const entity = {
 - [[specs/docs/packages/drizzle-query/cursor-pagination]] — Relay pagination
 - [[specs/docs/patterns/dataloader]] — DataLoader integration
 - [[specs/docs/packages/service-runtime/transaction-manager]] — Transaction handling
-
-## Caching and durable writers
-
-Repositories use tags from [[specs/docs/patterns/caching]]. A repository transaction manager is
-created via `TransactionManager.forService(service, db)`: it accepts only tags of its own service. A
-writer declares `@Invalidates` or calls `InvalidationScope.touch` inside any transaction of the
-manager (`run`, `@Transactional`, `@TransactionalStep`). In the same transaction the manager bumps
-the `cache.tag_versions` versions and writes a `cache.tag_changes` log row; there is no post-commit
-delivery, other processes read the log via `LISTEN/NOTIFY` ([[specs/docs/adrs/cache-tag-versions]]).
-Tags are written in repository methods, so scripts are covered without changes to each of them.
-Repositories do not write versions themselves and do not call Redis from a transaction;
-`getCache().invalidate` has been removed. For project ownership, `touchProject` reads the name with
-FOR SHARE; a rename returns previousName from the locked UPDATE subquery. Queries use the
-transactional connection when it is active, and bypass the cache inside a transaction and workflow.

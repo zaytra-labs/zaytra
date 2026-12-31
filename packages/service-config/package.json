@@ -35,6 +35,7 @@
   ],
   "dependencies": {
     "@zaytra/admin-contract": "*",
+    "@zaytra/drizzle-query": "workspace:*",
     "@zaytra/event-contracts": "*",
     "js-yaml": "^4.1.0",
     "zod": "^4.6.7"

@@ -51,7 +51,7 @@ export interface InvitedMember {
   role: string;
   domain: string;
   organizationId: string;
-  grantedAt: Date;
+  grantedAt: string;
   grantedBy: string | null;
 }
 

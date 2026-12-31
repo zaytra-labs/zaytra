@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { AsyncLocalStorage } from "node:async_hooks";
 import {
   recordAuthEffect,
@@ -13,7 +14,6 @@ import {
 } from "./auth-session/lockSessions.js";
 import { createHash, randomBytes } from "node:crypto";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
-import { InvalidationScope, iamTags } from "@zaytra/cache";
 import {
   decodeGlobalIdByType,
   encodeGlobalIdByType,
@@ -67,7 +67,7 @@ export type AccountResult =
   | { status: "verification_required" | "cancelled" | "password_changed" | "password_set" }
   | {
       status: "email_changed" | "profile_updated";
-      updatedAt: Date;
+      updatedAt: string;
       changedFields: readonly ApplicationUserProjectionField[];
     };
 
@@ -367,9 +367,9 @@ export class AuthAccountRepository {
     return {
       sessions: rows.map((row) => ({
         id: encodeGlobalIdByType(row.id, GlobalIdEntity.Session),
-        createdAt: row.createdAt.toISOString(),
-        updatedAt: row.updatedAt.toISOString(),
-        expiresAt: row.expiresAt.toISOString(),
+        createdAt: row.createdAt,
+        updatedAt: row.updatedAt,
+        expiresAt: row.expiresAt,
         ipAddress: row.ipAddress,
         userAgent: row.userAgent,
         isCurrent: row.id === owner.sessionId,
@@ -396,7 +396,7 @@ export class AuthAccountRepository {
     if (
       grant.realm.id !== runtime.realm.id ||
       grant.audience !== runtime.resource ||
-      grant.expiresAt <= new Date()
+      grant.expiresAt <= fromEpochMilliseconds(Date.now())
     ) {
       throw inactiveAccount();
     }
@@ -494,7 +494,7 @@ export class AuthAccountRepository {
         const ops = runtime.realm.kind === "platform" && runtime.realm.mode === "OPERATOR";
         const devices = await lockSessions(tx, owner, sessionMode(ops));
         const live = devices.find((row) => row.id === sessionId);
-        if (!profile || !live || live.expiresAt <= new Date()) {
+        if (!profile || !live || live.expiresAt <= fromEpochMilliseconds(Date.now())) {
           throw inactiveAccount();
         }
         if ("enrollment" in subject) {
@@ -502,10 +502,14 @@ export class AuthAccountRepository {
             throw inactiveAccount();
           }
         } else {
-          const state = await readGrantState(tx, { ...subject.grant, now: new Date() }, true);
+          const state = await readGrantState(
+            tx,
+            { ...subject.grant, now: fromEpochMilliseconds(Date.now()) },
+            true,
+          );
           this.assertScope(runtime, subject, command.operation);
           if (
-            liveStateReason(state, new Date()) ||
+            liveStateReason(state, fromEpochMilliseconds(Date.now())) ||
             !subject.grant.scopes.every((scope) => state.scopes.includes(scope))
           ) {
             throw inactiveAccount();
@@ -645,11 +649,11 @@ export class AuthAccountRepository {
             await recordAuthEffect(tx, realmId, "account_changed", userId);
             await tx
               .update(account)
-              .set({ password: newHash!, updatedAt: new Date() })
+              .set({ password: newHash!, updatedAt: fromEpochMilliseconds(Date.now()) })
               .where(and(credentialFilter(owner), eq(account.id, id)));
             const ended = await closeSessions(tx, owner, "others");
             await recordAuthEffect(tx, realmId, "sessions_closed", userId, { affected: ended });
-            InvalidationScope.touch(iamTags.user(userId));
+
             return { status: "password_changed" };
           }
           case "password/set": {
@@ -668,7 +672,7 @@ export class AuthAccountRepository {
               // The password trigger advances the credentials version.
               await tx
                 .update(account)
-                .set({ password: newHash!, updatedAt: new Date() })
+                .set({ password: newHash!, updatedAt: fromEpochMilliseconds(Date.now()) })
                 .where(and(credentialFilter(owner), eq(account.id, existing.id)));
             } else {
               await tx.insert(account).values({
@@ -685,11 +689,11 @@ export class AuthAccountRepository {
                 .set({
                   credentialsVersion: sql`${authUser.credentialsVersion} + 1`,
                   pendingEmail: null,
-                  updatedAt: new Date(),
+                  updatedAt: fromEpochMilliseconds(Date.now()),
                 })
                 .where(identityFilter(owner));
             }
-            InvalidationScope.touch(iamTags.user(userId));
+
             return { status: "password_set" };
           }
           case "profile/update": {
@@ -711,7 +715,7 @@ export class AuthAccountRepository {
             const changedFields = (["firstName", "lastName"] as const).filter(
               (field) => before[field] !== command[field],
             );
-            const updatedAt = new Date();
+            const updatedAt = fromEpochMilliseconds(Date.now());
             if (changedFields.length === 0) {
               return { status: "profile_updated", updatedAt, changedFields };
             }
@@ -720,7 +724,7 @@ export class AuthAccountRepository {
               .set({ firstName: command.firstName, lastName: command.lastName })
               .where(profileFilter);
             await tx.update(authUser).set({ updatedAt }).where(identityFilter(owner));
-            InvalidationScope.touch(iamTags.user(userId));
+
             return { status: "profile_updated", updatedAt, changedFields };
           }
           case "email/cancel": {
@@ -733,7 +737,7 @@ export class AuthAccountRepository {
             }
             await recordAuthEffect(tx, realmId, "account_changed", userId);
             await tx.update(authUser).set({ pendingEmail: null }).where(identityFilter(owner));
-            InvalidationScope.touch(iamTags.user(userId));
+
             return { status: "cancelled" };
           }
           case "email/confirm": {
@@ -797,7 +801,7 @@ export class AuthAccountRepository {
                 credentialsVersion: identity.credentialsVersion,
                 value: identity.email,
                 address: command.newEmail,
-                expiresAt: new Date(Date.now() + 900_000),
+                expiresAt: fromEpochMilliseconds(Date.now() + 900_000),
               })
               .returning();
             if (!ticket) {
@@ -816,7 +820,7 @@ export class AuthAccountRepository {
               throw unavailable();
             }
             await recordAuthEffect(tx, realmId, "account_changed", userId);
-            InvalidationScope.touch(iamTags.user(userId));
+
             return { status: "verification_required" };
           }
         }
@@ -842,7 +846,7 @@ export class AuthAccountRepository {
     verified: boolean,
   ): Promise<AccountResult> {
     // The realm/email unique index arbitrates concurrent claims for this address.
-    const updatedAt = new Date();
+    const updatedAt = fromEpochMilliseconds(Date.now());
     await tx
       .update(authUser)
       .set({ email, emailVerified: verified, syntheticEmail: false, pendingEmail: null, updatedAt })
@@ -850,7 +854,7 @@ export class AuthAccountRepository {
     await recordAuthEffect(tx, owner.realmId, "account_changed", owner.userId);
     const ended = await closeSessions(tx, owner, "others");
     await recordAuthEffect(tx, owner.realmId, "sessions_closed", owner.userId, { affected: ended });
-    InvalidationScope.touch(iamTags.user(owner.userId));
+
     return { status: "email_changed", updatedAt, changedFields: ["email", "emailVerified"] };
   }
 }

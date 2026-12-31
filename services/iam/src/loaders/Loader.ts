@@ -1,12 +1,10 @@
 import type { Project } from "../repositories/models/project.js";
-import { createCachedLoader } from "@zaytra/graphql-resolver";
 import type { Organization } from "../repositories/models/authorization.js";
 import type {
   ApplicationConnectionInput,
   ApplicationConnectionResult,
 } from "../repositories/ApplicationRepository.js";
 import DataLoader from "dataloader";
-import { userById, projectById } from "../cache/queries.js";
 import type { User } from "../repositories/user/UserRepository.js";
 import type { Repository } from "../repositories/Repository.js";
 import { MemberLoader } from "./MemberLoader.js";
@@ -46,18 +44,24 @@ export class Loader {
       (inputs) => repository.application.getConnections(inputs),
       { cache: false },
     );
-    const projectLoader = createCachedLoader(projectById, async (keys) => {
-      if (!organizationId) {
-        return keys.map(() => null);
-      }
-      const projects = await repository.project.getByIds(
-        keys.map((key) => key.id),
-        organizationId,
-      );
-      const rows = new Map(projects.map((row) => [row.id, row]));
-      return keys.map((key) => rows.get(key.id) ?? null);
-    });
-    // A request denied by context must neither read nor populate the shared cache.
+    const projectLoader = new DataLoader<
+      { id: string; organizationId: string },
+      Project | null,
+      string
+    >(
+      async (keys) => {
+        if (!organizationId) {
+          return keys.map(() => null);
+        }
+        const projects = await repository.project.getByIds(
+          keys.map((key) => key.id),
+          organizationId,
+        );
+        const rows = new Map(projects.map((row) => [row.id, row]));
+        return keys.map((key) => rows.get(key.id) ?? null);
+      },
+      { cacheKeyFn: (key) => key.id },
+    );
     this.project = {
       load: (key) =>
         organizationId && key.organizationId === organizationId
@@ -67,7 +71,7 @@ export class Loader {
         projectLoader.clearAll();
       },
     };
-    this.user = createCachedLoader(userById, async (ids) => {
+    this.user = new DataLoader<string, User | null>(async (ids) => {
       const users = await repository.user.findByIds([...ids]);
       return ids.map((id) => users.get(id) ?? null);
     });

@@ -1,10 +1,4 @@
-import {
-  Cache,
-  CacheSession,
-  captureCacheEnvelope,
-  consumeCacheEnvelope,
-  type CacheEnvelope,
-} from "@zaytra/cache";
+import { loaderScope } from "../LoaderScope.js";
 import { DBOS, ExecutionObservers, type ExecutionObserverOptions } from "@zaytra/workflow-runtime";
 import { assertWorkflowReadScope } from "./WorkflowReadAuthorization.js";
 import {
@@ -233,32 +227,23 @@ export class ServiceBroker implements OnModuleDestroy {
         correlationId: context.correlationId,
       },
       async () => {
-        // ALS does not cross HTTP: the live read rule is passed explicitly.
-        const live = Cache.liveReason();
         context = Object.freeze({
           ...context,
           transportContext: normalizeBrokerTransportContext(
             outgoingBrokerTransportContext() ?? context.transportContext,
           ),
-          ...(live ? { cache: live } : {}),
         });
         if (this.runtimeRouter && !this.runtimeRouter.isLocal(qualifiedAction)) {
-          return consumeCacheEnvelope<TResult>(
-            await this.runtimeRouter.callAction<CacheEnvelope<TResult>>({
-              operation: qualifiedAction,
-              params,
-              sourceService: this.options.serviceName,
-              context,
-              requestId: context.correlationId ?? randomUUID(),
-              deadline: Math.min(this.runtimeRouter.createDeadline(), context.deadline ?? Infinity),
-            }),
-          );
+          return this.runtimeRouter.callAction<TResult>({
+            operation: qualifiedAction,
+            params,
+            sourceService: this.options.serviceName,
+            context,
+            requestId: context.correlationId ?? randomUUID(),
+            deadline: Math.min(this.runtimeRouter.createDeadline(), context.deadline ?? Infinity),
+          });
         }
-        return consumeCacheEnvelope<TResult>(
-          await captureCacheEnvelope(() =>
-            this.invokeLocalAction<TResult, TParams>(qualifiedAction, params, context),
-          ),
-        );
+        return this.invokeLocalAction<TResult, TParams>(qualifiedAction, params, context);
       },
     );
   }
@@ -391,7 +376,7 @@ export class ServiceBroker implements OnModuleDestroy {
           options,
         );
         if (!response.pending) {
-          CacheSession.current()?.afterWrite();
+          loaderScope.clear();
           return response.result;
         }
         await new Promise((resolve) => setTimeout(resolve, 250));
@@ -420,7 +405,7 @@ export class ServiceBroker implements OnModuleDestroy {
     );
     try {
       const result = await handle.getResult();
-      CacheSession.current()?.afterWrite();
+      loaderScope.clear();
       return result;
     } catch (error) {
       throw reviveWorkflowAuthorizationError(error);
@@ -536,7 +521,7 @@ export class ServiceBroker implements OnModuleDestroy {
           await this.workflowReadScope(qualifiedWorkflow, options),
         );
         if (!response.pending) {
-          CacheSession.current()?.afterWrite();
+          loaderScope.clear();
         }
         return response;
       } catch (error) {
@@ -567,7 +552,7 @@ export class ServiceBroker implements OnModuleDestroy {
       return { pending: true };
     }
     const result = await handle.getResult();
-    CacheSession.current()?.afterWrite();
+    loaderScope.clear();
     return { pending: false, result };
   }
 
@@ -728,7 +713,7 @@ export class ServiceBroker implements OnModuleDestroy {
       params !== null
     ) {
       if (sourceService !== "iam") {
-        throw new Error("IAM_CACHE_MUTATION_CALLER_FORBIDDEN");
+        throw new Error("IAM_FILE_CLEANUP_CALLER_FORBIDDEN");
       }
       return { ...params, callerService: sourceService } as TParams;
     }
@@ -903,8 +888,9 @@ export class ServiceBroker implements OnModuleDestroy {
   ): Promise<void> {
     let decision: { status: "allowed" | "denied" | "suspended" | "unavailable" } | undefined;
     try {
-      decision = await Cache.noStore(() =>
-        this.call<{ status: "allowed" | "denied" | "suspended" | "unavailable" }>(action, params),
+      decision = await this.call<{ status: "allowed" | "denied" | "suspended" | "unavailable" }>(
+        action,
+        params,
       );
     } catch (error) {
       if (error instanceof AuthorizationError) {

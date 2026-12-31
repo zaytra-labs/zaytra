@@ -20,8 +20,6 @@ includes:
     ref: "[[specs/canonical/shared/durable-workflow]]"
   - spec: "qpc1"
     ref: "[[specs/canonical/shared/workflow-queue-control]]"
-  - spec: "wfc2"
-    ref: "[[specs/canonical/services/workflow-control/control-storage]]"
   - spec: "25r9"
     ref: "[[specs/canonical/services/events/workflow-dispatch]]"
   - spec: "drcx"

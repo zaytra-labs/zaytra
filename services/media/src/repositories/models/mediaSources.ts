@@ -1,4 +1,5 @@
-import { integer, primaryKey, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
+import { dateTimeColumn } from "@zaytra/drizzle-query";
+import { integer, primaryKey, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
 import { mediaSchema } from "./schema";
 import { files } from "./files";
 
@@ -19,9 +20,7 @@ export const mediaSources = mediaSchema.table(
     kind: varchar("kind", { length: 32 }).notNull(),
     format: varchar("format", { length: 64 }).notNull(),
     sortOrder: integer("sort_order").notNull().default(0),
-    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
-      .notNull()
-      .defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
   },
   (table) => [
     primaryKey({ columns: [table.mediaFileId, table.sourceFileId] }),

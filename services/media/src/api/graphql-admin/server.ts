@@ -14,7 +14,11 @@ import { ApolloServerPluginInlineTraceDisabled } from "@apollo/server/plugin/dis
 import { buildSubgraphSchema } from "@apollo/subgraph";
 import fastifyApollo, { fastifyApolloDrainPlugin } from "@as-integrations/fastify";
 import fastify from "fastify";
-import { assertRootResolvers, loadSubgraphTypeDefs } from "@zaytra/graphql-admin-foundation";
+import {
+  assertRootResolvers,
+  loadSubgraphTypeDefs,
+  withTemporalScalars,
+} from "@zaytra/graphql-admin-foundation";
 import { join } from "path";
 import { REQUEST_TIMESTAMP_HEADER, resolveRequestTimestamp } from "@zaytra/request-context";
 import { getServiceConfig, isDevelopment } from "@zaytra/service-config";
@@ -101,9 +105,10 @@ export async function startServer(
   const schemaDirectory = join(getServiceAssetsDir("media"), "schema");
   const documents = loadSubgraphTypeDefs(schemaDirectory);
   assertRootResolvers(documents, resolvers);
+  const sharedResolvers = withTemporalScalars(documents, resolvers);
   const modules = documents.map((typeDefs) => ({
     typeDefs,
-    resolvers,
+    resolvers: sharedResolvers,
   }));
 
   // Create Apollo Server

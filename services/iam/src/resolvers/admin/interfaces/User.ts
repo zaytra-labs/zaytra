@@ -30,8 +30,8 @@ export interface User {
   isDeleted: boolean | null;
 
   /** The date and time when the user was created */
-  createdAt: Date | null;
+  createdAt: string | null;
 
   /** The date and time when the user was last updated */
-  updatedAt: Date | null;
+  updatedAt: string | null;
 }

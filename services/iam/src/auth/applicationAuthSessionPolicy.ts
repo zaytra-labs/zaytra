@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 /** Each step gets ten minutes, subject to the original headless deadline. */
 export const AUTHORIZATION_CONTEXT_TTL_SECONDS = 10 * 60;
 export const HEADLESS_TRANSACTION_MAX_LIFETIME_SECONDS = 30 * 60;
@@ -16,7 +17,10 @@ export const APPLICATION_EMAIL_VERIFICATION_TOKEN_TTL_SECONDS = 60 * 60;
 /** Clock skew tolerated for a session created "in the future". */
 const SESSION_CLOCK_SKEW_MS = 60_000;
 
-export function isFreshApplicationSession(createdAt: Date): boolean {
-  const age = Date.now() - new Date(createdAt).getTime();
-  return age >= -SESSION_CLOCK_SKEW_MS && age < APPLICATION_SESSION_FRESH_AGE_SECONDS * 1_000;
+export function isFreshApplicationSession(createdAt: string): boolean {
+  const now = Date.now();
+  return (
+    createdAt <= fromEpochMilliseconds(now + SESSION_CLOCK_SKEW_MS) &&
+    createdAt > fromEpochMilliseconds(now - APPLICATION_SESSION_FRESH_AGE_SECONDS * 1_000)
+  );
 }

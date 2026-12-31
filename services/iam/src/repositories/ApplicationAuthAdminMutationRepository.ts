@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { and, eq, getTableColumns, getViewSelectedFields, isNull, ne, sql } from "drizzle-orm";
 import { applicationRealmId, owningApplication } from "./models/auth.js";
 import { provisionApplicationRealm, updateApplicationPolicy } from "./realmPolicy.js";
@@ -127,7 +128,7 @@ export interface AdminApplicationProviderRecord {
   enabled: boolean;
   scopes: readonly string[];
   revision: number;
-  updatedAt: Date;
+  updatedAt: string;
   updatedBy: string;
 }
 
@@ -377,7 +378,7 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
     }
     const rows = await this.connection
       .update(application)
-      .set({ ...input.patch, updatedAt: new Date().toISOString() })
+      .set({ ...input.patch, updatedAt: fromEpochMilliseconds(Date.now()) })
       .where(
         and(
           eq(application.id, input.applicationId),
@@ -403,7 +404,7 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
     if (revision === null) {
       return null;
     }
-    const now = new Date().toISOString();
+    const now = fromEpochMilliseconds(Date.now());
     const rows = await this.connection
       .update(application)
       .set({ deletedAt: now, updatedAt: now })
@@ -473,7 +474,7 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
         .values({ realmId: applicationRealmId(input.applicationId), ...delivery })
         .onConflictDoUpdate({
           target: applicationAuthDeliveryProfile.realmId,
-          set: { ...delivery, updatedAt: new Date() },
+          set: { ...delivery, updatedAt: fromEpochMilliseconds(Date.now()) },
         });
     }
     return updated;
@@ -617,7 +618,7 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
       .set({
         ...(input.enabled !== undefined ? { enabled: input.enabled } : {}),
         ...(input.scopes !== undefined ? { scopesJson: [...scopes] } : {}),
-        updatedAt: new Date(),
+        updatedAt: fromEpochMilliseconds(Date.now()),
         updatedBy: input.actorId,
       })
       .where(
@@ -671,7 +672,7 @@ export class ApplicationAuthAdminMutationRepository extends BaseRepository {
         encryptedClientId: encrypted.clientId,
         encryptedClientSecret: encrypted.clientSecret,
         secretKeyVersion: encrypted.keyVersion,
-        updatedAt: new Date(),
+        updatedAt: fromEpochMilliseconds(Date.now()),
         updatedBy: input.actorId,
       })
       .where(

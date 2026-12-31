@@ -1,0 +1,17 @@
+# Changes to these paths need the approval of a code owner. The repository ruleset must require a
+# review from code owners; without it this file only requests one. The author cannot approve their
+# own pull request, so every path needs a second owner before the rule is turned on.
+/services/iam/                    @philipp-sapronov
+/services/audit/                  @philipp-sapronov
+/services/*/migrations/           @philipp-sapronov
+/apps/*/migrations/               @philipp-sapronov
+/packages/rbac/                   @philipp-sapronov
+/packages/request-context/        @philipp-sapronov
+/packages/cli/src/deploy/         @philipp-sapronov
+/deploy/                          @philipp-sapronov
+/scripts/releases/                @philipp-sapronov
+/scripts/security/                @philipp-sapronov
+/packages/zaytra/scripts/release.ts @philipp-sapronov
+/.github/                         @philipp-sapronov
+/yarn.lock                        @philipp-sapronov
+/admin/yarn.lock                  @philipp-sapronov

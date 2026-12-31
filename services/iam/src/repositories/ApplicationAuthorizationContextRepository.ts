@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds, addMilliseconds, instantParam } from "@zaytra/drizzle-query";
 import {
   AUTHORIZATION_CONTEXT_TTL_SECONDS,
   HEADLESS_TRANSACTION_MAX_LIFETIME_SECONDS,
@@ -75,8 +76,8 @@ export interface ApplicationHeadlessSession {
   userId: string;
   /** Raw Better Auth session token; it never leaves IAM. */
   token: string;
-  createdAt: Date;
-  expiresAt: Date;
+  createdAt: string;
+  expiresAt: string;
 }
 
 export interface CreatedApplicationAuthorizationContext {
@@ -107,8 +108,8 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
     }
     const opaqueId = randomBytes(32).toString("base64url");
     const id = hashValue(opaqueId);
-    const createdAt = new Date();
-    const expiresAt = new Date(createdAt.getTime() + AUTHORIZATION_CONTEXT_TTL_SECONDS * 1000);
+    const createdAt = fromEpochMilliseconds(Date.now());
+    const expiresAt = addMilliseconds(createdAt, AUTHORIZATION_CONTEXT_TTL_SECONDS * 1000);
     const [context] = await this.connection
       .insert(applicationAuthorizationContext)
       .values({
@@ -165,7 +166,7 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
     realm: AuthRealm,
     opaqueId: string,
   ): Promise<ApplicationAuthorizationContext | null> {
-    const now = new Date();
+    const now = fromEpochMilliseconds(Date.now());
     const [context] = await this.connection
       .update(applicationAuthorizationContext)
       .set({ consumedAt: now, updatedAt: now })
@@ -209,7 +210,7 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
     opaqueId: string,
     preserveFactor = false,
   ): Promise<CreatedApplicationAuthorizationContext | null> {
-    const now = new Date();
+    const now = fromEpochMilliseconds(Date.now());
     const [previous] = await this.connection
       .update(applicationAuthorizationContext)
       .set({ consumedAt: now, updatedAt: now })
@@ -231,7 +232,7 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
 
     const nextOpaqueId = randomBytes(32).toString("base64url");
     const createdAt = now;
-    const expiresAt = new Date(createdAt.getTime() + AUTHORIZATION_CONTEXT_TTL_SECONDS * 1000);
+    const expiresAt = addMilliseconds(createdAt, AUTHORIZATION_CONTEXT_TTL_SECONDS * 1000);
     const [context] = await this.connection
       .insert(applicationAuthorizationContext)
       .values({
@@ -273,13 +274,13 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
     opaqueId: string,
     maxAttempts: number,
   ): Promise<{ failedAttempts: number; exhausted: boolean } | null> {
-    const now = new Date();
+    const now = fromEpochMilliseconds(Date.now());
     const next = sql`${applicationAuthorizationContext.failedAttempts} + 1`;
     const [context] = await this.connection
       .update(applicationAuthorizationContext)
       .set({
         failedAttempts: next,
-        consumedAt: sql`CASE WHEN ${next} >= ${maxAttempts} THEN ${now.toISOString()}::timestamptz ELSE NULL END`,
+        consumedAt: sql`CASE WHEN ${next} >= ${maxAttempts} THEN ${instantParam(now)} ELSE NULL END`,
         updatedAt: now,
       })
       .where(
@@ -316,7 +317,7 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
     },
   ): Promise<string> {
     const opaque = randomBytes(32).toString("base64url");
-    const createdAt = new Date();
+    const createdAt = fromEpochMilliseconds(Date.now());
     await this.connection.insert(applicationHeadlessSocialTicket).values({
       id: hashValue(opaque),
       realmId: realm.id,
@@ -325,7 +326,7 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
       provider: input.provider,
       verifyUri: input.verifyUri,
       createdAt,
-      expiresAt: new Date(createdAt.getTime() + input.ttlSeconds * 1_000),
+      expiresAt: addMilliseconds(createdAt, input.ttlSeconds * 1_000),
     });
     return opaque;
   }
@@ -341,7 +342,7 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
     opaque: string,
     kind: ApplicationHeadlessSocialTicketKind,
   ): Promise<ConsumedApplicationHeadlessSocialTicket | null> {
-    const now = new Date();
+    const now = fromEpochMilliseconds(Date.now());
     const [ticket] = await this.connection
       .update(applicationHeadlessSocialTicket)
       .set({ consumedAt: now })
@@ -393,7 +394,7 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
       userId: string;
       clientId: string;
       grantId: string;
-      tokenExpiresAt: Date;
+      tokenExpiresAt: string;
       kind: ApplicationHeadlessAccountTicketKind;
       provider: string;
       returnUri: string;
@@ -401,7 +402,7 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
     },
   ): Promise<string> {
     const opaque = randomBytes(32).toString("base64url");
-    const createdAt = new Date();
+    const createdAt = fromEpochMilliseconds(Date.now());
     await this.connection.insert(applicationHeadlessAccountTicket).values({
       id: hashValue(opaque),
       realmId: realm.id,
@@ -414,7 +415,7 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
       provider: input.provider,
       returnUri: input.returnUri,
       createdAt,
-      expiresAt: new Date(createdAt.getTime() + input.ttlSeconds * 1_000),
+      expiresAt: addMilliseconds(createdAt, input.ttlSeconds * 1_000),
     });
     return opaque;
   }
@@ -426,7 +427,7 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
     opaque: string,
     kind: ApplicationHeadlessAccountTicketKind,
   ): Promise<ApplicationHeadlessAccountTicket | null> {
-    const now = new Date();
+    const now = fromEpochMilliseconds(Date.now());
     const [ticket] = await this.connection
       .update(applicationHeadlessAccountTicket)
       .set({ consumedAt: now })
@@ -455,7 +456,8 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
           : createApplicationResource(realm.applicationId),
       now,
     });
-    return !liveStateReason(state, new Date()) && state.scopes.includes("account.connections.write")
+    return !liveStateReason(state, fromEpochMilliseconds(Date.now())) &&
+      state.scopes.includes("account.connections.write")
       ? ticket
       : null;
   }
@@ -527,8 +529,8 @@ export class ApplicationAuthorizationContextRepository extends BaseRepository {
   }
 
   @Transactional()
-  async cleanup(now = new Date()): Promise<number> {
-    const cutoff = new Date(now.getTime() - 24 * 60 * 60 * 1000);
+  async cleanup(now = fromEpochMilliseconds(Date.now())): Promise<number> {
+    const cutoff = addMilliseconds(now, -86400000);
     const rows = await this.connection
       .delete(applicationAuthorizationContext)
       .where(

@@ -1,4 +1,4 @@
-import { retainWorkflowHistory } from "@dbos-inc/dbos-sdk";
+import { retainWorkflowHistory } from "@zaytra/workflow-runtime";
 import { Logger } from "@nestjs/common";
 import {
   runtimeHasRole,
@@ -32,7 +32,7 @@ export function prepareHistoryRetention(config: Config, database: DbConfig) {
     return undefined;
   }
 
-  // The SDK lifts a schema-wide reuse barrier after draining one business pool. All
+  // The scheduler lifts a schema-wide reuse barrier after draining one business pool. All
   // transaction checkpoints must therefore live in that database, regardless of service schema.
   const names: string[] = [];
   for (const [name, runtime] of Object.entries(config.runtimes)) {
@@ -57,7 +57,7 @@ export function prepareHistoryRetention(config: Config, database: DbConfig) {
   return (business: Pool) => startHistoryRetention(config.workflows!, names, business);
 }
 
-/** The SDK serializes cleanup across schedulers with a per-schema advisory lock. */
+/** The scheduler serializes cleanup across schedulers with a per-schema advisory lock. */
 function startHistoryRetention(
   workflows: NonNullable<Config["workflows"]>,
   names: string[],

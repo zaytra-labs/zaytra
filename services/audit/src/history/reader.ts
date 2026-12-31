@@ -1,4 +1,6 @@
+import { instant } from "@zaytra/drizzle-query";
 import { readFile, stat } from "node:fs/promises";
+import { businessPoolOptions } from "@zaytra/service-runtime";
 import { Client } from "pg";
 import { makeEventId } from "@zaytra/event-contracts";
 import { z } from "zod";
@@ -26,6 +28,8 @@ export interface Databases {
 // service runtime, broker, mutation or workflow credentials.
 async function read<T>(url: string, work: (client: Client) => Promise<T>) {
   const client = new Client({
+    types: businessPoolOptions.types,
+    options: businessPoolOptions.options,
     connectionString: url,
     application_name: "security-history",
     connectionTimeoutMillis: 5000,
@@ -57,23 +61,16 @@ export async function journal(client: Pick<Client, "query">, window: Period) {
            recorded_at AS "recordedAt", retain_until AS "retainUntil", details, unconfirmed
     FROM audit.security_history WHERE instance_id=$1 AND occurred_at >= $2 AND occurred_at < $3
     ORDER BY kind,source,event_id LIMIT $4`,
-    [window.instance, window.from, window.to, maxRows + 1],
+    [window.instance, instant(window.from), instant(window.to), maxRows + 1],
   );
   const unknown: string[] = [];
-  const accepted = bounded(rows).map(
-    ({ unconfirmed, occurredAt, recordedAt, retainUntil, ...data }) => {
-      const record = entry.parse({
-        ...data,
-        occurredAt: occurredAt.toISOString(),
-        recordedAt: recordedAt.toISOString(),
-        retainUntil: retainUntil?.toISOString() ?? null,
-      });
-      if (unconfirmed) {
-        unknown.push(key(record));
-      }
-      return record;
-    },
-  );
+  const accepted = bounded(rows).map(({ unconfirmed, ...data }) => {
+    const record = entry.parse(data);
+    if (unconfirmed) {
+      unknown.push(key(record));
+    }
+    return record;
+  });
   return { accepted, unknown };
 }
 
@@ -84,14 +81,9 @@ async function publications(client: Client, window: Period) {
            published_at AS "publishedAt", event_sequence AS sequence
     FROM public.audit_publications WHERE instance_id=$1 AND occurred_at >= $2 AND occurred_at < $3
     ORDER BY event_id LIMIT $4`,
-    [window.instance, window.from, window.to, maxRows + 1],
+    [window.instance, instant(window.from), instant(window.to), maxRows + 1],
   );
-  return bounded(rows).map((row) =>
-    publication.parse({
-      ...row,
-      publishedAt: row.publishedAt.toISOString(),
-    }),
-  );
+  return bounded(rows).map((row) => publication.parse(row));
 }
 
 export async function commands(
@@ -104,7 +96,7 @@ export async function commands(
     `
     SELECT command_id, command, group_id, organization_id, occurred_at, application_sequence, positions
     FROM ${view} WHERE occurred_at >= $1 AND occurred_at < $2 ORDER BY command_id,group_id LIMIT $3`,
-    [window.from, window.to, maxRows + 1],
+    [instant(window.from), instant(window.to), maxRows + 1],
   );
   return bounded(rows).map((row) => {
     const scope = row.organization_id
@@ -116,7 +108,7 @@ export async function commands(
       kind: "events",
       source,
       eventId: makeEventId({ ...scope, emitIdentity }),
-      occurredAt: row.occurred_at.toISOString(),
+      occurredAt: row.occurred_at,
       application: { sequence: row.application_sequence, positions: row.positions },
     });
   });
@@ -195,14 +187,14 @@ export async function delayed(db: Databases, instance: string, from: string, to:
     const { rows } = await read(db[service], (client) =>
       client.query(
         `SELECT DISTINCT date_trunc('hour', occurred_at, 'UTC') AS at FROM (${sql}) a LIMIT 1001`,
-        [instance, from, to],
+        [instance, instant(from), instant(to)],
       ),
     );
     if (rows.length > 1000) {
       throw Error("LATE_WINDOW_CAPACITY_EXCEEDED");
     }
     for (const row of rows) {
-      dates.add(row.at.toISOString());
+      dates.add(row.at);
     }
   }
   return [...dates].sort();

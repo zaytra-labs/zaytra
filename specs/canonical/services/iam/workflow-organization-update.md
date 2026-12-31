@@ -42,7 +42,7 @@ implementation:
   - services/iam/src/runtime-declaration.ts
   - packages/event-contracts/src/events.ts
   - services/iam/migrations/domains/0700_identity/0702_identity__command_effects.sql
-  - services/iam/src/workflows/CacheMutationWorkflows.ts
+  - services/iam/src/workflows/FileReferencesCleanupWorkflow.ts
   - packages/service-runtime/src/workflows/AggregateUpdateWorkflow.ts
   - services/iam/src/resolvers/admin/organizationContext.ts
   - services/media/src/actions/index.ts
@@ -152,7 +152,7 @@ request succeeds. Adding `fields` to a fresh request with another valid grant ca
 
 The actor can edit the profile but lacks `org.members:admin`. The request names a new logo and a
 removal. IAM returns `FORBIDDEN` at the offending member position before linking the logo. No
-business data, audit or cache versions change.
+business data or audit records change.
 
 ### BR-ou02 — The command is an ordered, validated partial update
 
@@ -265,12 +265,12 @@ previous changes of ownership, membership, assignments and role permissions. A l
 never acquire extra authority from this request. IAM must recheck the current facts and permissions
 inside the write transaction, including any loss of authority before each write.
 
-All local changes, their ordered result, audit facts, cache invalidations and the successful write
-checkpoint must commit together. Any error after writing starts must roll back the entire group and
-its checkpoint. A missing organization at the write boundary must produce `NOT_FOUND`. A unique
-value that another command took before the write must produce `CONFLICT` with the relevant path. An
-unexpected infrastructure failure must remain retryable under the workflow policy without a
-committed business rejection.
+All local changes, their ordered result, audit facts and the successful write checkpoint must commit
+together. Any error after writing starts must roll back the entire group and its checkpoint. A
+missing organization at the write boundary must produce `NOT_FOUND`. A unique value that another
+command took before the write must produce `CONFLICT` with the relevant path. An unexpected
+infrastructure failure must remain retryable under the workflow policy without a committed business
+rejection.
 
 #### SC-ou20 — Failure writing logoId
 
@@ -285,10 +285,9 @@ organization only after all three values are committed.
 #### SC-ou26 — A late position fails after two successful writes
 
 IAM links a new logo, writes profile fields and changes a role. A business conflict occurs while
-changing the next role. The profile, old logo, both assignments and cache versions remain at their
-original values. IAM removes the new link, emits no event and records no successful write
-checkpoint. All three positions have `applied: false`. The error retains the second member's path
-and code after recovery.
+changing the next role. The profile, old logo, and both assignments remain at their original values.
+IAM removes the new link, emits no event and records no successful write checkpoint. All three
+positions have `applied: false`. The error retains the second member's path and code after recovery.
 
 #### SC-ou29 — A later position violates an invariant
 
@@ -315,7 +314,7 @@ The initiator invites an existing platform account by normalized email with a ro
 another role in Q, revokes it and grants it again. The preview and locked decision agree for the
 same initial facts. One membership and two assignments remain. The second grant in Q has a new
 identity. A different persisted identity or role than the authorized transition rolls back the whole
-group and all its cache changes.
+group.
 
 #### SC-ou42 — An invitation address changes while authorization waits
 
@@ -403,7 +402,7 @@ owner saves the original actor, changed positions, group identity, time and sequ
 committed outcome. Each changed role retains its own integration notification. No role notification
 creates a second audit entry. The command identity survives recovery.
 
-A request without changes must produce neither an event nor business invalidation.
+A request without changes must produce no event.
 
 For a business rejection of a mapped group IAM must return `organization: null`, typed errors and
 `applied: false` for every position. The failing position must preserve the code and original path.
@@ -435,8 +434,8 @@ true and no errors. One event records positions zero and two. A repeat creates n
 #### SC-ou34 — No position changes anything
 
 An owner sends the current profile, grants a member their existing role. IAM returns the
-organization and unchanged results with empty errors. No business write, audit event, Media call or
-cache invalidation occurs.
+organization and unchanged results with empty errors. No business write, audit event or Media call
+occurs.
 
 #### SC-ou35 — Original errors survive rollback and recovery
 
@@ -483,7 +482,7 @@ proposal for the recipient with a session predating the proposal returns
 A recipient accepts ownership while another administrator tries to remove or demote the recipient.
 If the transfer commits first, the new owner remains an administrator and keeps their membership. If
 the removal or demotion commits first, the transfer fails and the original owner remains in place. A
-rolled-back transfer leaves the prior memberships, assignments and cache versions intact.
+rolled-back transfer leaves the prior memberships and assignments intact.
 
 ### BR-ou08 — A retry and a new organization update have distinct identities
 
@@ -499,7 +498,7 @@ must use a trusted 5,000 millisecond window. Both paths must retain the original
 normalized operations in input order, including each action, proposal, recipient, domain and role.
 Transport request IDs, timestamps and the selected project stay out of the content. IAM must use the
 identity selected before enqueueing under BR-tw01. The workflow runtime must preserve the admission
-binding across executor recovery independently of Conductor state. It must verify the actor and
+binding across executor recovery independently of executor observations. It must verify the actor and
 scope on replay. A different input under the same identity must conflict before effects.
 
 IAM must preserve the outcome independently of workflow history, membership and assignment lifetime.
@@ -542,7 +541,7 @@ Deleting workflow history cannot cause the profile, grants, links or event to be
 
 A group rolls back after linking a new logo. Undoing that link fails temporarily. Redelivery
 finishes only that cleanup and returns the original rejection even if permissions have changed. The
-old logo, data and cache versions are intact.
+old logo and data are intact.
 
 #### SC-ou40 — Historic results do not authorize a fresh read
 

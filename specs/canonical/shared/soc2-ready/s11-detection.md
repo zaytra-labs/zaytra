@@ -18,8 +18,6 @@ tags:
 includes:
   - spec: "25r9"
     ref: "[[specs/canonical/services/events/workflow-dispatch]]"
-  - spec: "wfc2"
-    ref: "[[specs/canonical/services/workflow-control/control-storage]]"
   - spec: "f7n2"
     ref: "[[specs/canonical/shared/runtime-process-lifecycle]]"
   - spec: "hu8r"

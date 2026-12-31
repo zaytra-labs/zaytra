@@ -1,3 +1,5 @@
+import { timestampFields } from "@zaytra/graphql-admin-foundation";
+import { epochMicroseconds } from "@zaytra/drizzle-query/time";
 import { AdmissionDenied, lifecycleQueries, lifecycleMutations } from "./lifecycle.js";
 import { startOwnership } from "../../services/ownershipRequest.js";
 import { organizationGlobalId } from "../../resolvers/admin/organizationGlobalId.js";
@@ -80,6 +82,10 @@ async function submit(
 const opsModule = {
   typeDefs: parse(operatorSdl),
   resolvers: {
+    Assignment: timestampFields("assignedAt", "expiresAt"),
+    TenantHold: timestampFields("changedAt"),
+    TenantDeletion: timestampFields("cutoffAt", "purgeDeadlineAt"),
+    TenantChange: timestampFields("cutoffAt", "purgeDeadlineAt"),
     Query: {
       ...lifecycleQueries,
       organizationDirectory: async (
@@ -249,7 +255,7 @@ function authority(token: ActiveApplicationTokenValidationResult) {
     grant: {
       id: token.tokenFamilyId,
       scopes: token.scopes,
-      expiresAt: token.expiresAt.getTime(),
+      expiresAt: Number(epochMicroseconds(token.expiresAt) / 1000n),
       expirySource: token.expirySource,
     },
   };
@@ -362,7 +368,7 @@ export const opsPlugin: FastifyPluginAsync<{ kernel: Kernel; gatewayKey: string 
         instanceId: kernel.workflow.instanceId,
         requestHash: opsRequestHash(body),
         freshSignIn,
-        expiresAt: Math.min(Date.now() + 15000, token.expiresAt.getTime()),
+        expiresAt: Math.min(Date.now() + 15000, Number(epochMicroseconds(token.expiresAt) / 1000n)),
         ...(target ? { target } : {}),
       };
       return reply.send({ token: signOperatorContext(gatewayKey, claims), body });

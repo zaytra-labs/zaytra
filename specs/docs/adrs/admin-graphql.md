@@ -88,7 +88,7 @@ contracts retain their own lifecycle.
 | `applicationAuthProviderValidate`      | No independent provider diagnostic. Writes still validate provider configuration. Social sign-in remains available.                  |
 | `appLifecycleOperation`                | No lookup by operation ID alone. Select installation history with its installation ID.                                               |
 | `auditEntry`                           | No deep link by event ID alone. Use filtered history or entity activity.                                                             |
-| Workflow Control queries and mutations | Admin no longer lists DBOS applications, workflows or executors. Conductor recovers workers automatically.                           |
+| Workflow Control queries and mutations | Admin no longer lists DBOS applications, workflows or executors. DBOS recovers on restart.                           |
 
 ## Connections and release
 
@@ -101,3 +101,10 @@ The source repository maintains the complete mapping and ownership inventory in
 mutations. Both surviving top-level fields count once. Federation internals are excluded. The
 contract check compares field names, arguments, owners, connection shapes and executable documents,
 including fragments.
+
+Before rollout, review operation traffic for consumers outside the repository. Verify a fresh
+database and project, the platform and application sign-in flows, file upload and delivery, and
+every packaged client against a single composed schema. Apply the Media visibility migration. Drain
+old role workflows before replacing their workers. Coordinate the six subgraphs, gateway, SMTP app
+and Admin assets in one release. Evict old bundles, persisted documents and cursors. Rollback
+restores the previous compatible set together. Do not mix schemas or add aliases.

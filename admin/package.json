@@ -39,7 +39,7 @@
     "@graphql-typed-document-node/core": "^3.2.0",
     "@hookform/resolvers": "^5.2.2",
     "@lezer/highlight": "^1.0.0",
-    "@module-federation/enhanced": "2.9.7",
+    "@module-federation/runtime": "2.9.7",
     "@paddle/paddle-js": "1.6.4",
     "@sentry/nextjs": "^10.78.0",
     "@tailwindcss/postcss": "^4",

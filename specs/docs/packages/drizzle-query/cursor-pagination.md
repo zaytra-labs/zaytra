@@ -41,6 +41,11 @@ parent identifiers are part of the mandatory `where`, so a cursor of another pro
 rejected. Changing the filter, including the contents of a subquery, requires a new request without
 a cursor. Relay returns an error instead of silently falling back to the first page.
 
+Keep all six fractional digits in a timestamp sort key. GraphQL normalizes offsets before hashing
+the filter. Direct callers use `instant(value)` from `zaytra/drizzle` on instant bounds before
+building the filter. Equivalent offsets then yield the same cursor. A one-microsecond change is a
+different bound. Never convert a seek value through a JavaScript `Date`.
+
 The sort is extended with a unique tie-breaker. Backward fetching inverts the SQL order but returns
 edges in the original order. Nullable sort fields use PostgreSQL ordering: `ASC NULLS LAST`,
 `DESC NULLS FIRST`. Sort fields are selected automatically to build the cursor, even if they are not

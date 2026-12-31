@@ -1,3 +1,4 @@
+import { addMilliseconds } from "@zaytra/drizzle-query";
 import { Injectable } from "@nestjs/common";
 import {
   BrokerWorkflows,
@@ -27,16 +28,16 @@ export class NotificationRetentionGlobalWorkflow extends BrokerWorkflows<
   @Workflow("retentionGlobal")
   async run({ run }: NotificationRetentionInput): Promise<void> {
     // Cutoffs count from the start of the bucket, so a repeated pass removes the same rows.
-    await this.cleanup(Date.parse(run.bucket));
+    await this.cleanup(run.bucket);
     // Last step: the bucket is done, the scheduler does not claim it again.
     await this.broker.completeScheduledTask(run);
   }
   @WorkflowStep()
-  private async cleanup(now: number): Promise<void> {
+  private async cleanup(now: string): Promise<void> {
     const kernel = Kernel.getInstance();
     const cutoffs = (policy: RetentionPolicy) => ({
-      snapshotCutoff: new Date(now - policy.snapshotDays * DAY_MS).toISOString(),
-      renderedCutoff: new Date(now - policy.renderedContentHours * HOUR_MS).toISOString(),
+      snapshotCutoff: addMilliseconds(now, -policy.snapshotDays * DAY_MS),
+      renderedCutoff: addMilliseconds(now, -policy.renderedContentHours * HOUR_MS),
     });
     const policies = new Map<string, { policy: RetentionPolicy; definitionKeys: string[] }>();
     for (const definition of kernel.definitions.list()) {

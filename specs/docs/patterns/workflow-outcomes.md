@@ -6,7 +6,7 @@ tags:
   - retention
 related:
   - specs/canonical/shared/durable-workflow
-  - specs/canonical/services/workflow-control/control-storage
+  - specs/canonical/shared/workflow-history
   - specs/docs/packages/workflow-runtime/registry
   - specs/docs/packages/workflow-runtime/idempotency
 ---
@@ -14,14 +14,13 @@ related:
 # A workflow's outcome is stored in a domain table
 
 DBOS history (`dbos.workflow_status`, inputs, outputs, and steps) is needed only for execution and
-recovery. After a workflow finishes, Workflow Control deletes it. The retention period is
-configurable (`services.workflow-control.control_plane.retention_seconds` and the application
-policy), one hour by default, but no less than a minute. Service code must not depend on this
-period: the rule below holds for any value, including deletion immediately after completion.
+recovery. After a workflow finishes, the scheduler deletes it. The retention period is configurable
+(`workflows.history_retention_seconds`), one hour by default, but no less than a minute. Service
+code must not depend on this period: the rule below holds for any value, including deletion
+immediately after completion.
 
 Normative requirements: BR-r9w4, BR-b529, BR-f5e7, and BR-q4m0 in
-[[specs/canonical/shared/durable-workflow]], BR-wfr5 in
-[[specs/canonical/services/workflow-control/control-storage]].
+[[specs/canonical/shared/durable-workflow]], BR-wfr5 in [[specs/canonical/shared/workflow-history]].
 
 ## Rule
 
@@ -44,9 +43,8 @@ Normative requirements: BR-r9w4, BR-b529, BR-f5e7, and BR-q4m0 in
 ## Scheduled tasks
 
 A scheduled task does not decide "whether to start" based on the DBOS status. Before starting, it
-claims a period bucket in `workflow_control.scheduled_task_run` (the workflows system DB, Workflow
-Control migration `0700_scheduled_tasks`). The mechanism is the same for built-in Nest services and
-services on `defineService`:
+claims a period bucket in `workflow_runtime.scheduled_task_run` in the workflow system database. The
+mechanism is the same for built-in Nest services and services on `defineService`:
 
 ```ts
 // Scheduler: Nest (@InjectBroker) or ServiceSchedule (this.broker).
@@ -81,16 +79,15 @@ another runtime, in the UI), its source is the domain table.
 Places where zaytra code depends on the DBOS record after a workflow finishes. They are fixed in the
 migration stages of the corresponding services.
 
-| Service          | Location                                                                       | What to do                                                                                                                                    |
-| ---------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
-| apps             | `AppScheduleDispatcher` read `getWorkflowStatus` of a scheduled run            | Migrated in stage 4: the `appActivation` wrapper writes the outcome (BR-k7s2), a run without an outcome is lost after three periods (BR-v3h8) |
-| events           | `EventDispatchWorkflow`, `EventSettlePageWorkflow`                             | Migrated in stage 3: outcomes in `event_delivery_outcomes`, owner by `claimed` rows                                                           |
-| notifications    | `NotificationDeliveryWorkflow` waits for the provider result via `runWorkflow` | Migrated in stage 7: an open attempt for the (delivery, installation) pair blocks resending (BR-d7p2)                                         |
-| notifications    | `NotificationScheduler` started cleanup with a period ID                       | Moved to `startScheduledWorkflow` in stage 7                                                                                                  |
-| media            | `FileGarbageCollectorScheduler`                                                | Moved to `startScheduledWorkflow` in stage 1                                                                                                  |
-| workflow-control | `WorkflowRunRepository.cleanupTerminalBefore`                                  | Replaced by history cleanup with dependency protection (`retainWorkflowHistory` of the DBOS fork, stage 2)                                    |
+| Service       | Location                                                                       | What to do                                                                                                                                    |
+| ------------- | ------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------- |
+| apps          | `AppScheduleDispatcher` read `getWorkflowStatus` of a scheduled run            | Migrated in stage 4: the `appActivation` wrapper writes the outcome (BR-k7s2), a run without an outcome is lost after three periods (BR-v3h8) |
+| events        | `EventDispatchWorkflow`, `EventSettlePageWorkflow`                             | Migrated in stage 3: outcomes in `event_delivery_outcomes`, owner by `claimed` rows                                                           |
+| notifications | `NotificationDeliveryWorkflow` waits for the provider result via `runWorkflow` | Migrated in stage 7: an open attempt for the (delivery, installation) pair blocks resending (BR-d7p2)                                         |
+| notifications | `NotificationScheduler` started cleanup with a period ID                       | Moved to `startScheduledWorkflow` in stage 7                                                                                                  |
+| media         | `FileGarbageCollectorScheduler`                                                | Moved to `startScheduledWorkflow` in stage 1                                                                                                  |
 
-Synchronous `runWorkflow` calls in admin resolvers and handlers (iam, project, media, apps) wait
-only for a process they have just accepted and fall under rule 3 as allowed; retrying such commands
-after the history has been deleted is protected by domain idempotency (rule 4), which is checked
-when each service is migrated.
+Synchronous `runWorkflow` calls in admin resolvers and handlers (iam, media, apps) wait only for a
+process they have just accepted and fall under rule 3 as allowed; retrying such commands after the
+history has been deleted is protected by domain idempotency (rule 4), which is checked when each
+service is migrated.

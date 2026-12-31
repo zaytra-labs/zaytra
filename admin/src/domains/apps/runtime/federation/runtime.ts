@@ -10,7 +10,7 @@ import * as ReactIntl from "react-intl";
 import * as ReactHookForm from "react-hook-form";
 import * as AdminSdk from "zaytra/admin";
 import { ADMIN_SHARED_VERSIONS, type AdminSharedModule } from "zaytra/admin";
-import type { ModuleFederation } from "@module-federation/enhanced/runtime";
+import type { ModuleFederation } from "@module-federation/runtime";
 
 let runtimePromise: Promise<ModuleFederation> | null = null;
 
@@ -39,7 +39,7 @@ function sharedEntry(module: AdminSharedModule) {
 
 export function getFederationRuntime(): Promise<ModuleFederation> {
   if (!runtimePromise) {
-    runtimePromise = import("@module-federation/enhanced/runtime").then(({ createInstance }) =>
+    runtimePromise = import("@module-federation/runtime").then(({ createInstance }) =>
       createInstance({
         name: "zaytra_admin_host",
         remotes: [],

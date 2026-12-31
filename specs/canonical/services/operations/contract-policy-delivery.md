@@ -85,3 +85,9 @@ One owner confirms a future downgrade and a temporary project exception. With Op
 owner switches on time and the exception expires into the lower bound. A delayed owner retains its
 own installed version, reports lag and catches up on the latest revision. Neither transition changes
 an existing gauge total.
+
+#### SC-tm16 — Two transitions occur in the same millisecond
+
+A profile switches at `.123456Z` and a temporary override expires at `.123457Z` of the same second.
+The installed policy preserves both transitions. At the first instant the override still applies. At
+the second instant the owner uses the new profile's fallback.

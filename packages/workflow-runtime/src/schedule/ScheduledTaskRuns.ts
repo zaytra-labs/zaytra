@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import type { Pool } from "pg";
 
 /** A scheduled task bucket: task, scope (`global` or an identifier) and period. */
@@ -41,7 +42,7 @@ export function scheduledTaskBucket(now: number, periodMs: number): string {
   if (!Number.isSafeInteger(periodMs) || periodMs <= 0) {
     throw new Error(`Invalid scheduled task period: ${periodMs}`);
   }
-  return new Date(Math.floor(now / periodMs) * periodMs).toISOString();
+  return fromEpochMilliseconds(Math.floor(now / periodMs) * periodMs);
 }
 
 /** Deterministic workflow ID of an attempt: a retry of an unconfirmed start uses the same ID. */

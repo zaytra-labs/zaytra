@@ -185,36 +185,6 @@
       "args": "commandKey:String!, subject:String!, text:String!, sendAt:String!",
       "type": "ID!",
       "access": "settings:write"
-    },
-    "Query.topology": {
-      "owner": "operations",
-      "args": "",
-      "type": "[RuntimePlacement!]!",
-      "access": "health:read"
-    },
-    "Query.executors": {
-      "owner": "operations",
-      "args": "",
-      "type": "[ExecutorHeartbeat!]!",
-      "access": "health:read"
-    },
-    "Query.dependencyHealth": {
-      "owner": "operations",
-      "args": "",
-      "type": "[DependencyObservation!]!",
-      "access": "health:read"
-    },
-    "Query.runs": {
-      "owner": "operations",
-      "args": "id:ID, cursor:ID, limit:Int, operation:String, status:String",
-      "type": "RetainedRuns!",
-      "access": "health:read"
-    },
-    "Query.auditedPayload": {
-      "owner": "operations",
-      "args": "id:ID!, reason:String!",
-      "type": "RedactedPayload",
-      "access": "workflows:disclose and audit receipt"
     }
   }
 }

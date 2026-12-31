@@ -1,3 +1,4 @@
+import { fromEpochMicroseconds, epochMicroseconds } from "@zaytra/drizzle-query";
 import { jest, afterAll, beforeAll, describe, expect, it } from "@jest/globals";
 import { randomUUID } from "node:crypto";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
@@ -9,8 +10,6 @@ import {
 } from "../../../../scripts/testing/postgres.js";
 import * as schema from "../repositories/models/index.js";
 import { CommandResults } from "@zaytra/service-runtime";
-import { InvalidationScope } from "@zaytra/cache";
-import { readJournal, assertJournal } from "../../../../scripts/testing/postgres.js";
 import { AssetGroupRepository } from "../repositories/AssetGroupRepository.js";
 import { installMediaPolicy, storageUsage } from "../repositories/StorageCapacity.js";
 import { Repository } from "../repositories/Repository.js";
@@ -121,7 +120,7 @@ integration("Media PostgreSQL 18", () => {
       await tx.run(async () => {
         await states.create(file.id);
         await states.softDeleteIfEligible(file.id);
-        await files.softDelete(file.id, new Date(0));
+        await files.softDelete(file.id, "1970-01-01T00:00:00.000000Z");
       });
       const generation = (await states.findByFileId(file.id))!.generation;
       let token: import("../types/deletion.js").DeleteAttempt | undefined;
@@ -143,7 +142,7 @@ integration("Media PostgreSQL 18", () => {
       expect(restored).toEqual(
         rollback ? { success: true } : { success: false, error: "FILE_BEING_DELETED" },
       );
-      expect(await states.authorizeStorage(token!)).toBe(!rollback);
+      expect(!!(await states.authorizeStorage(token!))).toBe(!rollback);
       expect((await states.findByFileId(file.id))?.deletionState).toBe(
         rollback ? "ACTIVE" : "DELETING",
       );
@@ -169,16 +168,16 @@ integration("Media PostgreSQL 18", () => {
       "UPDATE media.file_deletion_states SET deleting_started_at='2020-01-01 01:02:03.123456+00',storage_pending=true WHERE file_id=$1",
       [file.id],
     );
-    old.startedAt = "2020-01-01 01:02:03.123456+00";
+    old.startedAt = "2020-01-01T01:02:03.123456Z";
     expect(
       await states.claim(file.id, state.generation, "too-early", {
         ...old,
-        startedAt: "2020-01-01 01:02:03.123000+00",
+        startedAt: "2020-01-01T01:02:03.123457Z",
       }),
     ).toBeNull();
     const current = (await states.claim(file.id, state.generation, "new", old))!;
-    expect(await states.failClaim(old, "stale", true)).toBe(false);
-    expect(await states.authorizeStorage(old)).toBe(false);
+    expect(await states.failClaim(old, "stale", "RETRYABLE", randomUUID())).toBe(false);
+    expect(await states.authorizeStorage(old)).toBeNull();
     expect(await tx.run(() => states.finalize(old, organizationId))).toBeNull();
     expect(await states.restore(file.id)).toEqual({ success: false, error: "FILE_BEING_DELETED" });
     expect(await states.findByFileId(file.id)).toMatchObject({
@@ -202,6 +201,43 @@ integration("Media PostgreSQL 18", () => {
     expect(await groups.finishClosure(group.id)).toBe(true);
     expect((await states.receipt(file.id, state.generation, organizationId))?.accepted).toBe(true);
     expect(await states.receipt(file.id, state.generation, randomUUID())).toBeNull();
+  });
+
+  it("SC-md17 fences every field and invalidates a late rejection after re-entry", async () => {
+    const repo = await media();
+    const group = (await repo.txManager.run(() =>
+      repo.assetGroup.provision("project", randomUUID(), randomUUID(), randomUUID()),
+    ))!;
+    const file = await repo.file.create(group.id, {
+      provider: "S3",
+      url: "https://example.test/owned",
+    });
+    const states = repo.fileDeletionState;
+    const { generation } = await states.create(file.id);
+    await repo.txManager.run(() => moveToTrash(repo, file.id, true));
+    const owner = (await states.claim(file.id, generation, "current"))!;
+    expect(owner.startedAt).toMatch(/\.\d{6}Z$/);
+    for (const patch of [
+      { fileId: randomUUID() },
+      { generation: randomUUID() },
+      { workflowId: "other" },
+      { attemptId: randomUUID() },
+      { startedAt: fromEpochMicroseconds(epochMicroseconds(owner.startedAt) + 1n) },
+    ]) {
+      const stale = { ...owner, ...patch };
+      expect(await states.authorizeStorage(stale)).toBeNull();
+      expect(await states.failClaim(stale, "obsolete")).toBe(false);
+      expect(
+        await repo.txManager.run(() => states.finalize(stale, group.organizationId!)),
+      ).toBeNull();
+    }
+    const first = (await states.authorizeStorage(owner))!;
+    expect(first.requestId).toEqual(expect.any(String));
+    expect((await states.authorizeStorage(owner))?.requestId).toBeNull();
+    expect(await states.retryRejected(owner, first.requestId!)).toBe(false);
+    expect(await states.failClaim(owner, "late", "FATAL", first.requestId!)).toBe(false);
+    expect(await states.restore(file.id)).toMatchObject({ success: false });
+    expect(await states.resetStale(owner, "9999-12-01T00:00:00.000000Z")).toBe(false);
   });
 
   it("defers unresolved project files only for the selected generation", async () => {
@@ -369,31 +405,28 @@ integration("Media PostgreSQL 18", () => {
   );
 
   it.each([true, false])(
-    "same command has one write and one cache journal entry, rollback=%s",
+    "same command has one write, rollback=%s",
     async (rollback) => {
       const { tx, receipts, groups } = fixture();
       const ctx = { commandId: randomUUID(), requestHash: "same" };
-      const owner = randomUUID(),
-        tag = "media:test:" + owner;
-      const before = await readJournal(db.pool);
+      const owner = randomUUID();
       let executions = 0;
       const run = () =>
         receipts.once(ctx, "fileUpdate:0", async () => {
           executions++;
-          InvalidationScope.touch(tag);
           const group = await groups.provision("project", owner, ctx.commandId, ctx.commandId);
-          return { id: group!.id, createdAt: new Date(1) };
+          return { id: group!.id, createdAt: new Date(1), exact: "2026-01-01T12:00:00.123456Z" };
         });
       const result = await contend(db.pool, tx, run, run, rollback);
       expect(executions).toBe(rollback ? 2 : 1);
       expect(await tx.run(run)).toEqual(result);
       expect(result.createdAt).toBeInstanceOf(Date);
+      expect(result.exact).toBe("2026-01-01T12:00:00.123456Z");
       await expect(
         tx.run(() =>
           receipts.once({ ...ctx, requestHash: "other" }, "fileUpdate:1", async () => true),
         ),
       ).rejects.toMatchObject({ code: "IDEMPOTENCY_CONFLICT" });
-      assertJournal(before, await readJournal(db.pool), [tag]);
     },
     15000,
   );
@@ -492,7 +525,7 @@ integration("Media PostgreSQL 18", () => {
     });
     const generation = (await states.findByFileId(file.id))!.generation;
     const token = (await states.claim(file.id, generation, "workflow"))!;
-    expect(await states.authorizeStorage(token)).toBe(true);
+    expect(await states.authorizeStorage(token)).toMatchObject({ requestId: expect.any(String) });
     const finalize = (id: string) =>
       repo.txManager.run(async () => {
         await repo.file.lockById(file.id);
@@ -631,7 +664,7 @@ integration("Media PostgreSQL 18", () => {
     const batch = () =>
       repo.txManager.run(() => collection.closureBatch({ ...group, closing: true }));
     expect(await batch()).toBeNull();
-    expect(await states.failClaim(token, "storage refused", true)).toBe(true);
+    expect(await states.failClaim(token, "storage refused")).toBe(true);
     expect(await batch()).toBeNull();
     const clear = async (generation: string) =>
       (
@@ -675,7 +708,7 @@ integration("Media PostgreSQL 18", () => {
     const now = new Date().toISOString();
     const deleted: unknown[] = [];
     const profiles = new ProfileCollection(repo, {
-      deleteObject: async (object: unknown) => {
+      deleteObjectOnce: async (object: unknown) => {
         deleted.push(object);
         if (deleted.length === 1) {
           throw new Error("storage timeout");
@@ -931,7 +964,7 @@ integration("Media PostgreSQL 18", () => {
     });
     await repo.fileDeletionState.create(file.id);
     await repo.fileDeletionState.softDeleteIfEligible(file.id);
-    await repo.file.softDelete(file.id, new Date("2020-01-01T00:00:00.000Z"));
+    await repo.file.softDelete(file.id, "2020-01-01T00:00:00.000000Z");
     const collection = new CollectionRepository(repo);
     const candidates = async (at: string) =>
       (await collection.batch("trash", at, null)).map((row) => row.fileId);

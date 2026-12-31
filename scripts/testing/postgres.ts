@@ -5,8 +5,8 @@ import { setTimeout as delay } from "node:timers/promises";
 import { sql } from "drizzle-orm";
 import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { Pool } from "pg";
+import { businessPoolOptions } from "@zaytra/service-runtime";
 import { runner } from "node-pg-migrate";
-import { CACHE_SCHEMA_SQL, Cache, MemoryCacheStore, setCacheInstance } from "@zaytra/cache";
 
 interface Transactions {
   getConnection(): Pick<NodePgDatabase, "execute">;
@@ -35,6 +35,7 @@ export async function isolatedPostgres(
   url.pathname = "/" + name;
   let created = false;
   const pool = new Pool({
+    ...businessPoolOptions,
     connectionString: url.toString(),
     max: 6,
     connectionTimeoutMillis: 5000,
@@ -55,7 +56,6 @@ export async function isolatedPostgres(
     await admin.query(`CREATE DATABASE "${name}" TEMPLATE template0`);
     created = true;
     assert.equal((await pool.query("SELECT current_database() AS name")).rows[0].name, name);
-    await pool.query(CACHE_SCHEMA_SQL);
     await runner({
       databaseUrl: url.toString(),
       dir: resolve("migrations/domains") + "/**/*.sql",
@@ -68,37 +68,11 @@ export async function isolatedPostgres(
       checkOrder: true,
       log: () => {},
     });
-    setCacheInstance(new Cache(new MemoryCacheStore(), { mode: "on" }));
     return { pool, close };
   } catch (error) {
     await close();
     throw error;
   }
-}
-
-interface Journal {
-  versions: { tag: string; version: number | string }[] | null;
-  journal: { tags: string[] }[] | null;
-}
-
-export async function readJournal(pool: Pool): Promise<Journal> {
-  const { rows } = await pool.query(`SELECT
-    (SELECT jsonb_agg(t ORDER BY tag) FROM cache.tag_versions t) AS versions,
-    (SELECT jsonb_agg(t ORDER BY id) FROM cache.tag_changes t) AS journal`);
-  return rows[0];
-}
-
-export function assertJournal(before: Journal, after: Journal, tags: readonly string[]) {
-  if (!tags.length) {
-    assert.deepEqual(after, before);
-    return;
-  }
-  const expected = [...new Set(tags)].sort();
-  assert.equal(after.journal?.length, (before.journal?.length ?? 0) + 1);
-  assert.deepEqual([...(after.journal?.at(-1)?.tags ?? [])], expected);
-  const old = new Map((before.versions ?? []).map((row) => [row.tag, row.version]));
-  const changed = (after.versions ?? []).filter((row) => old.get(row.tag) !== row.version);
-  assert.deepEqual(Array.from(changed, (row) => row.tag).sort(), expected);
 }
 
 function gate<T>() {

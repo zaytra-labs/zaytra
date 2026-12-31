@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import type { TransactionManager } from "@zaytra/service-runtime";
 import { ReadOnly } from "@zaytra/service-runtime";
 import { and, eq, inArray, isNull } from "drizzle-orm";
@@ -146,7 +147,7 @@ export class ServiceLinkedResourceRepository extends BaseRepository {
   async softDeleteActiveLinkedOwner(input: LinkedOwnerRef): Promise<boolean> {
     const rows = await this.connection
       .update(serviceLinkedResource)
-      .set({ deletedAt: new Date() })
+      .set({ deletedAt: fromEpochMilliseconds(Date.now()) })
       .where(
         and(
           eq(serviceLinkedResource.organizationId, input.organizationId),

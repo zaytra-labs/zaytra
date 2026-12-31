@@ -1,3 +1,4 @@
+import { instant, fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
 import type { IAM, Operations } from "@zaytra/broker-contracts";
@@ -188,9 +189,11 @@ export function decide(
     const version = plan ? plan.profileVersionId : config.freeProfileVersionId;
     const matches = version ? profile?.id === version : profile?.code === desired.profile;
     const future =
-      plan?.effectiveAt && Date.parse(plan.effectiveAt) > now ? plan.effectiveAt : undefined;
+      plan?.effectiveAt && instant(plan.effectiveAt) > fromEpochMilliseconds(now)
+        ? plan.effectiveAt
+        : undefined;
     const overrides = (plan?.overrides ?? []).filter(
-      (o) => !o.expiresAt || Date.parse(o.expiresAt) > now,
+      (o) => !o.expiresAt || instant(o.expiresAt) > fromEpochMilliseconds(now),
     );
     const review = () => {
       desired.review.push("ASSIGNMENT_REVIEW");
@@ -199,10 +202,7 @@ export function decide(
     if (!profile?.active || profile.activationError) {
       return review();
     }
-    if (
-      future &&
-      overrides.some((o) => o.expiresAt && Date.parse(o.expiresAt) <= Date.parse(future))
-    ) {
+    if (future && overrides.some((o) => o.expiresAt && instant(o.expiresAt) <= instant(future))) {
       return review();
     }
     if (profile.scheduled.length) {
@@ -214,7 +214,7 @@ export function decide(
         !future ||
         profile.scheduled.length !== 1 ||
         !step ||
-        Date.parse(step.effectiveAt) !== Date.parse(future) ||
+        instant(step.effectiveAt) !== instant(future) ||
         !(step.profileVersionId || step.profileCode ? sameProfile : matches) ||
         !isDeepStrictEqual(step.overrides, overrides)
       ) {

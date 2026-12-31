@@ -406,6 +406,24 @@ async function main() {
     install(projectDir, join(workDir, packed.filename), packCli(workDir));
     const { node } = exportedSubpaths();
     importSubpaths(projectDir, node);
+    step("public workflow exports");
+    run(
+      process.execPath,
+      [
+        "--input-type=module",
+        "-e",
+        `
+      import assert from "node:assert/strict";
+      import * as workflow from "zaytra/workflow";
+      import { DBOS } from "zaytra/dbos";
+      assert.equal(workflow.DBOS, DBOS);
+      for (const name of ["guardTransactionCommit", "registerTransactionErrorSerialization", "withoutDeadlockRetries"]) {
+        assert(!(name in workflow), "Unexpected internal workflow export " + name);
+      }
+    `,
+      ],
+      projectDir,
+    );
     step("SC-f8y2 embedded Billing service");
     writeFileSync(join(projectDir, "zaytra.yml"), "services: {}\n");
     run(

@@ -1,9 +1,5 @@
 /**
- * Cache tag version schema (ADR-022): `cache.tag_versions`, `cache.epoch`, `cache.tag_changes`.
- *
- * A platform schema without an owning service: `zaytra db migrate` runs these statements in each
- * business database before unit migrations, so each statement is idempotent. PostgreSQL tests
- * create the schema with the same text.
+ * Run this idempotent migration before enabling PostgreSQL version tracking.
  *
  * - A missing row in `cache.tag_versions` means version `"0"`. Rows are not deleted one by one: a
  *   tag that returned to `0` would make an old L1 or L2 entry valid again. The table is cleared

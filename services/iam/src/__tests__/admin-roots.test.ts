@@ -141,9 +141,7 @@ it("SC-v2k7 separates organization-wide project access and the selected project"
     ]);
     expect(c.projects).not.toHaveBeenCalled();
     expect((await c.execute(query, { id: orgId, first: 1 })).errors).toBeUndefined();
-    expect(c.projects).toHaveBeenCalledWith(org, scope, expect.objectContaining({ first: 1 }), {
-      cache: "no-store",
-    });
+    expect(c.projects).toHaveBeenCalledWith(org, scope, expect.objectContaining({ first: 1 }));
   }
 });
 

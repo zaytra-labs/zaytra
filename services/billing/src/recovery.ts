@@ -1,3 +1,4 @@
+import { instant } from "@zaytra/drizzle-query";
 import type { ServiceRuntime } from "@zaytra/service-framework";
 import type { IAM } from "@zaytra/broker-contracts";
 import { billing } from "./billing.js";
@@ -40,7 +41,7 @@ export async function outstanding(runtime: ServiceRuntime, org: string, owner: s
     throw Error("Incomplete billing history");
   }
   const debt = debts.sort(
-    (a, b) => Date.parse(a.createdAt) - Date.parse(b.createdAt) || a.id.localeCompare(b.id),
+    (a, b) => instant(a.createdAt).localeCompare(instant(b.createdAt)) || a.id.localeCompare(b.id),
   )[0];
   if (
     !debt ||

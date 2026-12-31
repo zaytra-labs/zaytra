@@ -1,8 +1,8 @@
+import { dateTimeColumn } from "@zaytra/drizzle-query";
 import {
   uuid,
   varchar,
   text,
-  timestamp,
   integer,
   bigint,
   boolean,
@@ -31,7 +31,7 @@ export const files = mediaSchema.table(
     access: text("access").$type<"PUBLIC" | "PRIVATE">().default("PUBLIC").notNull(),
     privateOwner: text("private_owner"),
     evidence: boolean("evidence").default(false).notNull(),
-    expiresAt: timestamp("expires_at", { withTimezone: true, mode: "string" }),
+    expiresAt: dateTimeColumn("expires_at"),
     autoCollect: boolean("auto_collect").default(false).notNull(),
     mimeType: varchar("mime_type", { length: 127 }),
     ext: varchar("ext", { length: 16 }),
@@ -48,10 +48,7 @@ export const files = mediaSchema.table(
     thumbhash: text("thumbhash"),
     processingStatus: varchar("processing_status", { length: 32 }).notNull().default("PENDING"),
     processingError: text("processing_error"),
-    processedAt: timestamp("processed_at", {
-      withTimezone: true,
-      mode: "string",
-    }),
+    processedAt: dateTimeColumn("processed_at"),
     sourceUrl: text("source_url"),
     contentHash: varchar("content_hash", { length: 64 }),
     idempotencyKey: varchar("idempotency_key", { length: 255 }),
@@ -59,13 +56,9 @@ export const files = mediaSchema.table(
       .notNull()
       .generatedAlwaysAs(sql`processing_status='READY'`),
     meta: jsonb("meta").$type<Record<string, unknown>>(),
-    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" })
-      .notNull()
-      .defaultNow(),
-    deletedAt: timestamp("deleted_at", { withTimezone: true, mode: "string" }),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
+    deletedAt: dateTimeColumn("deleted_at"),
   },
   (table) => [
     index("idx_files_asset_group")

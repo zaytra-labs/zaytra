@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { and, eq, max, or } from "drizzle-orm";
 import { createHash } from "node:crypto";
 import type { NotificationChannel, NotificationDefinitionKey } from "@zaytra/broker-contracts";
@@ -109,7 +110,7 @@ export class TemplateRepository extends BaseRepository {
       .set({
         revisionId: revision.id,
         updatedBy: input.updatedBy,
-        updatedAt: new Date().toISOString(),
+        updatedAt: fromEpochMilliseconds(Date.now()),
       })
       .where(and(identity))
       .returning();

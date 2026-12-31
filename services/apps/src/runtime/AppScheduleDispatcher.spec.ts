@@ -15,7 +15,7 @@ function dispatcher(input: { execute: unknown; broker: unknown; resolve?: unknow
 }
 
 describe("App schedule run", () => {
-  it.each(["2026-11-15 00:15:00+00", new Date("2026-11-15T00:15:00Z")])(
+  it.each(["2026-11-15T00:15:00.000000Z", "2026-11-15T00:15:00.123456Z"])(
     "a resend keeps the identifier and the start time, read as %p",
     async (scheduledFor) => {
       const execute = jest.fn(async () => ({ rows: [] }));
@@ -48,10 +48,10 @@ describe("App schedule run", () => {
       expect(startWorkflow).toHaveBeenCalledWith(
         "apps.zaytra-smtp.refreshReadiness",
         expect.objectContaining({
-          input: { scheduledFor: "2026-11-15T00:15:00.000Z", scheduleGeneration: 3 },
+          input: { scheduledFor, scheduleGeneration: 3 },
         }),
         expect.objectContaining({
-          content: { scheduledFor: "2026-11-15T00:15:00.000Z", scheduleGeneration: 3 },
+          content: { scheduledFor, scheduleGeneration: 3 },
         }),
         expect.objectContaining({ workflowId: "app-schedule:saved-launch" }),
       );
@@ -75,7 +75,7 @@ describe("App schedule run", () => {
       interval_ms: "60000",
       launch_workflow: "apps.zaytra-smtp.refreshReadiness",
       in_flight_workflow_id: "app-schedule:lost-launch",
-      accepted_at: new Date("2026-12-04T12:00:00Z"),
+      accepted_at: "2026-12-04T12:00:00.000000Z",
       lease_token: "lease",
     });
     expect(startWorkflow).not.toHaveBeenCalled();

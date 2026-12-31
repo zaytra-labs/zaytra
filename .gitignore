@@ -59,7 +59,7 @@ admin-old/
 services/*/src/generated/
 
 # Local DBOS CLI data.
-packages/dbos/**/.dbos/
+.dbos/
 
 # Platform specs synced by zaytra specs sync (empty in the monorepo)
 specs/system/

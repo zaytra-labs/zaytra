@@ -99,9 +99,9 @@ zaytraTest(
   },
 );
 
-async function expectPendingUpgrade(
+async function expectUnpaidUpgrade(
   owner: Awaited<ReturnType<typeof billingOwner>>,
-  method: string,
+  method: "pm_card_chargeCustomerFail" | "pm_card_authenticationRequired",
 ) {
   await owner.paidSeats(2);
   // The renewal is near, so the seats are updated while the upgrade is unpaid.
@@ -145,10 +145,7 @@ zaytraTest(
     title: "an upgrade with a declined card waits for the payment",
   },
   async ({ request, endpoints }) => {
-    await expectPendingUpgrade(
-      await billingOwner(request, endpoints),
-      "pm_card_chargeCustomerFail",
-    );
+    await expectUnpaidUpgrade(await billingOwner(request, endpoints), "pm_card_chargeCustomerFail");
   },
 );
 
@@ -160,7 +157,7 @@ zaytraTest(
     title: "an upgrade with a card that asks for 3-D Secure waits for the payment",
   },
   async ({ request, endpoints }) => {
-    await expectPendingUpgrade(
+    await expectUnpaidUpgrade(
       await billingOwner(request, endpoints),
       "pm_card_authenticationRequired",
     );

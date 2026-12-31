@@ -24,13 +24,6 @@ CREATE SCHEMA dbos;
 
 
 --
--- Name: workflow_control; Type: SCHEMA; Schema: -; Owner: -
---
-
-CREATE SCHEMA workflow_control;
-
-
---
 -- Name: workflow_runtime; Type: SCHEMA; Schema: -; Owner: -
 --
 
@@ -38,10 +31,10 @@ CREATE SCHEMA workflow_runtime;
 
 
 --
--- Name: enqueue_workflow(text, text, json[], json, text, text, text, text, bigint, bigint, text, integer, text, text, text, bigint, text); Type: FUNCTION; Schema: dbos; Owner: -
+-- Name: enqueue_workflow(text, text, json[], json, text, text, text, text, bigint, bigint, text, integer, text, text, text, bigint, text, text, text); Type: FUNCTION; Schema: dbos; Owner: -
 --
 
-CREATE FUNCTION dbos.enqueue_workflow(workflow_name text, queue_name text, positional_args json[] DEFAULT ARRAY[]::json[], named_args json DEFAULT '{}'::json, class_name text DEFAULT NULL::text, config_name text DEFAULT NULL::text, workflow_id text DEFAULT NULL::text, app_version text DEFAULT NULL::text, timeout_ms bigint DEFAULT NULL::bigint, deadline_epoch_ms bigint DEFAULT NULL::bigint, deduplication_id text DEFAULT NULL::text, priority integer DEFAULT NULL::integer, queue_partition_key text DEFAULT NULL::text, authenticated_user text DEFAULT NULL::text, authenticated_roles text DEFAULT NULL::text, delay_until_epoch_ms bigint DEFAULT NULL::bigint, application_name text DEFAULT NULL::text) RETURNS text
+CREATE FUNCTION dbos.enqueue_workflow(workflow_name text, queue_name text, positional_args json[] DEFAULT ARRAY[]::json[], named_args json DEFAULT '{}'::json, class_name text DEFAULT NULL::text, config_name text DEFAULT NULL::text, workflow_id text DEFAULT NULL::text, app_version text DEFAULT NULL::text, timeout_ms bigint DEFAULT NULL::bigint, deadline_epoch_ms bigint DEFAULT NULL::bigint, deduplication_id text DEFAULT NULL::text, priority integer DEFAULT NULL::integer, queue_partition_key text DEFAULT NULL::text, authenticated_user text DEFAULT NULL::text, authenticated_roles text DEFAULT NULL::text, delay_until_epoch_ms bigint DEFAULT NULL::bigint, application_name text DEFAULT NULL::text, object_name text DEFAULT NULL::text, object_id text DEFAULT NULL::text) RETURNS text
     LANGUAGE plpgsql
     SET search_path TO 'pg_catalog', 'pg_temp'
     AS $$
@@ -49,7 +42,6 @@ DECLARE
     v_workflow_id TEXT;
     v_serialized_inputs TEXT;
     v_owner_xid TEXT;
-    v_now BIGINT;
     v_recovery_attempts INT4 := 0;
     v_priority INT4;
     v_status TEXT;
@@ -71,6 +63,15 @@ BEGIN
     IF delay_until_epoch_ms IS NOT NULL AND delay_until_epoch_ms < 0 THEN
         RAISE EXCEPTION 'delay_until_epoch_ms must be >= 0';
     END IF;
+    IF (object_name IS NULL) != (object_id IS NULL) THEN
+        RAISE EXCEPTION 'object_name and object_id must be given together';
+    END IF;
+    IF object_name = '' OR object_id = '' THEN
+        RAISE EXCEPTION 'object_name and object_id cannot be empty strings';
+    END IF;
+    IF object_name IS NOT NULL AND (class_name IS NOT NULL OR config_name IS NOT NULL) THEN
+        RAISE EXCEPTION 'object_name and object_id cannot be combined with class_name or config_name';
+    END IF;
 
     v_workflow_id := COALESCE(workflow_id, gen_random_uuid()::TEXT);
     v_owner_xid := gen_random_uuid()::TEXT;
@@ -79,7 +80,6 @@ BEGIN
         'positionalArgs', positional_args,
         'namedArgs', named_args
     )::TEXT;
-    v_now := EXTRACT(epoch FROM now()) * 1000;
     v_status := CASE WHEN delay_until_epoch_ms IS NULL THEN 'ENQUEUED' ELSE 'DELAYED' END;
 
     INSERT INTO "dbos".workflow_status (
@@ -87,30 +87,32 @@ BEGIN
         name, class_name, config_name,
         queue_name, deduplication_id, priority, queue_partition_key,
         application_version,
-        created_at, updated_at, recovery_attempts,
+        recovery_attempts,
         workflow_timeout_ms, workflow_deadline_epoch_ms,
         parent_workflow_id, owner_xid, serialization,
         authenticated_user, authenticated_roles,
-        delay_until_epoch_ms, application_name
+        delay_until_epoch_ms, application_name,
+        object_name, object_id
     ) VALUES (
         v_workflow_id, v_status,
         workflow_name, class_name, config_name,
         queue_name, deduplication_id, v_priority, queue_partition_key,
         app_version,
-        v_now, v_now, v_recovery_attempts,
+        v_recovery_attempts,
         timeout_ms, deadline_epoch_ms,
         NULL, v_owner_xid, 'portable_json',
         authenticated_user, authenticated_roles,
-        delay_until_epoch_ms, application_name
+        delay_until_epoch_ms, application_name,
+        object_name, object_id
     )
     ON CONFLICT (workflow_uuid)
     DO UPDATE SET
         updated_at = EXCLUDED.updated_at;
 
     INSERT INTO "dbos".workflow_input (
-        workflow_uuid, inputs, retention_timestamp
+        workflow_uuid, inputs
     ) VALUES (
-        v_workflow_id, v_serialized_inputs, v_now
+        v_workflow_id, v_serialized_inputs
     )
     ON CONFLICT (workflow_uuid) DO NOTHING;
 
@@ -138,6 +140,7 @@ CREATE FUNCTION dbos.history_gc_guard() RETURNS trigger
           IF TG_TABLE_NAME = 'notifications' THEN target := NEW.destination_uuid;
           ELSE target := NEW.workflow_uuid; END IF;
           IF TG_TABLE_NAME = 'operation_outputs' THEN child := NEW.child_workflow_id; END IF;
+          IF TG_TABLE_NAME = 'workflow_status' THEN child := NEW.forked_from; END IF;
           IF TG_TABLE_NAME = 'workflow_status' OR child IS NOT NULL THEN
             PERFORM pg_advisory_xact_lock_shared(8151625904701557645::bigint);
           END IF;
@@ -183,6 +186,11 @@ CREATE FUNCTION dbos.send_message(destination_id text, message json, topic text 
                 destination_id, v_topic, message, v_message_id, 'portable_json'
             )
             ON CONFLICT (message_uuid) DO NOTHING;
+            UPDATE "dbos".workflow_status
+            -- Status is tested in SET, not WHERE, so the planner cannot scan idx_workflow_status_suspended.
+            SET delay_until_epoch_ms = CASE WHEN status = 'SUSPENDED' THEN 0 ELSE delay_until_epoch_ms END
+            WHERE workflow_uuid = destination_id
+                AND suspend_key = v_topic;
         EXCEPTION
             WHEN foreign_key_violation THEN
                 RAISE EXCEPTION 'DBOS non-existent workflow'
@@ -190,44 +198,6 @@ CREATE FUNCTION dbos.send_message(destination_id text, message json, topic text 
                         ERRCODE = 'foreign_key_violation';
         END;
         $$;
-
-
---
--- Name: guard_application_update(); Type: FUNCTION; Schema: workflow_control; Owner: -
---
-
-CREATE FUNCTION workflow_control.guard_application_update() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-  IF ROW(NEW.id, NEW.name, NEW.environment, NEW.database_ref, NEW.system_schema, NEW.created_at)
-     IS DISTINCT FROM
-     ROW(OLD.id, OLD.name, OLD.environment, OLD.database_ref, OLD.system_schema, OLD.created_at) THEN
-    RAISE EXCEPTION 'Application identity is immutable' USING ERRCODE = '23514';
-  END IF;
-  RETURN NEW;
-END;
-$$;
-
-
---
--- Name: guard_executor_update(); Type: FUNCTION; Schema: workflow_control; Owner: -
---
-
-CREATE FUNCTION workflow_control.guard_executor_update() RETURNS trigger
-    LANGUAGE plpgsql
-    AS $$
-BEGIN
-  IF ROW(NEW.application_id, NEW.id, NEW.executor_id, NEW.application_version,
-         NEW.runtime, NEW.instance, NEW.registered_at)
-     IS DISTINCT FROM
-     ROW(OLD.application_id, OLD.id, OLD.executor_id, OLD.application_version,
-         OLD.runtime, OLD.instance, OLD.registered_at) THEN
-    RAISE EXCEPTION 'Executor incarnation identity is immutable' USING ERRCODE = '23514';
-  END IF;
-  RETURN NEW;
-END;
-$$;
 
 
 SET default_tablespace = '';
@@ -257,6 +227,21 @@ CREATE TABLE dbos.dbos_migrations (
 
 
 --
+-- Name: durable_object_state; Type: TABLE; Schema: dbos; Owner: -
+--
+
+CREATE TABLE dbos.durable_object_state (
+    application_name text NOT NULL,
+    object_name text NOT NULL,
+    object_id text NOT NULL,
+    key text NOT NULL,
+    value text NOT NULL,
+    serialization text,
+    updated_at bigint DEFAULT ((EXTRACT(epoch FROM clock_timestamp()) * 1000.0))::bigint NOT NULL
+);
+
+
+--
 -- Name: event_dispatch_kv; Type: TABLE; Schema: dbos; Owner: -
 --
 
@@ -267,6 +252,18 @@ CREATE TABLE dbos.event_dispatch_kv (
     value text,
     update_seq numeric(38,0),
     update_time numeric(38,15)
+);
+
+
+--
+-- Name: external_objects; Type: TABLE; Schema: dbos; Owner: -
+--
+
+CREATE TABLE dbos.external_objects (
+    object_key text NOT NULL,
+    store_id text NOT NULL,
+    workflow_uuid text NOT NULL,
+    created_at bigint NOT NULL
 );
 
 
@@ -301,7 +298,8 @@ CREATE TABLE dbos.notifications (
     message text NOT NULL,
     created_at_epoch_ms bigint DEFAULT ((EXTRACT(epoch FROM now()) * 1000.0))::bigint NOT NULL,
     serialization text,
-    consumed boolean DEFAULT false NOT NULL
+    consumed boolean DEFAULT false NOT NULL,
+    consumed_by_function_id integer
 );
 
 
@@ -344,8 +342,7 @@ CREATE TABLE dbos.queues (
     partition_concurrency integer,
     partition_worker_concurrency integer,
     partition_rate_limit_max integer,
-    partition_rate_limit_period_sec double precision,
-    paused boolean DEFAULT false NOT NULL
+    partition_rate_limit_period_sec double precision
 );
 
 
@@ -395,7 +392,7 @@ CREATE TABLE dbos.workflow_events_history (
 CREATE TABLE dbos.workflow_input (
     workflow_uuid text NOT NULL,
     inputs text,
-    retention_timestamp bigint DEFAULT ((EXTRACT(epoch FROM now()) * 1000.0))::bigint NOT NULL
+    retention_timestamp bigint DEFAULT ((EXTRACT(epoch FROM clock_timestamp()) * 1000.0))::bigint NOT NULL
 );
 
 
@@ -427,7 +424,10 @@ CREATE TABLE dbos.workflow_schedules (
     automatic_backfill boolean DEFAULT false NOT NULL,
     cron_timezone text,
     queue_name text,
-    application_name text
+    application_name text,
+    object_name text,
+    object_id text,
+    queue_partition_key text
 );
 
 
@@ -446,8 +446,8 @@ CREATE TABLE dbos.workflow_status (
     output text,
     error text,
     executor_id text,
-    created_at bigint DEFAULT ((EXTRACT(epoch FROM now()) * 1000.0))::bigint NOT NULL,
-    updated_at bigint DEFAULT ((EXTRACT(epoch FROM now()) * 1000.0))::bigint NOT NULL,
+    created_at bigint DEFAULT ((EXTRACT(epoch FROM clock_timestamp()) * 1000.0))::bigint NOT NULL,
+    updated_at bigint DEFAULT ((EXTRACT(epoch FROM clock_timestamp()) * 1000.0))::bigint NOT NULL,
     application_version text,
     application_id text,
     class_name character varying(255) DEFAULT NULL::character varying,
@@ -473,133 +473,13 @@ CREATE TABLE dbos.workflow_status (
     schedule_name text,
     debounce_deadline_epoch_ms bigint,
     is_debounced boolean DEFAULT false NOT NULL,
-    application_name text
-);
-
-
---
--- Name: zaytra_dbos_migrations; Type: TABLE; Schema: dbos; Owner: -
---
-
-CREATE TABLE dbos.zaytra_dbos_migrations (
-    version bigint NOT NULL
-);
-
-
---
--- Name: application; Type: TABLE; Schema: workflow_control; Owner: -
---
-
-CREATE TABLE workflow_control.application (
-    id uuid NOT NULL,
-    name text NOT NULL,
-    environment text NOT NULL,
-    database_ref text NOT NULL,
-    system_schema text DEFAULT 'dbos'::text NOT NULL,
-    enabled boolean DEFAULT true NOT NULL,
-    executor_timeout_seconds integer DEFAULT 60 NOT NULL,
-    created_at timestamp with time zone DEFAULT now() NOT NULL,
-    updated_at timestamp with time zone DEFAULT now() NOT NULL,
-    CONSTRAINT application_identity_nonempty CHECK (((btrim(name) <> ''::text) AND (btrim(environment) <> ''::text) AND (btrim(database_ref) <> ''::text) AND (btrim(system_schema) <> ''::text))),
-    CONSTRAINT application_timeout_positive CHECK ((executor_timeout_seconds > 0))
-);
-
-
---
--- Name: control_node; Type: TABLE; Schema: workflow_control; Owner: -
---
-
-CREATE TABLE workflow_control.control_node (
-    id uuid NOT NULL,
-    expires_at timestamp with time zone NOT NULL
-);
-
-
---
--- Name: credential; Type: TABLE; Schema: workflow_control; Owner: -
---
-
-CREATE TABLE workflow_control.credential (
-    id uuid NOT NULL,
-    application_id uuid NOT NULL,
-    digest text NOT NULL,
-    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL,
-    revoked_at timestamp with time zone
-);
-
-
---
--- Name: executor; Type: TABLE; Schema: workflow_control; Owner: -
---
-
-CREATE TABLE workflow_control.executor (
-    application_id uuid NOT NULL,
-    id uuid NOT NULL,
-    executor_id text NOT NULL,
-    application_version text NOT NULL,
-    runtime text NOT NULL,
-    instance text NOT NULL,
-    state text DEFAULT 'CONNECTED'::text NOT NULL,
-    registered_at timestamp with time zone DEFAULT now() NOT NULL,
-    last_heartbeat_at timestamp with time zone DEFAULT now() NOT NULL,
-    disconnected_at timestamp with time zone,
-    retired_at timestamp with time zone,
-    owner_node_id uuid,
-    CONSTRAINT executor_heartbeat_order CHECK ((last_heartbeat_at >= registered_at)),
-    CONSTRAINT executor_identity_nonempty CHECK (((btrim(executor_id) <> ''::text) AND (btrim(application_version) <> ''::text) AND (btrim(runtime) <> ''::text) AND (btrim(instance) <> ''::text))),
-    CONSTRAINT executor_retirement_valid CHECK (((state = 'RETIRED'::text) = (retired_at IS NOT NULL))),
-    CONSTRAINT executor_state_valid CHECK ((state = ANY (ARRAY['CONNECTED'::text, 'DISCONNECTED'::text, 'DEAD'::text, 'RETIRED'::text])))
-)
-WITH (fillfactor='80');
-
-
---
--- Name: pgmigrations; Type: TABLE; Schema: workflow_control; Owner: -
---
-
-CREATE TABLE workflow_control.pgmigrations (
-    id integer NOT NULL,
-    name character varying(255) NOT NULL,
-    run_on timestamp without time zone NOT NULL
-);
-
-
---
--- Name: pgmigrations_id_seq; Type: SEQUENCE; Schema: workflow_control; Owner: -
---
-
-CREATE SEQUENCE workflow_control.pgmigrations_id_seq
-    AS integer
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: pgmigrations_id_seq; Type: SEQUENCE OWNED BY; Schema: workflow_control; Owner: -
---
-
-ALTER SEQUENCE workflow_control.pgmigrations_id_seq OWNED BY workflow_control.pgmigrations.id;
-
-
---
--- Name: transport_request; Type: TABLE; Schema: workflow_control; Owner: -
---
-
-CREATE UNLOGGED TABLE workflow_control.transport_request (
-    id uuid NOT NULL,
-    application_id uuid NOT NULL,
-    command jsonb NOT NULL,
-    executor_incarnation_id uuid NOT NULL,
-    owner_node_id uuid NOT NULL,
-    requester_node_id uuid NOT NULL,
-    deadline timestamp with time zone NOT NULL,
-    taken boolean DEFAULT false NOT NULL,
-    completed boolean DEFAULT false NOT NULL,
-    response jsonb,
-    error text
+    application_name text,
+    creator_xid text,
+    suspend_key text,
+    archive_pending boolean,
+    result_waiter_ids text[],
+    object_name text,
+    object_id text
 );
 
 
@@ -655,13 +535,6 @@ CREATE TABLE workflow_runtime.scheduled_task_run (
 
 
 --
--- Name: pgmigrations id; Type: DEFAULT; Schema: workflow_control; Owner: -
---
-
-ALTER TABLE ONLY workflow_control.pgmigrations ALTER COLUMN id SET DEFAULT nextval('workflow_control.pgmigrations_id_seq'::regclass);
-
-
---
 -- Name: application_versions application_versions_pkey; Type: CONSTRAINT; Schema: dbos; Owner: -
 --
 
@@ -686,11 +559,27 @@ ALTER TABLE ONLY dbos.dbos_migrations
 
 
 --
+-- Name: durable_object_state durable_object_state_pkey; Type: CONSTRAINT; Schema: dbos; Owner: -
+--
+
+ALTER TABLE ONLY dbos.durable_object_state
+    ADD CONSTRAINT durable_object_state_pkey PRIMARY KEY (application_name, object_name, object_id, key);
+
+
+--
 -- Name: event_dispatch_kv event_dispatch_kv_pkey; Type: CONSTRAINT; Schema: dbos; Owner: -
 --
 
 ALTER TABLE ONLY dbos.event_dispatch_kv
     ADD CONSTRAINT event_dispatch_kv_pkey PRIMARY KEY (service_name, workflow_fn_name, key);
+
+
+--
+-- Name: external_objects external_objects_pkey; Type: CONSTRAINT; Schema: dbos; Owner: -
+--
+
+ALTER TABLE ONLY dbos.external_objects
+    ADD CONSTRAINT external_objects_pkey PRIMARY KEY (store_id, object_key);
 
 
 --
@@ -806,94 +695,6 @@ ALTER TABLE ONLY dbos.workflow_status
 
 
 --
--- Name: zaytra_dbos_migrations zaytra_dbos_migrations_pkey; Type: CONSTRAINT; Schema: dbos; Owner: -
---
-
-ALTER TABLE ONLY dbos.zaytra_dbos_migrations
-    ADD CONSTRAINT zaytra_dbos_migrations_pkey PRIMARY KEY (version);
-
-
---
--- Name: application application_pkey; Type: CONSTRAINT; Schema: workflow_control; Owner: -
---
-
-ALTER TABLE ONLY workflow_control.application
-    ADD CONSTRAINT application_pkey PRIMARY KEY (id);
-
-
---
--- Name: application application_unique_0; Type: CONSTRAINT; Schema: workflow_control; Owner: -
---
-
-ALTER TABLE ONLY workflow_control.application
-    ADD CONSTRAINT application_unique_0 UNIQUE (environment, database_ref, system_schema, name);
-
-
---
--- Name: control_node control_node_pkey; Type: CONSTRAINT; Schema: workflow_control; Owner: -
---
-
-ALTER TABLE ONLY workflow_control.control_node
-    ADD CONSTRAINT control_node_pkey PRIMARY KEY (id);
-
-
---
--- Name: credential credential_digest_key; Type: CONSTRAINT; Schema: workflow_control; Owner: -
---
-
-ALTER TABLE ONLY workflow_control.credential
-    ADD CONSTRAINT credential_digest_key UNIQUE (digest);
-
-
---
--- Name: credential credential_pkey; Type: CONSTRAINT; Schema: workflow_control; Owner: -
---
-
-ALTER TABLE ONLY workflow_control.credential
-    ADD CONSTRAINT credential_pkey PRIMARY KEY (id);
-
-
---
--- Name: executor executor_id_unique; Type: CONSTRAINT; Schema: workflow_control; Owner: -
---
-
-ALTER TABLE ONLY workflow_control.executor
-    ADD CONSTRAINT executor_id_unique UNIQUE (id);
-
-
---
--- Name: executor executor_identity_unique; Type: CONSTRAINT; Schema: workflow_control; Owner: -
---
-
-ALTER TABLE ONLY workflow_control.executor
-    ADD CONSTRAINT executor_identity_unique UNIQUE (application_id, id, executor_id);
-
-
---
--- Name: executor executor_pkey; Type: CONSTRAINT; Schema: workflow_control; Owner: -
---
-
-ALTER TABLE ONLY workflow_control.executor
-    ADD CONSTRAINT executor_pkey PRIMARY KEY (application_id, id);
-
-
---
--- Name: pgmigrations pgmigrations_pkey; Type: CONSTRAINT; Schema: workflow_control; Owner: -
---
-
-ALTER TABLE ONLY workflow_control.pgmigrations
-    ADD CONSTRAINT pgmigrations_pkey PRIMARY KEY (id);
-
-
---
--- Name: transport_request transport_request_pkey; Type: CONSTRAINT; Schema: workflow_control; Owner: -
---
-
-ALTER TABLE ONLY workflow_control.transport_request
-    ADD CONSTRAINT transport_request_pkey PRIMARY KEY (id);
-
-
---
 -- Name: command_window command_window_application_semantic_key_first_ms_key; Type: CONSTRAINT; Schema: workflow_runtime; Owner: -
 --
 
@@ -934,6 +735,27 @@ ALTER TABLE ONLY workflow_runtime.scheduled_task_run
 
 
 --
+-- Name: idx_application_versions_owner_timestamp; Type: INDEX; Schema: dbos; Owner: -
+--
+
+CREATE INDEX idx_application_versions_owner_timestamp ON dbos.application_versions USING btree (application_name, version_timestamp DESC);
+
+
+--
+-- Name: idx_application_versions_timestamp; Type: INDEX; Schema: dbos; Owner: -
+--
+
+CREATE INDEX idx_application_versions_timestamp ON dbos.application_versions USING btree (version_timestamp DESC);
+
+
+--
+-- Name: idx_external_objects_store_created_at; Type: INDEX; Schema: dbos; Owner: -
+--
+
+CREATE INDEX idx_external_objects_store_created_at ON dbos.external_objects USING btree (store_id, created_at);
+
+
+--
 -- Name: idx_operation_outputs_child_gc; Type: INDEX; Schema: dbos; Owner: -
 --
 
@@ -969,10 +791,31 @@ CREATE INDEX idx_workflow_output_retention ON dbos.workflow_output USING btree (
 
 
 --
+-- Name: idx_workflow_status_archive_pending; Type: INDEX; Schema: dbos; Owner: -
+--
+
+CREATE INDEX idx_workflow_status_archive_pending ON dbos.workflow_status USING btree (application_name, completed_at, workflow_uuid) WHERE (archive_pending IS TRUE);
+
+
+--
+-- Name: idx_workflow_status_attributes; Type: INDEX; Schema: dbos; Owner: -
+--
+
+CREATE INDEX idx_workflow_status_attributes ON dbos.workflow_status USING gin (attributes) WHERE (attributes IS NOT NULL);
+
+
+--
 -- Name: idx_workflow_status_completed_at; Type: INDEX; Schema: dbos; Owner: -
 --
 
 CREATE INDEX idx_workflow_status_completed_at ON dbos.workflow_status USING btree (completed_at) WHERE (completed_at IS NOT NULL);
+
+
+--
+-- Name: idx_workflow_status_deadline_v2; Type: INDEX; Schema: dbos; Owner: -
+--
+
+CREATE INDEX idx_workflow_status_deadline_v2 ON dbos.workflow_status USING btree (workflow_deadline_epoch_ms) WHERE ((status = ANY (ARRAY['ENQUEUED'::text, 'PENDING'::text, 'DELAYED'::text, 'SUSPENDED'::text])) AND (workflow_deadline_epoch_ms IS NOT NULL));
 
 
 --
@@ -1008,6 +851,20 @@ CREATE INDEX idx_workflow_status_history_gc ON dbos.workflow_status USING btree 
 --
 
 CREATE INDEX idx_workflow_status_in_flight_v2 ON dbos.workflow_status USING btree (queue_name, status, priority, created_at) INCLUDE (application_name) WHERE (status = ANY (ARRAY['ENQUEUED'::text, 'PENDING'::text]));
+
+
+--
+-- Name: idx_workflow_status_object; Type: INDEX; Schema: dbos; Owner: -
+--
+
+CREATE INDEX idx_workflow_status_object ON dbos.workflow_status USING btree (object_name, created_at) INCLUDE (application_name) WHERE (object_name IS NOT NULL);
+
+
+--
+-- Name: idx_workflow_status_object_id; Type: INDEX; Schema: dbos; Owner: -
+--
+
+CREATE INDEX idx_workflow_status_object_id ON dbos.workflow_status USING btree (object_id, created_at) INCLUDE (application_name) WHERE (object_id IS NOT NULL);
 
 
 --
@@ -1053,6 +910,13 @@ CREATE INDEX idx_workflow_status_started_at ON dbos.workflow_status USING btree 
 
 
 --
+-- Name: idx_workflow_status_suspended; Type: INDEX; Schema: dbos; Owner: -
+--
+
+CREATE INDEX idx_workflow_status_suspended ON dbos.workflow_status USING btree (delay_until_epoch_ms) WHERE (status = 'SUSPENDED'::text);
+
+
+--
 -- Name: idx_workflow_topic; Type: INDEX; Schema: dbos; Owner: -
 --
 
@@ -1085,34 +949,6 @@ CREATE UNIQUE INDEX uq_workflow_status_dedup_id ON dbos.workflow_status USING bt
 --
 
 CREATE INDEX workflow_status_created_at_index ON dbos.workflow_status USING btree (created_at);
-
-
---
--- Name: application_wire_name_idx; Type: INDEX; Schema: workflow_control; Owner: -
---
-
-CREATE UNIQUE INDEX application_wire_name_idx ON workflow_control.application USING btree (name);
-
-
---
--- Name: executor_live_identity_idx; Type: INDEX; Schema: workflow_control; Owner: -
---
-
-CREATE UNIQUE INDEX executor_live_identity_idx ON workflow_control.executor USING btree (application_id, executor_id) WHERE (retired_at IS NULL);
-
-
---
--- Name: executor_live_state_idx; Type: INDEX; Schema: workflow_control; Owner: -
---
-
-CREATE INDEX executor_live_state_idx ON workflow_control.executor USING btree (application_id) WHERE (state = ANY (ARRAY['CONNECTED'::text, 'DISCONNECTED'::text]));
-
-
---
--- Name: transport_request_deadline_idx; Type: INDEX; Schema: workflow_control; Owner: -
---
-
-CREATE INDEX transport_request_deadline_idx ON workflow_control.transport_request USING btree (deadline);
 
 
 --
@@ -1207,20 +1043,6 @@ CREATE TRIGGER history_gc_status_guard BEFORE INSERT ON dbos.workflow_status FOR
 
 
 --
--- Name: application application_guard_update; Type: TRIGGER; Schema: workflow_control; Owner: -
---
-
-CREATE TRIGGER application_guard_update BEFORE UPDATE ON workflow_control.application FOR EACH ROW EXECUTE FUNCTION workflow_control.guard_application_update();
-
-
---
--- Name: executor executor_guard_update; Type: TRIGGER; Schema: workflow_control; Owner: -
---
-
-CREATE TRIGGER executor_guard_update BEFORE UPDATE ON workflow_control.executor FOR EACH ROW EXECUTE FUNCTION workflow_control.guard_executor_update();
-
-
---
 -- Name: notifications notifications_destination_uuid_fkey; Type: FK CONSTRAINT; Schema: dbos; Owner: -
 --
 
@@ -1250,30 +1072,6 @@ ALTER TABLE ONLY dbos.workflow_events_history
 
 ALTER TABLE ONLY dbos.workflow_events
     ADD CONSTRAINT workflow_events_workflow_uuid_fkey FOREIGN KEY (workflow_uuid) REFERENCES dbos.workflow_status(workflow_uuid) ON UPDATE CASCADE ON DELETE CASCADE;
-
-
---
--- Name: credential credential_application_id_fkey; Type: FK CONSTRAINT; Schema: workflow_control; Owner: -
---
-
-ALTER TABLE ONLY workflow_control.credential
-    ADD CONSTRAINT credential_application_id_fkey FOREIGN KEY (application_id) REFERENCES workflow_control.application(id);
-
-
---
--- Name: executor executor_fk_0; Type: FK CONSTRAINT; Schema: workflow_control; Owner: -
---
-
-ALTER TABLE ONLY workflow_control.executor
-    ADD CONSTRAINT executor_fk_0 FOREIGN KEY (application_id) REFERENCES workflow_control.application(id) ON DELETE RESTRICT;
-
-
---
--- Name: executor executor_owner_node_id_fkey; Type: FK CONSTRAINT; Schema: workflow_control; Owner: -
---
-
-ALTER TABLE ONLY workflow_control.executor
-    ADD CONSTRAINT executor_owner_node_id_fkey FOREIGN KEY (owner_node_id) REFERENCES workflow_control.control_node(id);
 
 
 --

@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { checkImport } from "./import.mjs";
+import { existsSync } from "node:fs";
+import { checkImport, checkFinalBeta } from "./import.mjs";
 import { check, compare, history, json } from "./history.mjs";
 import { dirs, parseNote, platform } from "./notes.mjs";
 import { bridge, prepare, snapshot } from "./version.mjs";
@@ -73,6 +74,30 @@ function verifyDiff(base) {
   const prior = all.filter((r) => !added.includes(r));
   if (compare(versions[platform], prior[0].id) < 0) {
     return checkImport(prior, added, before, current);
+  }
+  // An imported beta can include notes added on the mirror branch before the manifest.
+  // Compare its notes with the commit immediately before the manifest, never the manifest itself.
+  if (
+    added.length === 1 &&
+    added[0].id.includes("-beta.") &&
+    existsSync(".changeset/pre.json") &&
+    added[0].entries.some((entry) => !before.notes.some((note) => note.id === entry.id))
+  ) {
+    const parent = git(
+      "log",
+      "--no-merges",
+      "--diff-filter=A",
+      "-1",
+      "--format=%P",
+      base + "..HEAD",
+      "--",
+      "releases/" + added[0].id + ".json",
+    )
+      .trim()
+      .split(" ")[0];
+    return checkFinalBeta(prior, added[0], before, current, (id) =>
+      parseNote(id, git("show", (parent || base) + ":.changeset/" + id + ".md")),
+    );
   }
   const expected = prepare(before, current);
   assert.ok(expected, "A manifest requires a version bump");

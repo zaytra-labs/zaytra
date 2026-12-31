@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   boolean,
   integer,
+  date,
   pgMaterializedView,
   pgTable,
   pgView,
@@ -16,6 +17,8 @@ const entities = pgTable("filter_type_entities", {
   label: text("label").notNull(),
   sortIndex: integer("sort_index").notNull(),
   enabled: boolean("enabled").notNull(),
+  day: date("day"),
+  instant: timestamp("instant", { withTimezone: true }),
   createdAt: timestamp("created_at", { mode: "string" }).notNull(),
 });
 const view = pgView("filter_type_view").as((qb) => qb.select().from(entities));
@@ -34,7 +37,9 @@ describe("GraphQL where types for views", () => {
       "label: StringFilter",
       "sortIndex: IntFilter",
       "enabled: BooleanFilter",
-      "createdAt: DateTimeFilter",
+      "createdAt: StringFilter",
+      "day: StringFilter",
+      "instant: DateTimeFilter",
     ]) {
       expect(sdl).toContain(definition);
     }

@@ -9,8 +9,7 @@
     "packages/admin-locales/*",
     "services/*",
     "apps/*",
-    "infra/federation",
-    "packages/dbos/*"
+    "infra/federation"
   ],
   "packageManager": "yarn@4.10.3",
   "scripts": {
@@ -18,7 +17,6 @@
     "postinstall": "node -e \"try{require('node:child_process').execFileSync('git',['config','core.hooksPath','.githooks'],{stdio:'ignore'})}catch{}\"",
     "dev": "yarn zaytra dev",
     "build": "yarn zaytra build",
-    "build:dbos": "yarn workspace @dbos-inc/otel build && yarn workspace @dbos-inc/dbos-sdk build && yarn workspace @dbos-inc/drizzle-datasource build",
     "lint": "yarn lint:language && yarn format:check && oxlint services packages apps infra/federation admin && eslint \"services/**/*.{graphql,ts}\" \"apps/**/*.{graphql,ts}\" \"packages/**/*.ts\"",
     "lint:language": "node scripts/check-language.mjs",
     "lint:services": "yarn format:check:services && oxlint services packages apps infra/federation && eslint \"services/**/*.{graphql,ts}\" \"apps/**/*.{graphql,ts}\" \"packages/**/*.ts\"",
@@ -65,6 +63,7 @@
     "minio": "^8.0.6",
     "oxlint": "^1.79.0",
     "prettier": "^3.9.6",
+    "semver": "^7.8.6",
     "sharp": "^0.35.5",
     "stripe": "18.1.0",
     "tsx": "^4.20.6"

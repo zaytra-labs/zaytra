@@ -1345,7 +1345,7 @@ export function Form() {}`,
       "e2e/tests/services/billing/graphql/mutations/invoice-create.spec.ts",
       'zaytraTest({sc:"SC-bl2a",title:"api"}, async()=>{await submit()});',
     );
-    const config = { requiredModes: { [file]: ["default", "cache"] } };
+    const config = { requiredModes: { [file]: ["default", "recovery"] } };
     const manifest = await discoverSurfaceManifest(root);
     const analyze = (runtimeReport?: RuntimeCoverageReport) =>
       analyzeCoverage({
@@ -1408,16 +1408,20 @@ export function Form() {}`,
       { status: "skipped" as const },
       { mode: "default" },
     ]) {
-      const partial = analyze({ ...run, tests: [result, { ...result, mode: "cache", ...other }] });
+      const partial = analyze({
+        ...run,
+        tests: [result, { ...result, mode: "recovery", ...other }],
+      });
       assert.equal(partial.totals.ui.covered, 0);
       assert.equal(evaluateCoverageCheck(root, partial, config, { ui: true }).passed, false);
     }
     assert.equal(
-      analyze({ ...run, tests: [result, { ...result, mode: "cache", ui: [] }] }).totals.ui.covered,
+      analyze({ ...run, tests: [result, { ...result, mode: "recovery", ui: [] }] }).totals.ui
+        .covered,
       1,
     );
     assert.equal(
-      analyze({ ...run, tests: [result, { ...result, mode: "cache" }] }).totals.ui.covered,
+      analyze({ ...run, tests: [result, { ...result, mode: "recovery" }] }).totals.ui.covered,
       3,
     );
   });

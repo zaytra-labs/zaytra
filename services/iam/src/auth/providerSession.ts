@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { getOAuthProviderState } from "@better-auth/oauth-provider";
 import { setSessionCookie } from "better-auth/cookies";
 import { APIError, createAuthEndpoint } from "better-auth/api";
@@ -73,7 +74,7 @@ export async function sessionCookie(
   session: ApplicationHeadlessSession,
 ) {
   const { realmId, id, userId, token, expiresAt } = session;
-  if (realmId !== runtime.realm.id || !userId || expiresAt <= new Date()) {
+  if (realmId !== runtime.realm.id || !userId || expiresAt <= fromEpochMilliseconds(Date.now())) {
     throw new Error("Inactive provider session");
   }
   const result = await runtime.auth.api.providerSession({ body: { realmId, id, userId, token } });

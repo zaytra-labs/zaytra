@@ -19,16 +19,10 @@ export class AppConfigurationResolverFactory {
             `App configuration context mismatch: expected "${appCode}", received "${context.appCode}"`,
           );
         }
-        // Lifecycle operations read the current configuration; other work uses the cached context.
-        const installation = await this.installations.findContextById(
-          context.installationId,
-          context.operationId ? { cache: "no-store" } : undefined,
-        );
+        const installation = await this.installations.findContextById(context.installationId);
         if (!installation || installation.appCode !== appCode) {
           throw new Error("App installation configuration is not available");
         }
-        // The record is shared through the process cache: a deep copy keeps a caller's mutation of
-        // nested values out of it, as with the per-call database read before.
         return Object.freeze(structuredClone(installation.configuration));
       },
     });

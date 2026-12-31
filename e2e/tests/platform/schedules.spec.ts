@@ -41,12 +41,19 @@ zaytraTest(
         expect.objectContaining({
           operation: "media.fileGarbageCollectorGlobal",
           status: "SUCCESS",
-          // First scheduled attempt for the global 2030-01-01T03:00:00.000Z hour bucket.
-          workflow_uuid: "workflow:d6dca9f353519b515a0a14b4f47002cb",
+          // First scheduled attempt for the canonical UTC microsecond bucket below.
+          workflow_uuid: "workflow:07910c68719cc804b22ae696200eeff2",
           queue_name: "background_maintenance",
           queue_partition_key: '["media.fileGarbageCollectorGlobal","global"]',
         }),
       ]);
+      expect(
+        await query(
+          endpoints.databases.zaytra_dbos,
+          `SELECT bucket, attempt, state FROM workflow_runtime.scheduled_task_run
+           WHERE task = 'media.fileGarbageCollectorGlobal' AND scope = 'global'`,
+        ),
+      ).toEqual([{ bucket: "2030-01-01T03:00:00.000000Z", attempt: 1, state: "DONE" }]);
       recordScheduleExecution({ schedule: "events.cleanupExpiredDLQEntries", ok: true });
       recordScheduleExecution({ schedule: "media.handleGarbageCollection", ok: true });
       for (const row of await read()) {

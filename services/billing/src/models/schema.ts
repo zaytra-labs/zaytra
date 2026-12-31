@@ -1,3 +1,4 @@
+import { dateTimeColumn } from "@zaytra/drizzle-query";
 import { sql } from "drizzle-orm";
 import {
   pgSchema,
@@ -7,7 +8,6 @@ import {
   bigint,
   integer,
   numeric,
-  timestamp,
   primaryKey,
   unique,
   index,
@@ -19,7 +19,7 @@ import type { Command } from "../platform.js";
 import type { PlanChange } from "../application/scheduled.js";
 
 export const billingSchema = pgSchema("billing");
-const time = (name: string) => timestamp(name, { withTimezone: true });
+const time = (name: string) => dateTimeColumn(name);
 const orgColumns = () => ({ scope: text("scope").notNull(), org: text("org").notNull() });
 const purchaseColumns = () => ({ ...orgColumns(), purchase: text("purchase").notNull() });
 const amount = () => numeric("amount", { precision: 24, scale: 0 }).notNull();

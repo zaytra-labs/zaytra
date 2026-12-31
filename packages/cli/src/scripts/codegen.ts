@@ -34,13 +34,10 @@ import {
   hasAdminSubgraph,
 } from "../unit-conventions.js";
 
-/**
- * TypeScript types of the shared SDL scalars; the unit's own scalars are serialized as strings. A
- * resolver may return a `DateTime` as the `Date` that a database driver reads; inputs stay strings.
- */
+// A subgraph returns the same temporal strings that clients receive.
 const scalars = {
   BigInt: "string",
-  DateTime: { input: "string", output: "string | Date" },
+  DateTime: "string",
   Decimal: "string",
   Email: "string",
   JSON: "Record<string, unknown>",
@@ -54,7 +51,7 @@ const scalars = {
 
 const scalarSchemas = {
   BigInt: "z.string()",
-  DateTime: "z.string()",
+  DateTime: "temporal.instantSchema",
   Decimal: "z.string()",
   Email: "z.string().email()",
   JSON: "z.record(z.string(), z.unknown())",
@@ -93,11 +90,14 @@ function restoreEnumValueImports(typesFile: string, project: Project): void {
  * `z.ZodObject<Properties<T>>`, which does not accept nested `z.lazy(...).nullish()` fields with zod
  * 4. The annotation is replaced with `z.ZodType<T>`: callers only parse with these schemas.
  */
-function annotateValidationSchemas(schemasFile: string): void {
+function annotateValidationSchemas(schemasFile: string, project: Project): void {
   const source = readFileSync(schemasFile, "utf8")
     .replace(/\ntype Properties<T> = \{\n[^}]*\};\n/, "\n")
     .replace(/z\.ZodObject<Properties<(types\.\w+)>>/g, "z.ZodType<$1>");
-  writeFileSync(schemasFile, source);
+  const helpers = source.includes("temporal.")
+    ? `import * as temporal from '${kernelSpecifier("drizzle", project)}'\n`
+    : "";
+  writeFileSync(schemasFile, helpers + source);
 }
 
 /** Resolvers context: a service has its own `ServiceContext`, an App has the Apps host context. */
@@ -229,7 +229,7 @@ async function runCodegenForUnit(
     await generateFilters(unit, project);
     await generate(codegenConfig(unit, project), true);
     restoreEnumValueImports(join(unit.path, ADMIN_GENERATED_DIR, "types.ts"), project);
-    annotateValidationSchemas(join(unit.path, ADMIN_GENERATED_DIR, "schemas.ts"));
+    annotateValidationSchemas(join(unit.path, ADMIN_GENERATED_DIR, "schemas.ts"), project);
     return { unit: unit.name, success: true };
   } catch (error: any) {
     return { unit: unit.name, success: false, error: error.message ?? String(error) };

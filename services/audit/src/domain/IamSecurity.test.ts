@@ -1,3 +1,4 @@
+import { businessPoolOptions } from "@zaytra/service-runtime";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -193,7 +194,7 @@ async function withJournal(run: (pool: Pool) => Promise<void>) {
   const maintenance = new Pool({ connectionString: url, max: 1 });
   const connection = new URL(url!);
   connection.pathname = "/" + name;
-  const pool = new Pool({ connectionString: connection.toString() });
+  const pool = new Pool({ ...businessPoolOptions, connectionString: connection.toString() });
   try {
     await maintenance.query("CREATE DATABASE " + name);
     try {
@@ -418,7 +419,11 @@ test(
   { skip: !url },
   () =>
     withJournal(async (pool) => {
-      const shared = new Pool({ connectionString: pool.options.connectionString, max: 1 });
+      const shared = new Pool({
+        ...businessPoolOptions,
+        connectionString: pool.options.connectionString,
+        max: 1,
+      });
       const writer = createSecurityStore(shared);
       const held = await shared.connect();
       try {

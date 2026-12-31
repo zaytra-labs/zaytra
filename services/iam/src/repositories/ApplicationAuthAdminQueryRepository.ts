@@ -32,7 +32,7 @@ export interface ApplicationAuthAdminProviderView {
   maskedClientId: string;
   scopes: readonly string[];
   revision: number;
-  updatedAt: Date;
+  updatedAt: string;
   updatedBy: string;
 }
 

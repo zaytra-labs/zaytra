@@ -49,6 +49,10 @@ Events verifies its source before accepting it. Every applied position belongs t
 retains its original number. The service records the time and sequence of application with the
 result. Audit subscribes only to `auditFactRecorded`. A public event has no embedded history.
 
+Both the event time and the application time of every declared group must be normalized to six-digit
+UTC strings before they are stored or compared. The history must preserve the application time when
+the payload is replayed. Timestamps inside arbitrary change values must remain untouched.
+
 #### SC-h7n2 — Delivery of listed types only
 
 An audited publication and an unrelated public event produce one private delivery to Audit.

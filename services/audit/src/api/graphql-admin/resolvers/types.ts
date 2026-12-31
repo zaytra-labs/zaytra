@@ -37,11 +37,6 @@ function resolveAuditNodeType(value: unknown): "AuditEntry" | "AuditComment" | n
 }
 
 export const typeResolvers: Partial<Resolvers> = {
-  DateTime: new GraphQLScalarType({
-    name: "DateTime",
-    serialize: (value) => (value instanceof Date ? value.toISOString() : String(value)),
-    parseValue: (value) => String(value),
-  }),
   JSON: new GraphQLScalarType({
     name: "JSON",
     serialize: (value) => value,

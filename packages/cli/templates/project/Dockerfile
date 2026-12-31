@@ -3,7 +3,7 @@
 # Project image: the platform from the `zaytra` package and the project build from `.zaytra/build/`.
 # Built by `zaytra build --image`; `ZAYTRA_CONFIG` selects the configuration from which
 # the image supergraph is composed.
-ARG NODE_IMAGE=node:22-bookworm-slim
+ARG NODE_IMAGE=node:24-bookworm-slim
 
 FROM ${NODE_IMAGE} AS base
 WORKDIR /app

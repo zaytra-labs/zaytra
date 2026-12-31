@@ -1,5 +1,6 @@
 import { execFileSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
+import { test } from "../../fixtures/api.js";
 import { query } from "../../fixtures/database.js";
 import { session } from "../../fixtures/session.js";
 import { expect, zaytraTest } from "../../fixtures/testing.js";
@@ -8,7 +9,7 @@ zaytraTest(
   {
     sc: "SC-zx11",
     aspect: "tenant-isolation",
-    title: "admin-context: confirmed tenant and cache envelope; foreign project rejected",
+    title: "admin-context: confirmed tenant and catalog fingerprint, foreign project rejected",
   },
   async ({ request, endpoints }) => {
     const owner = await session(request, endpoints);
@@ -35,31 +36,7 @@ zaytraTest(
       organizationId: envelope.result.organizationId,
     });
     expect(envelope.result.isOrganizationOwner).toBe(true);
-    expect(envelope.cache).toBeDefined();
-    expect(envelope.cache.d).toBeInstanceOf(Array);
-    expect(envelope.cache.d.length).toBeLessThanOrEqual(64);
-    for (const pair of envelope.cache.d) {
-      expect(pair).toEqual([expect.any(String), expect.any(String)]);
-    }
-    expect(Number.isFinite(envelope.cache.u)).toBe(true);
-    if (process.env.E2E_CACHE === "1") {
-      expect(envelope.cache.d.map(([tag]: [string, string]) => tag)).toEqual(
-        expect.arrayContaining([
-          `iam:session:${encodeURIComponent(envelope.result.sessionId)}`,
-          `iam:user:${encodeURIComponent(envelope.result.user.id)}`,
-          `iam:projectName:${owner.project.name}`,
-          `iam:project:${envelope.result.project.id}`,
-          `iam:org:${envelope.result.organizationId}`,
-          `iam:user:${envelope.result.user.id}`,
-          `iam:session:${envelope.result.sessionId}`,
-          `iam:grant:${envelope.result.grant.id}`,
-          "iam:client:zaytra-admin",
-          expect.stringMatching(/^iam:realm:/),
-        ]),
-      );
-    }
-    expect(envelope.cache.complete).toBe(false);
-    expect(envelope.cache.r).toBe("live-authorization");
+    expect(Object.keys(envelope).sort()).toEqual(["catalogFingerprint", "result"]);
     const denied = await resolve(outsider.token);
     expect(denied.status()).toBe(403);
     expect(await denied.json()).toEqual({ code: "ADMIN_CONTEXT_SCOPE_INVALID" });
@@ -73,6 +50,8 @@ zaytraTest(
     title: "bootstrap does not expand the tenant context",
   },
   async ({ request, endpoints }) => {
+    // Four separate CLI processes load the platform from source on a shared runner.
+    test.setTimeout(90_000);
     const owner = await session(request, endpoints);
     const resolve = async () => {
       const response = await request.post(`${endpoints.iam}/internal/admin-context/resolve`, {

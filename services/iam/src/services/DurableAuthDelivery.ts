@@ -1,10 +1,10 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { claimSystemMail, sendSystemMail, recordSystemMail } from "./SystemMail.js";
 import { v7 as uuidv7 } from "uuid";
 import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { CompactEncrypt, importJWK } from "jose";
 import { z } from "zod";
 import type { Notifications } from "@zaytra/broker-contracts";
-import { InvalidationScope, iamTags } from "@zaytra/cache";
 import type { Logger, ServiceBroker } from "@zaytra/service-runtime";
 import type { AuthRealm } from "../auth/AuthScope.js";
 import { emailAddress, phoneNumber, otpCode } from "../auth/authMethods.js";
@@ -78,7 +78,7 @@ export class DurableAuthDelivery implements AuthDeliveryPort {
     const sender = realm.kind === "application" ? await this.application.sender(realm) : null;
     if (
       ticket.realmId !== realm.id ||
-      ticket.expiresAt <= new Date() ||
+      ticket.expiresAt <= fromEpochMilliseconds(Date.now()) ||
       (realm.kind === "platform" ? !this.platform || purpose === "phone_otp" : !sender)
     ) {
       throw new Error("Authentication delivery unavailable");
@@ -94,7 +94,7 @@ export class DurableAuthDelivery implements AuthDeliveryPort {
       organizationId: sender?.organizationId ?? null,
       applicationId: sender?.applicationId ?? null,
       verificationId: ticket.id,
-      expiresAt: ticket.expiresAt.toISOString(),
+      expiresAt: ticket.expiresAt,
     });
     const envelope = this.keyring.encrypt(
       JSON.stringify(value),
@@ -199,12 +199,15 @@ export class DurableAuthDelivery implements AuthDeliveryPort {
         isNull(outbox.forwardedAt),
       );
       if (outcome === "forwarded") {
-        await tx.update(outbox).set({ forwardedAt: new Date() }).where(matches);
+        await tx
+          .update(outbox)
+          .set({ forwardedAt: fromEpochMilliseconds(Date.now()) })
+          .where(matches);
         return;
       }
       const delay = retrySeconds[input.attempt - 1];
       if (outcome === "retry" && delay) {
-        const nextAttemptAt = new Date(Date.now() + delay * 1000);
+        const nextAttemptAt = fromEpochMilliseconds(Date.now() + delay * 1000);
         const [scheduled] = await tx
           .update(outbox)
           .set({ nextAttemptAt })
@@ -235,11 +238,11 @@ export class DurableAuthDelivery implements AuthDeliveryPort {
     }
     const [bound] = await this.db
       .update(outbox)
-      .set({ deliveryId: binding.deliveryId, forwardedAt: new Date() })
+      .set({ deliveryId: binding.deliveryId, forwardedAt: fromEpochMilliseconds(Date.now()) })
       .where(
         and(
           eq(outbox.id, binding.reference),
-          gt(outbox.expiresAt, new Date()),
+          gt(outbox.expiresAt, fromEpochMilliseconds(Date.now())),
           or(isNull(outbox.deliveryId), eq(outbox.deliveryId, binding.deliveryId)),
         ),
       )
@@ -308,7 +311,7 @@ export class DurableAuthDelivery implements AuthDeliveryPort {
       realm.organizationId !== binding.organizationId ||
       row.projectId !== binding.projectId ||
       row.purpose !== binding.purpose ||
-      row.expiresAt.toISOString() !== binding.expiresAt ||
+      row.expiresAt !== binding.expiresAt ||
       value.recipient !== binding.recipient ||
       notificationKey(row.purpose) !== binding.notificationKey ||
       (row.purpose === "phone_otp" ? "SMS" : "EMAIL") !== binding.channel ||
@@ -357,7 +360,7 @@ export class DurableAuthDelivery implements AuthDeliveryPort {
       value.applicationId !== applicationId ||
       value.purpose !== row.purpose ||
       value.verificationId !== ticket.id ||
-      value.expiresAt !== row.expiresAt.toISOString()
+      value.expiresAt !== row.expiresAt
     ) {
       return null;
     }
@@ -405,7 +408,7 @@ export class DurableAuthDelivery implements AuthDeliveryPort {
               eq(session.realmId, row.realmId),
               eq(session.userId, ticket.userId),
               eq(session.id, ticket.sessionId),
-              gt(session.expiresAt, new Date()),
+              gt(session.expiresAt, fromEpochMilliseconds(Date.now())),
             ),
           );
         if (!live) {
@@ -448,7 +451,6 @@ export class DurableAuthDelivery implements AuthDeliveryPort {
             eq(authUser.pendingEmail, proof.address),
           ),
         );
-      InvalidationScope.touch(iamTags.user(proof.userId));
     }
   }
 

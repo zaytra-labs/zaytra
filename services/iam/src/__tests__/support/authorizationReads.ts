@@ -363,12 +363,7 @@ export function authorizationReadCases(setup: StorageSetup) {
         },
       ]);
       const page = () =>
-        store.project.getConnection(
-          f.org,
-          { kind: "project", projectId: f.p },
-          { first: 10 },
-          { cache: "no-store" },
-        );
+        store.project.getConnection(f.org, { kind: "project", projectId: f.p }, { first: 10 });
       expect(await page()).toMatchObject({ totalCount: 1, edges: [{ nodeId: f.p }] });
       await pool.query("UPDATE iam.project SET name=$2 WHERE id=$1", [f.p, v7()]);
       expect(await by(selected)).toEqual({ kind: "unavailable" });

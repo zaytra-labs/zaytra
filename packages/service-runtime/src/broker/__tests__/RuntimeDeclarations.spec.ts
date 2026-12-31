@@ -20,7 +20,6 @@ import {
   RuntimeConfigSchema,
   resolveWorkflowApplications,
   workflowApplicationName,
-  workflowConductorKey,
   serviceHasRole,
   type ServiceDeclaration,
 } from "@zaytra/service-config";
@@ -382,12 +381,4 @@ it("retained executors preserve API execution but do not start old schedules", (
       process.env.ZAYTRA_RETAINED_EXECUTOR = previous;
     }
   }
-});
-
-it("runtime credentials are stable and distinct across application owners", () => {
-  const base = "stack-secret";
-  const api = workflowConductorKey(base, "zaytra--monolith");
-  expect(api).toBe(workflowConductorKey(base, "zaytra--monolith"));
-  expect(api).not.toBe(workflowConductorKey(base, "zaytra--aggregate-workers"));
-  expect(api).not.toBe(workflowConductorKey("rotated", "zaytra--monolith"));
 });

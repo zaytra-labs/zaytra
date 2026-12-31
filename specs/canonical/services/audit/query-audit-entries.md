@@ -106,6 +106,18 @@ result; a command with different case matches only a literally equal stored valu
 fail the field with a GraphQL contract error before the SQL read, rather than return an empty
 connection or drop the erroneous filter.
 
+All bounds must preserve microseconds. Equivalent UTC offsets must produce the same filter identity.
+A history range includes its start and excludes its end. An occurrence range includes both
+endpoints.
+
+#### SC-tm19 — Adjacent instants stay distinct through the gateway
+
+Three events at `.123456Z`, `.123457Z` and `.123458Z` of one second match the inclusive outer
+bounds. All three results display `.123Z` and carry distinct cursors. A client follows the cursor in
+either direction with an equivalent numeric offset and sees the middle record. Inverting two
+adjacent bounds or passing an impossible date, a number, a missing zone or an excessive fraction
+fails while the history tables are locked.
+
 #### SC-h2d7 — Inverted time interval passed
 
 An administrator specifies `occurredFrom` later than `occurredTo`. The field fails with a contract

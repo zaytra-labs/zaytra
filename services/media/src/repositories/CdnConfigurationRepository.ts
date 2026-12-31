@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { and, asc, eq } from "drizzle-orm";
 import type { Database } from "../infrastructure/db/database.js";
 import type { TransactionManager } from "@zaytra/service-runtime";
@@ -120,13 +121,13 @@ export class CdnConfigurationRepository {
 
         await tx
           .update(cdnConfigurations)
-          .set({ isDefault: false, updatedAt: new Date().toISOString() })
+          .set({ isDefault: false, updatedAt: fromEpochMilliseconds(Date.now()) })
           .where(eq(cdnConfigurations.assetGroupId, assetGroupId));
       }
 
       const values: Partial<NewCdnConfiguration> = {
         ...input,
-        updatedAt: new Date().toISOString(),
+        updatedAt: fromEpochMilliseconds(Date.now()),
       };
       if (input.isDefault) {
         values.enabled = true;

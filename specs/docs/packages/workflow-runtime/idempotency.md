@@ -28,228 +28,108 @@ key.
 | `content`     | Content-based deduplication | Resource ID, operation, content hash                 |
 | `time-window` | Short-term deduplication    | Resource ID, operation, hash and request time window |
 
+## Execution binding
+
+Start commands through `ServiceBroker`. For `client`, `content` and `time-window`, the registry
+binds the workflow name, caller service, deployment, organization, project and actor before hashing
+the strategy-specific fields. Absent IDs are represented by `null` in the serialized tuple. The ID
+uses the strategy prefix and the first 32 hexadecimal characters of the SHA-256 digest of that JSON
+array. Use the runtime to calculate IDs.
+
+Fields supplied by the caller must agree with the verified scope. An account operation binds the
+actor and deployment without any organization or project. For a profile edit the resource is the
+subject. For a new organization the resource is its slug. A new session for the same subject can
+join the original command. Admission time, session ID, grant and transport metadata stay out of the
+semantic identity.
+
 ## Client idempotency
 
-For external API requests with an `Idempotency-Key` header:
+Use `client` when an external caller supplies a key. The `v2:client` tuple adds the API key ID and
+the client key to the execution binding.
 
 ```typescript
-const handle = await registry.start("invoices.createInvoice", input, {
-  source: "client",
-  clientKey: req.headers["idempotency-key"], // Client-provided key
-  tenantId: ctx.organizationId, // Tenant isolation
-  apiKeyId: ctx.apiKey.id, // API key isolation
-});
-```
-
-### Generated ID format
-
-```
-client:{sha256(v1:client:tenantId:apiKeyId:workflowName:clientKey)}
-```
-
-### Use cases
-
-- REST API endpoints with an Idempotency-Key header;
-- GraphQL mutations with a client-provided deduplication key;
-- webhook handlers with external event IDs.
-
-### Example: REST API
-
-```typescript
-@Post("invoices")
-async createInvoice(
-  @Body() input: InvoiceInput,
-  @Headers("idempotency-key") idempotencyKey: string,
-  @Req() req: AuthenticatedRequest,
-) {
-  if (!idempotencyKey) {
-    throw new BadRequestException("Idempotency-Key header required");
-  }
-
-  const handle = await this.registry.start<InvoiceInput, SagaResult<InvoiceResult>>(
-    "invoices.createInvoice",
-    input,
-    {
-      source: "client",
-      clientKey: idempotencyKey,
-      tenantId: req.user.organizationId,
-      apiKeyId: req.apiKey.id,
-    }
-  );
-
-  return { workflowId: handle.workflowId };
-}
-```
-
-### Interface
-
-```typescript
-interface ClientIdempotencyContext {
-  source: "client";
-  clientKey: string; // Client-provided idempotency key
-  tenantId: string; // Tenant/organization ID
-  apiKeyId: string; // API key ID
-}
+const handle = await broker.startWorkflow(
+  "invoices.createInvoice",
+  input,
+  {
+    source: "client",
+    clientKey: idempotencyKey,
+    organizationId: ctx.organizationId,
+    apiKeyId: ctx.apiKey.id,
+  },
+  { adminContext: ctx.adminContext },
+);
 ```
 
 ## Workflow idempotency
 
-For service-initiated workflows (child workflows and event handlers):
+A child uses the established `v1:workflow` identity of its parent, step, optional organization,
+fan-out ID and workflow name. Pass the original execution separately. The child receives a fresh
+binding to its calling service. A fan-out needs a stable `callId` per item.
 
 ```typescript
-const handle = await registry.start("quota.syncQuota", input, {
-  source: "workflow",
-  workflowId: parentWorkflowId, // Parent workflow ID
-  stepId: "syncQuota", // Step name
-  callId: itemId, // Unique for fan-out
-  tenantId: ctx.organizationId, // Optional tenant isolation
-});
-```
-
-### Generated ID format
-
-```
-workflow:{sha256(v1:workflow:tenantId:workflowId:stepId:callId:workflowName)}
-```
-
-### Use cases
-
-- fan-out patterns (processing multiple items);
-- starting workflows from event handlers.
-
-### Example: parent and child workflow
-
-```typescript
-@Workflow("processInvoice")
-async run(input: InvoiceInput): Promise<InvoiceResult> {
-  const invoiceId = await this.createInvoice(input);
-
-  // Child workflow for each item (fan-out)
-  for (const item of input.items) {
-    await this.registry.start(
-      "quota.reserveItem",
-      { documentId: item.documentId, quantity: item.quantity },
-      {
-        source: "workflow",
-        workflowId: getSagaContext().sagaId,  // This workflow's ID
-        stepId: "reserveItem",
-        callId: item.documentId,               // Unique per item
-        tenantId: input.organizationId,
-      }
-    );
-  }
-
-  return { invoiceId };
-}
-```
-
-### Interface
-
-```typescript
-interface WorkflowIdempotencyContext {
-  source: "workflow";
-  workflowId: string; // Parent workflow ID
-  stepId: string; // Step identifier
-  callId?: string; // Call-specific ID (for fan-out)
-  tenantId?: string; // Optional tenant isolation
-}
+await this.broker.startWorkflow(
+  "quota.reserveItem",
+  { documentId: item.documentId, quantity: item.quantity },
+  {
+    source: "workflow",
+    workflowId: parentWorkflowId,
+    stepId: "reserveItem",
+    callId: item.documentId,
+    organizationId,
+  },
+  { workflowContext: this.workflowExecution },
+);
 ```
 
 ## Content idempotency
 
-For idempotent updates (same content = one operation):
+The `v2:content` tuple adds the resource ID, operation and canonical content hash. Use this for
+repeatable operations where equal input always means the same work.
 
 ```typescript
-const handle = await registry.start("documents.updateDocument", input, {
-  source: "content",
-  resourceId: input.documentId, // Resource being updated
-  operation: "updateDocument", // Operation name
-  content: input, // Content to hash
-  tenantId: ctx.organizationId, // Optional tenant isolation
-});
-```
-
-### Generated ID format
-
-```
-content:{sha256(v1:content:tenantId:resourceId:operation:contentHash:workflowName)}
-```
-
-### Use cases
-
-- idempotent update operations;
-- import/sync workflows with identical data;
-- retry-safe mutations.
-
-### Example: document update
-
-```typescript
-@Mutation()
-async documentUpdate(
-  @Args("id") id: string,
-  @Args("input") input: DocumentUpdateInput,
-  @Context() ctx: GraphQLContext,
-): Promise<DocumentUpdatePayload> {
-  const handle = await this.registry.start<DocumentUpdateInput, DocumentResult>(
-    "documents.updateDocument",
-    { id, ...input },
-    {
-      source: "content",
-      resourceId: id,
-      operation: "updateDocument",
-      content: input,
-      tenantId: ctx.organizationId,
-    }
-  );
-
-  return { workflowId: handle.workflowId };
-}
-```
-
-### Interface
-
-```typescript
-interface ContentIdempotencyContext {
-  source: "content";
-  resourceId: string; // Resource identifier
-  operation: string; // Operation name
-  content: unknown; // Content to hash
-  tenantId?: string; // Optional tenant isolation
-}
+await broker.runWorkflow(
+  "documents.sync",
+  input,
+  {
+    source: "content",
+    resourceId: input.documentId,
+    operation: "sync",
+    content: input.document,
+  },
+  { adminContext: ctx.adminContext },
+);
 ```
 
 ## Time-window idempotency
 
-Use `time-window` when identical mutation content should reuse one workflow for a short time, but
-the same content should run again later. The transport boundary assigns `requestTimestamp` once;
-calling code must not use `Date.now()` inside a resolver or workflow.
+Use `time-window` when identical mutation content should reuse one workflow briefly. The
+`v2:time-window` tuple adds the resource, operation, content hash, window size and request time
+bucket. Use the timestamp assigned once at the transport boundary.
 
 ```typescript
-await registry.run("documents.documentUpdate", input, {
-  source: "time-window",
-  resourceId: input.documentId,
-  operation: "documentUpdate",
-  content: input.operations,
-  requestTimestamp: ctx.requestTimestamp,
-  windowMs: 5_000,
-  organizationId: ctx.organizationId,
-});
+await broker.runWorkflow(
+  "documents.documentUpdate",
+  input,
+  {
+    source: "time-window",
+    resourceId: input.documentId,
+    operation: "documentUpdate",
+    content: input.operations,
+    requestTimestamp: ctx.requestTimestamp,
+    windowMs: 5_000,
+  },
+  { adminContext: ctx.adminContext },
+);
 ```
 
-The timestamp is bucketed into `windowMs` intervals to produce deterministic IDs. The registry
-serializes time-window resolution and the durable workflow start with a transaction-scoped
-PostgreSQL advisory lock derived from the semantic content identity without the interval. At an
-interval boundary the registry, under the same lock, checks the recorded request timestamp of the
-previous interval, so identical content less than `windowMs` apart cannot race and start two
-workflows. A completed workflow returns its stored result; a call made while it is running awaits
-the same handle and does not start a duplicate. Invalid timestamps, window sizes or missing content
-result in `INVALID_TIME_WINDOW_IDEMPOTENCY_CONTEXT` and a field-specific message.
-
-Generated ID format:
-
-```
-time-window:{sha256(v1:time-window:tenantId:resourceId:operation:contentHash:windowMs:window:workflowName)}
-```
+The bucket supplies a candidate ID. Under a transaction-scoped PostgreSQL advisory lock the registry
+looks up the semantic identity across bucket boundaries. The window starts with the first accepted
+request and retries do not extend it. Concurrent replicas can join the same command even on opposite
+sides of a bucket boundary. A completed command returns its recorded result. An interrupted command
+reuses its original binding and resumes outstanding effects. A fresh command requires current
+authority to write. Invalid timestamps, window sizes or missing content produce
+`INVALID_TIME_WINDOW_IDEMPOTENCY_CONTEXT`.
 
 ## Retry after failure: `onFailed`
 
@@ -312,7 +192,7 @@ type IdempotencyContext =
 | Scenario                      | Strategy      | Reason                                                     |
 | ----------------------------- | ------------- | ---------------------------------------------------------- |
 | REST API with Idempotency-Key | `client`      | The client controls deduplication                          |
-| GraphQL mutation              | `client`      | A request ID or custom header is used                      |
+| Admin aggregate mutation      | `time-window` | Identical edits share the five-second admission window     |
 | Child workflow                | `workflow`    | The parent provides the context                            |
 | Fan-out processing            | `workflow`    | A callId is used for each item                             |
 | Event handler                 | `content`     | Event content determines uniqueness                        |
@@ -322,101 +202,10 @@ type IdempotencyContext =
 
 ## Tenant isolation
 
-All strategies support optional tenant isolation:
-
-```typescript
-// With tenant isolation
-{
-  source: "client",
-  clientKey: "key-123",
-  tenantId: "org_abc",      // Workflow ID includes tenant
-  apiKeyId: "api_xyz",
-}
-
-// Same key, different tenants = different workflows
-{
-  source: "client",
-  clientKey: "key-123",      // Same key
-  tenantId: "org_def",       // Different tenant
-  apiKeyId: "api_xyz",
-}
-// TWO separate workflows are created
-```
-
-## Best practices
-
-### 1. Always pass an idempotency context
-
-```typescript
-// BAD: No idempotency context
-await registry.start("invoices.createInvoice", input);
-
-// GOOD: Explicit idempotency
-await registry.start("invoices.createInvoice", input, {
-  source: "client",
-  clientKey: idempotencyKey,
-  tenantId: orgId,
-  apiKeyId: apiKeyId,
-});
-```
-
-### 2. Use the appropriate strategy
-
-```typescript
-// API request → client
-await registry.start("invoices.create", input, {
-  source: "client",
-  clientKey: headers["idempotency-key"],
-  ...
-});
-
-// Child workflow → workflow
-await registry.start("quota.reserve", input, {
-  source: "workflow",
-  workflowId: parentId,
-  stepId: "reserve",
-  ...
-});
-
-// Data sync → content
-await registry.start("documents.sync", input, {
-  source: "content",
-  resourceId: documentId,
-  operation: "sync",
-  content: documentData,
-  ...
-});
-```
-
-### 3. Specify the tenant in multi-tenant setups
-
-```typescript
-// Multi-tenant application
-await registry.start("invoices.create", input, {
-  source: "client",
-  clientKey: key,
-  tenantId: ctx.organizationId, // Always include
-  apiKeyId: ctx.apiKey.id,
-});
-```
-
-### 4. Use a unique callId for fan-out
-
-```typescript
-// Processing multiple items
-for (const item of items) {
-  await registry.start(
-    "process.item",
-    { item },
-    {
-      source: "workflow",
-      workflowId: parentId,
-      stepId: "processItem",
-      callId: item.id, // Unique per item
-    },
-  );
-}
-```
+The broker checks tenant targets against the verified user or service scope. It rejects a
+conflicting deployment, actor, organization or project. For independent background work declare
+`serviceAccess` and supply the target scope explicitly. A business payload, request ID or
+caller-provided cache key cannot grant access to an existing result.
 
 ## Related documentation
 

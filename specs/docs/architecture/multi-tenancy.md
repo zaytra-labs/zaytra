@@ -26,7 +26,7 @@ must be fully isolated from the data of other projects.
 │  │   Project A   │  │   Project B   │  │   Project C   │     │
 │  │  (fashion)  │  │   (tech)    │  │   (food)    │     │
 │  │             │  │             │  │             │     │
-│  │ - Locales   │  │ - Locales   │  │ - Locales   │     │
+│  │ - Roles     │  │ - Roles     │  │ - Roles     │     │
 │  │ - Files     │  │ - Files     │  │ - Files     │     │
 │  │ - Apps      │  │ - Apps      │  │ - Apps      │     │
 │  └─────────────┘  └─────────────┘  └─────────────┘     │
@@ -41,7 +41,8 @@ must be fully isolated from the data of other projects.
 
 ## Project resolution
 
-Every request must identify the target project:
+Project-scoped requests must identify a target project. Organization-wide operations such as
+creation can run before a project is selected.
 
 ### Admin API
 
@@ -54,20 +55,16 @@ Authorization: Bearer <token>
 
 ### Resolution flow
 
-```
-Request → Gateway → ProjectResolver → ServiceContext
-                         │
-                         ▼
-                    ┌─────────┐
-                    │  Project  │
-                    │  Table  │
-                    └─────────┘
-```
+The gateway asks IAM to resolve the requested name and verified session. IAM looks up the
+non-deleted `iam.project` and its parent, checks any supplied organization and evaluates access. The
+signed Admin context carries `id`, `organizationId`, `name` and `displayName` for the selected
+project. Domain operations use the stable IDs. They never reselect a project by a stale name or
+infer existence from a role assignment.
 
-1. extract the project identifier from the header;
-2. look up the project in the database;
-3. pass it into the ServiceContext;
-4. all subsequent operations use this context.
+IAM owns the three lifecycle workflows. Creating a project also creates its system roles and
+administrator assignment. Deletion closes that domain in the same transaction. Deleting the parent
+organization closes all of its projects including inactive ones. Media closure and lifecycle
+publication continue after commit.
 
 ## Data isolation
 
@@ -88,7 +85,6 @@ class DocumentRepository {
 
 **Project entities:**
 
-- Project settings and locales
 - Media assets
 - Notification definitions and templates
 - App installations
@@ -219,18 +215,6 @@ await db.document.create({
   ...input,
   projectId: ctx.project.id, // Always from context
 });
-```
-
-## Caching considerations
-
-All cache keys must contain the project identifier:
-
-```typescript
-// Cache key pattern
-const cacheKey = `project:${projectId}:documents:${documentId}`;
-
-// Or namespace-based
-const cache = new Cache({ namespace: `project:${projectId}` });
 ```
 
 ## See also

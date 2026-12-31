@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@zaytra/admin-contract": "*",
+    "@zaytra/drizzle-query": "workspace:*",
     "@zaytra/workflow-runtime": "*",
     "drizzle-orm": "^0.45.2",
     "zod": "^4.6.7"

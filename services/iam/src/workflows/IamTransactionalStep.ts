@@ -1,4 +1,5 @@
 import { createTransactionalStep, KernelError } from "@zaytra/service-runtime";
+import { withoutDeadlockRetries } from "@zaytra/workflow-runtime";
 import type { Kernel } from "../kernel/Kernel.js";
 
 interface IamTransactionalStepHost {
@@ -11,12 +12,12 @@ export function TransactionalStep(): MethodDecorator {
     dataSource: (self) => self.transactionKernel.repository.dbosDataSource,
   });
   return (target, key, descriptor: PropertyDescriptor) => {
-    // Include tag invalidation, the datasource commit and errors restored from checkpoints.
+    // Include the datasource commit and errors restored from checkpoints.
     const decorated = decorate(target, key, descriptor) ?? descriptor;
     const original = decorated.value;
     decorated.value = async function (this: unknown, ...args: unknown[]) {
       try {
-        return await original.apply(this, args);
+        return await withoutDeadlockRetries(() => original.apply(this, args));
       } catch (error) {
         const seen = new Set<object>();
         let current: unknown = error;

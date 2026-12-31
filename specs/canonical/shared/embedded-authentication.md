@@ -9,6 +9,7 @@ related:
   - "[[specs/canonical/services/iam/contract-admin-oauth]]"
 related_adrs:
   - "[[specs/docs/adrs/iam-headless-application-auth]]"
+  - "[[specs/docs/adrs/admin-platform-oauth]]"
 implementation:
   - packages/auth/src/react/components/enrollment-details.tsx
   - packages/auth/src/react/localization.ts

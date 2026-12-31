@@ -137,6 +137,11 @@ export {
 // ============================================================================
 
 export {
+  guardTransactionCommit,
+  registerTransactionErrorSerialization,
+  withoutDeadlockRetries,
+} from "./transaction/transactionFailures.js";
+export {
   createTransactionalStep,
   inTransactionalStep,
   TRANSACTIONAL_STEP_METADATA_KEY,
@@ -238,12 +243,10 @@ export {
 
 export { WorkflowModule } from "./module/index.js";
 
-export { QueueControlError, type QueueControlState } from "@dbos-inc/dbos-sdk";
+export { retainWorkflowHistory } from "./module/historyRetention.js";
 
 export * from "./lifecycle/ExecutionObservers.js";
 export { attachWorkflowObservers, workflowMetadata } from "./lifecycle/WorkflowObservers.js";
-
-export * from "./cache/TagChanges.js";
 
 export {
   retryDurableOperation,

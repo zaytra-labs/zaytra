@@ -1,3 +1,4 @@
+import * as temporal from '@zaytra/drizzle-query'
 import * as z from 'zod'
 import * as types from './types.js'
 
@@ -37,10 +38,10 @@ export function AuditEntryWhereInputSchema(): z.ZodType<types.AuditEntryWhereInp
     commands: z.array(z.string()).nullish(),
     correlationId: z.string().nullish(),
     eventType: z.string().nullish(),
-    historyBefore: z.string().nullish(),
-    historyFrom: z.string().nullish(),
-    occurredFrom: z.string().nullish(),
-    occurredTo: z.string().nullish(),
+    historyBefore: temporal.instantSchema.nullish(),
+    historyFrom: temporal.instantSchema.nullish(),
+    occurredFrom: temporal.instantSchema.nullish(),
+    occurredTo: temporal.instantSchema.nullish(),
     sourceService: z.string().nullish(),
     targetId: z.string().nullish()
   })

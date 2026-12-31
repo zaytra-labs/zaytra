@@ -4,30 +4,63 @@
 
 ```ts
 
+import { AlertHandler } from '@dbos-inc/dbos-sdk';
 import type { ApolloServerOptions } from '@apollo/server';
 import { ApolloServerPlugin } from '@apollo/server';
+import { ApplicationRowCounts } from '@dbos-inc/dbos-sdk';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import type { BaseContext } from '@apollo/server';
 import { Client } from 'pg';
-import { ClientBase } from 'pg';
-import { ClientConfig } from 'pg';
+import { ClientStoreExternalObjectOptions } from '@dbos-inc/dbos-sdk';
 import { Column } from 'drizzle-orm';
+import { ConfiguredInstance } from '@dbos-inc/dbos-sdk';
 import { ConsoleLogger } from '@nestjs/common';
+import { ContextualMetadata } from '@dbos-inc/dbos-sdk';
 import { Counter } from 'prom-client';
 import { CounterConfiguration } from 'prom-client';
+import { CustomTypesConfig } from 'pg';
 import DataLoader from 'dataloader';
+import { DBOS } from '@dbos-inc/dbos-sdk';
+import { DBOSClient } from '@dbos-inc/dbos-sdk';
+import { DBOSConfig } from '@dbos-inc/dbos-sdk';
+import { DBOSLifecycleCallback } from '@dbos-inc/dbos-sdk';
+import { DBOSSerializer } from '@dbos-inc/dbos-sdk';
+import { DBOSSpan } from '@dbos-inc/dbos-sdk';
+import { DBOSStepNondeterminismError } from '@dbos-inc/dbos-sdk';
+import { DBOSWorkflowConflictError } from '@dbos-inc/dbos-sdk';
+import type { WorkflowHandle as DBOSWorkflowHandle } from '@dbos-inc/dbos-sdk';
+import type { WorkflowStatus as DBOSWorkflowStatus } from '@dbos-inc/dbos-sdk';
+import { DBOSWorkflowSuspendedError } from '@dbos-inc/dbos-sdk';
+import { Debouncer } from '@dbos-inc/dbos-sdk';
+import { DebouncerClient } from '@dbos-inc/dbos-sdk';
 import { DestinationStream } from 'pino';
+import { DLogger } from '@dbos-inc/dbos-sdk';
 import { DocumentNode } from 'graphql';
+import { DrizzleDataSource as DrizzleDataSource__dbos } from '@dbos-inc/drizzle-datasource';
+import { DurableObject } from '@dbos-inc/dbos-sdk';
+import { DurableObjectClass } from '@dbos-inc/dbos-sdk';
+import { DurableObjectConfig } from '@dbos-inc/dbos-sdk';
+import { DurableObjectState } from '@dbos-inc/dbos-sdk';
+import { DurableObjectStateOptions } from '@dbos-inc/dbos-sdk';
 import { DynamicModule } from '@nestjs/common';
+import { EnqueueWorkflowOptions } from '@dbos-inc/dbos-sdk';
+import { Error as Error_2 } from '@dbos-inc/dbos-sdk';
 import type { ESLint } from 'eslint';
+import { ExternalObjectRef } from '@dbos-inc/dbos-sdk';
+import { ExternalRegistration } from '@dbos-inc/dbos-sdk';
+import { ExternalStore } from '@dbos-inc/dbos-sdk';
 import { FastifyInstance } from 'fastify';
 import type { FastifyPluginAsync } from 'fastify';
 import type { FastifyReply } from 'fastify';
 import type { FastifyRequest } from 'fastify';
 import { FastifyServerOptions } from 'fastify';
+import { FunctionName } from '@dbos-inc/dbos-sdk';
 import { Gauge } from 'prom-client';
 import { GaugeConfiguration } from 'prom-client';
 import type { GetColumnData } from 'drizzle-orm';
+import { GetEventOptions } from '@dbos-inc/dbos-sdk';
+import { GetResultOptions } from '@dbos-inc/dbos-sdk';
+import { GetWorkflowsInput } from '@dbos-inc/dbos-sdk';
 import { GraphQLError } from 'graphql';
 import type { GraphQLFieldResolver } from 'graphql';
 import type { GraphQLResolveInfo } from 'graphql';
@@ -35,41 +68,71 @@ import { Histogram } from 'prom-client';
 import { HistogramConfiguration } from 'prom-client';
 import { IncomingHttpHeaders } from 'node:http';
 import { InjectionToken } from '@nestjs/common';
-import type { JSONValue } from 'superjson/dist/types';
+import { InputSchema } from '@dbos-inc/dbos-sdk';
 import type { Linter } from 'eslint';
+import { ListWorkflowStepsOptions } from '@dbos-inc/dbos-sdk';
+import { LoadExternalObjectOptions } from '@dbos-inc/dbos-sdk';
 import { Logger as Logger_2 } from '@nestjs/common';
 import { Logger as Logger_3 } from 'pino';
 import { LogLevel } from '@nestjs/common';
+import { MethodRegistrationBase } from '@dbos-inc/dbos-sdk';
 import type { NodeOptions } from '@sentry/node';
-import { NodePgDatabase } from 'drizzle-orm/node-postgres';
+import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { OnApplicationBootstrap } from '@nestjs/common';
 import { OnModuleDestroy } from '@nestjs/common';
 import { OnModuleInit } from '@nestjs/common';
-import pg from 'pg';
+import { OtelAttributeFormat } from '@dbos-inc/dbos-sdk';
+import { PgDateStringBuilderInitial } from 'drizzle-orm/pg-core';
 import type { PgTable } from 'drizzle-orm/pg-core';
-import { PgTransactionConfig } from 'drizzle-orm/pg-core';
+import { PgTimestampStringBuilderInitial } from 'drizzle-orm/pg-core';
+import { PollingOptions } from '@dbos-inc/dbos-sdk';
 import { Pool } from 'pg';
-import { PoolClient } from 'pg';
-import { PoolConfig } from 'pg';
+import type { PoolClient } from 'pg';
+import { PortableWorkflowError } from '@dbos-inc/dbos-sdk';
 import { Provider } from '@nestjs/common';
+import { ReadStreamOffsetOptions } from '@dbos-inc/dbos-sdk';
+import { ReadStreamOptions } from '@dbos-inc/dbos-sdk';
+import { RecvOptions } from '@dbos-inc/dbos-sdk';
+import { RegistrableDurableObjectClass } from '@dbos-inc/dbos-sdk';
 import { Registry } from 'prom-client';
 import type { request } from 'node:http';
 import { RequestListener } from 'node:http';
 import { RequestOptions } from 'node:http';
 import type { Rule } from 'eslint';
+import { ScheduledWorkflowFn } from '@dbos-inc/dbos-sdk';
+import { ScheduleOptions as ScheduleOptions__dbos } from '@dbos-inc/dbos-sdk';
+import { SerializationRecipe } from '@dbos-inc/dbos-sdk';
 import { Server } from 'node:http';
+import { SetWorkflowDelayOptions } from '@dbos-inc/dbos-sdk';
+import { ShardKeyOptions } from '@dbos-inc/dbos-sdk';
+import { SleepOptions } from '@dbos-inc/dbos-sdk';
 import type { Span } from '@sentry/node';
 import { SQL } from 'drizzle-orm';
+import { StackTrace } from '@dbos-inc/dbos-sdk';
+import { StatusString } from '@dbos-inc/dbos-sdk';
+import { StepConfig } from '@dbos-inc/dbos-sdk';
+import { StepReservation } from '@dbos-inc/dbos-sdk';
+import { StoreExternalObjectOptions } from '@dbos-inc/dbos-sdk';
 import { Table } from 'drizzle-orm';
+import { transaction_completion } from '@dbos-inc/drizzle-datasource';
+import { TransactionConfig } from '@dbos-inc/drizzle-datasource';
+import { UpdateWorkflowAttributesOptions } from '@dbos-inc/dbos-sdk';
 import { ValidationOptions } from 'class-validator';
+import { VersionInfo } from '@dbos-inc/dbos-sdk';
 import type { View } from 'drizzle-orm';
+import { WaitAllOptions } from '@dbos-inc/dbos-sdk';
+import { WaitFirstOptions } from '@dbos-inc/dbos-sdk';
+import { WorkflowArchive } from '@dbos-inc/dbos-sdk';
+import { WorkflowConfig } from '@dbos-inc/dbos-sdk';
+import { WorkflowHandleGetResultOptions } from '@dbos-inc/dbos-sdk';
+import { WorkflowIDReusePolicy } from '@dbos-inc/dbos-sdk';
+import { WorkflowQueue } from '@dbos-inc/dbos-sdk';
+import { WorkflowSchedule } from '@dbos-inc/dbos-sdk';
+import { WorkflowStatusString } from '@dbos-inc/dbos-sdk';
 import { z } from 'zod';
 import type { ZodError } from 'zod';
 import type { ZodSchema as ZodSchema_2 } from 'zod';
 import { ZodType } from 'zod';
-
-// @public
-export const ABSENT_TAG_VERSION = "0";
 
 // @public (undocumented)
 export type Action__rbac = (typeof Actions)[number];
@@ -129,6 +192,9 @@ export interface ActiveAppContextResolutionReference {
     // (undocumented)
     readonly projectName: string;
 }
+
+// @public (undocumented)
+export function addMilliseconds(value: string, delta: number): DateTimeString;
 
 // @public (undocumented)
 export const ADMIN_CONTEXT_AUDIENCE = "zaytra-admin-subgraphs";
@@ -298,28 +364,6 @@ export class AdminContextAuthProvider__service implements AuthProvider {
 }
 
 // @public (undocumented)
-export interface AdminContextCacheArgs {
-    // (undocumented)
-    clientId: string;
-    // (undocumented)
-    consentId: string | null;
-    // (undocumented)
-    grantId: string;
-    // (undocumented)
-    organizationId: string | null;
-    // (undocumented)
-    projectName: string | null;
-    // (undocumented)
-    realmId: string;
-    // (undocumented)
-    sid: string;
-    // (undocumented)
-    sub: string;
-    // (undocumented)
-    tokenHash: string;
-}
-
-// @public (undocumented)
 export interface AdminContextClaims extends ResolvedAdminAccessContext {
     // (undocumented)
     readonly aud: typeof ADMIN_CONTEXT_AUDIENCE;
@@ -346,12 +390,6 @@ export interface AdminContextMiddlewareOptions {
     serviceName?: string;
     verifier?: AdminContextVerifier;
 }
-
-// @public
-export const adminContextQuery: CachedQuery<AdminContextCacheArgs & {
-    fingerprint: string;
-    build: string;
-}>;
 
 // @public
 export function adminContextSubject(userId: string): string;
@@ -592,8 +630,7 @@ export abstract class AggregateUpdateWorkflow<TInput extends ContextualWorkflowI
     protected abstract successResult(input: TInput, results: readonly TOperationResult[], changes: TChanges, workflowContext?: WorkflowExecutionContext): Promise<TOutput>;
 }
 
-// @public
-export type AlertHandler = (name: string, message: string, metadata: Record<string, string>) => Promise<void>;
+export { AlertHandler }
 
 // @public
 export const AllResources: readonly ("org.profile" | "org.members" | "org.roles" | "org.projects" | "org.access" | "org.applications" | "org.application-auth" | "org.application-auth-providers" | "org.application-oauth-clients" | "org.application-users" | "project.profile" | "project.members" | "project.roles" | "project.access" | "project.data" | "project.apps")[];
@@ -1177,19 +1214,7 @@ export interface ApplicationOrder {
     };
 }
 
-// @public
-export interface ApplicationRowCounts {
-    // (undocumented)
-    queues: number;
-    // (undocumented)
-    schedules: number;
-    // (undocumented)
-    steps: number;
-    // (undocumented)
-    versions: number;
-    // (undocumented)
-    workflows: number;
-}
+export { ApplicationRowCounts }
 
 // @public (undocumented)
 export interface ApplicationUserCreatedEvent extends DomainEvent<"applicationUserCreated", {
@@ -1682,6 +1707,10 @@ export interface AppSqlClient {
     // (undocumented)
     query<T extends object = Record<string, unknown>>(text: string, values?: unknown[]): Promise<{
         rows: T[];
+        fields?: readonly {
+            name: string;
+            dataTypeID: number;
+        }[];
     }>;
 }
 
@@ -1696,9 +1725,6 @@ export interface AppSqlPool extends AppSqlClient {
     // (undocumented)
     connect(): Promise<AppSqlConnection>;
 }
-
-// @public (undocumented)
-export const appsTags: Record<"installation" | "projectApp", (id: string) => string>;
 
 // @public (undocumented)
 export class AppSubgraphHost {
@@ -1745,8 +1771,8 @@ export function AppTransactionalStep(): MethodDecorator;
 // @public (undocumented)
 export interface AppTransactionDatabase {
     // (undocumented)
-    execute<T extends object>(statement: SQL): Promise<{
-        rows: T[];
+    execute(statement: SQL): Promise<{
+        rows: object[];
         fields?: readonly {
             name: string;
             dataTypeID: number;
@@ -1818,9 +1844,6 @@ export interface AppWorkflowStartOptions {
 
 // @public
 export type ArgsForField<T extends TypeClass, K extends ResolverKeys<T>> = Instance<T>[K] extends (arg: infer P, ...rest: never[]) => unknown ? P : undefined;
-
-// @public (undocumented)
-export const argsHash: (args: unknown) => string;
 
 // @public (undocumented)
 export function assertAuditContract(eventType: string, audit: AggregateMutationAudit, source?: string): void;
@@ -1998,7 +2021,7 @@ export interface AuthProvider extends Authorizer {
 }
 
 // @public
-export function awaitAcceptedWorkflowResult<TResult>(workflowId: string, wait: () => Promise<TResult>): Promise<TResult>;
+export function awaitAcceptedWorkflowResult<TResult>(client: DBOSClient, workflowId: string): Promise<TResult>;
 
 // @public (undocumented)
 export type BackendSentry = Awaited<ReturnType<typeof initializeBackendSentry>>;
@@ -2186,15 +2209,11 @@ export const BaseServiceSchema: z.ZodObject<{
         schema: z.ZodOptional<z.ZodString>;
         system_database_pool_size: z.ZodDefault<z.ZodNumber>;
         system_database_polling_concurrency: z.ZodDefault<z.ZodNumber>;
-        max_concurrent_queue_dispatches: z.ZodDefault<z.ZodNumber>;
-        queue_polling_batch_size: z.ZodDefault<z.ZodNumber>;
-        queue_polling_coalesce_ms: z.ZodDefault<z.ZodNumber>;
         client_database_pool_size: z.ZodDefault<z.ZodNumber>;
         client_database_polling_concurrency: z.ZodDefault<z.ZodNumber>;
         advisory_lock_pool_size: z.ZodDefault<z.ZodNumber>;
         history_retention_seconds: z.ZodOptional<z.ZodNumber>;
         history_retention_batch_size: z.ZodOptional<z.ZodNumber>;
-        workflow_control_database_pool_size: z.ZodDefault<z.ZodNumber>;
         queue_polling_interval_ms: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodNumber>>;
     }, z.core.$strip>>;
     secrets: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
@@ -2437,7 +2456,6 @@ export interface BrokerCallContext {
     readonly adminContext?: BrokerAdminContext;
     // (undocumented)
     readonly app?: Readonly<BrokerAppContext>;
-    readonly cache?: "no-store" | "workflow";
     // (undocumented)
     readonly caller: BrokerCaller;
     // (undocumented)
@@ -2760,6 +2778,7 @@ export interface BrokerWorkflowInvocation {
 
 // @public
 export abstract class BrokerWorkflows<TInput = unknown, TOutput = unknown> extends BaseSaga<TInput, TOutput> {
+    // (undocumented)
     [WORKFLOW_EXECUTION_SCOPE]<T>(args: unknown[], work: () => Promise<T>): Promise<T>;
     constructor(broker?: ServiceBroker, configuredInstanceName?: string);
     // (undocumented)
@@ -2820,301 +2839,29 @@ export const bulkOperationsQueue: Readonly<{
 }>;
 
 // @public (undocumented)
-class Cache_2 {
-    constructor(stores: CacheStores, options?: CacheOptionsInput);
-    applyJournal(versions: readonly (readonly [string, string])[]): void;
-    applyOwn(versions: readonly (readonly [string, string])[], generation: number): void;
-    // (undocumented)
-    checkDrift(): void;
-    close(): void;
-    // (undocumented)
-    depend(tag: string): Promise<void>;
-    // (undocumented)
-    get epoch(): string | undefined;
-    // (undocumented)
-    expireAt(time: number): void;
-    get<A, T>(def: CachedQuery<A>, args: A, load: () => Promise<T>, leave?: () => void): Promise<T>;
-    getMany<A, T>(def: CachedQuery<A>, args: readonly A[], loadMany: LoadMany<A, T>, options?: {
-        wave?: ReadWave;
-    }): Promise<T[]>;
-    getManySettled<A, T>(def: CachedQuery<A>, args: readonly A[], loadMany: LoadMany<A, T>, scopes?: readonly (DependencyScope | undefined)[], wave?: ReadWave): Promise<(T | Error)[]>;
-    // (undocumented)
-    readonly lease: VersionLease;
-    live<A, T>(def: CachedQuery<A>, args: A, load: () => Promise<T>): Promise<T>;
-    static liveReason(definition?: Pick<CachedQuery<never>, "workflowRead">): CacheLiveReason | null;
-    static noStore<T>(fn: () => T): T;
-    // (undocumented)
-    readonly options: CacheOptions;
-    readVersions(tags: readonly string[]): Promise<[string, string][]>;
-    resetLease(): void;
-    setChannelState(state: () => VersionChannelState): void;
-    setEpoch(epoch: string): boolean;
-    signal(): void;
-    // (undocumented)
-    touch(...tags: string[]): void;
-    uncached<A, T>(def: CachedQuery<A>, reason: string, load: () => Promise<T>): Promise<T>;
-    // (undocumented)
-    readonly values: ValueStore;
-    // (undocumented)
-    readonly versionStore: VersionStore;
-    static workflowReads<T>(fn: () => T): T;
-}
-export { Cache_2 as Cache }
-
-// @public
-export const CACHE_SCHEMA_SQL = "\nCREATE SCHEMA IF NOT EXISTS cache;\nCREATE SEQUENCE IF NOT EXISTS cache.tag_version_seq;\nCREATE TABLE IF NOT EXISTS cache.tag_versions (\n  tag     text   PRIMARY KEY,\n  version bigint NOT NULL\n);\nCREATE TABLE IF NOT EXISTS cache.epoch (\n  id    boolean PRIMARY KEY DEFAULT true CHECK (id),\n  value uuid    NOT NULL DEFAULT gen_random_uuid()\n);\nINSERT INTO cache.epoch DEFAULT VALUES ON CONFLICT DO NOTHING;\nCREATE TABLE IF NOT EXISTS cache.tag_changes (\n  id         bigserial   PRIMARY KEY,\n  xid        xid8        NOT NULL DEFAULT pg_current_xact_id(),\n  tags       text[]      NOT NULL,\n  versions   bigint[]    NOT NULL,\n  created_at timestamptz NOT NULL DEFAULT clock_timestamp()\n);\nCREATE INDEX IF NOT EXISTS tag_changes_xid ON cache.tag_changes (xid);\nCREATE INDEX IF NOT EXISTS tag_changes_created ON cache.tag_changes (created_at);\n";
-
-// @public
-export const CACHE_TAG_CHANGES_CHANNEL = "cache_tag_changes";
-
-// @public
-export const CACHE_TAG_CHANGES_TABLE = "cache.tag_changes";
-
-// @public
-export function Cacheable<P extends unknown[], A>(definition: CachedQuery<A>, key: (...args: P) => A): <R>(_target: object, property: string | symbol, descriptor: TypedPropertyDescriptor<CacheableMethod<P, R>>) => TypedPropertyDescriptor<CacheableMethod<P, R>>;
-
-// @public (undocumented)
-export interface CacheableOptions {
-    // (undocumented)
-    readonly cache?: CacheMode;
-}
-
-// @public (undocumented)
-export type CacheConfig = z.infer<typeof CacheConfigSchema>;
-
-// @public (undocumented)
-export const CacheConfigSchema: z.ZodObject<{
-    mode: z.ZodDefault<z.ZodEnum<{
-        off: "off";
-        on: "on";
-    }>>;
-    namespace: z.ZodDefault<z.ZodString>;
-    upstash_url: z.ZodOptional<z.ZodString>;
-    upstash_token: z.ZodOptional<z.ZodString>;
-    request_timeout_ms: z.ZodDefault<z.ZodNumber>;
-    default_ttl_seconds: z.ZodDefault<z.ZodNumber>;
-    max_entry_bytes: z.ZodDefault<z.ZodNumber>;
-    max_deps: z.ZodDefault<z.ZodNumber>;
-    clock_skew_ms: z.ZodDefault<z.ZodNumber>;
-    breaker: z.ZodPrefault<z.ZodObject<{
-        failure_threshold: z.ZodDefault<z.ZodNumber>;
-        open_ms: z.ZodDefault<z.ZodNumber>;
-    }, z.core.$strip>>;
-    versions: z.ZodPrefault<z.ZodObject<{
-        pool_max: z.ZodDefault<z.ZodCoercedNumber<unknown>>;
-        notify_coalesce_ms: z.ZodDefault<z.ZodNumber>;
-        tick_ms: z.ZodDefault<z.ZodNumber>;
-        read_timeout_ms: z.ZodDefault<z.ZodNumber>;
-        alive_ms: z.ZodDefault<z.ZodNumber>;
-        alive_max_age_ms: z.ZodDefault<z.ZodNumber>;
-        dead_lease_ms: z.ZodDefault<z.ZodNumber>;
-        reset_after_ms: z.ZodDefault<z.ZodNumber>;
-        window_max_rows: z.ZodDefault<z.ZodNumber>;
-        retention_seconds: z.ZodDefault<z.ZodNumber>;
-    }, z.core.$strip>>;
-    version_lease_max_tags: z.ZodDefault<z.ZodNumber>;
-}, z.core.$strip>;
-
-// @public (undocumented)
-export interface CacheContext {
-    // (undocumented)
-    instanceId?: string;
-    // (undocumented)
-    locale?: string;
-    // (undocumented)
-    organizationId?: string;
-    // (undocumented)
-    projectId?: string;
-    // (undocumented)
-    user?: string;
-}
-
-// @public
-export function Cached<A extends unknown[], R>(definition: CachedQuery<A>): MethodDecorator;
-
-// @public
-export type CacheDatabaseConnection = Pick<pg.PoolConfig, "connectionString" | "host" | "port" | "user" | "password" | "database" | "ssl">;
-
-// @public
-export function cacheDatabaseConnection(database: DbConfig): CacheDatabaseConnection;
-
-// @public (undocumented)
-export interface CachedQuery<A> {
-    afterLoadMismatch?: "reload" | "return";
-    // (undocumented)
-    cacheNull?: boolean;
-    compatibleHit?: (args: A, value: unknown, coverage: Readonly<Dependencies>) => boolean;
-    // (undocumented)
-    l1?: {
-        maxBytes: number;
-    };
-    l2Admission?: "always" | "second-read";
-    localOnly?: boolean;
-    // (undocumented)
-    name: string;
-    // (undocumented)
-    scope: "global" | "organization" | "project";
-    // (undocumented)
-    service: string;
-    // (undocumented)
-    tags: (scope: CacheContext, args: A) => readonly CacheTag[];
-    // (undocumented)
-    ttlSeconds?: number;
-    uncachedReason?: (args: A) => string | undefined;
-    // (undocumented)
-    vary: readonly ("locale" | "user")[];
-    // (undocumented)
-    version: number;
-    versionLease?: boolean;
-    workflowRead?: "live" | "cached";
-}
-
-// @public (undocumented)
-export interface CacheEntry<T = unknown> extends Dependencies {
-    // (undocumented)
-    conflict?: boolean;
-    // (undocumented)
-    v: T;
-}
-
-// @public (undocumented)
-export interface CacheEnvelope<T> {
-    // (undocumented)
-    cache: Dependencies;
-    // (undocumented)
-    result: T;
-}
-
-// @public
-export type CacheLiveReason = "no-store" | "workflow";
-
-// @public
-export type CacheMetricSink = (name: string, value: number, labels?: Record<string, string>) => void;
-
-// @public
-export type CacheMode = "default" | "no-store";
-
-// @public
-export class CacheModule {
-    // (undocumented)
-    static forRoot(options: CacheConfig | undefined, scheduler: boolean, database: DbConfig): DynamicModule;
-}
-
-// @public
-export class CacheNotifier {
-    constructor(send: (() => Promise<void>) | undefined, coalesceMs: number);
-    // (undocumented)
-    close(): void;
-    // (undocumented)
-    signal(): void;
-}
-
-// @public (undocumented)
-export interface CacheOptions {
-    // (undocumented)
-    breaker: {
-        failure_threshold: number;
-        open_ms: number;
-    };
-    // (undocumented)
-    clock_skew_ms: number;
-    // (undocumented)
-    default_ttl_seconds: number;
-    // (undocumented)
-    max_deps: number;
-    // (undocumented)
-    max_entry_bytes: number;
-    // (undocumented)
-    mode: "off" | "on";
-    // (undocumented)
-    namespace: string;
-    // (undocumented)
-    request_timeout_ms: number;
-    version_lease_max_tags: number;
-    // (undocumented)
-    versions: CacheVersionOptions;
-}
-
-// @public
-export type CacheOptionsInput = Partial<Omit<CacheOptions, "versions">> & {
-    versions?: Partial<CacheVersionOptions>;
+export const businessPoolOptions: {
+    Client: typeof Client;
+    options: string;
+    types: CustomTypesConfig;
 };
 
 // @public (undocumented)
-export interface CacheRuntimeOptions extends CacheOptionsInput {
-    database?: CacheDatabaseConnection;
-    // (undocumented)
-    upstash_token?: string;
-    // (undocumented)
-    upstash_url?: string;
-}
+export function calendarDate(value: unknown): string;
 
 // @public (undocumented)
-export class CacheSession {
-    constructor(context?: CacheContext);
-    // (undocumented)
-    afterWrite(): void;
-    // (undocumented)
-    readonly context: CacheContext;
-    // (undocumented)
-    static current(): CacheSession | undefined;
-    // (undocumented)
-    static enter(session?: CacheSession): CacheSession;
-    // (undocumented)
-    finish(): void;
-    // (undocumented)
-    generation: number;
-    // (undocumented)
-    l2Rtt: number;
-    leased: Set<string>;
-    // (undocumented)
-    readonly loaders: Set<{
-        clearAll(): unknown;
-    }>;
-    // (undocumented)
-    memo: Map<string, CacheEntry<unknown>>;
-    static outside<T>(fn: () => T): T;
-    // (undocumented)
-    put(key: string, value: CacheEntry, generation: number): void;
-    // (undocumented)
-    static run<T>(fn: () => T, existing?: CacheSession): T;
-    // (undocumented)
-    snapshot: Map<string, string>;
-    written: boolean;
-}
-
-// @public
-export interface CacheStores {
-    // (undocumented)
-    readonly epoch?: string;
-    // (undocumented)
-    readonly values: ValueStore;
-    // (undocumented)
-    readonly versions: VersionStore;
-}
+export function calendarDateArrayParam(value: TemporalArray | null): SQL<unknown>;
 
 // @public (undocumented)
-export type CacheTag = string;
-
-// @public
-export interface CacheVersionOptions {
-    alive_max_age_ms: number;
-    alive_ms: number;
-    dead_lease_ms: number;
-    notify_coalesce_ms: number;
-    pool_max: number;
-    read_timeout_ms: number;
-    reset_after_ms: number;
-    retention_seconds: number;
-    tick_ms: number;
-    window_max_rows: number;
-}
+export function calendarDateColumn<T extends string>(name: T): PgDateStringBuilderInitial<T>;
 
 // @public (undocumented)
-export function canonicalJson__cache(value: unknown): string;
+export function calendarDateParam(value: string | null): SQL<unknown>;
 
 // @public (undocumented)
-export function canonicalJson__events(value: unknown): string;
+export const calendarDateSchema: z.ZodPipe<z.ZodString, z.ZodTransform<string, string>>;
+
+// @public (undocumented)
+export function canonicalJson(value: unknown): string;
 
 // @public
 export interface CapabilityFailureDetails {
@@ -3150,9 +2897,6 @@ export interface CapabilityTarget {
     domain: string;
 }
 
-// @public
-export function captureCacheEnvelope<T>(fn: () => Promise<T>): Promise<CacheEnvelope<T>>;
-
 // @public (undocumented)
 export type CasdoorConfig = z.infer<typeof CasdoorConfigSchema>;
 
@@ -3167,9 +2911,6 @@ export const CasdoorConfigSchema: z.ZodObject<{
     google_provider: z.ZodOptional<z.ZodString>;
     oauth_redirect_uri: z.ZodOptional<z.ZodString>;
 }, z.core.$strip>;
-
-// @public
-export const CHANNEL_STATE_CODE: Record<VersionChannelState, number>;
 
 // @public
 export function checkWhereLimits(where: unknown, limits?: Partial<WhereLimits>): WhereLimitViolation | null;
@@ -3215,8 +2956,7 @@ export interface ClientIdempotencyContext {
     source: "client";
 }
 
-// @public (undocumented)
-export function closeCache(): Promise<void>;
+export { ClientStoreExternalObjectOptions }
 
 // @public (undocumented)
 export function closeObservabilityServer(server: Server): Promise<void>;
@@ -3396,9 +3136,6 @@ export interface CommandTransactions {
 export function commitWorkflowCompensations(): void;
 
 // @public (undocumented)
-export function compareVersions(a: string, b: string): number;
-
-// @public (undocumented)
 export interface CompensationFailure {
     // (undocumented)
     readonly error: Error;
@@ -3418,37 +3155,6 @@ export type Config = z.infer<typeof ConfigSchema>;
 
 // @public (undocumented)
 export const ConfigSchema: z.ZodObject<{
-    cache: z.ZodOptional<z.ZodObject<{
-        mode: z.ZodDefault<z.ZodEnum<{
-            off: "off";
-            on: "on";
-        }>>;
-        namespace: z.ZodDefault<z.ZodString>;
-        upstash_url: z.ZodOptional<z.ZodString>;
-        upstash_token: z.ZodOptional<z.ZodString>;
-        request_timeout_ms: z.ZodDefault<z.ZodNumber>;
-        default_ttl_seconds: z.ZodDefault<z.ZodNumber>;
-        max_entry_bytes: z.ZodDefault<z.ZodNumber>;
-        max_deps: z.ZodDefault<z.ZodNumber>;
-        clock_skew_ms: z.ZodDefault<z.ZodNumber>;
-        breaker: z.ZodPrefault<z.ZodObject<{
-            failure_threshold: z.ZodDefault<z.ZodNumber>;
-            open_ms: z.ZodDefault<z.ZodNumber>;
-        }, z.core.$strip>>;
-        versions: z.ZodPrefault<z.ZodObject<{
-            pool_max: z.ZodDefault<z.ZodCoercedNumber<unknown>>;
-            notify_coalesce_ms: z.ZodDefault<z.ZodNumber>;
-            tick_ms: z.ZodDefault<z.ZodNumber>;
-            read_timeout_ms: z.ZodDefault<z.ZodNumber>;
-            alive_ms: z.ZodDefault<z.ZodNumber>;
-            alive_max_age_ms: z.ZodDefault<z.ZodNumber>;
-            dead_lease_ms: z.ZodDefault<z.ZodNumber>;
-            reset_after_ms: z.ZodDefault<z.ZodNumber>;
-            window_max_rows: z.ZodDefault<z.ZodNumber>;
-            retention_seconds: z.ZodDefault<z.ZodNumber>;
-        }, z.core.$strip>>;
-        version_lease_max_tags: z.ZodDefault<z.ZodNumber>;
-    }, z.core.$strip>>;
     integrationAdmission: z.ZodOptional<z.ZodObject<{
         maxConcurrentMutations: z.ZodNumber;
     }, z.core.$strict>>;
@@ -3612,15 +3318,11 @@ export const ConfigSchema: z.ZodObject<{
             schema: z.ZodOptional<z.ZodString>;
             system_database_pool_size: z.ZodDefault<z.ZodNumber>;
             system_database_polling_concurrency: z.ZodDefault<z.ZodNumber>;
-            max_concurrent_queue_dispatches: z.ZodDefault<z.ZodNumber>;
-            queue_polling_batch_size: z.ZodDefault<z.ZodNumber>;
-            queue_polling_coalesce_ms: z.ZodDefault<z.ZodNumber>;
             client_database_pool_size: z.ZodDefault<z.ZodNumber>;
             client_database_polling_concurrency: z.ZodDefault<z.ZodNumber>;
             advisory_lock_pool_size: z.ZodDefault<z.ZodNumber>;
             history_retention_seconds: z.ZodOptional<z.ZodNumber>;
             history_retention_batch_size: z.ZodOptional<z.ZodNumber>;
-            workflow_control_database_pool_size: z.ZodDefault<z.ZodNumber>;
             queue_polling_interval_ms: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodNumber>>;
         }, z.core.$strip>>;
         secrets: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
@@ -3655,15 +3357,11 @@ export const ConfigSchema: z.ZodObject<{
         schema: z.ZodOptional<z.ZodString>;
         system_database_pool_size: z.ZodDefault<z.ZodNumber>;
         system_database_polling_concurrency: z.ZodDefault<z.ZodNumber>;
-        max_concurrent_queue_dispatches: z.ZodDefault<z.ZodNumber>;
-        queue_polling_batch_size: z.ZodDefault<z.ZodNumber>;
-        queue_polling_coalesce_ms: z.ZodDefault<z.ZodNumber>;
         client_database_pool_size: z.ZodDefault<z.ZodNumber>;
         client_database_polling_concurrency: z.ZodDefault<z.ZodNumber>;
         advisory_lock_pool_size: z.ZodDefault<z.ZodNumber>;
         history_retention_seconds: z.ZodOptional<z.ZodNumber>;
         history_retention_batch_size: z.ZodOptional<z.ZodNumber>;
-        workflow_control_database_pool_size: z.ZodDefault<z.ZodNumber>;
         queue_polling_interval_ms: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodNumber>>;
     }, z.core.$strip>>;
     database: z.ZodOptional<z.ZodObject<{
@@ -3676,16 +3374,7 @@ export const ConfigSchema: z.ZodObject<{
 // @public (undocumented)
 export function configureBrokerCorrelationSource(source: NonNullable<typeof correlationSource>): () => void;
 
-// @public (undocumented)
-export function configureCache(options?: CacheRuntimeOptions): Cache_2;
-
-// @public (undocumented)
-export abstract class ConfiguredInstance {
-    constructor(name: string);
-    initialize(): Promise<void>;
-    // (undocumented)
-    readonly name: string;
-}
+export { ConfiguredInstance }
 
 // @public (undocumented)
 export function configureProviderObservers(factory: NonNullable<typeof providerObservers>): () => void;
@@ -3714,9 +3403,6 @@ export const consoleLogger: Logger;
 
 // @public
 export function constructWithBinding<T>(binding: ServiceBinding, create: () => T): T;
-
-// @public (undocumented)
-export function consumeCacheEnvelope<T>(value: unknown): T;
 
 // @public
 export function consumeRateLimits(limiter: RateLimiter, requests: readonly RateLimitRequest[]): Promise<RateLimitBucketsDecision>;
@@ -3779,11 +3465,7 @@ export interface ContextScope {
     readonly projectId?: string;
 }
 
-// @public
-export type ContextualMetadata = {
-    includeContextMetadata?: boolean;
-    span?: DBOSSpan;
-};
+export { ContextualMetadata }
 
 // @public
 export interface ContextualWorkflowInput<TContext extends DurableWorkflowContext = DurableWorkflowContext> {
@@ -3861,11 +3543,6 @@ export function createBrokerAdapter(options: {
     services: readonly string[];
     hasOperation: (name: string) => boolean;
 }): ExecutionObserver;
-
-// @public
-export function createCachedLoader<K, V, C = K>(definition: CachedQuery<K>, loadMany: LoadMany<K, V>, options?: Pick<DataLoader.Options<K, V, C>, "cache" | "cacheKeyFn"> & {
-    wave?: ReadWave;
-}): DataLoader<K, V, C>;
 
 // @public
 export function createCommandEffects<TKernel extends {
@@ -4055,9 +3732,10 @@ export function createObservabilityRuntime(options: {
 // @public
 export function createObservedHttpTransport(transport: {
     request: typeof request;
-}, descriptor: {
+}, input: {
     service: string;
     dependency: string;
+    redactRequest?: boolean;
 }): {
     request: typeof request;
 };
@@ -4219,6 +3897,14 @@ export interface DatabaseModuleOptions {
 }
 
 // @public (undocumented)
+export function dateTimeColumn<T extends string>(name: T): PgTimestampStringBuilderInitial<T>;
+
+// @public
+export type DateTimeString = string & {
+    readonly __dateTimeString: "UTC-microseconds";
+};
+
+// @public (undocumented)
 export type DbConfig = z.infer<typeof DbConfigSchema>;
 
 // @public (undocumented)
@@ -4231,172 +3917,7 @@ export const DbConfigSchema: z.ZodObject<{
     schema: z.ZodOptional<z.ZodNullable<z.ZodString>>;
 }, z.core.$strip>;
 
-// @public (undocumented)
-export class DBOS {
-    static get applicationVersion(): string;
-    // (undocumented)
-    static applySchedules(schedules: Array<{
-        scheduleName: string;
-        workflowFn: ScheduledWorkflowFn;
-        schedule: string;
-        context?: unknown;
-        automaticBackfill?: boolean;
-        cronTimezone?: string;
-        queueName?: string;
-    }>): Promise<void>;
-    static associateClassWithInfo(external: AnyConstructor | object | string, cls: AnyConstructor | string): object;
-    static associateFunctionWithInfo<This, Args extends unknown[], Return>(external: AnyConstructor | object | string, func: (this: This, ...args: Args) => Promise<Return>, target: FunctionName): {
-        registration: MethodRegistration<This, Args, Return>;
-        regInfo: object;
-    };
-    static get assumedRole(): string;
-    static get authenticatedRoles(): string[];
-    static get authenticatedUser(): string;
-    // (undocumented)
-    static backfillSchedule(name: string, start: Date, end: Date): Promise<DBOSWorkflowHandle<unknown>[]>;
-    static cancelWorkflow(workflowID: string, options?: CancelWorkflowsOptions): Promise<void>;
-    static cancelWorkflows(workflowIDs: string[], options?: CancelWorkflowsOptions): Promise<void>;
-    static className(name: string): <T extends {
-        new (...args: any[]): object;
-    }>(ctor: T) => void;
-    static closeStream(key: string): Promise<void>;
-    // (undocumented)
-    static createSchedule(options: {
-        scheduleName: string;
-        workflowFn: ScheduledWorkflowFn;
-        schedule: string;
-        context?: unknown;
-        options?: ScheduleOptions__dbos;
-    }): Promise<void>;
-    static deleteQueue(name: string): Promise<void>;
-    // (undocumented)
-    static deleteSchedule(name: string): Promise<void>;
-    static deleteWorkflow(workflowID: string, deleteChildren?: boolean): Promise<void>;
-    static deleteWorkflows(workflowIDs: string[], deleteChildren?: boolean): Promise<void>;
-    static deprecatePatch(patchName: string): Promise<boolean>;
-    static enqueueWorkflowWithOptions<T = unknown>(options: EnqueueWorkflowOptions, ...args: unknown[]): Promise<DBOSWorkflowHandle<T>>;
-    static enqueueWorkflowWithOptionsPortable<T = unknown>(options: EnqueueWorkflowOptions, positionalArgs: unknown[], namedArgs?: Record<string, unknown>): Promise<DBOSWorkflowHandle<T>>;
-    static get executorID(): string;
-    static forkWorkflow<T>(workflowID: string, startStep: number, options?: {
-        newWorkflowID?: string;
-        applicationVersion?: string;
-        timeoutMS?: number;
-        queueName?: string;
-        queuePartitionKey?: string;
-        replacementChildren?: Record<string, string>;
-    }): Promise<DBOSWorkflowHandle<Awaited<T>>>;
-    static getAssociatedInfo(external: AnyConstructor | object | string, cls?: object | string, funcName?: string): readonly ExternalRegistration[];
-    static getEvent<T>(workflowID: string, key: string, options?: number | GetEventOptions): Promise<T | null>;
-    static getLatestApplicationVersion(): Promise<VersionInfo>;
-    // (undocumented)
-    static getQueueControlState(name: string): Promise<QueueControlState>;
-    static getResult<T>(workflowID: string, options?: number | GetResultOptions): Promise<T | null>;
-    // (undocumented)
-    static getSchedule(name: string): Promise<WorkflowSchedule | null>;
-    static getWorkflowStatus(workflowID: string): Promise<DBOSWorkflowStatus | null>;
-    static isInitialized(): boolean;
-    // (undocumented)
-    static isInStep(): boolean;
-    // (undocumented)
-    static isInTransaction(): boolean;
-    // (undocumented)
-    static isInWorkflow(): boolean;
-    // (undocumented)
-    static isWithinWorkflow(): boolean;
-    static launch(options?: DBOSLaunchOptions): Promise<void>;
-    static listApplicationVersions(): Promise<VersionInfo[]>;
-    static listQueuedWorkflows(input: GetWorkflowsInput): Promise<DBOSWorkflowStatus[]>;
-    static listQueues(applicationName?: string | string[]): Promise<WorkflowQueue[]>;
-    static listSchedules(filters?: {
-        applicationName?: string | string[];
-        status?: string | string[];
-        workflowName?: string | string[];
-        scheduleNamePrefix?: string | string[];
-    }): Promise<WorkflowSchedule[]>;
-    static listWorkflows(input: GetWorkflowsInput): Promise<DBOSWorkflowStatus[]>;
-    static listWorkflowSteps(workflowID: string, options?: ListWorkflowStepsOptions): Promise<StepInfo[] | undefined>;
-    static get logger(): DLogger;
-    static logRegisteredEndpoints(): void;
-    static now(): Promise<number>;
-    static patch(patchName: string): Promise<boolean>;
-    // (undocumented)
-    static pauseQueue(name: string): Promise<QueueControlState>;
-    // (undocumented)
-    static pauseSchedule(name: string): Promise<void>;
-    static randomUUID(): Promise<string>;
-    static readStream<T>(workflowID: string, key: string, options?: ReadStreamOptions): AsyncGenerator<T, void, unknown>;
-    static readStreamOffset<T>(workflowID: string, key: string, offset: number, options?: ReadStreamOffsetOptions): Promise<T>;
-    static recv<T>(topic?: string, options?: number | RecvOptions): Promise<T | null>;
-    static registerLifecycleCallback(lcl: DBOSLifecycleCallback): void;
-    static registerQueue(name: string, options?: RegisterQueueOptions): Promise<WorkflowQueue>;
-    static registerSerialization<T, S extends JSONValue>(serReg: SerializationRecipe<T, S>): void;
-    static registerStep<This, Args extends unknown[], Return>(func: (this: This, ...args: Args) => Promise<Return>, config?: StepConfig & FunctionName): (this: This, ...args: Args) => Promise<Return>;
-    static registerWorkflow<This, Args extends unknown[], Return>(func: (this: This, ...args: Args) => Promise<Return>, config?: FunctionName & WorkflowConfig): (this: This, ...args: Args) => Promise<Return>;
-    // (undocumented)
-    static resumeSchedule(name: string): Promise<void>;
-    static resumeWorkflow<T>(workflowID: string, options?: {
-        queueName?: string;
-    }): Promise<DBOSWorkflowHandle<Awaited<T>>>;
-    static resumeWorkflows<T>(workflowIDs: string[], options?: {
-        queueName?: string;
-    }): Promise<DBOSWorkflowHandle<Awaited<T>>[]>;
-    static retrieveQueue(name: string): Promise<WorkflowQueue | null>;
-    static retrieveWorkflow<T = unknown>(workflowID: string): DBOSWorkflowHandle<Awaited<T>>;
-    static runStep<Return>(func: () => Promise<Return>, config?: StepConfig & {
-        name?: string;
-    }): Promise<Return>;
-    static send<T>(destinationID: string, message: T, topic?: string, idempotencyKey?: string, options?: SendOptions): Promise<void>;
-    static setAlertHandler(handler: AlertHandler): void;
-    static setConfig(config: DBOSConfig): void;
-    static setEvent<T>(key: string, value: T, options?: SetEventOptions): Promise<void>;
-    static setLatestApplicationVersion(versionName: string, options?: {
-        applicationName?: string;
-    }): Promise<void>;
-    static setWorkflowDelay(workflowID: string, options: number | SetWorkflowDelayOptions): Promise<void>;
-    static setWorkflowPriority(workflowID: string, priority: number): Promise<void>;
-    static shutdown(options?: {
-        deregister?: boolean;
-        workflowCompletionTimeoutMS?: number;
-    }): Promise<void>;
-    // (undocumented)
-    static sleep(durationMS: number): Promise<void>;
-    static sleepms(durationMS: number): Promise<void>;
-    // (undocumented)
-    static sleepSeconds(durationSec: number): Promise<void>;
-    static get span(): DBOSSpan | undefined;
-    static startWorkflow<Args extends unknown[], Return>(target: (...args: Args) => Promise<Return>, params?: StartWorkflowParams): (...args: Args) => Promise<DBOSWorkflowHandle<Return>>;
-    static startWorkflow<T extends ConfiguredInstance>(target: T, params?: StartWorkflowParams): InvokeFunctionsAsyncInst<T>;
-    static startWorkflow<T extends object>(targetClass: T, params?: StartWorkflowParams): InvokeFunctionsAsync<T>;
-    static step(config?: StepConfig): <This, Args extends unknown[], Return>(target: object, propertyKey: string, inDescriptor: TypedPropertyDescriptor<(this: This, ...args: Args) => Promise<Return>>) => TypedPropertyDescriptor<(this: This, ...args: Args) => Promise<Return>>;
-    static get stepID(): number | undefined;
-    // (undocumented)
-    static get stepStatus(): StepStatus | undefined;
-    static get tracer(): Tracer | undefined;
-    // (undocumented)
-    static triggerSchedule(name: string): Promise<DBOSWorkflowHandle<unknown>>;
-    // (undocumented)
-    static updateSchedule(name: string, updates: {
-        schedule?: string;
-        context?: unknown;
-        automaticBackfill?: boolean;
-        cronTimezone?: string | null;
-        queueName?: string | null;
-    }): Promise<void>;
-    static waitAll<R>(handles: DBOSWorkflowHandle<R>[], options?: WaitAllOptions): Promise<DBOSWorkflowHandle<R>[]>;
-    static waitFirst(handles: DBOSWorkflowHandle<unknown>[], options?: WaitFirstOptions): Promise<DBOSWorkflowHandle<unknown>>;
-    // (undocumented)
-    static wakeQueue(name: string): Promise<QueueControlState>;
-    static withAuthedContext<R>(authedUser: string, authedRoles: string[], callback: () => Promise<R>): Promise<R>;
-    static withNamedContext<R>(_callerName: string, callback: () => Promise<R>): Promise<R>;
-    static withNextWorkflowID<R>(workflowID: string, callback: () => Promise<R>): Promise<R>;
-    static withWorkflowQueue<R>(queueName: string, callback: () => Promise<R>): Promise<R>;
-    static withWorkflowTimeout<R>(timeoutMS: number | null, callback: () => Promise<R>): Promise<R>;
-    static workflow(config?: WorkflowConfig): <This, Args extends unknown[], Return>(target: object, propertyKey: string, inDescriptor: TypedPropertyDescriptor<(this: This, ...args: Args) => Promise<Return>>) => TypedPropertyDescriptor<(this: This, ...args: Args) => Promise<Return>>;
-    // (undocumented)
-    static get workflowID(): string | undefined;
-    static get workflowQueueName(): string | undefined;
-    static writeStream<T>(key: string, value: T, options?: WriteStreamOptions): Promise<void>;
-}
+export { DBOS }
 
 // @public (undocumented)
 export const DBOS_DATASOURCE: unique symbol;
@@ -4407,293 +3928,11 @@ export const DBOS_DATASOURCE_POOL_MAX = 8;
 // @public
 export const DBOS_TRANSACTION_SCHEMA = "dbos";
 
-// @public (undocumented)
-class DBOSAwaitedWorkflowCancelledError extends DBOSError {
-    constructor(workflowID: string);
-    // (undocumented)
-    readonly workflowID: string;
-}
+export { DBOSClient }
 
-// @public (undocumented)
-class DBOSAwaitedWorkflowExceededMaxRecoveryAttempts extends DBOSError {
-    constructor(workflowID: string);
-    // (undocumented)
-    readonly workflowID: string;
-}
+export { DBOSConfig }
 
-// @public
-export class DBOSClient {
-    get applicationName(): string | undefined;
-    // (undocumented)
-    applySchedules(schedules: Array<{
-        scheduleName: string;
-        workflowName: string;
-        workflowClassName?: string;
-        schedule: string;
-        context?: unknown;
-        automaticBackfill?: boolean;
-        cronTimezone?: string;
-        queueName?: string;
-        applicationName?: string;
-    }>): Promise<void>;
-    // (undocumented)
-    backfillSchedule(name: string, start: Date, end: Date): Promise<DBOSWorkflowHandle<unknown>[]>;
-    // (undocumented)
-    cancelWorkflow(workflowID: string, options?: CancelWorkflowsOptions): Promise<void>;
-    // (undocumented)
-    cancelWorkflows(workflowIDs: string[], options?: CancelWorkflowsOptions): Promise<void>;
-    static create(input: {
-        systemDatabaseUrl: string;
-        systemDatabasePool?: Pool;
-        serializer?: DBOSSerializer;
-        systemDatabaseSchemaName?: string;
-        systemDatabasePoolSize?: number;
-        systemDatabasePollingConcurrency?: number;
-        logger?: DLogger;
-        applicationName?: string;
-        observabilityQueryTimeoutMs?: number;
-    }): Promise<DBOSClient>;
-    // (undocumented)
-    createSchedule(options: {
-        scheduleName: string;
-        workflowName: string;
-        workflowClassName?: string;
-        schedule: string;
-        context?: unknown;
-        options?: ScheduleOptions__dbos;
-        applicationName?: string;
-    }): Promise<void>;
-    // @internal
-    debounceDelayedWorkflow(params: DebounceParams): Promise<DebounceResult>;
-    deleteQueue(name: string): Promise<void>;
-    // (undocumented)
-    deleteSchedule(name: string): Promise<void>;
-    // (undocumented)
-    deleteWorkflow(workflowID: string, deleteChildren?: boolean): Promise<void>;
-    // (undocumented)
-    deleteWorkflows(workflowIDs: string[], deleteChildren?: boolean): Promise<void>;
-    destroy(): Promise<void>;
-    enqueue<T extends (...args: any[]) => Promise<any>>(options: ClientEnqueueOptions, ...args: Parameters<T>): Promise<DBOSWorkflowHandle<Awaited<ReturnType<T>>>>;
-    // @internal
-    enqueueDebounced(options: ClientEnqueueOptions, debounceDeadlineEpochMS: number | undefined, args: unknown[]): Promise<string>;
-    enqueueInTransaction<T extends (...args: any[]) => Promise<any>>(client: ClientBase, options: ClientEnqueueOptions, ...args: Parameters<T>): Promise<DBOSWorkflowHandle<Awaited<ReturnType<T>>>>;
-    enqueuePortable<T = unknown>(options: ClientEnqueueOptions, positionalArgs: unknown[], namedArgs?: {
-        [key: string]: unknown;
-    }): Promise<DBOSWorkflowHandle<T>>;
-    enqueuePortableInTransaction<T = unknown>(client: ClientBase, options: ClientEnqueueOptions, positionalArgs: unknown[], namedArgs?: {
-        [key: string]: unknown;
-    }): Promise<DBOSWorkflowHandle<T>>;
-    // (undocumented)
-    forkWorkflow(workflowID: string, startStep: number, options?: {
-        newWorkflowID?: string;
-        applicationVersion?: string;
-        timeoutMS?: number;
-        queueName?: string;
-        queuePartitionKey?: string;
-        replacementChildren?: Record<string, string>;
-    }): Promise<string>;
-    getEvent<T>(workflowID: string, key: string, options?: number | GetEventOptions): Promise<T | null>;
-    // (undocumented)
-    getLatestApplicationVersion(): Promise<VersionInfo>;
-    // (undocumented)
-    getQueueControlState(name: string): Promise<QueueControlState>;
-    // (undocumented)
-    getQueueControlStates(names: readonly string[]): Promise<QueueControlState[]>;
-    // (undocumented)
-    getSchedule(name: string): Promise<WorkflowSchedule | null>;
-    // (undocumented)
-    getWorkflow(workflowID: string): Promise<DBOSWorkflowStatus | undefined>;
-    hasActiveQueueWork(queueNames: readonly string[], applicationName?: string | string[]): Promise<boolean>;
-    // (undocumented)
-    listApplicationVersions(): Promise<VersionInfo[]>;
-    // (undocumented)
-    listQueuedWorkflows(input: GetWorkflowsInput): Promise<DBOSWorkflowStatus[]>;
-    listQueues(applicationName?: string | string[]): Promise<WorkflowQueue[]>;
-    listSchedules(filters?: {
-        status?: string | string[];
-        workflowName?: string | string[];
-        scheduleNamePrefix?: string | string[];
-        applicationName?: string | string[];
-    }): Promise<WorkflowSchedule[]>;
-    // (undocumented)
-    listWorkflows(input: GetWorkflowsInput): Promise<DBOSWorkflowStatus[]>;
-    // (undocumented)
-    listWorkflowSteps(workflowID: string, options?: ListWorkflowStepsOptions): Promise<StepInfo[] | undefined>;
-    // (undocumented)
-    pauseQueue(name: string): Promise<QueueControlState>;
-    // (undocumented)
-    pauseSchedule(name: string): Promise<void>;
-    readStream<T>(workflowID: string, key: string, options?: ReadStreamOptions): AsyncGenerator<T, void, unknown>;
-    readStreamOffset<T>(workflowID: string, key: string, offset: number, options?: ReadStreamOffsetOptions): Promise<T>;
-    registerQueue(name: string, options?: RegisterQueueOptions & {
-        applicationName?: string;
-    }): Promise<WorkflowQueue>;
-    renameApplication(oldName: string | undefined, newName: string, options?: {
-        batchSize?: number | null;
-        adoptUnclaimedRows?: boolean;
-    }): Promise<ApplicationRowCounts>;
-    // (undocumented)
-    resumeSchedule(name: string): Promise<void>;
-    // (undocumented)
-    resumeWorkflow(workflowID: string, options?: {
-        queueName?: string;
-    }): Promise<void>;
-    // (undocumented)
-    resumeWorkflows(workflowIDs: string[], options?: {
-        queueName?: string;
-    }): Promise<void>;
-    retrieveQueue(name: string): Promise<WorkflowQueue | null>;
-    retrieveWorkflow<T = unknown>(workflowID: string): DBOSWorkflowHandle<Awaited<T>>;
-    send<T>(destinationID: string, message: T, topic?: string, idempotencyKey?: string, options?: ClientSendOptions): Promise<void>;
-    sendInTransaction<T>(client: ClientBase, destinationID: string, message: T, topic?: string, idempotencyKey?: string, options?: ClientSendOptions): Promise<void>;
-    // (undocumented)
-    readonly serializer: DBOSSerializer;
-    setLatestApplicationVersion(versionName: string, options?: {
-        applicationName?: string;
-    }): Promise<void>;
-    // (undocumented)
-    setWorkflowDelay(workflowID: string, options: number | SetWorkflowDelayOptions): Promise<void>;
-    // (undocumented)
-    setWorkflowPriority(workflowID: string, priority: number): Promise<void>;
-    // (undocumented)
-    triggerSchedule(name: string): Promise<DBOSWorkflowHandle<unknown>>;
-    // (undocumented)
-    updateSchedule(name: string, updates: {
-        schedule?: string;
-        context?: unknown;
-        automaticBackfill?: boolean;
-        cronTimezone?: string | null;
-        queueName?: string | null;
-    }): Promise<void>;
-    // (undocumented)
-    waitAll<R>(handles: DBOSWorkflowHandle<R>[], options?: WaitAllOptions): Promise<DBOSWorkflowHandle<R>[]>;
-    // (undocumented)
-    waitFirst(handles: DBOSWorkflowHandle<unknown>[], options?: WaitFirstOptions): Promise<DBOSWorkflowHandle<unknown>>;
-    // (undocumented)
-    wakeQueue(name: string): Promise<QueueControlState>;
-}
-
-// @public (undocumented)
-export interface DBOSConfig {
-    // (undocumented)
-    addContextMetadata?: boolean;
-    // @deprecated (undocumented)
-    adminPort?: number;
-    // (undocumented)
-    applicationVersion?: string;
-    // (undocumented)
-    enableOTLP?: boolean;
-    // (undocumented)
-    enablePatching?: boolean;
-    // (undocumented)
-    executorID?: string;
-    listenQueues?: string[];
-    logger?: DLogger;
-    // (undocumented)
-    logLevel?: string;
-    maxConcurrentQueueDispatches?: number;
-    name: string;
-    notificationCoalesceMs?: number;
-    observabilityQueryTimeoutMs?: number;
-    otelAttributeFormat?: OtelAttributeFormat;
-    // (undocumented)
-    otlpLogsEndpoints?: string[];
-    // (undocumented)
-    otlpTracesEndpoints?: string[];
-    // (undocumented)
-    queuePollingBatchSize?: number;
-    // (undocumented)
-    queuePollingCoalesceMs?: number;
-    // @deprecated (undocumented)
-    runAdminServer?: boolean;
-    runMigrations?: boolean;
-    // (undocumented)
-    schedulerPollingIntervalMs?: number;
-    // (undocumented)
-    serializer?: DBOSSerializer;
-    systemDatabaseListenerUrl?: string;
-    systemDatabasePollingConcurrency?: number;
-    systemDatabasePool?: Pool;
-    // (undocumented)
-    systemDatabasePoolSize?: number;
-    // (undocumented)
-    systemDatabaseSchemaName?: string;
-    // (undocumented)
-    systemDatabaseUrl?: string;
-    // (undocumented)
-    tracingEnabled?: boolean;
-    // (undocumented)
-    useListenNotify?: boolean;
-}
-
-// @public (undocumented)
-class DBOSConflictingRegistrationError extends DBOSError {
-    constructor(msg: string);
-}
-
-// @public (undocumented)
-class DBOSConflictingWorkflowError extends DBOSError {
-    constructor(workflowID: string, msg: string);
-}
-
-// @public (undocumented)
-class DBOSError extends Error {
-    constructor(msg: string, dbosErrorCode?: number);
-    // (undocumented)
-    readonly dbosErrorCode: number;
-}
-
-// @public (undocumented)
-class DBOSExecutorNotInitializedError extends DBOSError {
-    constructor();
-}
-
-// @public (undocumented)
-class DBOSInitializationError extends DBOSError {
-    constructor(msg: string, error?: Error | undefined);
-    // (undocumented)
-    readonly error?: Error | undefined;
-}
-
-// @public
-class DBOSInvalidQueuePriorityError extends DBOSError {
-    constructor(priority: number, min: number, max: number);
-    // (undocumented)
-    readonly max: number;
-    // (undocumented)
-    readonly min: number;
-    // (undocumented)
-    readonly priority: number;
-}
-
-// @public
-class DBOSInvalidWorkflowInputError extends DBOSError {
-    constructor(workflowName: string, cause: unknown);
-}
-
-// @public (undocumented)
-class DBOSInvalidWorkflowTransitionError extends DBOSError {
-    constructor(msg?: string);
-}
-
-// @public
-export interface DBOSLifecycleCallback {
-    destroy?(): Promise<void>;
-    initialize?(): Promise<void>;
-    logRegisteredEndpoints?(): void;
-}
-
-// @public (undocumented)
-class DBOSMaxRecoveryAttemptsExceededError extends DBOSError {
-    constructor(workflowID: string, maxRetries?: number);
-}
-
-// @public (undocumented)
-class DBOSMaxStepRetriesError extends DBOSError {
-    constructor(stepName: string, maxRetries: number, errors: Error[]);
-    // (undocumented)
-    readonly errors: Error[];
-}
+export { DBOSLifecycleCallback }
 
 // @public (undocumented)
 export const DBOSNonExistentWorkflowError: typeof Error_2.DBOSNonExistentWorkflowError;
@@ -4701,189 +3940,23 @@ export const DBOSNonExistentWorkflowError: typeof Error_2.DBOSNonExistentWorkflo
 // @public (undocumented)
 export type DBOSNonExistentWorkflowError = InstanceType<typeof DBOSNonExistentWorkflowError>;
 
-// @public (undocumented)
-class DBOSNonExistentWorkflowError_2 extends DBOSError {
-    constructor(msg: string);
-}
+export { DBOSSerializer }
 
-// @public (undocumented)
-class DBOSNotRegisteredError extends DBOSError {
-    constructor(name: string, fullmsg?: string);
-}
+export { DBOSSpan }
 
-// @public
-class DBOSQueryTimeoutError extends DBOSError {
-    constructor(timeoutMS: number);
-    // (undocumented)
-    readonly timeoutMS: number;
-}
+export { DBOSStepNondeterminismError }
 
-// @public
-class DBOSQueueDuplicatedError extends DBOSError {
-    constructor(workflowID: string, queue: string, deduplicationID: string);
-    // (undocumented)
-    readonly deduplicationID: string;
-    // (undocumented)
-    readonly queue: string;
-    // (undocumented)
-    readonly workflowID: string;
-}
+export { DBOSWorkflowConflictError }
 
-// @public
-export interface DBOSSerializer {
-    name: () => string;
-    parse(text: string | null | undefined): unknown;
-    stringify(value: unknown): string | Promise<string>;
-}
+export { DBOSWorkflowHandle }
 
-// @public (undocumented)
-export type DBOSSpan = {
-    setStatus(status: SpanStatus): DBOSSpan;
-    attributes: Attributes;
-    setAttribute(key: string, attribute: AttributeValue): DBOSSpan;
-    addEvent(name: string, attributesOrStartTime?: Attributes, timeStamp?: number): DBOSSpan;
-};
+export { DBOSWorkflowStatus }
 
-// @public
-class DBOSStepTimeoutError extends DBOSError {
-    constructor(stepName: string, timeoutMS: number);
-    // (undocumented)
-    readonly stepName: string;
-    // (undocumented)
-    readonly timeoutMS: number;
-}
+export { DBOSWorkflowSuspendedError }
 
-// @public
-class DBOSStreamNondeterminismError extends DBOSError {
-    constructor(workflowID: string, key: string);
-    // (undocumented)
-    readonly key: string;
-    // (undocumented)
-    readonly workflowID: string;
-}
+export { Debouncer }
 
-// @public
-class DBOSStreamTimeoutError extends DBOSError {
-    constructor(workflowID: string, key: string, timeoutMS?: number | undefined);
-    // (undocumented)
-    readonly key: string;
-    // (undocumented)
-    readonly timeoutMS?: number | undefined;
-    // (undocumented)
-    readonly workflowID: string;
-}
-
-// @public
-class DBOSUnexpectedStepError extends DBOSError {
-    constructor(workflowID: string, stepID: number, expectedName: string, recordedName: string);
-    // (undocumented)
-    readonly expectedName: string;
-    // (undocumented)
-    readonly stepID: number;
-    // (undocumented)
-    readonly workflowID: string;
-}
-
-// @public (undocumented)
-class DBOSWorkflowCancelledError extends DBOSError {
-    constructor(workflowID: string);
-    // (undocumented)
-    readonly workflowID: string;
-}
-
-// @public (undocumented)
-export class DBOSWorkflowConflictError extends DBOSError {
-    constructor(workflowID: string);
-}
-
-// @public
-export interface DBOSWorkflowHandle<R> {
-    getResult(options?: PollingOptions): Promise<R>;
-    getStatus(): Promise<DBOSWorkflowStatus | null>;
-    get workflowID(): string;
-}
-
-// @public (undocumented)
-export interface DBOSWorkflowStatus {
-    // (undocumented)
-    readonly applicationName?: string;
-    // (undocumented)
-    readonly applicationVersion?: string;
-    // (undocumented)
-    readonly assumedRole?: string;
-    // (undocumented)
-    readonly attributes?: Record<string, unknown>;
-    // (undocumented)
-    readonly authenticatedRoles?: string[];
-    // (undocumented)
-    readonly authenticatedUser?: string;
-    // (undocumented)
-    readonly completedAt?: number;
-    // (undocumented)
-    readonly createdAt: number;
-    // (undocumented)
-    readonly deadlineEpochMS?: number;
-    // (undocumented)
-    readonly deduplicationID?: string;
-    // (undocumented)
-    readonly delayUntilEpochMS?: number;
-    // (undocumented)
-    readonly dequeuedAt?: number;
-    // (undocumented)
-    readonly error?: unknown;
-    // (undocumented)
-    readonly executorId?: string;
-    // (undocumented)
-    readonly forkedFrom?: string;
-    // (undocumented)
-    readonly input?: unknown[];
-    // (undocumented)
-    readonly output?: unknown;
-    // (undocumented)
-    readonly parentWorkflowID?: string;
-    // (undocumented)
-    readonly priority: number;
-    // (undocumented)
-    readonly queueName?: string;
-    // (undocumented)
-    readonly queuePartitionKey?: string;
-    // (undocumented)
-    readonly recoveryAttempts?: number;
-    // (undocumented)
-    readonly scheduleName?: string;
-    // (undocumented)
-    readonly status: string;
-    // (undocumented)
-    readonly timeoutMS?: number;
-    // (undocumented)
-    readonly updatedAt?: number;
-    // (undocumented)
-    readonly wasForkedFrom?: boolean;
-    // (undocumented)
-    readonly workflowClassName: string;
-    // (undocumented)
-    readonly workflowConfigName?: string;
-    // (undocumented)
-    readonly workflowID: string;
-    // (undocumented)
-    readonly workflowName: string;
-}
-
-// @public (undocumented)
-export class Debouncer<Args extends unknown[], Return> {
-    constructor(params: DebouncerConfig<Args, Return>);
-    // (undocumented)
-    debounce(debounceKey: string, debouncePeriodMs: number, ...args: Args): Promise<DBOSWorkflowHandle<Return>>;
-}
-
-// @public (undocumented)
-export class DebouncerClient {
-    constructor(client: DBOSClient, params: DebouncerClientConfig);
-    // (undocumented)
-    readonly client: DBOSClient;
-    // (undocumented)
-    debounce(debounceKey: string, debouncePeriodMs: number, ...args: unknown[]): Promise<DBOSWorkflowHandle<unknown>>;
-}
+export { DebouncerClient }
 
 // @public (undocumented)
 export function declarationHash(declaration: unknown): string;
@@ -4893,6 +3966,15 @@ export const decodeGlobalId: typeof parseGlobalId;
 
 // @public
 export function decodeGlobalIdByType(globalId: string, expectedType?: GlobalIdType): string;
+
+// @public
+export function decodeTemporalResult<T extends {
+    rows: object[];
+    fields?: readonly {
+        name: string;
+        dataTypeID: number;
+    }[];
+}>(result: T): T;
 
 // @public
 export const default__eslint: Linter.Config[];
@@ -4910,22 +3992,10 @@ export const DEFAULT_RETRY_POLICY: RetryPolicy;
 export const DEFAULT_STEP_TIMEOUT_MS = 30000;
 
 // @public (undocumented)
-export const defaultCacheOptions: CacheOptions;
-
-// @public (undocumented)
-export const defaultCacheVersionOptions: CacheVersionOptions;
-
-// @public (undocumented)
 export function defineApp(definition: ZaytraAppDefinition): ZaytraAppDefinition;
 
 // @public (undocumented)
 export function defineAppManifest(input: z.input<typeof AppManifestV2Schema>): AppManifestV2;
-
-// @public (undocumented)
-export function defineCachedQuery<A>(definition: CachedQuery<A>): CachedQuery<A>;
-
-// @public (undocumented)
-export function defineCacheTags<const N extends string>(service: string, names: readonly N[]): Record<N, (id: string) => string>;
 
 // @public
 export function defineGraphQLFilters(definitions: readonly GraphQLFilterDefinition[]): readonly GraphQLFilterDefinition[];
@@ -4955,53 +4025,6 @@ export interface DeleteAssetGroupResult {
 }
 
 // @public (undocumented)
-export interface Dependencies {
-    // (undocumented)
-    complete: boolean;
-    // (undocumented)
-    d: [CacheTag, string][];
-    r?: string | null;
-    // (undocumented)
-    u: number;
-}
-
-// @public (undocumented)
-export class DependencyScope {
-    constructor(u?: number, maxDeps?: number, kind?: DependencyScopeKind);
-    static collecting(maxDeps?: number): DependencyScope;
-    // (undocumented)
-    get complete(): boolean;
-    // (undocumented)
-    conflict: boolean;
-    // (undocumented)
-    static current(): DependencyScope | undefined;
-    dependencies(): Dependencies;
-    static enter(scope: DependencyScope): DependencyScope;
-    // (undocumented)
-    envelope(): Dependencies;
-    // (undocumented)
-    expireAt(time: number): void;
-    // (undocumented)
-    readonly kind: DependencyScopeKind;
-    // (undocumented)
-    markIncomplete(reason: string): void;
-    // (undocumented)
-    merge(value: Dependencies): void;
-    static outside<T>(fn: () => T): T;
-    // (undocumented)
-    get reason(): string | null;
-    // (undocumented)
-    static run<T>(scope: DependencyScope, fn: () => T): T;
-    // (undocumented)
-    u: number;
-    // (undocumented)
-    readonly versions: Map<string, string>;
-}
-
-// @public
-export type DependencyScopeKind = "read" | "declared";
-
-// @public (undocumented)
 export type DeploymentMode = "live" | "sandbox";
 
 // @public
@@ -5019,17 +4042,7 @@ export function diagnosticMessage(value: unknown): string | undefined;
 // @public (undocumented)
 export function diagnosticValue(value: unknown, depth?: number, seen?: WeakSet<object>): unknown;
 
-// @public
-export interface DLogger {
-    // (undocumented)
-    debug(logEntry: unknown, metadata?: ContextualMetadata): void;
-    // (undocumented)
-    error(inputError: unknown, metadata?: ContextualMetadata & StackTrace): void;
-    // (undocumented)
-    info(logEntry: unknown, metadata?: ContextualMetadata): void;
-    // (undocumented)
-    warn(logEntry: unknown, metadata?: ContextualMetadata): void;
-}
+export { DLogger }
 
 // @public (undocumented)
 export type Domain = OrgDomain | ProjectDomain;
@@ -5074,30 +4087,7 @@ export interface DomainEvent<TType extends string = string, TPayload = unknown> 
 // @public (undocumented)
 export type DomainPermissions = z.infer<typeof DomainPermissionsSchema>;
 
-// @public (undocumented)
-export class DrizzleDataSource__dbos<CT = NodePgDatabase<{
-    [key: string]: object;
-}>> implements DBOSDataSource<TransactionConfig> {
-    constructor(name: string, configOrPool: PoolConfig | Pool, entities?: {
-        [key: string]: object;
-    }, schemaName?: string);
-    // (undocumented)
-    static get client(): NodePgDatabase<{
-        [key: string]: object;
-    }>;
-    // (undocumented)
-    get client(): CT;
-    // (undocumented)
-    static initializeDBOSSchema(configOrClient: ClientConfig | Client | PoolClient, schemaName?: string): Promise<void>;
-    // (undocumented)
-    readonly name: string;
-    // (undocumented)
-    registerTransaction<This, Args extends unknown[], Return>(func: (this: This, ...args: Args) => Promise<Return>, config?: TransactionConfig & FunctionName): (this: This, ...args: Args) => Promise<Return>;
-    // (undocumented)
-    runTransaction<T>(func: () => Promise<T>, config?: TransactionConfig): Promise<T>;
-    // (undocumented)
-    transaction(config?: TransactionConfig): <This, Args extends unknown[], Return>(target: object, propertyKey: PropertyKey, descriptor: TypedPropertyDescriptor<(this: This, ...args: Args) => Promise<Return>>) => TypedPropertyDescriptor<(this: This, ...args: Args) => Promise<Return>>;
-}
+export { DrizzleDataSource__dbos }
 
 // @public (undocumented)
 export const DrizzleDataSource__runtime: typeof DrizzleDataSource__dbos;
@@ -5111,8 +4101,15 @@ export interface DrizzleExecutor {
     execute(query: SQL): Promise<unknown>;
 }
 
-// @public
-export const drizzleTagChangeWriter: TagChangeWriter;
+export { DurableObject }
+
+export { DurableObjectClass }
+
+export { DurableObjectConfig }
+
+export { DurableObjectState }
+
+export { DurableObjectStateOptions }
 
 // @public
 export interface DurableStepResult<TResult, TChanges = never> {
@@ -5250,25 +4247,7 @@ export interface EnqueueNotificationResult {
     workflowId: string;
 }
 
-// @public
-export interface EnqueueWorkflowOptions {
-    applicationName?: string;
-    appVersion?: string;
-    attributes?: Record<string, unknown>;
-    authenticatedRoles?: string[];
-    authenticatedUser?: string;
-    deduplicationID?: string;
-    delaySeconds?: number;
-    priority?: number;
-    queueName: string;
-    queuePartitionKey?: string;
-    serializationType?: WorkflowSerializationFormat;
-    workflowClassName?: string;
-    workflowConfigName?: string;
-    workflowID?: string;
-    workflowName: string;
-    workflowTimeoutMS?: number;
-}
+export { EnqueueWorkflowOptions }
 
 // @public (undocumented)
 export interface EntityDeletedParams {
@@ -5334,39 +4313,10 @@ export class EnvValidationError extends Error {
     constructor(service: string, problems: readonly string[]);
 }
 
-declare namespace Error_2 {
-    export {
-        isStreamTimeoutError,
-        getDBOSErrorCode,
-        DBOSError,
-        DBOSInitializationError,
-        DBOSWorkflowConflictError,
-        DBOSNotRegisteredError,
-        DBOSNonExistentWorkflowError_2 as DBOSNonExistentWorkflowError,
-        DBOSMaxRecoveryAttemptsExceededError,
-        DBOSExecutorNotInitializedError,
-        DBOSInvalidWorkflowTransitionError,
-        DBOSConflictingWorkflowError,
-        DBOSMaxStepRetriesError,
-        DBOSWorkflowCancelledError,
-        DBOSConflictingRegistrationError,
-        UnexpectedStep,
-        DBOSUnexpectedStepError,
-        DBOSAwaitedWorkflowCancelledError,
-        QueueDedupIDDuplicated,
-        DBOSQueueDuplicatedError,
-        DBOSInvalidQueuePriorityError,
-        DBOSAwaitedWorkflowExceededMaxRecoveryAttempts,
-        DBOSStepTimeoutError,
-        DBOSInvalidWorkflowInputError,
-        StreamTimeout,
-        DBOSStreamTimeoutError,
-        StreamNondeterminism,
-        DBOSStreamNondeterminismError,
-        QueryTimeout,
-        DBOSQueryTimeoutError
-    }
-}
+// @public (undocumented)
+export function epochMicroseconds(value: string): bigint;
+
+export { Error_2 as Error }
 
 // @public (undocumented)
 export const EVENT_HANDLER_METADATA_KEY: unique symbol;
@@ -5766,15 +4716,11 @@ export interface ExecutorOptions<TContext = unknown> {
 // @public
 export const explicitInjectRule: Rule.RuleModule;
 
-// @public (undocumented)
-export interface ExternalRegistration {
-    // (undocumented)
-    classConfig?: unknown;
-    // (undocumented)
-    methodConfig?: unknown;
-    // (undocumented)
-    methodReg: MethodRegistrationBase;
-}
+export { ExternalObjectRef }
+
+export { ExternalRegistration }
+
+export { ExternalStore }
 
 // @public
 export class FatalError extends OperationException {
@@ -6025,11 +4971,12 @@ export interface FluentQueryBuilderLike<Fields extends FluentFieldsDef = FluentF
 export const FORBIDDEN_METRIC_LABELS: Set<string>;
 
 // @public
-export interface FunctionName {
-    className?: string;
-    ctorOrProto?: object;
-    name?: string;
-}
+export function fromEpochMicroseconds(value: bigint): DateTimeString;
+
+// @public
+export function fromEpochMilliseconds(value: number): DateTimeString;
+
+export { FunctionName }
 
 // @public (undocumented)
 export type GateDeclaration = Extract<LimitDeclaration, {
@@ -6222,9 +5169,6 @@ export function getAssignedServiceNames(config: Config): string[];
 // @public
 export function getBrokerToken(serviceName: string): symbol;
 
-// @public (undocumented)
-export function getCache(): Cache_2;
-
 // @public
 export function getCommandContinuation<TResult, TChanges>(application: CommandApplication<TResult, TChanges>): "recover-effects" | "complete" | "retry-write" | "resolve-outcome";
 
@@ -6260,14 +5204,7 @@ export interface GetCurrentUserResult__context {
     userErrors: UserError__context[];
 }
 
-// @public (undocumented)
-function getDBOSErrorCode(e: Error): number | undefined;
-
-// @public
-export interface GetEventOptions extends PollingOptions {
-    deadlineEpochMS?: number;
-    timeoutSeconds?: number;
-}
+export { GetEventOptions }
 
 // @public
 export function getGlobalConfig(): GlobalConfig;
@@ -6324,11 +5261,7 @@ export type GetResourcesParams = void;
 // @public
 export type GetResourcesResult = ServiceResourceDeclaration[];
 
-// @public
-export interface GetResultOptions extends PollingOptions {
-    deadlineEpochMS?: number;
-    timeoutSeconds?: number;
-}
+export { GetResultOptions }
 
 // @public (undocumented)
 export function getRuntimeAssignment(config: Config, runtime?: string): RuntimeConfig;
@@ -6354,63 +5287,7 @@ export function getServiceDeclarations(): readonly ServiceDeclaration<string>[];
 // @public
 export function getSignal(): AbortSignal;
 
-// @public (undocumented)
-export interface GetWorkflowsInput {
-    // (undocumented)
-    applicationName?: string | string[];
-    // (undocumented)
-    applicationVersion?: string | string[];
-    // (undocumented)
-    attributes?: Record<string, unknown>;
-    // (undocumented)
-    authenticatedUser?: string | string[];
-    // (undocumented)
-    completedAfter?: string;
-    // (undocumented)
-    completedBefore?: string;
-    // (undocumented)
-    dequeuedAfter?: string;
-    // (undocumented)
-    dequeuedBefore?: string;
-    // (undocumented)
-    endTime?: string;
-    // (undocumented)
-    executorId?: string | string[];
-    // (undocumented)
-    forkedFrom?: string | string[];
-    // (undocumented)
-    hasParent?: boolean;
-    // (undocumented)
-    limit?: number;
-    // (undocumented)
-    loadInput?: boolean;
-    // (undocumented)
-    loadOutput?: boolean;
-    // (undocumented)
-    offset?: number;
-    // (undocumented)
-    parentWorkflowID?: string | string[];
-    // (undocumented)
-    queueName?: string | string[];
-    // (undocumented)
-    queuesOnly?: boolean;
-    // (undocumented)
-    scheduleName?: string | string[];
-    // (undocumented)
-    sortDesc?: boolean;
-    // (undocumented)
-    startTime?: string;
-    // (undocumented)
-    status?: WorkflowStatusString | WorkflowStatusString[];
-    // (undocumented)
-    wasForkedFrom?: boolean;
-    // (undocumented)
-    workflow_id_prefix?: string | string[];
-    // (undocumented)
-    workflowIDs?: string[];
-    // (undocumented)
-    workflowName?: string | string[];
-}
+export { GetWorkflowsInput }
 
 // @public (undocumented)
 export const GLOBAL_ID_NAMESPACE: "zaytra";
@@ -6568,9 +5445,6 @@ export interface HandlerInvocationResult {
 }
 
 // @public
-export function hasAdminContextDependencies(result: ResolvedAdminAccessContext, versions: readonly [string, string][]): boolean;
-
-// @public
 export function hashContent(payload: unknown): string;
 
 // @public
@@ -6581,40 +5455,6 @@ export type HasManyOptions<TFields extends FluentFieldsDef> = {
     on: Partial<Record<LocalScalarPaths<TFields>, string>>;
     where?: RuntimeWhereInput<ToFieldsDef<TFields>, TFields>;
 };
-
-// @public (undocumented)
-export interface HistoryRetentionOptions extends HistoryStatusOptions {
-    // (undocumented)
-    budgetMs?: number;
-    // (undocumented)
-    orphanCutoffEpochMs: number;
-    orphanScanIntervalMs?: number;
-    // (undocumented)
-    transactionPool: Pool;
-    // (undocumented)
-    transactionSchema?: string;
-}
-
-// @public (undocumented)
-export interface HistoryRetentionPolicy {
-    // (undocumented)
-    applicationName: string;
-    // (undocumented)
-    cutoffEpochMs: number | null;
-}
-
-// @public (undocumented)
-export interface HistoryRetentionResult {
-    blockedBy?: 'round' | 'writers';
-    // (undocumented)
-    busy: boolean;
-    // (undocumented)
-    deleted: number;
-    // (undocumented)
-    pages: number;
-    // (undocumented)
-    phase?: Phase;
-}
 
 // @public (undocumented)
 export interface HostedAppDefinition {
@@ -6706,9 +5546,6 @@ export namespace IAMEvents {
         organizationId: string;
     }
 }
-
-// @public (undocumented)
-export const iamTags: Record<"project" | "user" | "realm" | "client" | "grant" | "consent" | "session" | "org" | "projectName" | "organizationProjects" | "instance", (id: string) => string>;
 
 // @public
 export type IdempotencyContext = ClientIdempotencyContext | WorkflowIdempotencyContext | ContentIdempotencyContext | TimeWindowIdempotencyContext;
@@ -6839,10 +5676,7 @@ export class InMemoryFixedWindowRateLimiter implements RateLimiter {
     consume(request: RateLimitRequest): Promise<RateLimitDecision>;
 }
 
-// @public
-export interface InputSchema {
-    parse(input: unknown): unknown;
-}
+export { InputSchema }
 
 // @public (undocumented)
 export interface InstallAppParams {
@@ -6870,6 +5704,18 @@ export interface InstallAppParams {
 export function installServerExtensions<TServer extends object>(server: TServer, plugins?: readonly ((server: TServer) => void | Promise<unknown>)[]): Promise<void>;
 
 // @public
+export function instant(value: unknown): DateTimeString;
+
+// @public (undocumented)
+export function instantArrayParam(value: TemporalArray | null): SQL<unknown>;
+
+// @public (undocumented)
+export function instantParam(value: string | null): SQL<unknown>;
+
+// @public (undocumented)
+export const instantSchema: z.ZodPipe<z.ZodString, z.ZodTransform<string, string>>;
+
+// @public
 export function instrumentPgPool<T extends object>(pool: T): T;
 
 // @public
@@ -6880,44 +5726,6 @@ export function Interval(milliseconds: number, options?: ScheduleOptions__servic
 
 // @public
 export function inTransactionalStep(): boolean;
-
-// @public (undocumented)
-export function Invalidates<A extends unknown[], R>(tags: (input: InvalidationInput<A, R>) => readonly string[]): MethodDecorator;
-
-// @public
-export interface InvalidationFrame {
-    readonly service?: string;
-    // (undocumented)
-    readonly tags: Set<string>;
-}
-
-// @public (undocumented)
-export interface InvalidationInput<A extends unknown[], R> {
-    // (undocumented)
-    args: A;
-    // (undocumented)
-    result: R;
-}
-
-// @public (undocumented)
-export interface InvalidationResult<T> {
-    // (undocumented)
-    tags: string[];
-    // (undocumented)
-    value: T;
-}
-
-// @public (undocumented)
-export class InvalidationScope {
-    // (undocumented)
-    static active(): boolean;
-    static collect<T>(fn: () => Promise<T>, options?: {
-        service?: string;
-    }): Promise<InvalidationResult<T>>;
-    // (undocumented)
-    static current(): InvalidationFrame | undefined;
-    static touch(...tags: string[]): void;
-}
 
 // @public (undocumented)
 export class InvalidCursorError extends Error {
@@ -6950,9 +5758,6 @@ export class InvalidTimeWindowIdempotencyContextError extends Error {
 
 // @public
 export function isDevelopment(config: GlobalConfig): boolean;
-
-// @public (undocumented)
-export function isDrizzleExecutor(tx: unknown): tx is DrizzleExecutor_2;
 
 // @public
 export function isForbiddenAddress(rawAddress: string): boolean;
@@ -7000,9 +5805,6 @@ export function isSqlCounterEnabled(env?: NodeJS.ProcessEnv): boolean;
 
 // @public
 export function isSqlCountHeaderEnabled(env?: NodeJS.ProcessEnv): boolean;
-
-// @public
-function isStreamTimeoutError(e: unknown): boolean;
 
 // @public (undocumented)
 export function isTransientOperationFailure(error: unknown): boolean;
@@ -7091,16 +5893,6 @@ export class KernelError extends Error {
 
 // @public
 export type KernelServices<TExtension = {}> = BaseKernelServices & TExtension;
-
-// @public
-export interface LeaseRead {
-    // (undocumented)
-    readonly generation: number;
-    // (undocumented)
-    released: boolean;
-    // (undocumented)
-    readonly tags: readonly string[];
-}
 
 // @public @deprecated (undocumented)
 export type LegacyEventHandlerResponse = {
@@ -7328,7 +6120,7 @@ export interface ListCapabilityRoutesResult {
 }
 
 // @public
-export function listenToPostgresChannel(pool: Pool, channel: string, onNotification: (payload: string) => void, onError?: (error: Error) => void, options?: PostgresChannelOptions): Promise<PostgresChannelListener>;
+export function listenToPostgresChannel(pool: Pool, channel: string, onNotification: (payload: string) => void, onError?: (error: Error) => void): Promise<PostgresChannelListener>;
 
 // @public (undocumented)
 export interface ListItem {
@@ -7353,13 +6145,7 @@ export interface ListNotificationDeliveryAttemptsParams {
 // @public (undocumented)
 export function listResources(domain: RbacDomainKind): readonly [string, RbacResourceDefinition][];
 
-// @public (undocumented)
-export interface ListWorkflowStepsOptions {
-    // (undocumented)
-    limit?: number;
-    // (undocumented)
-    offset?: number;
-}
+export { ListWorkflowStepsOptions }
 
 // @public
 export type LoaderFactory<T = unknown> = (dependencies: {
@@ -7369,10 +6155,32 @@ export type LoaderFactory<T = unknown> = (dependencies: {
 }) => T;
 
 // @public
-export type LoadMany<A, T> = (missing: readonly A[], runFor: RunFor) => Promise<readonly (T | Error)[]>;
+export const loaderScope: {
+    enter(): void;
+    run<T>(work: () => T): T;
+    track(value: unknown): void;
+    clear(): void;
+};
+
+export { LoadExternalObjectOptions }
 
 // @public
 export function loadSubgraphTypeDefs(schemaDirectory: string): DocumentNode[];
+
+// @public
+export function localDateTime(value: unknown): string;
+
+// @public (undocumented)
+export function localDateTimeArrayParam(value: TemporalArray | null): SQL<unknown>;
+
+// @public (undocumented)
+export function localDateTimeColumn<T extends string>(name: T): PgTimestampStringBuilderInitial<T>;
+
+// @public (undocumented)
+export function localDateTimeParam(value: string | null): SQL<unknown>;
+
+// @public (undocumented)
+export const localDateTimeSchema: z.ZodPipe<z.ZodString, z.ZodTransform<string, string>>;
 
 // @public (undocumented)
 export const LOCALE_CODES: LocaleCode[];
@@ -7595,12 +6403,6 @@ export function mapJsonSection<T, R>(section: JsonSection<T>, map: (value: T) =>
 export function maskSecrets(text: string): string;
 
 // @public (undocumented)
-export function matchesContextSelection(args: AdminContextCacheArgs, value: ResolvedAdminAccessContext): boolean;
-
-// @public
-export const MAX_CACHE_DEPS = 256;
-
-// @public (undocumented)
 export type MaxDeclaration = Extract<LimitDeclaration, {
     kind: "MAX";
 }>;
@@ -7612,9 +6414,6 @@ export class MaxLimitExceededError extends Error {
 
 // @public (undocumented)
 export type MaxTerm = z.infer<typeof maximum>;
-
-// @public (undocumented)
-export function maxVersion(a: string, b: string | undefined): string;
 
 // @public (undocumented)
 export function measureAuthorization<T>(phase: AuthorizationPhase, work: () => Promise<T>): Promise<T>;
@@ -7681,75 +6480,7 @@ export namespace MediaEvents {
     }
 }
 
-// @public
-export class MemoryCacheStore implements CacheStores {
-    // (undocumented)
-    bump(tags: readonly string[]): [string, string][];
-    // (undocumented)
-    get entries(): Map<string, CacheEntry<unknown>>;
-    // (undocumented)
-    readonly epoch = "memory";
-    // (undocumented)
-    readonly values: MemoryValueStore;
-    // (undocumented)
-    readonly versions: MemoryVersionStore;
-}
-
-// @public
-export class MemoryValueStore implements ValueStore {
-    // (undocumented)
-    before?: (operation: string) => Promise<void>;
-    // (undocumented)
-    readonly entries: Map<string, CacheEntry<unknown>>;
-    // (undocumented)
-    read(key: string): Promise<CacheEntry<unknown> | null>;
-    // (undocumented)
-    write(key: string, entry: CacheEntry): Promise<void>;
-}
-
-// @public
-export class MemoryVersionStore implements VersionStore {
-    // (undocumented)
-    before?: (operation: string) => Promise<void>;
-    bump(tags: readonly string[]): [string, string][];
-    // (undocumented)
-    notifications: number;
-    // (undocumented)
-    notify(): Promise<void>;
-    // (undocumented)
-    read(tags: readonly string[]): Promise<[string, string][]>;
-    // (undocumented)
-    readSnapshot(tags: readonly string[]): Promise<[string, string][]>;
-    // (undocumented)
-    readonly tags: Map<string, string>;
-}
-
-// @public (undocumented)
-export interface MethodRegistrationBase {
-    // (undocumented)
-    className: string;
-    // (undocumented)
-    externalRegInfo: Map<AnyConstructor_2 | object | string, unknown>;
-    // (undocumented)
-    invoke(pthis: unknown, args: unknown[]): unknown;
-    // (undocumented)
-    isInstance: boolean;
-    // (undocumented)
-    name: string;
-    // (undocumented)
-    origFunction: Function;
-    // (undocumented)
-    registeredFunction: Function | undefined;
-    // (undocumented)
-    stepConfig?: StepConfig;
-    // (undocumented)
-    workflowConfig?: WorkflowConfig;
-    // (undocumented)
-    wrappedFunction: Function | undefined;
-}
-
-// @public (undocumented)
-export const metric: CacheMetricSink;
+export { MethodRegistrationBase }
 
 // @public (undocumented)
 export type MetricRegistry = ReturnType<typeof createMetricRegistry>;
@@ -8267,8 +6998,7 @@ export const OrgResources: Array<keyof typeof Resources.org>;
 // @public (undocumented)
 export type OrgRoleName = "admin" | "member";
 
-// @public
-export type OtelAttributeFormat = 'legacy' | 'semconv';
+export { OtelAttributeFormat }
 
 // @public (undocumented)
 export type Outcome = "success" | "business_error" | "system_error" | "cancelled";
@@ -8290,14 +7020,8 @@ export type PageInfo = {
 // @public (undocumented)
 export function parseAdminGrant(value: unknown): AdminGrant;
 
-// @public (undocumented)
-export function parseCacheEnvelope<T>(value: unknown): CacheEnvelope<T>;
-
 // @public
 export function parseConfigYaml(contents: string): unknown;
-
-// @public (undocumented)
-export function parseDependencies(value: unknown): Dependencies;
 
 // @public
 export function parseE164Phone(value: string): E164Phone | null;
@@ -8330,6 +7054,12 @@ export type Permission__rbac = {
     resource: AllResource;
     action: Action__rbac;
 };
+
+// @public
+export function pgInstant(value: unknown): DateTimeString;
+
+// @public (undocumented)
+export function pgLocalDateTime(value: unknown): string;
 
 // @public
 export function pinnedLookup(target: SafeTarget): NonNullable<RequestOptions["lookup"]>;
@@ -8366,83 +7096,15 @@ export interface PolicyValues {
     projects?: Record<string, Terms>;
 }
 
-// @public
-export interface PollingOptions {
-    failIfMissing?: boolean;
-    pollingIntervalMs?: number;
-}
+export { PollingOptions }
 
-// @public (undocumented)
-export class PortableWorkflowError extends Error {
-    constructor(message: string, name: string, code?: number | string | undefined, data?: JsonValue | undefined);
-    // (undocumented)
-    readonly code?: number | string | undefined;
-    // (undocumented)
-    readonly data?: JsonValue | undefined;
-    // (undocumented)
-    readonly name: string;
-}
+export { PortableWorkflowError }
 
 // @public (undocumented)
 export type PortsConfig = z.infer<typeof PortsConfigSchema>;
 
 // @public (undocumented)
 export const PortsConfigSchema: z.ZodRecord<z.ZodString, z.ZodNumber>;
-
-// @public
-export class PostgresCacheVersions {
-    constructor(connection: CacheDatabaseConnection, options: CacheOptions);
-    // (undocumented)
-    close(): Promise<void>;
-    // (undocumented)
-    readonly listenerPool: pg.Pool;
-    // (undocumented)
-    readonly pool: pg.Pool;
-    start(cache: Cache_2): Promise<void>;
-    // (undocumented)
-    readonly store: PostgresVersionStore;
-}
-
-// @public (undocumented)
-export interface PostgresChannelListener {
-    // (undocumented)
-    unlisten(): Promise<void>;
-}
-
-// @public (undocumented)
-export interface PostgresChannelOptions {
-    onListening?: (session: PostgresListenerSession) => void;
-}
-
-// @public
-export interface PostgresListenerSession {
-    // (undocumented)
-    close(error: Error): void;
-    // (undocumented)
-    query<R>(text: string, values: readonly unknown[], timeoutMs: number): Promise<R[]>;
-}
-
-// @public
-export class PostgresVersionChannel {
-    constructor(pool: Pool, target: VersionJournalTarget, options: CacheVersionOptions);
-    // (undocumented)
-    close(): Promise<void>;
-    // (undocumented)
-    start(): void;
-    // (undocumented)
-    state(): VersionChannelState;
-}
-
-// @public
-export class PostgresVersionStore implements VersionStore {
-    constructor(pool: Pool, timeoutMs: number);
-    epoch(): Promise<string>;
-    notify(): Promise<void>;
-    // (undocumented)
-    read(tags: readonly string[]): Promise<[string, string][]>;
-    // (undocumented)
-    readSnapshot(tags: readonly string[]): Promise<[string, string][]>;
-}
 
 // @public
 export class PreloadNotFoundError extends Error {
@@ -8793,28 +7455,8 @@ export function queryInput<Q extends FluentQueryBuilder<Selectable, FluentFields
 // @public
 export function queryOrder<Q extends FluentQueryBuilder<Selectable, FluentFieldsDef, FieldsDef, unknown>>(_query: Q, order: InferOrder<Q>): InferOrder<Q>;
 
-// @public (undocumented)
-const QueryTimeout = 35;
-
 // @public
 export function queryWhere<Q extends FluentQueryBuilder<Selectable, FluentFieldsDef, FieldsDef, unknown>>(_query: Q, where: InferWhere<Q>): InferWhere<Q>;
-
-// @public (undocumented)
-export class QueueControlError extends Error {
-    constructor(code: 'QUEUE_NOT_FOUND' | 'INTERNAL_QUEUE' | 'QUEUE_OWNER_MISMATCH', name: string);
-    // (undocumented)
-    readonly code: 'QUEUE_NOT_FOUND' | 'INTERNAL_QUEUE' | 'QUEUE_OWNER_MISMATCH';
-}
-
-// @public (undocumented)
-export interface QueueControlState {
-    // (undocumented)
-    name: string;
-    // (undocumented)
-    paused: boolean;
-    // (undocumented)
-    queueId: string;
-}
 
 // @public (undocumented)
 export interface QueueDeclaration {
@@ -8835,9 +7477,6 @@ export interface QueueDeclaration {
     // (undocumented)
     workerConcurrency?: number;
 }
-
-// @public (undocumented)
-const QueueDedupIDDuplicated = 28;
 
 // @public (undocumented)
 export interface QueueSnapshot {
@@ -9185,29 +7824,14 @@ export function readGeneratedServiceDeclaration(directory: string, expectedHash:
 // @public
 export function ReadOnly(): MethodDecorator;
 
-// @public
-export type ReadStreamOffsetOptions = Omit<ReadStreamOptions, 'offset'>;
+export { ReadStreamOffsetOptions }
 
-// @public
-export interface ReadStreamOptions extends PollingOptions {
-    offset?: number;
-    timeoutSeconds?: number;
-}
-
-// @public
-export class ReadWave {
-    submit(load: () => void): void;
-    track<T>(read: (leave: () => void) => Promise<T>): Promise<T>;
-}
+export { ReadStreamOptions }
 
 // @public (undocumented)
 export function readyAppConfiguration(configurationRevision: string): AppReadinessFacts;
 
-// @public
-export interface RecvOptions extends PollingOptions {
-    deadlineEpochMS?: number;
-    timeoutSeconds?: number;
-}
+export { RecvOptions }
 
 // @public
 export function registerActionMethods(instance: object, broker: ServiceBroker, wrap?: (method: (params: unknown, context: BrokerCallContext) => Promise<unknown>, label: string) => (params: unknown, context: BrokerCallContext) => Promise<unknown>): string[];
@@ -9241,6 +7865,8 @@ export function registerLimits(entries: readonly {
 
 // @public
 export function registerRbacContribution(service: string, input: RbacContributionInput): void;
+
+export { RegistrableDurableObjectClass }
 
 // @public
 export type RelayConnectionKey<InferredFields extends FieldsDef, Defs extends FluentFieldsDef = FluentFieldsDef> = {
@@ -9351,9 +7977,6 @@ export function requireOperatorContext(token: unknown, service: string, body: un
     token: string;
     requestHash: string;
 }) => Promise<OperatorContext | null>): Promise<Readonly<OperatorContext>>;
-
-// @public (undocumented)
-export function resolveCacheOptions(input?: CacheOptionsInput): CacheOptions;
 
 // @public
 export function resolveConfigPath(startDir?: string): string;
@@ -9475,12 +8098,6 @@ export function resolveWorkflowAdmissionSecret(workflows: NonNullable<Config["wo
 
 // @public (undocumented)
 export function resolveWorkflowApplications(config: Config, declarations: readonly ServiceDeclaration<string>[]): Record<string, string>;
-
-// @public
-export function resolveWorkflowControlConfig(config: Config, environment?: NodeJS.ProcessEnv): {
-    url: string;
-    conductorKey: string;
-};
 
 // @public (undocumented)
 export function resolveWorkflowQueue(service: ServiceDeclaration<string>, name: string): QueueDeclaration;
@@ -9849,9 +8466,6 @@ export const RolesMeta: {
 };
 
 // @public
-export type RunFor = <R>(indices: readonly number[], fn: () => Promise<R>) => Promise<R>;
-
-// @public
 export function runInSqlCounter<T>(counter: SqlCounter, fn: () => T): T;
 
 // @public
@@ -10191,18 +8805,9 @@ export interface ScheduledTaskSlot {
 // @public
 export function scheduledTaskWorkflowId(slot: ScheduledTaskSlot, attempt: number): string;
 
-// @public (undocumented)
-export type ScheduledWorkflowFn = (scheduledDate: Date, context: any) => Promise<void>;
+export { ScheduledWorkflowFn }
 
-// @public (undocumented)
-export interface ScheduleOptions__dbos {
-    // (undocumented)
-    automaticBackfill?: boolean;
-    // (undocumented)
-    cronTimezone?: string;
-    // (undocumented)
-    queueName?: string;
-}
+export { ScheduleOptions__dbos }
 
 // @public (undocumented)
 export interface ScheduleOptions__service {
@@ -10309,13 +8914,7 @@ export interface SendTestNotificationParams {
     recipient: NotificationRecipientSnapshot;
 }
 
-// @public (undocumented)
-export type SerializationRecipe<T, S extends JSONValue> = {
-    name: string;
-    isApplicable: (v: unknown) => v is T;
-    serialize: (v: T) => S;
-    deserialize: (s: S) => T;
-};
+export { SerializationRecipe }
 
 // @public
 export interface ServerExtensions<TServer, TPlugin> {
@@ -10475,15 +9074,11 @@ export const ServiceConfigSchema: z.ZodObject<{
         schema: z.ZodOptional<z.ZodString>;
         system_database_pool_size: z.ZodDefault<z.ZodNumber>;
         system_database_polling_concurrency: z.ZodDefault<z.ZodNumber>;
-        max_concurrent_queue_dispatches: z.ZodDefault<z.ZodNumber>;
-        queue_polling_batch_size: z.ZodDefault<z.ZodNumber>;
-        queue_polling_coalesce_ms: z.ZodDefault<z.ZodNumber>;
         client_database_pool_size: z.ZodDefault<z.ZodNumber>;
         client_database_polling_concurrency: z.ZodDefault<z.ZodNumber>;
         advisory_lock_pool_size: z.ZodDefault<z.ZodNumber>;
         history_retention_seconds: z.ZodOptional<z.ZodNumber>;
         history_retention_batch_size: z.ZodOptional<z.ZodNumber>;
-        workflow_control_database_pool_size: z.ZodDefault<z.ZodNumber>;
         queue_polling_interval_ms: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodNumber>>;
     }, z.core.$strip>>;
     secrets: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
@@ -10845,25 +9440,14 @@ export abstract class ServiceWorkflow<TInput = unknown, TOutput = unknown> exten
 export function setAuthorizationMetricSink(next: ((event: AuthorizationObservation) => void) | undefined): void;
 
 // @public
-export function setCacheInstance(cache: Cache_2): Cache_2;
-
-// @public (undocumented)
-export const setCacheMetricSink: (next: CacheMetricSink) => void;
-
-// @public (undocumented)
-export function setCacheWorkflowGuard(guard: () => boolean): void;
-
-// @public
 export function setServiceDeclarations(declarations: readonly ServiceDeclaration<string>[]): void;
 
 // @public
 export function settleObserver(callback: () => void | Promise<void>, budgetMs?: number): Promise<void>;
 
-// @public
-export interface SetWorkflowDelayOptions {
-    delaySeconds?: number;
-    delayUntilEpochMS?: number;
-}
+export { SetWorkflowDelayOptions }
+
+export { ShardKeyOptions }
 
 // @public
 export const SHARED_SCHEMA_DIRECTORY = "__shared__";
@@ -10929,6 +9513,8 @@ export function SideEffectStep(options?: SideEffectStepMetadata): MethodDecorato
 
 // @public (undocumented)
 export type SideEffectStepMetadata = WorkflowStepMetadata;
+
+export { SleepOptions }
 
 // @public (undocumented)
 export interface SmsDeliveryInput extends NotificationDeliveryInputBase {
@@ -11031,42 +9617,17 @@ export interface SqlSourceStats {
     rows: number;
 }
 
-// @public (undocumented)
-export interface StackTrace {
-    // (undocumented)
-    stack?: string;
-}
+export { StackTrace }
 
 // @public (undocumented)
 export function startBackgroundCollector<T>(options: BackgroundCollectorOptions<T>): BackgroundCollector;
 
-// @public
-export function startCache(): Promise<void>;
-
 // @public (undocumented)
 export function startObservabilityServer(options: ObservabilityServerOptions): Promise<Server>;
 
-// @public
-export const StatusString: {
-    readonly PENDING: "PENDING";
-    readonly SUCCESS: "SUCCESS";
-    readonly ERROR: "ERROR";
-    readonly MAX_RECOVERY_ATTEMPTS_EXCEEDED: "MAX_RECOVERY_ATTEMPTS_EXCEEDED";
-    readonly CANCELLED: "CANCELLED";
-    readonly ENQUEUED: "ENQUEUED";
-    readonly DELAYED: "DELAYED";
-};
+export { StatusString }
 
-// @public
-export interface StepConfig {
-    backoffRate?: number;
-    intervalSeconds?: number;
-    maxAttempts?: number;
-    name?: string;
-    retriesAllowed?: boolean;
-    shouldRetry?: (error: unknown) => boolean | Promise<boolean>;
-    timeoutMS?: number;
-}
+export { StepConfig }
 
 // @public
 export const stepContextStorage: AsyncLocalStorage<StepExecutionContext>;
@@ -11097,16 +9658,14 @@ export interface StepOptions {
     timeoutMs?: number;
 }
 
+export { StepReservation }
+
 // @public
 export class StepTimeoutError extends FatalError {
     constructor(stepName: string, timeoutMs: number);
 }
 
-// @public (undocumented)
-const StreamNondeterminism = 34;
-
-// @public (undocumented)
-const StreamTimeout = 33;
+export { StoreExternalObjectOptions }
 
 // @public
 export function stringifyConfigYaml(value: unknown): string;
@@ -11171,38 +9730,10 @@ export interface SyncEntityFilesResult {
 }
 
 // @public (undocumented)
-export interface TagChangeInput {
-    readonly tags: readonly string[];
-}
+export type TemporalArray = readonly (string | null | TemporalArray)[];
 
-// @public
-export interface TagChangeRow {
-    // (undocumented)
-    readonly generation: number;
-    // (undocumented)
-    readonly id: string;
-    // (undocumented)
-    readonly tags: readonly string[];
-    // (undocumented)
-    readonly versions: readonly string[];
-}
-
-// @public
-export class TagChanges {
-    static capture<T>(fn: () => Promise<T>): Promise<{
-        value: T;
-        rows: TagChangeRow[];
-    }>;
-    static committed(rows: readonly TagChangeRow[]): void;
-    static record(row: TagChangeRow): void;
-}
-
-// @public
-export type TagChangeWriter = (tx: unknown, input: TagChangeInput) => Promise<{
-    id: string;
-    tags: string[];
-    versions: string[];
-}>;
+// @public (undocumented)
+export function temporalDecoder(oid: number): Convert | ((value: unknown) => TemporalArray) | undefined;
 
 // @public (undocumented)
 export type Terms = Record<string, LimitTerm>;
@@ -11264,17 +9795,7 @@ export type ToFieldsDef<T extends FluentFieldsDef> = {
 // @public
 export function toOperationError(error: unknown): OperationError;
 
-// @public (undocumented)
-export interface transaction_completion {
-    // (undocumented)
-    error: string | null;
-    // (undocumented)
-    function_num: number;
-    // (undocumented)
-    output: string | null;
-    // (undocumented)
-    workflow_id: string;
-}
+export { transaction_completion }
 
 // @public
 export function Transactional(): MethodDecorator;
@@ -11315,16 +9836,13 @@ export interface TransactionalStepMetadata<TSelf = unknown, TDatabase = unknown,
     readonly txManager: (self: TSelf) => TransactionManagerLike<TDatabase>;
 }
 
-// @public (undocumented)
-export type TransactionConfig = Pick<PgTransactionConfig, 'isolationLevel' | 'accessMode'> & {
-    name?: string;
-};
+export { TransactionConfig }
 
 // @public
 export class TransactionManager<TDatabase extends TransactionalDatabase<TTransaction>, TTransaction = TDatabase> {
-    constructor(db: TDatabase, extensions?: ExecutionObserverOptions, options?: TransactionManagerOptions);
+    constructor(db: TDatabase, extensions?: ExecutionObserverOptions);
     configureExtensions(extensions: ExecutionObserverOptions): void;
-    static forService<TDatabase extends TransactionalDatabase<TTransaction>, TTransaction = TDatabase>(service: string, db: TDatabase, options?: Omit<TransactionManagerOptions, "service">): TransactionManager<TDatabase, TTransaction>;
+    static forService<TDatabase extends TransactionalDatabase<TTransaction>, TTransaction = TDatabase>(service: string, db: TDatabase): TransactionManager<TDatabase, TTransaction>;
     getConnection(): TDatabase | TTransaction;
     getCurrent(): TTransaction | null;
     getDepth(): number;
@@ -11332,8 +9850,6 @@ export class TransactionManager<TDatabase extends TransactionalDatabase<TTransac
     run<TResult>(fn: () => Promise<TResult>): Promise<TResult>;
     runWithExistingTransaction<TResult>(tx: TTransaction, fn: () => Promise<TResult>): Promise<TResult>;
     runWithoutTransaction<TResult>(fn: () => Promise<TResult>): Promise<TResult>;
-    // (undocumented)
-    readonly service?: string;
 }
 
 // @public (undocumented)
@@ -11342,20 +9858,11 @@ export interface TransactionManagerLike<TTransaction> {
     runWithExistingTransaction<TResult>(tx: TTransaction, fn: () => Promise<TResult>): Promise<TResult>;
 }
 
-// @public (undocumented)
-export interface TransactionManagerOptions {
-    readonly service?: string;
-    readonly tagChanges?: TagChangeWriter;
-}
-
 // @public
 export interface TransactionScript<TParams = any, TResult = any, TServices extends BaseKernelServices = BaseKernelServices> {
     // (undocumented)
     (params: TParams, services: TServices, context?: ScriptContext): Promise<TResult>;
 }
-
-// @public
-export function transactionWrote(tx: unknown): Promise<boolean | undefined>;
 
 // @public
 export function trusted<T extends object>(where: T): T;
@@ -11448,12 +9955,6 @@ export class UnavailableRateLimiter implements RateLimiter {
     consume(request: RateLimitRequest): Promise<RateLimitDecision>;
 }
 
-// @public
-export function uncached(reason: string): void;
-
-// @public (undocumented)
-const UnexpectedStep = 26;
-
 // @public (undocumented)
 export interface UninstallAppParams {
     // (undocumented)
@@ -11488,6 +9989,8 @@ export interface UpdateAppParams {
     userId?: string;
 }
 
+export { UpdateWorkflowAttributesOptions }
+
 // @public
 export class UpstashFixedWindowRateLimiter implements RateLimiter {
     constructor(configuration: UpstashRateLimitConfiguration);
@@ -11506,19 +10009,6 @@ export interface UpstashRateLimitConfiguration {
     readonly token: string;
     // (undocumented)
     readonly url: string;
-}
-
-// @public
-export class UpstashValueStore implements ValueStore {
-    constructor(url: string, token: string, options: CacheOptions);
-    // (undocumented)
-    isAvailable(): boolean;
-    // (undocumented)
-    ping(): Promise<boolean>;
-    // (undocumented)
-    read(key: string): Promise<CacheEntry | null>;
-    // (undocumented)
-    write(key: string, entry: CacheEntry): Promise<void>;
 }
 
 // @public
@@ -11634,89 +10124,11 @@ export type ValidationResult<T> = {
     errors: string[];
 };
 
-// @public
-export interface ValueStore {
-    // (undocumented)
-    isAvailable?(): boolean;
-    // (undocumented)
-    ping?(): Promise<boolean>;
-    // (undocumented)
-    read(key: string): Promise<CacheEntry | null>;
-    // (undocumented)
-    write(key: string, entry: CacheEntry): Promise<void>;
-}
+export { VersionInfo }
 
-// @public
-export type VersionChannelState = "alive" | "degraded" | "dead";
+export { WaitAllOptions }
 
-// @public (undocumented)
-export interface VersionInfo {
-    // (undocumented)
-    applicationName?: string;
-    // (undocumented)
-    createdAt: number;
-    // (undocumented)
-    versionId: string;
-    // (undocumented)
-    versionName: string;
-    // (undocumented)
-    versionTimestamp: number;
-}
-
-// @public
-export interface VersionJournalTarget {
-    // (undocumented)
-    applyJournal(versions: readonly (readonly [string, string])[]): void;
-    // (undocumented)
-    checkDrift(): void;
-    resetLease(): void;
-    // (undocumented)
-    setChannelState(state: () => VersionChannelState): void;
-    setEpoch(epoch: string): boolean;
-}
-
-// @public
-export class VersionLease {
-    constructor(options: VersionLeaseOptions);
-    applyJournal(versions: readonly (readonly [string, string])[]): void;
-    applyOwn(versions: readonly (readonly [string, string])[], generation: number): void;
-    begin(tags: readonly string[]): LeaseRead;
-    checkDrift(now?: number): void;
-    clear(): void;
-    end(read: LeaseRead, versions: readonly (readonly [string, string])[], now?: number): [string, string][];
-    // (undocumented)
-    get generation(): number;
-    get(tag: string, now?: number): string | undefined;
-    now(): number;
-    // (undocumented)
-    readonly options: VersionLeaseOptions;
-    release(read: LeaseRead): void;
-    // (undocumented)
-    get size(): number;
-    state: () => VersionChannelState;
-}
-
-// @public (undocumented)
-export interface VersionLeaseOptions {
-    readonly aliveMaxAgeMs: number;
-    readonly deadLeaseMs: number;
-    readonly driftGraceMs: number;
-    // (undocumented)
-    readonly maxTags: number;
-}
-
-// @public
-export interface VersionStore {
-    notify?(): Promise<void>;
-    read(tags: readonly string[]): Promise<[string, string][]>;
-    readSnapshot?(tags: readonly string[]): Promise<[string, string][]>;
-}
-
-// @public
-export type WaitAllOptions = PollingOptions;
-
-// @public
-export type WaitFirstOptions = PollingOptions;
+export { WaitFirstOptions }
 
 // @public (undocumented)
 export type WhereFieldMapper = (value: unknown, context: WhereFieldMapperContext) => unknown;
@@ -11793,6 +10205,8 @@ export const WORKFLOW_REGISTRY: unique symbol;
 // @public
 export function workflowApplicationName(config: Config, runtime: string): string;
 
+export { WorkflowArchive }
+
 // @public
 export type WorkflowAuthorizationContext = {
     readonly subject: string;
@@ -11843,16 +10257,7 @@ export class WorkflowCompensationError extends Error {
     readonly workflowError: unknown;
 }
 
-// @public
-export function workflowConductorKey(baseKey: string, applicationName: string): string;
-
-// @public
-export interface WorkflowConfig {
-    inputSchema?: InputSchema;
-    maxRecoveryAttempts?: number;
-    name?: string;
-    serialization?: WorkflowSerializationFormat;
-}
+export { WorkflowConfig }
 
 // @public (undocumented)
 export interface WorkflowContextSource {
@@ -11945,6 +10350,8 @@ export interface WorkflowHandle__runtime<TResult> {
     workflowId: string;
 }
 
+export { WorkflowHandleGetResultOptions }
+
 // @public
 export interface WorkflowIdempotencyContext {
     callId?: string;
@@ -11954,6 +10361,8 @@ export interface WorkflowIdempotencyContext {
     stepId: string;
     workflowId: string;
 }
+
+export { WorkflowIDReusePolicy }
 
 // @public (undocumented)
 export interface WorkflowLauncher {
@@ -12004,11 +10413,6 @@ export interface WorkflowModuleConfig {
     clientDatabasePollingConcurrency: number;
     // (undocumented)
     clientDatabasePoolSize: number;
-    // (undocumented)
-    conductor?: {
-        key: string;
-        url?: string;
-    };
     dbosDatabaseUrl: string;
     // (undocumented)
     dbosPooledDatabaseUrl?: string;
@@ -12028,14 +10432,8 @@ export interface WorkflowModuleConfig {
     };
     // (undocumented)
     listenQueues: readonly string[];
-    // (undocumented)
-    maxConcurrentQueueDispatches: number;
     maxRestartGenerations?: number;
     name?: string;
-    // (undocumented)
-    queuePollingBatchSize?: number;
-    // (undocumented)
-    queuePollingCoalesceMs?: number;
     queues?: WorkflowQueueConfig[];
     schema?: string;
     // (undocumented)
@@ -12072,73 +10470,7 @@ export interface WorkflowPolicyDeclaration {
     subjectPath?: string;
 }
 
-// @public
-export class WorkflowQueue {
-    constructor(record: QueueRecord, databaseBacked?: boolean, clientSystemDatabase?: SystemDatabase);
-    applicationName?: string;
-    readonly clientBound: boolean;
-    concurrency?: number;
-    readonly databaseBacked: boolean;
-    // @deprecated (undocumented)
-    getConcurrency(): Promise<number | undefined>;
-    // (undocumented)
-    getControlState(): Promise<QueueControlState>;
-    // (undocumented)
-    getGlobalConcurrency(): Promise<number | undefined>;
-    // (undocumented)
-    getMinPollingIntervalMs(): Promise<number | undefined>;
-    // (undocumented)
-    getPartitionConcurrency(): Promise<number | undefined>;
-    // (undocumented)
-    getPartitionRateLimit(): Promise<QueueRateLimit | undefined>;
-    // (undocumented)
-    getPartitionWorkerConcurrency(): Promise<number | undefined>;
-    // (undocumented)
-    getRateLimit(): Promise<QueueRateLimit | undefined>;
-    // (undocumented)
-    getWorkerConcurrency(): Promise<number | undefined>;
-    // (undocumented)
-    minPollingIntervalMs?: number;
-    // (undocumented)
-    readonly name: string;
-    // (undocumented)
-    partitionConcurrency?: number;
-    // (undocumented)
-    partitionRateLimit?: QueueRateLimit;
-    // (undocumented)
-    partitionWorkerConcurrency?: number;
-    // (undocumented)
-    pause(): Promise<QueueControlState>;
-    // (undocumented)
-    paused: boolean;
-    // (undocumented)
-    queueId: string;
-    // (undocumented)
-    rateLimit?: QueueRateLimit;
-    static recordFromParams(name: string, params: QueueParameters): QueueRecord;
-    // @deprecated (undocumented)
-    setConcurrency(value: number | undefined): Promise<void>;
-    // (undocumented)
-    setGlobalConcurrency(value: number | undefined): Promise<void>;
-    // (undocumented)
-    setMinPollingIntervalMs(value: number): Promise<void>;
-    // (undocumented)
-    setPartitionConcurrency(value: number | undefined): Promise<void>;
-    // (undocumented)
-    setPartitionRateLimit(value: QueueRateLimit | undefined): Promise<void>;
-    // (undocumented)
-    setPartitionWorkerConcurrency(value: number | undefined): Promise<void>;
-    // (undocumented)
-    setRateLimit(value: QueueRateLimit | undefined): Promise<void>;
-    // (undocumented)
-    setWorkerConcurrency(value: number | undefined): Promise<void>;
-    static validateQueueParams(params: QueueParameters): void;
-    static validateQueueRegistration(name: string, params: QueueParameters): void;
-    // (undocumented)
-    wake(): Promise<QueueControlState>;
-    // (undocumented)
-    workerConcurrency?: number;
-}
+export { WorkflowQueue }
 
 // @public (undocumented)
 export interface WorkflowQueueConfig {
@@ -12176,7 +10508,6 @@ export interface WorkflowQueueEnqueueOptions {
     priority?: number;
     // (undocumented)
     queuePartitionKey?: string;
-    releaseDeduplicationOnStart?: boolean;
 }
 
 // @public
@@ -12220,12 +10551,7 @@ export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
     // @deprecated
     get<T>(name: string): T;
     getDescriptor(qualifiedName: string): WorkflowDescriptor;
-    // (undocumented)
-    getQueueControlState(name: string): Promise<QueueControlState>;
-    // (undocumented)
-    getQueueControlStates(names: readonly string[]): Promise<QueueControlState[]>;
     has(qualifiedName: string): boolean;
-    hasActiveQueueWork(names: readonly string[]): Promise<boolean>;
     // (undocumented)
     initializeQueues(): Promise<void>;
     // (undocumented)
@@ -12235,7 +10561,6 @@ export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
     list(): string[];
     // (undocumented)
     onModuleDestroy(): Promise<void>;
-    pauseQueue(name: string): Promise<QueueControlState>;
     register(qualifiedName: string, descriptor: WorkflowDescriptor): void;
     // @deprecated
     register(qualifiedName: string, workflow: unknown): void;
@@ -12243,8 +10568,6 @@ export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
     run<TParams, TResult>(qualifiedName: string, params: TParams, idempotencyCtx: IdempotencyContext, options?: WorkflowStartOptions, context?: WorkflowExecutionContext): Promise<TResult>;
     get scheduledTasks(): ScheduledTaskRuns;
     start<TParams, TResult>(qualifiedName: string, params: TParams, idempotencyCtx: IdempotencyContext, options?: WorkflowStartOptions, context?: WorkflowExecutionContext, authorizeNew?: () => Promise<void>): Promise<WorkflowHandle__runtime<TResult>>;
-    // (undocumented)
-    wakeQueue(name: string): Promise<QueueControlState>;
 }
 
 // @public (undocumented)
@@ -12285,33 +10608,7 @@ export class WorkflowResultUnavailableError extends Error {
     readonly workflowId: string;
 }
 
-// @public (undocumented)
-export interface WorkflowSchedule {
-    // (undocumented)
-    applicationName?: string;
-    // (undocumented)
-    automaticBackfill: boolean;
-    // (undocumented)
-    context: unknown;
-    // (undocumented)
-    cronTimezone: string | null;
-    // (undocumented)
-    lastFiredAt: string | null;
-    // (undocumented)
-    queueName: string | null;
-    // (undocumented)
-    schedule: string;
-    // (undocumented)
-    scheduleId: string;
-    // (undocumented)
-    scheduleName: string;
-    // (undocumented)
-    status: string;
-    // (undocumented)
-    workflowClassName: string;
-    // (undocumented)
-    workflowName: string;
-}
+export { WorkflowSchedule }
 
 // @public (undocumented)
 export type WorkflowsConfig = z.infer<typeof WorkflowsConfigSchema>;
@@ -12328,15 +10625,11 @@ export const WorkflowsConfigSchema: z.ZodObject<{
     schema: z.ZodOptional<z.ZodString>;
     system_database_pool_size: z.ZodDefault<z.ZodNumber>;
     system_database_polling_concurrency: z.ZodDefault<z.ZodNumber>;
-    max_concurrent_queue_dispatches: z.ZodDefault<z.ZodNumber>;
-    queue_polling_batch_size: z.ZodDefault<z.ZodNumber>;
-    queue_polling_coalesce_ms: z.ZodDefault<z.ZodNumber>;
     client_database_pool_size: z.ZodDefault<z.ZodNumber>;
     client_database_polling_concurrency: z.ZodDefault<z.ZodNumber>;
     advisory_lock_pool_size: z.ZodDefault<z.ZodNumber>;
     history_retention_seconds: z.ZodOptional<z.ZodNumber>;
     history_retention_batch_size: z.ZodOptional<z.ZodNumber>;
-    workflow_control_database_pool_size: z.ZodDefault<z.ZodNumber>;
     queue_polling_interval_ms: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodNumber>>;
 }, z.core.$strip>;
 
@@ -12369,8 +10662,7 @@ export type WorkflowStatus__runtime = "pending" | "running" | "completed" | "fai
 // @public
 export type WorkflowStatusSimple = "PENDING" | "SUCCESS" | "ERROR" | "RETRIES_EXCEEDED" | "CANCELLED" | "UNKNOWN";
 
-// @public (undocumented)
-export type WorkflowStatusString = 'PENDING' | 'SUCCESS' | 'ERROR' | 'MAX_RECOVERY_ATTEMPTS_EXCEEDED' | 'CANCELLED' | 'ENQUEUED' | 'DELAYED';
+export { WorkflowStatusString }
 
 // @public (undocumented)
 export type WorkflowStepMetadata = StepOptions;

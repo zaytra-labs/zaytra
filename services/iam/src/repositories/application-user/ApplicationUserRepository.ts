@@ -1,5 +1,5 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { lockSessionOwner, prepareSessionClosure } from "../auth-session/lockSessions.js";
-import { InvalidationScope, iamTags } from "@zaytra/cache";
 import {
   applicationRealmId,
   applicationProfile,
@@ -46,8 +46,8 @@ export interface ApplicationUserLinkedAccountView {
   id: string;
   provider: string;
   isOnlyLoginMethod: boolean;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: string;
+  updatedAt: string;
 }
 
 export interface ApplicationUserSecurityView {
@@ -220,7 +220,7 @@ export class ApplicationUserRepository extends BaseRepository {
           and(
             eq(applicationSession.realmId, applicationRealmId(this.applicationId)),
             inArray(applicationSession.userId, uniqueUserIds),
-            gt(applicationSession.expiresAt, new Date()),
+            gt(applicationSession.expiresAt, fromEpochMilliseconds(Date.now())),
           ),
         ),
       this.connection
@@ -278,7 +278,7 @@ export class ApplicationUserRepository extends BaseRepository {
   async linkGlobalUser(userId: string, globalUserId: string): Promise<ApplicationUser | null> {
     const [updated] = await this.connection
       .update(authUser)
-      .set({ updatedAt: new Date() })
+      .set({ updatedAt: fromEpochMilliseconds(Date.now()) })
       .where(
         and(eq(authUser.realmId, applicationRealmId(this.applicationId)), eq(authUser.id, userId)),
       )
@@ -337,7 +337,7 @@ export class ApplicationUserRepository extends BaseRepository {
     }
     const [updated] = await this.connection
       .update(authUser)
-      .set({ status, updatedAt: new Date() })
+      .set({ status, updatedAt: fromEpochMilliseconds(Date.now()) })
       .where(
         and(eq(authUser.realmId, applicationRealmId(this.applicationId)), eq(authUser.id, userId)),
       )
@@ -345,7 +345,7 @@ export class ApplicationUserRepository extends BaseRepository {
     if (!updated) {
       return null;
     }
-    InvalidationScope.touch(iamTags.user(userId));
+
     // The identity trigger revokes sessions in the same statement on block.
     return this.find(userId);
   }

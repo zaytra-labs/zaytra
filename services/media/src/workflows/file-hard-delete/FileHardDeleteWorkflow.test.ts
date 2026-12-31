@@ -1,10 +1,12 @@
 import { describe, expect, it, vi } from "vitest";
+import { storageAttempt } from "../../lifecycle/storageAttempt.js";
 import { FileHardDeleteWorkflow } from "./FileHardDeleteWorkflow";
 import { FileGarbageCollectorGlobalWorkflow } from "../file-garbage-collector/FileGarbageCollectorWorkflow";
 
 vi.mock("@zaytra/service-runtime", () => ({
   DBOS: {
     now: async () => 0,
+    sleep: async () => {},
     workflowID: "current",
     getWorkflowStatus: async (id: string) => {
       if (id === "unknown") {
@@ -46,10 +48,24 @@ vi.mock("../../repositories/ManagedUpload", () => ({
 const collection = vi.hoisted(() => ({ batch: vi.fn(), deferUnresolved: vi.fn() }));
 vi.mock("../../repositories/CollectionRepository", () => ({
   CollectionRepository: class {
+    scanPosition = async () => ({ revision: "0", stamp: null, fileId: null });
+    advanceScan = async () => "1";
     batch = collection.batch;
     deferUnresolved = collection.deferUnresolved;
   },
 }));
+
+it("SC-md14 rejects an authorization delayed beyond the whole request budget", async () => {
+  const deleteObjectOnce = vi.fn();
+  const result = await storageAttempt(
+    { deleteObjectOnce } as never,
+    { bucket: "bucket", key: "key" },
+    { requestId: "request", remainingMs: 200_000 },
+    performance.now() - 61_000,
+  );
+  expect(result.kind).toBe("lost");
+  expect(deleteObjectOnce).not.toHaveBeenCalled();
+});
 
 it.each([false, true])(
   "rechecks a resumed claim before storage and removal, storageAllowed=%s",
@@ -61,7 +77,9 @@ it.each([false, true])(
       startedAt: "stamp",
       attemptId: "attempt",
     };
-    const authorizeStorage = vi.fn().mockResolvedValue(storageAllowed);
+    const authorizeStorage = vi
+      .fn()
+      .mockResolvedValue(storageAllowed ? { requestId: "request", remainingMs: 200000 } : null);
     const finalize = vi.fn().mockResolvedValue(null);
     const deleteObject = vi.fn(),
       runWorkflow = vi.fn();
@@ -86,7 +104,7 @@ it.each([false, true])(
     };
     const workflow = new FileHardDeleteWorkflow(
       { runWorkflow } as never,
-      { repository, storage: { deleteObject } } as never,
+      { repository, storage: { deleteObjectOnce: deleteObject } } as never,
     );
     expect(
       await workflow.run({ fileId: "file", generation: "g", context: { organizationId: "org" } }),
@@ -136,7 +154,7 @@ it("SC-gc3s GC preserves live and unknown leases and verifies the original organ
   };
   const workflow = new FileGarbageCollectorGlobalWorkflow(
     broker as never,
-    { repository: { fileDeletionState: { failClaim } } } as never,
+    { repository: { fileDeletionState: { resetStale: failClaim } } } as never,
   );
   expect(await workflow.run({ run: {} as never })).toMatchObject({
     stuckReset: 1,
@@ -145,7 +163,7 @@ it("SC-gc3s GC preserves live and unknown leases and verifies the original organ
     skipped: 1,
   });
   expect(failClaim).toHaveBeenCalledTimes(1);
-  expect(failClaim).toHaveBeenCalledWith(leases[2], "stuck deleting timeout", false, "RETRYABLE");
+  expect(failClaim).toHaveBeenCalledWith(leases[2], "1970-01-01T00:00:00.000000Z");
   expect(broker.call).toHaveBeenCalledTimes(1);
   expect(broker.call).toHaveBeenCalledWith("iam.mediaProjectOrganization", {
     projectId: "project",
@@ -155,7 +173,12 @@ it("SC-gc3s GC preserves live and unknown leases and verifies the original organ
   for (const fileId of ["a", "b"]) {
     expect(broker.runWorkflow).toHaveBeenCalledWith(
       "media.fileHardDelete",
-      { fileId, generation: "g", context: { organizationId: "org" } },
+      {
+        fileId,
+        generation: "g",
+        gcAt: "1970-01-01T00:00:00.000000Z",
+        context: { organizationId: "org" },
+      },
       expect.objectContaining({ organizationId: "org", callId: fileId + ":g" }),
       expect.anything(),
     );
@@ -176,7 +199,7 @@ describe("permanent deletion of a stored file", () => {
     const deleteObject = vi.fn();
     const runWorkflow = vi.fn();
     const claim = vi.fn().mockResolvedValue(token);
-    const failClaim = vi.fn();
+    const failClaim = vi.fn().mockResolvedValue(true);
     const finalize = vi.fn();
     const repository = {
       txManager: { run: (work: () => Promise<unknown>) => work() },
@@ -188,7 +211,8 @@ describe("permanent deletion of a stored file", () => {
         receipt: async () => null,
         findByFileId: async () => state,
         claim,
-        authorizeStorage: async () => true,
+        authorizeStorage: async () => ({ requestId: "request", remainingMs: 200000 }),
+        retryRejected: async () => true,
         failClaim,
         finalize,
       },
@@ -198,7 +222,7 @@ describe("permanent deletion of a stored file", () => {
     };
     const workflow = new FileHardDeleteWorkflow(
       { runWorkflow } as never,
-      { repository, storage: { deleteObject } } as never,
+      { repository, storage: { deleteObjectOnce: deleteObject } } as never,
     );
     const run = () =>
       workflow.run({ fileId: "file", generation: "g", context: { organizationId: "org" } });
@@ -224,7 +248,7 @@ describe("permanent deletion of a stored file", () => {
     const { run, deleteObject, runWorkflow, failClaim, finalize } = removal(trashed);
     deleteObject.mockRejectedValue(Object.assign(new Error("refused"), { code }));
     await expect(run()).rejects.toThrow("MEDIA_STORAGE_DELETE_REJECTED");
-    expect(failClaim.mock.calls).toEqual([[token, expect.any(String), true, stored]]);
+    expect(failClaim.mock.calls).toEqual([[token, expect.any(String), stored, "request"]]);
     expect(finalize).not.toHaveBeenCalled();
     expect(runWorkflow).not.toHaveBeenCalled();
   });
@@ -308,6 +332,33 @@ describe("collection counters", () => {
     expect(peak).toBe(10);
     const attempted = broker.runWorkflow.mock.calls.map((call) => call[1].fileId);
     expect(attempted).toEqual(Array.from({ length: 100 }, (_, index) => `1-${index}`));
+  });
+
+  it("SC-gc5w shares the candidate limit across receipts, trash and expired files", async () => {
+    let count = 0;
+    collection.batch.mockReset().mockImplementation(async (phase: string) => {
+      if (phase === "stale") {
+        return [];
+      }
+      if (phase === "pending") {
+        return [{ fileId: "receipt", generation: "g", organizationId: "org" }];
+      }
+      if (phase === "expired") {
+        throw new Error("Candidate budget already exhausted");
+      }
+      return Array.from({ length: 100 }, () => ({
+        fileId: String(++count),
+        generation: "g",
+        organizationId: "org",
+      }));
+    });
+    const { run } = collector({ deleted: true });
+    expect(await run()).toEqual({
+      ...nothing,
+      batchesProcessed: 50,
+      attempted: 4901,
+      deleted: 4901,
+    });
   });
 
   it("SC-gc5w a run stops after 50 full batches and reports the limit", async () => {

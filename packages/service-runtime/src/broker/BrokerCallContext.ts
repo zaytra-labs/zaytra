@@ -31,12 +31,6 @@ export interface BrokerCallContext {
   readonly app?: Readonly<BrokerAppContext>;
   readonly adminContext?: BrokerAdminContext;
   readonly correlationId?: string;
-  /**
-   * The caller's live read rule (`CacheLiveReason`); the receiver executes the action under the same
-   * rule. `no-store` (Cache.noStore) means all reads are live; `workflow` (DBOS workflow) means all except
-   * reference reads with `workflowRead: "cached"`.
-   */
-  readonly cache?: "no-store" | "workflow";
 }
 
 export interface BrokerCallOptions {

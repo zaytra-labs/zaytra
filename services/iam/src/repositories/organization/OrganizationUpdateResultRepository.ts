@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { KernelError } from "@zaytra/service-runtime";
 import { and, eq, isNull, sql } from "drizzle-orm";
 import {
@@ -55,8 +56,8 @@ export class OrganizationUpdateResultRepository extends BaseRepository {
         input_hash: string;
         file_id: string;
         attachment_id: string;
-        cancelled_at: Date | null;
-        released_at: Date | null;
+        cancelled_at: string | null;
+        released_at: string | null;
       }>(sql`
      SELECT input_hash,file_id,attachment_id,cancelled_at,released_at FROM iam.organization_logo_preparation
      WHERE organization_id=${key.organizationId} AND actor_id=${key.actorId} AND command_id=${key.commandId}`)
@@ -237,7 +238,11 @@ export class OrganizationUpdateResultRepository extends BaseRepository {
     const media = effect === "media";
     await this.connection
       .update(results)
-      .set(media ? { mediaSettledAt: new Date() } : { eventAcceptedAt: new Date() })
+      .set(
+        media
+          ? { mediaSettledAt: fromEpochMilliseconds(Date.now()) }
+          : { eventAcceptedAt: fromEpochMilliseconds(Date.now()) },
+      )
       .where(
         and(
           identity(key),
@@ -256,7 +261,7 @@ export class OrganizationUpdateResultRepository extends BaseRepository {
       }
       await this.connection
         .update(results)
-        .set({ completedAt: new Date() })
+        .set({ completedAt: fromEpochMilliseconds(Date.now()) })
         .where(
           and(
             identity(key),

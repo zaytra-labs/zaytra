@@ -16,9 +16,7 @@ export class GetCurrentUserScript extends BaseScript<GetCurrentUserParams, GetCu
       };
     }
     const user =
-      token.status === "active"
-        ? await this.repository.user.findById(token.userId, { cache: "no-store" })
-        : null;
+      token.status === "active" ? await this.repository.user.findById(token.userId) : null;
     return {
       user,
       userErrors: user

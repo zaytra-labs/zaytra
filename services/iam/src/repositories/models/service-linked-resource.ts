@@ -1,4 +1,5 @@
-import { check, index, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
+import { dateTimeColumn } from "@zaytra/drizzle-query";
+import { check, index, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { organization } from "./authorization.js";
 import { iamSchema } from "./schema.js";
@@ -15,9 +16,9 @@ export const serviceLinkedResource = iamSchema.table(
     linkedService: varchar("linked_service", { length: 64 }).notNull(),
     linkedOwnerType: varchar("linked_owner_type", { length: 64 }).notNull(),
     linkedOwnerId: uuid("linked_owner_id").notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
     createdBy: uuid("created_by"),
-    deletedAt: timestamp("deleted_at", { withTimezone: true }),
+    deletedAt: dateTimeColumn("deleted_at"),
   },
   (table) => [
     check("service_linked_resource_kind_not_empty", sql`${table.resourceKind} <> ''`),

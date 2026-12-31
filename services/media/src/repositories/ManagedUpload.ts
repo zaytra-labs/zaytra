@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds, instantParam } from "@zaytra/drizzle-query";
 import {
   reserveBytes,
   tooLarge,
@@ -63,7 +64,7 @@ export class ManagedUpload {
     if (file && file.assetGroupId !== groupId) {
       throw new UploadConflict("Generated result unavailable");
     }
-    const expired = !!file?.expiresAt && Date.parse(file.expiresAt) <= Date.now();
+    const expired = !!file?.expiresAt && file.expiresAt <= fromEpochMilliseconds(Date.now());
     if (
       !file ||
       file.deletedAt ||
@@ -399,7 +400,7 @@ export class ManagedUpload {
       }>(sql`SELECT a.id,a.workflow_id,a.abandoned,g.organization_id,
         case when g.owner_type='project' then g.owner_id end project_id
         FROM media.upload_attempt a join media.asset_groups g on g.id=a.asset_group_id
-      WHERE (abandoned OR expires_at<${at}::timestamptz) AND (${after}::uuid IS NULL OR a.id>${after})
+      WHERE (abandoned OR expires_at<${instantParam(at)}) AND (${after}::uuid IS NULL OR a.id>${after})
       AND (${groupId ?? null}::uuid IS NULL OR asset_group_id=${groupId ?? null}) ORDER BY a.id LIMIT 100`)
     ).rows;
   }

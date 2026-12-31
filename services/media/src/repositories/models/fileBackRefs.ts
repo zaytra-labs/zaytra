@@ -1,4 +1,5 @@
-import { uuid, varchar, timestamp, primaryKey, index } from "drizzle-orm/pg-core";
+import { dateTimeColumn } from "@zaytra/drizzle-query";
+import { uuid, varchar, primaryKey, index } from "drizzle-orm/pg-core";
 import { mediaSchema } from "./schema";
 import { files } from "./files";
 
@@ -13,9 +14,7 @@ export const fileBackRefs = mediaSchema.table(
     entityId: varchar("entity_id", { length: 255 }).notNull(),
     role: varchar("role", { length: 128 }).notNull(),
     attachmentId: varchar("attachment_id", { length: 128 }).notNull().default(""),
-    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
-      .notNull()
-      .defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
   },
   (table) => [
     primaryKey({

@@ -82,11 +82,11 @@ metrics, readiness and enabled internal listeners of hosted Apps do.
 
 ## Local Redis
 
-The Apps HTTP ingress requires `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` even with
-`cache.mode = off`: Redis stores shared request rate limit counters. The root Docker Compose starts
-`redis` and `redis-rest`, an Upstash-compatible REST proxy; counters and Lua scripts are executed by
-Redis. The local URL is `http://127.0.0.1:8079`, the token is `zaytra-local-redis-token`. The REST
-port is available only via loopback; the Redis TCP port is not published externally.
+The Apps HTTP ingress and IAM outside sandbox environments use `UPSTASH_REDIS_REST_URL` and
+`UPSTASH_REDIS_REST_TOKEN` for shared rate limits. The root Docker Compose starts `redis` and
+`redis-rest`, an Upstash-compatible REST proxy; counters and Lua scripts are executed by Redis. The
+local URL is `http://127.0.0.1:8079`, the token is `zaytra-local-redis-token`. The REST port is
+available only via loopback; the Redis TCP port is not published externally.
 
 The values are set in `.env.example` at the project root; copy them to `.env` next to it. The
 `Run Full Dev Stack` task starts Redis together with the rest of the infrastructure and waits for a
@@ -112,8 +112,8 @@ requires a new digest of the whole runtime image.
 
 In `ZAYTRA_MODE=all` mode, the container launcher starts bootstrap, both federation gateways and the
 Next standalone server. The `admin.ingress` listener is the only public entry point of Admin:
-`admin.graphql.public_path` is proxied to `admin.graphql.upstream_url` with WebSocket support, and
-other requests are routed to `admin.server`. `/live` and `/ready` belong to the launcher.
+`admin.graphql.public_path` is proxied to `admin.graphql.upstream_url` over HTTP, and other requests
+are routed to `admin.server`. `/live` and `/ready` belong to the launcher.
 
 The browser client uses a relative GraphQL URL, so the same digest can be promoted between
 environments. Internal upstream URLs are resolved from `zaytra.yml` at container startup and are not
@@ -134,10 +134,10 @@ in `admin/src/runtime-config/client.ts`, Sentry, Apollo, remote loading) and a R
 
 | Source                                         | What the shell gets                                                         |
 | ---------------------------------------------- | --------------------------------------------------------------------------- |
-| `admin.graphql.public_path`                    | Browser GraphQL endpoint (HTTP and WebSocket)                               |
+| `admin.graphql.public_path`                    | Browser GraphQL endpoint (HTTP)                                             |
 | `admin.asset_origins`                          | Origins of extension remote modules in addition to the shell origin         |
 | `.zaytra/build/admin/extensions.dev.json`      | Origin of the `zaytra admin dev` dev server, only with `ZAYTRA_ADMIN_DEV=1` |
-| `admin.branding`                               | Name, logos, favicon and antd theme tokens                                  |
+| `admin.branding`                               | Name, logos, favicon and theme tokens                                       |
 | `observability.sentry`, `observability.detail` | Sentry browser and Node ([[specs/docs/packages/observability/sentry]])      |
 | `global.environment`, `ZAYTRA_VERSION`         | Environment and release                                                     |
 
@@ -151,9 +151,9 @@ admin:
     logo_mark_url: /brand/mark.svg # collapsed sidebar; logo_url by default
     favicon_url: https://cdn.example.com/favicon.ico
     theme:
-      color_primary: "#ff5500" # antd colorPrimary, hex
-      border_radius: 6 # antd borderRadius, 0–24
-      font_family: "Inter, sans-serif" # antd fontFamily
+      color_primary: "#ff5500" # --primary of the shadcn/ui theme, hex
+      border_radius: 6 # radius of regular controls in px, 0–24 (--radius is 2px larger)
+      font_family: "Inter, sans-serif" # replaces the default Geist font
 ```
 
 Without `admin.branding`, the shell looks like the standard Zaytra admin. The theme accepts only the
@@ -168,53 +168,43 @@ the production build uses the container launcher ingress.
 
 ## DBOS and process shutdown
 
-`workflows.dbos_database_url` points to a dedicated physical PostgreSQL database for the workflow
-system state. It hosts the standard DBOS schema and the `workflow_control` domain schema. Workflow
-Control uses a separate pool to this database and does not keep its projections, audit or Conductor
-state in the shared business database. Its migrations have `databaseRef: workflows`, so the Zaytra
-CLI routes them to `DBOS_DATABASE_URL` rather than `DATABASE_URL`.
+In a generated project, runtime and migrations inherit the direct connection from
+`shared.db.default` when `DBOS_DATABASE_URL` is unset or empty. Setting `PGDATABASE=myapp` before
+the first Compose startup selects `myapp` for business data and DBOS. The system
+tables use the `dbos` and `workflow_runtime` schemas. To isolate them, provision
+a separate database and point `workflows.dbos_database_url` at it through `DBOS_DATABASE_URL`.
+Operator inspection uses its own pool on the same system database.
 
 Before registering queues, each runtime runs the standard SDK command `dbos schema` with the
 configured system database URL and schema name. It creates the system tables without starting the
-executor. A schema preparation error aborts startup; a pure scheduler does not call `DBOS.launch`.
-The `dbos.transaction_completion` table is an exception: the datasource creates it in the business
-database for atomic commit together with the domain records of a transactional step.
+executor. The runtime prepares its command windows and scheduled task buckets in `workflow_runtime`
+under a transaction lock. A schema preparation error aborts startup; a pure scheduler does not call
+`DBOS.launch`. The `dbos.transaction_completion` table is an exception: the datasource creates it in
+the business database for atomic commit together with the domain records of a transactional step.
 
-The local and e2e PostgreSQL containers create two databases on one server: `portal` for business
-data and `zaytra_dbos` for DBOS and Workflow Control. `dbos.transaction_completion` is created only
-in `portal`; DBOS system tables and `workflow_control.*` are created only in `zaytra_dbos`.
+The monorepo and generated projects default to `postgres` in `shared.db.default.database`. Compose
+forwards the optional `PGDATABASE` override and otherwise uses the image default. E2E runs provision
+isolated business and system databases with unique names.
 
 To connect through PgBouncer in `transaction` mode, pass the pooler URL via
 `workflows.dbos_pooled_database_url` or the `DBOS_POOLED_DATABASE_URL` environment variable. The
-`workflows` setting takes precedence over the environment variable. The executor and both
-`WorkflowRegistry` clients run system database queries through the pooler, including sending
-`NOTIFY`. The executor opens a separate direct connection for `LISTEN` via
-`workflows.dbos_database_url`. Both URLs must lead to the same database on the same primary. Schema
-preparation, the idempotency lock pool, scheduled task buckets and Workflow Control pools use the
+`workflows` setting takes precedence over the environment variable. Both registry clients can use the pooler. The executor uses the direct URL for session-level LISTEN. Both URLs must lead to the same database on the same primary. Schema
+preparation, the idempotency lock pool and scheduled task buckets use the
 direct URL. Without a pooler URL, all operations go through `dbos_database_url`.
 
-The retention period for completed DBOS history is set by
-`services.workflow-control.control_plane.retention_seconds` (3600 seconds by default); history is
-kept for at least a minute regardless of the value. Service code does not depend on the period: an
-outcome needed after completion is stored in domain tables
+The retention period for completed DBOS history is set by `workflows.history_retention_seconds`
+(3600 seconds by default); history is kept for at least a minute regardless of the value. Service
+code does not depend on the period: an outcome needed after completion is stored in domain tables
 ([[specs/docs/patterns/workflow-outcomes]]).
 
-Pending counting, alerts and the executor count recommendation when the policy runs are enabled by
-`services.workflow-control.control_plane.policy_observation: true`; they are off by default. The
-core cadence is set by `control_plane.tick_interval_ms` (5 000) — the node heartbeat, from which the
-node lease (three ticks) and readiness (two missed ticks) are computed — and
-`control_plane.expire_interval_ms` (60 000) — the expiry pass: moving executors to `DISCONNECTED`
-and `DEAD`, deleting expired utility rows, then selecting dead incarnations for recovery and running
-the policy; it is not shorter than a tick.
+The scheduler runs cleanup every five minutes with a separate system connection and batches of
+`workflows.history_retention_batch_size` rows (500 by default).
 
 Each DBOS executor, including the API, uses `system_database_pool_size` system database connections.
 Of these, at most `system_database_polling_concurrency` are occupied by DB-backed waits at the same
-time, and `max_concurrent_queue_dispatches` limits concurrent dequeue transactions. The API client
+time. The API client
 has separate `client_database_pool_size` and `client_database_polling_concurrency`. Time-window
-idempotency advisory locks use `advisory_lock_pool_size`, Workflow Control uses
-`workflow_control_database_pool_size`. The Workflow Control API process additionally uses up to two
-dedicated connections for persistent `LISTEN`s: they are not part of the main pool and cannot block
-regular queries when it is at its minimum size. All values are per-process limits and are multiplied
+idempotency advisory locks use `advisory_lock_pool_size`. All values are per-process limits and are multiplied
 by the number of replicas.
 
 `queue_polling_interval_ms` sets the minimum polling interval per queue name, not per worker group.
@@ -241,37 +231,13 @@ DBOS adds jitter and backoff under contention. `dbos schema` runs before the run
 All runtimes use one system database, schema and explicit execution version. `app_name` sets the
 prefix: the actual application name is `<app_name>--<runtimeName>`, identical for the replicas of
 one runtime. Queues and enqueue specify the application of the assigned executor; the internal
-recovery queue for direct commands stays in the API runtime application. Conductor registers all of
-these applications. In Conductor mode, the SDK assigns the executor a new UUID on every process
-start. `ZAYTRA_EXECUTION_VERSION` allows retained workers to execute the previous version. An
-automatic hash of the loaded modules is not used as the version.
+recovery queue for direct commands stays in the API runtime application. DBOS recovers pending workflows during launch
+for the same executor ID and application version. The executor ID is the runtime name followed by
+a colon and the replica identity. Swarm supplies a stable task slot in `ZAYTRA_EXECUTOR_SLOT`.
+Other deployments use `global.instance` by default. Keep identities unique among live replicas
+and stable across replacements. Restart a compatible replica for every lost slot. Live peers
+do not take over a missing slot automatically. Operator observations have no effect on recovery.
 
-The control plane is mandatory: the API owner of `workflow-control` always starts Conductor and the
-operator API, and every DBOS executor, including the API, connects to it. Missing Conductor
-variables do not disable these functions. An invalid configuration aborts bootstrap before the
-application starts.
-
-`resolveWorkflowControlConfig` derives the address from the `broker.base_url` of the
-`workflow-control` API owner: it keeps the hostname, replaces the port with
-`services.workflow-control.ports.conductor` and uses the path `/conductor/v1alpha1` with the `ws` or
-`wss` protocol. Locally this is `ws://127.0.0.1:10031/conductor/v1alpha1`. `DBOS_CONDUCTOR_URL`
-overrides the full base address; for an ingress with a separate WebSocket route, the address is set
-explicitly.
-
-By default, the Conductor and operator API keys are derived deterministically via HMAC-SHA256 from
-the workflow admission secret. The context includes distinct key purposes, the environment, the
-application name and the DBOS schema. Therefore the keys differ between interfaces but are identical
-across all replicas of one stack and persist across restarts. `DBOS_CONDUCTOR_KEY` and
-`WORKFLOW_CONTROL_API_KEY` allow setting independent keys explicitly; a Conductor override must
-match between the API owner and the workers. A separate HMAC key for each application name is
-additionally derived from the base Conductor key. Bootstrap and the control plane use the same
-function; the credential of one runtime does not allow connecting on behalf of another. Keys are not
-written to the log. Changing the source secret changes the derived keys and requires a coordinated
-restart of the replicas. Production environments use their own admission secret from the secret
-store.
-
-Conductor is responsible for detecting a lost executor and for the standard DBOS recovery. A new
-replica does not perform bulk recovery of other live executor IDs.
 `ZAYTRA_WORKFLOW_ADMISSION_SECRET` overrides `workflows.admission_secret` and must match between the
 API and workers. The secret signs the ID, operation, version and durable arguments of a command; the
 worker checks the signature and its group before the workflow body.
@@ -279,24 +245,10 @@ worker checks the signature and its group before the workflow body.
 After lifecycle hooks complete, the utility HTTP endpoint returns 204 and the API broker becomes
 ready. On SIGTERM/SIGINT, readiness is withdrawn, the scheduler stops new runs, the broker stops
 accepting, and DBOS stops receiving. When `drain_timeout_ms` expires, the process exits; unfinished
-durable jobs remain for Conductor. A lost response does not mean a rollback.
+durable jobs remain for the next launch of that executor. A lost response does not mean a rollback.
 
 See [[specs/docs/configuration/service-runtime-routing]] and
 [[specs/docs/configuration/deployment-profiles]].
 
-## Cache
-
-The shared `cache` section sets the off/on mode, the application namespace, Upstash, the timeout,
-write and dependency limits (`max_deps`, at most 256), clock skew, the L2 circuit breaker and the
-`versions` block: the pool and channel for tag versions in Postgres (`pool_max`,
-`notify_coalesce_ms`, `tick_ms`, `read_timeout_ms`, `alive_ms`, `alive_max_age_ms`, `dead_lease_ms`,
-`reset_after_ms`, `window_max_rows`, `retention_seconds`), as well as `version_lease_max_tags`.
-Reads are disabled by default; tag versions are written in edit transactions in all modes.
-`CacheModule` is connected in the composition root and opens the version pool and the channel
-listener from the business database connection; journal cleanup is performed only by the scheduler
-role. Gateway-admin gets the same Redis URL/token as the runtime processes, and the database
-connection from `PG*` of its own environment.
-
 The `${NAME:-fallback}` substitution uses the fallback when NAME is missing or empty. Such a
 placeholder does not require a mandatory deploy binding; a plain `${NAME}` keeps that requirement.
-Full contract: [[specs/docs/patterns/caching]].

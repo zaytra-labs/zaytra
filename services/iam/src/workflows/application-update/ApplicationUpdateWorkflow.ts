@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { z } from "zod";
 import { v5 as uuidv5 } from "uuid";
 import { CommandEffects } from "../CommandEffects.js";
@@ -390,7 +391,7 @@ export class ApplicationUpdateWorkflow extends AggregateUpdateWorkflow<
         await this.kernel.applicationAuthLiveStateInvalidation.publishRequired(
           createApplicationAuthLiveStateInvalidationEvent(
             invalidation,
-            () => new Date(requestTimestamp),
+            fromEpochMilliseconds(requestTimestamp),
           ),
         );
       }),
@@ -465,7 +466,7 @@ function administrativeAttempt(
     recordId: commandAttemptId,
     commandAttemptId,
     schemaVersion: 1,
-    occurredAt: new Date(input.context.requestTimestamp).toISOString(),
+    occurredAt: fromEpochMilliseconds(input.context.requestTimestamp),
     category: "application_auth_admin",
     actorId: input.actor.id,
     actorType: "platform_admin",

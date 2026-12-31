@@ -150,6 +150,10 @@ Private facts and integration events share one sequence per subject. Public subs
 gaps. For a private-only publication the acknowledgement must return the ID, type and sequence of
 the same first persisted fact.
 
+The returned publication time must match the stored event at microsecond precision, including when a
+duplicate is acknowledged after dispatch. The source's application time remains separate from
+publication time.
+
 #### SC-f9t2 — Sequence of a subject's events
 
 Two different events are stored sequentially or concurrently for one subject of one scope pair. They

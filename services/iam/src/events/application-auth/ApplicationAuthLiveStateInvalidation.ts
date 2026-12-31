@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds, instant } from "@zaytra/drizzle-query";
 export const APPLICATION_AUTH_LIVE_STATE_INVALIDATION_PORT = Symbol.for(
   "zaytra.iam.application-auth-live-state-invalidation-port",
 );
@@ -125,11 +126,11 @@ export class ApplicationAuthLiveStateInvalidationBus {
 
 export function createApplicationAuthLiveStateInvalidationEvent(
   input: Omit<ApplicationAuthLiveStateInvalidationEvent, "schemaVersion" | "occurredAt">,
-  now: () => Date = () => new Date(),
+  occurredAt: string = fromEpochMilliseconds(Date.now()),
 ): ApplicationAuthLiveStateInvalidationEvent {
   return Object.freeze({
     schemaVersion: 1,
     ...input,
-    occurredAt: now().toISOString(),
+    occurredAt: instant(occurredAt),
   });
 }

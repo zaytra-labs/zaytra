@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import {
   auditCaller,
   securityTransactionStatus,
@@ -608,11 +609,7 @@ export class IamBrokerActions extends BrokerActions {
       ctx.caller.kind !== "action" ||
       ctx.adminContext ||
       ctx.eventHandler ||
-      (ctx.caller.service !== "operations" &&
-        !(
-          ctx.caller.service === "workflow-control" &&
-          ["health:read", "workflows:disclose"].includes(input.capability)
-        )) ||
+      ctx.caller.service !== "operations" ||
       input.operator.kind !== "operator" ||
       input.operator.service !== "operations" ||
       input.operator.instanceId !== this.kernel.workflow.instanceId
@@ -802,7 +799,7 @@ export class IamBrokerActions extends BrokerActions {
   @ZodSchema(z.object({ name: z.string().min(3).max(63) }))
   async getProjectByName({ name }: IAM.GetProjectByNameParams): Promise<IAM.ProjectLookupResult> {
     return {
-      project: await this.kernel.repository.project.findByName(name, { cache: "no-store" }),
+      project: await this.kernel.repository.project.findByName(name),
     };
   }
 
@@ -1149,7 +1146,7 @@ export class IamBrokerActions extends BrokerActions {
     await this.kernel.applicationAuthAdminAudit.append({
       recordId: uuidv7(),
       schemaVersion: 1,
-      occurredAt: new Date().toISOString(),
+      occurredAt: fromEpochMilliseconds(Date.now()),
       category: "iam_resource_admin",
       action: "application_create",
       outcome,

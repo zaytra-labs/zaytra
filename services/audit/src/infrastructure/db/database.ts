@@ -1,5 +1,5 @@
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { consoleLogger, type DatabaseClient } from "@zaytra/service-runtime";
+import { businessPoolOptions, consoleLogger, type DatabaseClient } from "@zaytra/service-runtime";
 import { Pool } from "pg";
 import * as schema from "../../repositories/models/index.js";
 
@@ -10,6 +10,7 @@ export type Database = NodePgDatabase<typeof schema>;
 export function createSecurityStore(shared: DatabaseClient) {
   const pool = new Pool({
     ...shared.options,
+    ...businessPoolOptions,
     password: shared.options.password,
     min: 0,
     max: 4,

@@ -1,4 +1,4 @@
-import { CacheSession } from "@zaytra/cache";
+import { loaderScope } from "@zaytra/service-runtime";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { ServiceContext } from "./types.js";
 
@@ -9,16 +9,10 @@ const storage = new AsyncLocalStorage<ServiceContext>();
  * Should be called by middleware at the beginning of request processing
  */
 export function setContext(ctx: ServiceContext): void {
-  const session = CacheSession.enter(
-    new CacheSession({
-      organizationId: ctx.adminContext?.organizationId ?? undefined,
-      projectId: ctx.adminContext?.project?.id,
-      user: ctx.adminContext?.user.id,
-    }),
-  );
+  loaderScope.enter();
   for (const loader of Object.values(ctx.loaders)) {
     if (loader && typeof loader === "object" && "clearAll" in loader) {
-      session.loaders.add(loader as { clearAll(): unknown });
+      loaderScope.track(loader);
     }
   }
   storage.enterWith(ctx);
@@ -49,23 +43,12 @@ export function getContextSafe(): ServiceContext | null {
  * Useful for testing or special execution scenarios
  */
 export async function runWithContext<T>(context: ServiceContext, fn: () => Promise<T>): Promise<T> {
-  return new Promise((resolve, reject) => {
-    storage.run(context, async () => {
-      try {
-        const work = () => {
-          const session = CacheSession.current()!;
-          for (const loader of Object.values(context.loaders)) {
-            if (loader && typeof loader === "object" && "clearAll" in loader) {
-              session.loaders.add(loader as { clearAll(): unknown });
-            }
-          }
-          return fn();
-        };
-        const result = await (CacheSession.current() ? work() : CacheSession.run(work));
-        resolve(result);
-      } catch (error) {
-        reject(error);
+  return storage.run(context, () =>
+    loaderScope.run(() => {
+      for (const loader of Object.values(context.loaders)) {
+        loaderScope.track(loader);
       }
-    });
-  });
+      return fn();
+    }),
+  );
 }

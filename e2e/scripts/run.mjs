@@ -31,7 +31,6 @@ env.ZAYTRA_HEALTH_HOST = "127.0.0.1";
 env.ZAYTRA_COVERAGE_FULL_RUN = "0";
 env.ZAYTRA_COVERAGE_MODE =
   [
-    env.E2E_CACHE === "1" && "cache",
     env.E2E_RUNTIME_CONTROL === "1" && "recovery",
     env.E2E_SCHEDULE_CLOCK === "1" && "schedule",
     env.E2E_RETAINED === "1" && "retained",
@@ -256,7 +255,7 @@ try {
     await ready(`http://127.0.0.1:${assignment.health_port}/ready`, child);
   }
   if (sandbox) {
-    Object.assign(env, await sandbox.listen(config.services.billing.webhook.port));
+    Object.assign(env, await sandbox.listen(config.services.billing.webhook.port, directory));
   }
   if (!scheduleClock) {
     env.E2E_ADMISSION_CLOCK = resolve(directory, databases.business + ".clock");

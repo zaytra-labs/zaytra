@@ -24,6 +24,19 @@ zaytraTest(
     });
     expect(resolved.status()).toBe(200);
     const projectId = (await resolved.json()).result.project.id;
+    const entries = async (action: "CREATE" | "UPDATE") => {
+      const { auditEntries } = await graphql(
+        request,
+        endpoints.gateway,
+        TimelineDocument,
+        { targetId: owner.project.id },
+        owner.headers,
+      );
+      return auditEntries.edges.filter(({ node }) => node.action === action);
+    };
+    // The fault matches both lifecycle events by project ID. Let CREATE finish first.
+    await expect.poll(() => entries("CREATE"), { timeout: 20_000 }).toHaveLength(1);
+
     const action = "audit.auditFactRecorded:batch";
     const scope = randomUUID();
     const fault = await request.post(`${endpoints.proxy}/__test/actions/fault`, {
@@ -48,23 +61,7 @@ zaytraTest(
         owner.headers,
       );
       expect(result.projectUpdate.userErrors).toEqual([]);
-      await expect
-        .poll(
-          async () => {
-            const timeline = (
-              await graphql(
-                request,
-                endpoints.gateway,
-                TimelineDocument,
-                { targetId: owner.project.id },
-                owner.headers,
-              )
-            ).auditEntries;
-            return timeline.edges.filter(({ node }) => node.action === "UPDATE");
-          },
-          { timeout: 20000 },
-        )
-        .toHaveLength(1);
+      await expect.poll(() => entries("UPDATE"), { timeout: 20_000 }).toHaveLength(1);
       const stats = await request.post(`${endpoints.proxy}/__test/actions/stats`, {
         data: { action, projectId: scope },
       });

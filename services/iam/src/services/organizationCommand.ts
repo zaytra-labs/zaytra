@@ -1,5 +1,4 @@
 import { getContext } from "../context/index.js";
-import { InvalidationScope, iamTags } from "@zaytra/cache";
 import { KernelError, RetryableError } from "@zaytra/service-runtime";
 import { isDeepStrictEqual } from "node:util";
 import { domainOf, scopeOf, type MembershipRef } from "../authorization/accessScope.js";
@@ -621,12 +620,6 @@ export async function applyOrganizationCommand(
     decision.request,
     preparedLogo?.attachmentId,
   );
-  if (
-    results.some((item) => item.applied) &&
-    !InvalidationScope.current()?.tags.has(iamTags.org(command.organizationId))
-  ) {
-    throw new Error("Missing IAM organization invalidation");
-  }
   return {
     kind: "applied",
     results,

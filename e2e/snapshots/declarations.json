@@ -2127,9 +2127,7 @@
         "EntitlementVersion": 1202,
         "InstanceLimits": 1203,
         "InstanceNotice": 1205,
-        "InstanceSettings": 1204,
-        "WorkflowExecutor": 1207,
-        "WorkflowRun": 1206
+        "InstanceSettings": 1204
       },
       "instanceEvents": [
         "operations.policyChanged"
@@ -2223,19 +2221,5 @@
         ]
       }
     ]
-  },
-  {
-    "groups": [],
-    "migrations": {
-      "database": "workflows"
-    },
-    "queues": [],
-    "roles": [
-      "api",
-      "worker",
-      "scheduler"
-    ],
-    "service": "workflow-control",
-    "workflows": []
   }
 ]

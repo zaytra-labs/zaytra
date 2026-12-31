@@ -20,6 +20,7 @@ jest.unstable_mockModule("@dbos-inc/dbos-sdk", () => ({
   ...actualDbos,
   DBOS: {
     setConfig: jest.fn(),
+    registerSerialization: jest.fn(),
     launch,
     registerWorkflow: jest.fn((workflow: unknown) => workflow),
   },
@@ -43,7 +44,6 @@ const config: WorkflowModuleConfig = {
   drainTimeoutMs: 100,
   systemDatabasePoolSize: 24,
   systemDatabasePollingConcurrency: 8,
-  maxConcurrentQueueDispatches: 8,
   clientDatabasePoolSize: 16,
   clientDatabasePollingConcurrency: 4,
   advisoryLockPoolSize: 8,
@@ -84,14 +84,14 @@ it("does not register queues or launch workers when schema preparation fails", a
   expect(launch).not.toHaveBeenCalled();
 });
 
-it("launches DBOS with Conductor for an API-only runtime with no user queues", async () => {
+it("launches DBOS with native restart recovery for an API-only runtime with no user queues", async () => {
   const { DBOS } = await import("@dbos-inc/dbos-sdk");
   const options: WorkflowModuleConfig = {
     ...config,
     name: "zaytra--api",
     dbosPooledDatabaseUrl: "postgres://pooler",
     apiServices: ["media"],
-    conductor: { key: "key" },
+
     declarations: [
       {
         service: "media",
@@ -110,40 +110,21 @@ it("launches DBOS with Conductor for an API-only runtime with no user queues", a
       },
     ],
   };
-  const registry = { initializeQueues: async () => undefined } as unknown as WorkflowRegistry;
+  const registry = {
+    initializeQueues: async () => undefined,
+  } as unknown as WorkflowRegistry;
   await new WorkflowModule(options, registry).onApplicationBootstrap();
+  expect(DBOS.registerSerialization).toHaveBeenCalledWith(
+    expect.objectContaining({ name: "zaytra.postgres.commit.v1" }),
+  );
   expect(DBOS.setConfig).toHaveBeenCalledWith(
     expect.objectContaining({
       name: "zaytra--api",
       listenQueues: [],
-      systemDatabaseUrl: options.dbosPooledDatabaseUrl,
-      systemDatabaseListenerUrl: options.dbosDatabaseUrl,
+      systemDatabaseUrl: options.dbosDatabaseUrl,
+      executorID: options.executorId,
+      applicationVersion: options.executionVersion,
     }),
   );
-  expect(launch).toHaveBeenCalledWith({ conductorKey: "key", conductorURL: undefined });
-});
-
-it("passes batch polling settings to SDK without replacing lane or queue settings (SC-qp06)", async () => {
-  const { DBOS } = await import("@dbos-inc/dbos-sdk");
-  const registry = {
-    initializeQueues: jest.fn(async () => undefined),
-  } as unknown as WorkflowRegistry;
-  await new WorkflowModule(
-    {
-      ...config,
-      worker: true,
-      listenQueues: ["owned"],
-      queuePollingBatchSize: 17,
-      queuePollingCoalesceMs: 7,
-    },
-    registry,
-  ).onApplicationBootstrap();
-  expect(DBOS.setConfig).toHaveBeenCalledWith(
-    expect.objectContaining({
-      queuePollingBatchSize: 17,
-      queuePollingCoalesceMs: 7,
-      maxConcurrentQueueDispatches: 8,
-      listenQueues: ["owned"],
-    }),
-  );
+  expect(launch).toHaveBeenCalledWith();
 });

@@ -36,10 +36,10 @@ export const CasdoorConfigSchema = z.object({
 
 export const WorkflowsConfigSchema = z
   .object({
-    /** Resolved direct PostgreSQL connection for DBOS and Workflow Control. */
+    /** Resolved direct PostgreSQL connection for DBOS. */
     dbos_database_url: z.string(),
     /**
-     * Optional PgBouncer URL (transaction mode) for DBOS system queries; LISTEN, schema
+     * Optional PgBouncer URL (transaction mode) for DBOS client queries; LISTEN, schema
      * preparation and session locks keep using `dbos_database_url`.
      */
     dbos_pooled_database_url: z.string().min(1).optional(),
@@ -58,15 +58,11 @@ export const WorkflowsConfigSchema = z
     schema: z.string().optional(), // PostgreSQL schema for DBOS system tables (default: "dbos")
     system_database_pool_size: z.number().int().min(5).default(24),
     system_database_polling_concurrency: z.number().int().positive().default(8),
-    max_concurrent_queue_dispatches: z.number().int().positive().default(8),
-    queue_polling_batch_size: z.number().int().positive().default(1000),
-    queue_polling_coalesce_ms: z.number().int().positive().default(50),
     client_database_pool_size: z.number().int().min(5).default(16),
     client_database_polling_concurrency: z.number().int().positive().default(4),
     advisory_lock_pool_size: z.number().int().positive().default(8),
     history_retention_seconds: z.number().int().positive().optional(),
     history_retention_batch_size: z.number().int().min(1).max(10000).optional(),
-    workflow_control_database_pool_size: z.number().int().positive().default(10),
     queue_polling_interval_ms: z.record(z.string(), z.number().int().positive()).default({
       aggregate_mutations: 1000,
       background_operations: 1000,
@@ -83,12 +79,6 @@ export const WorkflowsConfigSchema = z
       ctx.addIssue({
         code: "custom",
         message: "DBOS polling concurrency must leave system pool headroom",
-      });
-    }
-    if (workflows.max_concurrent_queue_dispatches >= workflows.system_database_pool_size) {
-      ctx.addIssue({
-        code: "custom",
-        message: "DBOS queue dispatch concurrency must leave system pool headroom",
       });
     }
     if (workflows.client_database_polling_concurrency >= workflows.client_database_pool_size) {
@@ -351,45 +341,6 @@ export const ServiceConfigSchema = BaseServiceSchema.passthrough();
 // CONFIG SCHEMA
 // ═══════════════════════════════════════════════════════════════════
 
-export const CacheConfigSchema = z.object({
-  mode: z.enum(["off", "on"]).default("off"),
-  namespace: z.string().min(1).default("development"),
-  upstash_url: z.string().optional(),
-  upstash_token: z.string().optional(),
-  request_timeout_ms: z.number().int().positive().default(150),
-  default_ttl_seconds: z.number().positive().default(600),
-  max_entry_bytes: z.number().int().positive().default(262144),
-  /** The ceiling is set by `MAX_CACHE_DEPS` of the `@zaytra/cache` package; a larger value is clamped to it. */
-  max_deps: z.number().int().min(1).default(256),
-  clock_skew_ms: z.number().nonnegative().default(1000),
-  breaker: z
-    .object({
-      failure_threshold: z.number().int().positive().default(5),
-      open_ms: z.number().positive().default(5000),
-    })
-    .prefault({}),
-  /** Tag versions in Postgres, the `cache.tag_changes` journal and the `LISTEN/NOTIFY` channel. */
-  versions: z
-    .object({
-      /** Per-process pool for reading versions and signals. */
-      pool_max: z.coerce.number().int().positive().default(1),
-      notify_coalesce_ms: z.number().int().nonnegative().default(10),
-      /** Safety-net journal read; the main delivery of edits is `NOTIFY`. */
-      tick_ms: z.number().int().positive().default(15000),
-      read_timeout_ms: z.number().int().positive().default(2000),
-      /** More than two ticks plus the read timeout: without edits the channel must not be considered dead. */
-      alive_ms: z.number().int().positive().default(32000),
-      alive_max_age_ms: z.number().int().positive().default(60000),
-      dead_lease_ms: z.number().int().nonnegative().default(5000),
-      reset_after_ms: z.number().int().positive().default(60000),
-      window_max_rows: z.number().int().positive().default(2000),
-      retention_seconds: z.number().int().positive().default(900),
-    })
-    .prefault({}),
-  version_lease_max_tags: z.number().int().positive().default(50000),
-});
-export type CacheConfig = z.infer<typeof CacheConfigSchema>;
-
 export const EnvironmentSchema = z.enum(["development", "staging", "production"]);
 export type Environment = z.infer<typeof EnvironmentSchema>;
 export type DeploymentMode = "live" | "sandbox";
@@ -401,7 +352,6 @@ export function deploymentMode(environment: string): DeploymentMode {
 
 export const ConfigSchema = z
   .object({
-    cache: CacheConfigSchema.optional(),
     integrationAdmission: z
       .strictObject({
         maxConcurrentMutations: z.number().int().min(1).max(31),
@@ -431,15 +381,11 @@ export const ConfigSchema = z
     }
     for (const [name, runtime] of Object.entries(config.runtimes)) {
       const poolSize = runtime.system_database_pool_size;
-      if (
-        poolSize !== undefined &&
-        (workflows.system_database_polling_concurrency >= poolSize ||
-          workflows.max_concurrent_queue_dispatches >= poolSize)
-      ) {
+      if (poolSize !== undefined && workflows.system_database_polling_concurrency >= poolSize) {
         ctx.addIssue({
           code: "custom",
           path: ["runtimes", name, "system_database_pool_size"],
-          message: "DBOS polling and queue dispatch concurrency must leave system pool headroom",
+          message: "DBOS polling concurrency must leave system pool headroom",
         });
       }
     }

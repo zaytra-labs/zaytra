@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { AppInstallationReceiverTokenStore } from "./AppInstallationReceiverTokenStore.js";
 import { createHash } from "node:crypto";
 import { Inject, Injectable } from "@nestjs/common";
@@ -7,7 +8,6 @@ import type {
   AppManifest,
   AppServingPurpose,
 } from "@zaytra/app-sdk";
-import type { CacheableOptions } from "@zaytra/cache";
 import { Transactional } from "@zaytra/service-runtime";
 import { sql } from "drizzle-orm";
 import type { AppCapabilityBindingRecord } from "../repositories/capability/AppCapabilityRepository.js";
@@ -22,12 +22,9 @@ import type {
 } from "./types.js";
 import { snapshotManifest } from "./manifest.js";
 import {
-  installationContextById,
-  installationContextByProjectApp,
-  readInstallationContext,
   toInstallationContextRecord,
   type AppInstallationContextRecord,
-} from "../cache/installationContextCache.js";
+} from "../control-plane/installationContext.js";
 
 export interface ActorInput {
   readonly type: "USER" | "SERVICE" | "SYSTEM";
@@ -232,40 +229,20 @@ export class AppInstallationStore {
     return this.repository.installation.findNonTerminalByProjectAndApp(projectId, appCode);
   }
 
-  /** Installation and its granted scopes for an execution context; cached per installation. */
-  findContextById(
-    id: string,
-    options?: CacheableOptions,
-  ): Promise<AppInstallationContextRecord | null> {
-    return readInstallationContext(
-      installationContextById,
-      id,
-      async () => {
-        const installation = await this.repository.installation.findById(id);
-        return installation ? this.withGrantedScopes(installation) : null;
-      },
-      { ...options, inTransaction: this.txManager.isInTransaction() },
-    );
+  async findContextById(id: string): Promise<AppInstallationContextRecord | null> {
+    const installation = await this.repository.installation.findById(id);
+    return installation ? this.withGrantedScopes(installation) : null;
   }
 
-  /** Non-terminal installation of an App in a project for an execution context; cached. */
-  findContextByProjectAndApp(
+  async findContextByProjectAndApp(
     projectId: string,
     appCode: string,
-    options?: CacheableOptions,
   ): Promise<AppInstallationContextRecord | null> {
-    return readInstallationContext(
-      installationContextByProjectApp,
-      { projectId, appCode },
-      async () => {
-        const installation = await this.repository.installation.findNonTerminalByProjectAndApp(
-          projectId,
-          appCode,
-        );
-        return installation ? this.withGrantedScopes(installation) : null;
-      },
-      { ...options, inTransaction: this.txManager.isInTransaction() },
+    const installation = await this.repository.installation.findNonTerminalByProjectAndApp(
+      projectId,
+      appCode,
     );
+    return installation ? this.withGrantedScopes(installation) : null;
   }
 
   private async withGrantedScopes(
@@ -350,7 +327,7 @@ export class AppInstallationStore {
         nextStatus = "ACTIVE";
         update.installedVersion = operation.targetVersion;
         update.manifestHash = snapshotManifest(manifest).hash;
-        update.installedAt = new Date().toISOString();
+        update.installedAt = fromEpochMilliseconds(Date.now());
         update.healthStatus = "HEALTHY";
         await this.repository.capability.sync(installation, manifest);
         break;
@@ -365,7 +342,7 @@ export class AppInstallationStore {
         break;
       case "SUSPEND":
         nextStatus = "SUSPENDED";
-        update.suspendedAt = new Date().toISOString();
+        update.suspendedAt = fromEpochMilliseconds(Date.now());
         await this.repository.capability.setEnabled(installation.id, false);
         break;
       case "RESUME":
@@ -375,7 +352,7 @@ export class AppInstallationStore {
         break;
       case "UNINSTALL":
         nextStatus = "UNINSTALLED";
-        update.uninstalledAt = new Date().toISOString();
+        update.uninstalledAt = fromEpochMilliseconds(Date.now());
         update.healthStatus = "UNKNOWN";
         update.configuration = {};
         update.installedByUserId = null;

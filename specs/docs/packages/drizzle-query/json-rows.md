@@ -25,7 +25,7 @@ services and client projects import them from `zaytra/drizzle`.
 A value goes into JSON in the same form the driver returns it: timestamps, dates, intervals, 64-bit
 integers and `numeric` as text (`column::text`), other types as JSON values. `mapJsonRows` decodes
 them with the column's `mapFromDriverValue` method, so the rows match the rows of a regular
-`select()` down to the types (`bigint`, `Date`, timestamp strings in the driver's format).
+`select()` down to the types (`bigint` and canonical temporal strings).
 
 ```typescript
 const [row] = (
@@ -68,7 +68,8 @@ of joined tables do not collide. Columns that the driver returns as text go into
 the rows are decoded by drizzle's `mapResultRow` function: nested tables, `null` for a left-join row
 and column modes match a regular select. A computed field (`sql`) must have a type that JSON carries
 without loss: boolean, 32-bit integer, floating-point number, text, uuid, json or an array of such
-values. A `bytea`, geometry or timestamp-array column is rejected when the section is built.
+values. Temporal arrays use the base column's decoder on PostgreSQL array text so that nested arrays
+and null elements survive. A `bytea` or geometry column is rejected when the section is built.
 `jsonRowsExecutor` is only suitable for statements with unique column names and without timestamps,
 64-bit integers and `numeric` among the values read.
 

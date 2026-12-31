@@ -13,6 +13,8 @@ related:
   - "[[specs/canonical/services/iam/contract-realm-account]]"
   - "[[specs/canonical/services/iam/contract-live-authorization]]"
   - "[[specs/canonical/shared/embedded-authentication]]"
+related_adrs:
+  - "[[specs/docs/adrs/admin-platform-oauth]]"
 api:
   - platformgetHeadlessConfiguration
   - platformstartHeadlessTransaction

@@ -8,7 +8,6 @@ import { accountCommand } from "../auth/accountCommands.js";
 import { bootstrapOperator } from "../repositories/user/operatorAccess.js";
 import { iamTransactions } from "../infrastructure/db/database.js";
 import { hashPassword, verifyPassword } from "better-auth/crypto";
-import { iamTags } from "@zaytra/cache";
 import { AuthSessionRepositoryFactory } from "../repositories/auth-session/AuthSessionRepository.js";
 import { AuthAccountRepository } from "../repositories/AuthAccountRepository.js";
 
@@ -179,11 +178,6 @@ integration("platform credentials PostgreSQL", () => {
     expect(
       (await pool.query("SELECT id FROM iam.auth_session WHERE user_id=$1", [first])).rows,
     ).toEqual([{ id: current }]);
-    // The user tag version was bumped in the change transaction.
-    const version = await pool.query("SELECT version FROM cache.tag_versions WHERE tag = $1", [
-      iamTags.user(first),
-    ]);
-    expect(version.rows).toHaveLength(1);
   });
   it("SC-c9a3: a new email is normalized and loses the previous verification", async () => {
     await expect(change(first, current, "email/change", email)).resolves.toMatchObject({

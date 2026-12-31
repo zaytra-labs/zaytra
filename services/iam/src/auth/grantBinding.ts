@@ -1,3 +1,4 @@
+import { instantParam } from "@zaytra/drizzle-query";
 import {
   operatorAssigned,
   platformSessionAuthorized,
@@ -6,7 +7,6 @@ import { platformBinding } from "./platformBootstrap.js";
 import { OAuthInvariantError } from "./OAuthInvariantError.js";
 import { and, eq, gt, isNull, sql, type SQL } from "drizzle-orm";
 import { alias } from "drizzle-orm/pg-core";
-import { iamTags, InvalidationScope } from "@zaytra/cache";
 import type { Database } from "../infrastructure/db/database.js";
 import { readGrantState } from "../repositories/ApplicationTokenValidationRepository.js";
 import {
@@ -50,10 +50,10 @@ export interface GrantBinding {
   readonly deadlineSeconds: number;
 }
 
-// Only PostgreSQL interprets the timestamp text. JWT NumericDate uses whole seconds.
+// Keep the exact SQL timestamp alongside the whole seconds used by JWT NumericDate.
 function grantDeadline(timestamp: SQL) {
   return {
-    deadline: sql<string>`${timestamp}::text`,
+    deadline: sql<string>`${timestamp}`,
     deadlineSeconds: sql<number>`floor(extract(epoch FROM ${timestamp}))::float8`,
   };
 }
@@ -256,7 +256,7 @@ export async function createCodeGrant(
       consentId: approved?.id,
       resources: [audience],
       scopes: [...scopes],
-      expiresAt: sql`${source.deadline}::timestamptz`,
+      expiresAt: instantParam(source.deadline),
     })
     .returning({ id: oauthGrant.id });
   const binding = Object.freeze({
@@ -439,7 +439,7 @@ export async function closeReplayedGrant(db: Database, source: GrantBinding) {
   if (!closed) {
     throw new InvalidGrant();
   }
-  InvalidationScope.touch(iamTags.grant(grantId));
+
   await db
     .update(refresh)
     .set({ revoked: sql`clock_timestamp()`, endReason: "replay" })

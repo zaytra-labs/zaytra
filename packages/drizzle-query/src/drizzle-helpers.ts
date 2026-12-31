@@ -1,4 +1,4 @@
-import { and, isNull, eq, type SQL, type Table, type Column } from "drizzle-orm";
+import { and, isNull, eq, getTableColumns, type SQL, type Table, type Column } from "drizzle-orm";
 import type { PgTable } from "drizzle-orm/pg-core";
 import type { ColumnNames } from "./types.js";
 
@@ -84,15 +84,16 @@ export function applyDefaultFilters<T extends PgTable>(
   options: DefaultFiltersOptions<T>,
 ): SQL | undefined {
   const conditions: SQL[] = [];
-  const columns = table["_"]["columns"];
+  const columns = getTableColumns(table);
 
   // Project scope
-  if (options.projectId) {
+  if (options.projectId !== undefined) {
     const colName = options.projectIdColumn ?? "projectId";
     const column = columns[colName as keyof typeof columns] as Column | undefined;
-    if (column) {
-      conditions.push(eq(column, options.projectId));
+    if (!column) {
+      throw new Error(`Missing project scope column: ${colName}`);
     }
+    conditions.push(eq(column, options.projectId));
   }
 
   // Soft delete

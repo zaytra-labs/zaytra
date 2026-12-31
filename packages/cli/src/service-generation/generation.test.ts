@@ -11,6 +11,7 @@ import {
   realpathSync,
   rmSync,
   symlinkSync,
+  unlinkSync,
   writeFileSync,
 } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -591,7 +592,7 @@ test("client builds retain declarations when output and generation directories c
     f.close();
   }
 });
-test("SC-pj7m: a service under a symbolic link resolves #service as its own source", async () => {
+test("SC-pj7m: a service under a symbolic link resolves #service as its own source", async (t) => {
   const { buildProjectUnit } = await import("../scripts/build-services.js");
   const f = fixture();
   const link = join(realpathSync(tmpdir()), `zaytra-link-${process.pid}`);
@@ -609,6 +610,7 @@ test("SC-pj7m: a service under a symbolic link resolves #service as its own sour
       'import { UseCase } from "#service"; export class Read extends UseCase<void, number> { async execute() { return 1; } }',
     );
     symlinkSync(realpathSync(f.project.root), link, "dir");
+    t.after(() => unlinkSync(link));
     const project: Project = {
       ...f.project,
       root: link,
@@ -629,7 +631,6 @@ test("SC-pj7m: a service under a symbolic link resolves #service as its own sour
       assert.doesNotMatch(readFileSync(join(artifacts, file), "utf8"), /["']#service["']/);
     }
   } finally {
-    rmSync(link, { force: true });
     f.close();
   }
 });

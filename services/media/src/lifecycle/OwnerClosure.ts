@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { ProfileCollection } from "./ProfileCollection.js";
 import type { ServiceBroker } from "@zaytra/service-runtime";
 import { randomUUID } from "node:crypto";
@@ -61,7 +62,7 @@ export class OwnerClosure {
     }
     const collection = new CollectionRepository(repo);
     const uploads = new ManagedUpload(repo, this.kernel.storage);
-    const now = new Date().toISOString();
+    const now = fromEpochMilliseconds(Date.now());
     for (const attempt of await uploads.expired(null, now, id)) {
       if (attempt.abandoned || !attempt.workflow_id || (await this.stopped(attempt.workflow_id))) {
         await uploads.compensate(attempt.id);

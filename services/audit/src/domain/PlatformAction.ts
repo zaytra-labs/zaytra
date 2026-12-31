@@ -17,7 +17,6 @@ const input = z
       "organizations.list",
       "operators.accessDenied",
       "operations.accessDenied",
-      "workflows.payload",
     ]),
     target: field,
     reason: field,
@@ -49,12 +48,6 @@ const grants = new Map<string, ReadonlyMap<string, (target: string) => boolean>>
     ]),
   ],
   [
-    "workflow-control",
-    new Map<string, (target: string) => boolean>([
-      ["workflows.payload:ALLOWED", (target) => /^run:[0-9]{1,15}-[0-9a-f]{64}$/.test(target)],
-    ]),
-  ],
-  [
     "operations",
     new Map<string, (target: string) => boolean>([
       [
@@ -66,8 +59,6 @@ const grants = new Map<string, ReadonlyMap<string, (target: string) => boolean>>
             "profiles:write",
             "settings:write",
             "maintenance:manage",
-            "health:read",
-            "workflows:disclose",
             "overrides:write",
             "snapshots:retry",
           ].includes(target),

@@ -24,10 +24,10 @@ Numeric codes are pinned explicitly in `packages/graphql-global-id/src/typeCodes
 be renumbered or reused. The high bit of the header is reserved for string identifiers; valid type
 codes are 1 to 32767.
 
-For string and composite keys (for example, Workflow Control) the high bit is set, and the UTF-8
-bytes of the original key follow the header. Their length is variable. A UUID always uses the binary
-format; the string representation of the same UUID is rejected as non-canonical. Empty keys, unknown
-types, corrupted bytes, and the old Base64 format of `gid://...` are rejected.
+For string and composite keys the high bit is set, and the UTF-8 bytes of the original key follow
+the header. Their length is variable. A UUID always uses the binary format; the string
+representation of the same UUID is rejected as non-canonical. Empty keys, unknown types, corrupted
+bytes, and the old Base64 format of `gid://...` are rejected.
 
 The codec does not encrypt data. The server and the browser use the same implementation with no
 Node.js dependencies.

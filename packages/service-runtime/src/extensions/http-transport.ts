@@ -16,8 +16,13 @@ function requestUrl(pending: ClientRequest): string | undefined {
 /** A new transport object for client constructor options; the original SDK is untouched. */
 export function createObservedHttpTransport(
   transport: { request: typeof request },
-  descriptor: { service: string; dependency: string },
+  {
+    redactRequest,
+    ...descriptor
+  }: { service: string; dependency: string; redactRequest?: boolean },
 ): { request: typeof request } {
+  const diagnostic = (error: unknown) =>
+    error && redactRequest ? new Error("Dependency request failed") : error;
   const extensions = providerExecutionExtensions({ ...descriptor, operations: ["request"] });
   if (!extensions) {
     return transport;
@@ -48,7 +53,7 @@ export function createObservedHttpTransport(
           response?.off("end", onEnd);
           response?.off("close", onResponseClose);
           response?.off("error", onError);
-          finish(error ? "error" : "success", undefined, error);
+          finish(error ? "error" : "success", undefined, diagnostic(error));
           // 404 is a routine answer to existence checks (S3 HeadObject); keep it out of warn.
           if (error) {
             runtimeLogger()?.[response?.statusCode === 404 ? "debug" : "warn"](
@@ -58,8 +63,8 @@ export function createObservedHttpTransport(
                 method: pending.method,
                 status_code: response?.statusCode,
                 duration_ms: Math.round(performance.now() - started),
-                url: requestUrl(pending),
-                error,
+                url: redactRequest ? undefined : requestUrl(pending),
+                error: diagnostic(error),
               },
               "Provider request failed",
             );
@@ -92,13 +97,13 @@ export function createObservedHttpTransport(
         pending.once("close", onClose);
         return pending;
       } catch (error) {
-        finish("error", undefined, error);
+        finish("error", undefined, diagnostic(error));
         runtimeLogger()?.warn(
           {
             provider: descriptor.dependency,
             service: descriptor.service,
             duration_ms: Math.round(performance.now() - started),
-            error,
+            error: diagnostic(error),
           },
           "Provider request failed",
         );

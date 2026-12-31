@@ -1,11 +1,10 @@
+import { epochMicroseconds } from "@zaytra/drizzle-query/time";
 import {
   RecoveryDenied,
   recoveryOperation,
   recoverPayment,
 } from "../../../services/lifecycle/paymentRecovery.js";
 import { measureAuthorization, snapshotRbacCatalog } from "@zaytra/rbac";
-import { hasAdminContextDependencies } from "@zaytra/request-context";
-import { CacheSession, captureCacheEnvelope, DependencyScope, uncached } from "@zaytra/cache";
 import { timingSafeEqual } from "node:crypto";
 import type { FastifyPluginAsync } from "fastify";
 import { z } from "zod";
@@ -87,7 +86,7 @@ export const adminContextHttpPlugin: FastifyPluginAsync<AdminContextHttpPluginOp
               grant: {
                 id: token.tokenFamilyId,
                 scopes: token.scopes,
-                expiresAt: token.expiresAt.getTime(),
+                expiresAt: Number(epochMicroseconds(token.expiresAt) / 1000n),
                 expirySource: token.expirySource,
               },
             },
@@ -114,24 +113,14 @@ export const adminContextHttpPlugin: FastifyPluginAsync<AdminContextHttpPluginOp
       }
       try {
         const catalog = snapshotRbacCatalog();
-        const context = await CacheSession.run(() =>
-          captureCacheEnvelope(async () => {
-            const result = await measureAuthorization("resolve", () =>
-              resolver.resolve(parsed.data, catalog),
-            );
-            if (
-              result &&
-              !hasAdminContextDependencies(result, DependencyScope.current()!.envelope().d)
-            ) {
-              uncached("missing-context-tag");
-            }
-            return result;
-          }),
+        const result = await measureAuthorization("resolve", () =>
+          resolver.resolve(parsed.data, catalog),
         );
-        if (!context.result) {
+
+        if (!result) {
           return reply.code(403).send({ code: "ADMIN_CONTEXT_SCOPE_INVALID" });
         }
-        return reply.send({ ...context, catalogFingerprint: catalog.fingerprint });
+        return reply.send({ result, catalogFingerprint: catalog.fingerprint });
       } catch (error) {
         if (error instanceof TenantSuspended) {
           return reply.code(403).send({ code: "TENANT_SUSPENDED" });

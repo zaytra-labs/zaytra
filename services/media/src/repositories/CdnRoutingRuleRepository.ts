@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { and, asc, eq, inArray } from "drizzle-orm";
 import type { Database } from "../infrastructure/db/database.js";
 import type { TransactionManager } from "@zaytra/service-runtime";
@@ -95,7 +96,7 @@ export class CdnRoutingRuleRepository {
   ): Promise<CdnRoutingRule | null> {
     const values: Partial<NewCdnRoutingRule> = {
       ...input,
-      updatedAt: new Date().toISOString(),
+      updatedAt: fromEpochMilliseconds(Date.now()),
     };
     // A savepoint keeps the outer transaction usable when the new name is taken.
     return this.connection.transaction(async (tx) => {

@@ -298,13 +298,16 @@ The installation must be able to set a number of days during which an overdue or
 terms, and to choose between a billing hold and the free profile afterwards. Without this setting
 the hold must apply immediately. The period must start when Billing first records the debt and must
 end when the debt is settled. The account must show the debt and the end of the period throughout.
+The end of the period must preserve the fractional part of the recorded start. The configured
+action must apply at the end instant and never before it.
 
 #### SC-g5n8 — Seven days to pay
 
 An installation allows seven days and then the free profile. A renewal fails. The organization works
 on its paid plan for seven days and sees the final date. On the eighth day it receives the free
 profile without a hold. After payment the paid profile returns, and a later debt starts a new period
-of seven days.
+of seven days. If the first observation was one microsecond after midnight, the period is still
+active at midnight seven days later and expires one microsecond later.
 
 ### BR-u2m7 — Lifecycle and restricted owner recovery
 

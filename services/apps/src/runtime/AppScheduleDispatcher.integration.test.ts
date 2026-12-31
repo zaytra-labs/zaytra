@@ -12,7 +12,8 @@ import { afterAll, beforeAll, beforeEach, describe, expect, it, jest } from "@je
 import { Pool } from "pg";
 import { sql } from "drizzle-orm";
 import { drizzle, type NodePgDatabase } from "drizzle-orm/node-postgres";
-import { AuthorizationError } from "@zaytra/service-runtime";
+import { addMilliseconds } from "@zaytra/drizzle-query";
+import { businessPoolOptions, AuthorizationError } from "@zaytra/service-runtime";
 import { AppScheduleDispatcher } from "./AppScheduleDispatcher.js";
 import {
   APP_SCHEDULE_WORKFLOW_FAILED,
@@ -33,7 +34,7 @@ const MIGRATIONS = [
 
 interface Dispatcher {
   synchronize(): Promise<void>;
-  claim(): Promise<{ in_flight_workflow_id: string; scheduled_for: Date | string } | undefined>;
+  claim(): Promise<{ in_flight_workflow_id: string; scheduled_for: string } | undefined>;
   deliver(row: unknown): Promise<void>;
   dispatchClaim(row: unknown): Promise<void>;
 }
@@ -64,7 +65,7 @@ integration("App schedule outcome in PostgreSQL", () => {
   let repository: never;
 
   beforeAll(async () => {
-    pool = new Pool({ connectionString: url });
+    pool = new Pool({ ...businessPoolOptions, connectionString: url, max: 1 });
     db = drizzle(pool);
     if (
       !(await pool.query("SELECT to_regclass('apps.app_installation_schedules') AS name")).rows[0]
@@ -144,7 +145,7 @@ integration("App schedule outcome in PostgreSQL", () => {
 
   async function row(): Promise<Row> {
     const result = await db.execute<Row>(sql`
-      SELECT in_flight_workflow_id, accepted_at, lease_until, lease_token, last_success_at,
+      SELECT activation_marker, generation, paused, in_flight_workflow_id, accepted_at, lease_until, lease_token, last_success_at,
         last_error_code, last_skipped_for, last_skip_reason, skipped_count::int, next_run_at,
         extract(epoch FROM lease_until - accepted_at) * 1000 AS deadline_ms,
         lease_until <= now() AS lease_due
@@ -177,6 +178,52 @@ integration("App schedule outcome in PostgreSQL", () => {
     expect(await instance.claim()).toBeUndefined();
   });
 
+  it("SC-tm15 keeps activation identity across timezones and detects a microsecond change", async () => {
+    const { instance } = dispatcher();
+    await pool.query(
+      "UPDATE apps.app_installations SET installed_at = '2026-06-01T10:00:00.123456Z'",
+    );
+    await instance.synchronize();
+    const initial = await row();
+    expect(initial.activation_marker).toBe("2026-06-01T10:00:00.123456Z");
+    const generation = Number(initial.generation);
+    await pool.query("SET TIME ZONE 'Europe/Kyiv'");
+    try {
+      await instance.synchronize();
+      expect(await row()).toEqual(initial);
+      await pool.query(
+        "UPDATE apps.app_installations SET installed_at = installed_at + interval '1 microsecond'",
+      );
+      await instance.synchronize();
+      await instance.synchronize();
+      expect(await row()).toMatchObject({
+        activation_marker: "2026-06-01T10:00:00.123457Z",
+        generation: generation + 1,
+      });
+      await pool.query(
+        "UPDATE apps.app_installations SET status = 'SUSPENDED', suspended_at = '2026-06-01T10:00:00.123458Z'",
+      );
+      await instance.synchronize();
+      expect((await row()).paused).toBe(true);
+      await pool.query("UPDATE apps.app_installations SET status = 'ACTIVE'");
+      await instance.synchronize();
+      await instance.synchronize();
+      expect(await row()).toMatchObject({
+        paused: false,
+        activation_marker: "2026-06-01T10:00:00.123458Z",
+        generation: generation + 2,
+      });
+      await pool.query(
+        "UPDATE apps.app_installations SET installed_at = NULL, suspended_at = NULL",
+      );
+      await instance.synchronize();
+      await instance.synchronize();
+      expect(await row()).toMatchObject({ activation_marker: "", generation: generation + 3 });
+    } finally {
+      await pool.query("SET TIME ZONE 'UTC'");
+    }
+  });
+
   it("SC-ts11 skips a suspended occurrence exactly once and preserves the last actual outcome", async () => {
     const { instance, startWorkflow } = dispatcher(async () => {
       throw new AuthorizationError(
@@ -199,11 +246,10 @@ integration("App schedule outcome in PostgreSQL", () => {
       lease_token: null,
       lease_until: null,
     });
-    const instant = new Date(claim.scheduled_for).getTime();
-    expect(new Date(String(skipped.last_skipped_for)).getTime()).toBe(instant);
-    expect(new Date(String(skipped.next_run_at)).getTime()).toBe(instant + 60000);
+    expect(skipped.last_skipped_for).toBe(claim.scheduled_for);
+    expect(skipped.next_run_at).toBe(addMilliseconds(claim.scheduled_for, 60_000));
     expect(startWorkflow.mock.calls[0]?.[3]).toMatchObject({
-      scheduledFor: new Date(instant).toISOString(),
+      scheduledFor: claim.scheduled_for,
     });
     await instance.dispatchClaim(claim);
     await outcomes.record(claim.in_flight_workflow_id, null);
@@ -260,15 +306,14 @@ integration("App schedule outcome in PostgreSQL", () => {
     await due();
     const retry = await instance.claim();
     expect(retry!.in_flight_workflow_id).toBe(first!.in_flight_workflow_id);
-    // The retry reads scheduled_for back from PostgreSQL as a string, not as the claimed Date.
     expect(typeof retry!.scheduled_for).toBe("string");
-    expect(new Date(retry!.scheduled_for).getTime()).toBe(new Date(first!.scheduled_for).getTime());
+    expect(retry!.scheduled_for).toBe(first!.scheduled_for);
     await instance.deliver(retry);
     expect(startWorkflow).toHaveBeenCalledWith(
       "apps.zaytra-smtp.tick",
       expect.objectContaining({
         input: expect.objectContaining({
-          scheduledFor: new Date(retry!.scheduled_for).toISOString(),
+          scheduledFor: retry!.scheduled_for,
         }),
       }),
       expect.anything(),

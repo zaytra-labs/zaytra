@@ -6,7 +6,6 @@ tags:
 related:
   - specs/docs/architecture/overview
   - specs/docs/configuration/bootstrap-config
-  - specs/docs/packages/graphql-subscription-transport/index
 ---
 
 # Federation configuration
@@ -70,32 +69,15 @@ the CI check work from it.
 from `@zaytra/graphql-admin-foundation`. Apps get the shared SDL the same way, from
 `dist/schema/__shared__/` next to the App entry.
 
-**Runtime** (`gateway.config.ts`): the gateway forwards client headers to subgraphs: authorization,
-x-project-name, x-organization-id and x-api-key.
+The Admin gateway sends the client bearer and the requested organization and project to IAM.
+Subgraphs receive a signed context bound to the request ID. The gateway strips the client bearer
+before dispatching the operation.
 
-## GraphQL subscriptions
+## Admin transport
 
-The Admin gateway uses the HTTP Callback Protocol to communicate with subgraphs. All standard Apollo
-servers include `@zaytra/graphql-subscription-transport`, so a service can add `type Subscription`
-to its SDL without a separate WebSocket or SSE server.
-
-The callback endpoint is enabled by the `webhooks` option, and the `*.http` transport is configured
-as `http-callback`. The public URL is set by the `HIVE_ADMIN_CALLBACK_URL` environment variable,
-`http://localhost:4001/callback` by default.
-
-The value must contain a non-empty callback path without a query or fragment. The gateway uses the
-full URL as the public delivery address and the same path as the local webhook route; the transport
-appends the identifier of the specific subscription to both values.
-
-In a containerized or distributed environment, the URL must point to a gateway network address
-reachable from the subgraphs. Clients subscribe to the regular `/graphql` endpoint via SSE or
-`graphql-ws`.
-
-For `graphql-ws`, the gateway restores client headers only from allowed `connectionParams` fields,
-resolves the access context again and issues the trusted signed context for subgraphs itself. The
-presence of an HTTP upgrade request inside the runtime context does not mean the operation is a
-regular HTTP request: WebSocket is detected by the `connectionParams` property. Passing a client
-value of the internal signed context header directly to a subgraph is not allowed.
+Admin sends GraphQL queries and mutations over HTTP. The gateway resolves the access context for
+each request and signs it for the subgraphs. For URL uploads, Admin reads the current job through
+`Query.fileUploadFromUrlJob(id)` until the job completes. Each request can reach any replica.
 
 ## Adding a new subgraph
 
@@ -113,5 +95,3 @@ value of the internal signed context header directly to a subgraph is not allowe
 
 - [[specs/docs/configuration/bootstrap-config]] — Service orchestrator
 - [[specs/docs/architecture/overview]] — Technology stack
-- [[specs/docs/packages/graphql-subscription-transport/index]] — HTTP callback transport for
-  subscriptions

@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { and, eq, getViewSelectedFields, gt, isNull, sql } from "drizzle-orm";
 import {
   applicationRealmId,
@@ -80,7 +81,7 @@ export class AuthSessionRepository extends BaseRepository {
             eq(session.realmId, applicationRealmId(this.scope.applicationId)),
             eq(session.id, sessionId),
             eq(session.userId, userId),
-            gt(session.expiresAt, new Date()),
+            gt(session.expiresAt, fromEpochMilliseconds(Date.now())),
             gt(session.expiresAt, sql`statement_timestamp()`),
             eq(applicationUser.status, "active"),
             eq(applicationAuthConfiguration.realmEnabled, true),
@@ -103,7 +104,7 @@ export class AuthSessionRepository extends BaseRepository {
           eq(user.status, "active"),
           eq(session.id, sessionId),
           eq(session.userId, userId),
-          gt(session.expiresAt, new Date()),
+          gt(session.expiresAt, fromEpochMilliseconds(Date.now())),
           gt(session.expiresAt, sql`statement_timestamp()`),
         ),
       )

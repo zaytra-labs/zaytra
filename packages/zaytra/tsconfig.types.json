@@ -11,10 +11,7 @@
     "experimentalDecorators": true,
     "outDir": ".build/types",
     "rootDir": "src",
-    "types": ["node"],
-    "paths": {
-      "@dbos-inc/drizzle-datasource": ["../dbos/drizzle-datasource/dist/index.d.ts"]
-    }
+    "types": ["node"]
   },
   "include": ["src/*.ts"]
 }

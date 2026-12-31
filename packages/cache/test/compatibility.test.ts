@@ -1,17 +1,17 @@
 import assert from "node:assert/strict";
 import { it } from "node:test";
-import { Cache, CacheSession, defineCachedQuery, iamTags, MemoryCacheStore } from "../src/index.js";
+import { Cache, defineCachedQuery, MemoryCacheStore } from "../src/index.js";
 
 it("rejects incompatible hits at every level and replaces them only after a successful reload", async () => {
   const store = new MemoryCacheStore();
   const definition = defineCachedQuery<string>({
-    service: "iam",
+    service: "example",
     name: "test.compatibility",
     version: 1,
     scope: "global",
     vary: [],
     versionLease: false,
-    tags: () => [iamTags.user("one")],
+    tags: () => ["example:item:one"],
     compatibleHit: (key, value, coverage) =>
       key === "one" && coverage.complete && value === "current",
   });
@@ -22,7 +22,7 @@ it("rejects incompatible hits at every level and replaces them only after a succ
     count++;
     return value;
   };
-  await CacheSession.run(async () => {
+  await reader.sessions.run(async () => {
     assert.equal(await reader.get(definition, "one", load), "old");
     value = "current";
     await assert.rejects(
@@ -37,7 +37,7 @@ it("rejects incompatible hits at every level and replaces them only after a succ
   const other = new Cache(store, { mode: "on" });
   assert.equal(await other.get(definition, "one", load), "current");
   assert.equal(count, 2);
-  store.bump([iamTags.user("one")]);
+  store.bump(["example:item:one"]);
   await other.get(definition, "one", load);
   assert.equal(count, 3);
   reader.close();

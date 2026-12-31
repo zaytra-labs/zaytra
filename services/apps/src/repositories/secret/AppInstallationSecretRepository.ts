@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { createHash } from "node:crypto";
 import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { TransactionManager } from "@zaytra/service-runtime";
@@ -30,7 +31,7 @@ export class AppInstallationSecretRepository extends BaseRepository {
           ciphertext,
           version: sql`${appInstallationSecrets.version} + 1`,
           revokedAt: null,
-          updatedAt: new Date().toISOString(),
+          updatedAt: fromEpochMilliseconds(Date.now()),
         },
       });
   }

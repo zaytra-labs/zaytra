@@ -6,8 +6,15 @@ import {
   evidenceFiles,
   evidenceGaps,
   incompleteReleases,
+  internalPullRequests,
   RELEASE_JOBS,
 } from "./evidence.mjs";
+
+test("collects internal reviews from commit trailers", () => {
+  const messages = ["Change\n\nInternal-PR: 130\n", "Fix\n\nInternal-PR: #128\nInternal-PR: 130"];
+  assert.deepEqual(internalPullRequests(messages), [128, 130]);
+  assert.deepEqual(internalPullRequests(["See Internal-PR: 5 for details"]), []);
+});
 
 test("keeps the latest result of each check and ignores the release workflow", () => {
   const run = (name, conclusion, started_at) => ({
@@ -28,18 +35,24 @@ test("keeps the latest result of each check and ignores the release workflow", (
   );
 });
 
-test("SC-rl02 reports missing checks, failed checks and missing provenance", () => {
+test("SC-rl02 reports missing reviews, check results, failed checks and missing provenance", () => {
   const complete = {
+    internalPullRequests: [130],
     checks: [{ name: "Smoke", conclusion: "success" }],
     packages: [{ name: "zaytra", version: "1.0.0", provenance: "https://registry.npmjs.org/x" }],
   };
   assert.deepEqual(evidenceGaps(complete), []);
   assert.deepEqual(evidenceGaps({ ...complete, checks: [] }), ["no check results for the commit"]);
   const gaps = evidenceGaps({
+    internalPullRequests: [],
     checks: [{ name: "Smoke", conclusion: "failure" }],
     packages: [{ name: "zaytra", version: "1.0.0", provenance: null }],
   });
-  assert.deepEqual(gaps, ["check Smoke: failure", "zaytra@1.0.0 has no npm provenance"]);
+  assert.deepEqual(gaps, [
+    "no Internal-PR trailer since the previous release",
+    "check Smoke: failure",
+    "zaytra@1.0.0 has no npm provenance",
+  ]);
 });
 
 test("SC-rl04 completes only tagged releases without evidence", () => {

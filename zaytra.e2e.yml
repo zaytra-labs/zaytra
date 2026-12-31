@@ -135,15 +135,6 @@ services:
       <<: *db_default
       schema: events
 
-  workflow-control:
-    ports:
-      conductor: 11031
-    control_plane:
-      database_ref: workflows
-      request_timeout_ms: 15000
-      executor_timeout_seconds: 60
-      expire_interval_ms: 5000
-
   test:
     ports:
       action_proxy: 15000
@@ -159,11 +150,9 @@ workflows:
   schema: dbos
   system_database_pool_size: 24
   system_database_polling_concurrency: 8
-  max_concurrent_queue_dispatches: 12
   client_database_pool_size: 16
   client_database_polling_concurrency: 4
   advisory_lock_pool_size: 8
-  workflow_control_database_pool_size: 10
   queue_polling_interval_ms:
     aggregate_mutations: 1000
     background_operations: 1000
@@ -186,7 +175,6 @@ runtimes:
       - billing
       - events
       - test
-      - workflow-control
     roles:
       - api
     broker:

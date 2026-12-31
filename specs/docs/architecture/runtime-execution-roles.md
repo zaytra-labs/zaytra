@@ -91,8 +91,8 @@ through the acceptance contract and keeps a deterministic identity.
 Update and delete of an existing root aggregate in all services use the single `aggregate_mutations`
 queue owned by bootstrap. Services declare workflows of the `mutations` group but do not register
 this queue. The registry builds the final partition key as a JSON array
-`[service, localAggregateKey]`; the local key contains the tenant scope, type, and ID of the root
-aggregate and is the same for update/delete of the same object.
+`[service, localAggregateKey]`; the local key contains the instance or tenant scope, type and ID of
+the root aggregate and is the same for update/delete of the same object.
 
 All groups using the shared queue are assigned to one runtime — the aggregate mutations executor
 pool. Each of its replicas loads all these services and workflows; partially distributing groups
@@ -142,11 +142,14 @@ Registering only the selected queues does not prevent the SDK from automatically
 rest. `listenQueues` must express the full allowed set, and recovery must respect the same
 boundaries.
 
+All roles share `workflows.instance_id`. An API and a worker with different deployment IDs cannot
+accept each other's workflow contexts. A replacement executor restores the original caller, scope
+and grant when running a child or compensating a step.
+
 Each runtime uses the DBOS application name `<workflows.app_name>--<runtimeName>`. Replicas of one
 runtime share the application name and an explicit execution version but have unique executor IDs. A
-queue is registered with its owner's application name, and the API specifies it on enqueue.
-Conductor registers all runtime applications and recovers lost executors using the standard DBOS
-mechanism.
+queue is registered with its owner's application name, and the API specifies it on enqueue. DBOS
+recovers interrupted workflows on restart of the same executor ID and application version.
 
 Separating applications is also necessary for the API: DBOS recovers direct workflows through an
 internal queue that an empty `listenQueues` does not exclude. Thanks to the application name, its
@@ -154,7 +157,7 @@ consumers remain only the replicas of the assigned runtime with the required exe
 calls `DBOS.launch` even without the worker role; `listenQueues` contains only the explicitly
 assigned background queues.
 
-The standard DBOS 4.27.6 queue limits are used. `globalConcurrency` sets the overall queue limit,
+The standard DBOS 5.9.0 queue limits are used. `globalConcurrency` sets the overall queue limit,
 `workerConcurrency` the overall per-executor limit, and `partitionConcurrency` and
 `partitionWorkerConcurrency` apply within a single partition.
 
@@ -172,12 +175,13 @@ projections share the queue's overall budget.
 
 Events uses three service queues: `event_dispatch`, `event_delivery`, and `event_handler_attempts`.
 Each has overall and worker concurrency of 32. `event_dispatch` is not partitioned: the organization
-coordinator is unique thanks to deduplication and does not sleep in the queue. Pages and their
-summary run as direct workflows. `event_delivery` and `event_handler_attempts` have both partition
-limits equal to 1; single deliveries are partitioned by subject, batch deliveries by action. The
-first handler attempt runs as a step inside `events.deliver` and occupies an `event_delivery` slot;
-only retries go to `event_handler_attempts`. Page acceptance is performed by the page's
-transactional step: an atomic claim locks only the selected rows and skips those already taken.
+coordinator is unique thanks to deduplication and does not sleep in the queue. Pages, their summary
+and the follow-up of a coordinator run as direct workflows. `event_delivery` and
+`event_handler_attempts` have both partition limits equal to 1; single deliveries are partitioned by
+subject, batch deliveries by action. The first handler attempt runs as a step inside
+`events.deliver` and occupies an `event_delivery` slot; only retries go to `event_handler_attempts`.
+Page acceptance is performed by the page's transactional step: an atomic claim locks only the
+selected rows and skips those already taken.
 
 Explicit partitioned queues both cap overall concurrency at 32 and set a local partition limit.
 Aggregate mutations use `partitionConcurrency: 1` and `partitionWorkerConcurrency: 1`, so operations
@@ -201,6 +205,5 @@ connections; unfinished work is kept for recovery. An upgrade preserves compatib
 already accepted jobs rather than simply replacing all workers with the new version.
 
 The scaling budget accounts for all PostgreSQL pools, the DBOS system database, queues, and provider
-limits. Subscriptions require delivering the callback to the owner of the connection or shared
-cross-replica delivery. Local caches and rate limits are checked separately for consistency across
-replicas.
+limits. Upload status queries read shared job state across replicas. Local caches and rate limits
+are checked separately for consistency across replicas.

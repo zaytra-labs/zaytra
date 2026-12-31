@@ -1,3 +1,4 @@
+import { decodeTemporalResult } from "@zaytra/drizzle-query";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { PgDialect } from "drizzle-orm/pg-core";
 import type { SQL } from "drizzle-orm";
@@ -8,7 +9,7 @@ export interface AppSqlClient {
   query<T extends object = Record<string, unknown>>(
     text: string,
     values?: unknown[],
-  ): Promise<{ rows: T[] }>;
+  ): Promise<{ rows: T[]; fields?: readonly { name: string; dataTypeID: number }[] }>;
 }
 export interface AppSqlConnection extends AppSqlClient {
   release(): void;
@@ -20,19 +21,18 @@ export interface AppQueryClient {
   query<T extends object = Record<string, unknown>>(statement: SQL): Promise<{ rows: T[] }>;
 }
 export interface AppTransactionDatabase {
-  execute<T extends object>(
-    statement: SQL,
-  ): Promise<{
-    rows: T[];
+  // Raw SQL has no inferred shape. The App supplies its row type to AppQueryClient.
+  execute(statement: SQL): Promise<{
+    rows: object[];
     fields?: readonly { name: string; dataTypeID: number }[];
   }>;
 }
 const dialect = new PgDialect();
 function adapter(client: AppSqlClient): AppQueryClient {
   return {
-    query: (statement) => {
+    query: async <Row extends object>(statement: SQL) => {
       const query = dialect.sqlToQuery(statement);
-      return client.query(query.sql, query.params);
+      return decodeTemporalResult(await client.query<Row>(query.sql, query.params));
     },
   };
 }
@@ -73,22 +73,8 @@ export class AppDatabase {
     return this.current.run(
       {
         query: async <Row extends object>(statement: SQL) => {
-          const result = await database.execute<Row>(statement);
-          // Drizzle raw execution leaves SQL timestamps as strings, unlike the pg pool.
-          // Decode by PostgreSQL type metadata so JSON payloads and text stay untouched.
-          const timestampFields = result.fields?.filter(
-            (field) => field.dataTypeID === 1114 || field.dataTypeID === 1184,
-          );
-          for (const row of result.rows) {
-            for (const field of timestampFields ?? []) {
-              const values = row as Record<string, unknown>;
-              const value = values[field.name];
-              if (typeof value === "string") {
-                values[field.name] = new Date(value);
-              }
-            }
-          }
-          return result;
+          const result = decodeTemporalResult(await database.execute(statement));
+          return { rows: result.rows as Row[] };
         },
       },
       callback,

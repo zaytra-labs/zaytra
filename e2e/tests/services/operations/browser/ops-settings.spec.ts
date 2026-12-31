@@ -38,16 +38,19 @@ zaytraTest(
 
       const maintenance = page.getByRole("switch", { name: "Maintenance mode" });
       const saveMaintenance = page.getByRole("button", { name: "Save maintenance" });
+      const maintenanceSaved = page.getByText("Maintenance saved");
       await maintenance.click();
       await saveMaintenance.click();
       await expect(page.getByText("Tell tenants why access is closed")).toBeVisible();
       await page.getByLabel(/^Banner/).fill("Upgrade in progress");
       await saveMaintenance.click();
       await expect(page.getByText("On. Tenants cannot work.")).toBeVisible();
+      await expect(maintenanceSaved).toBeVisible();
       await page.reload();
       await expect(maintenance).toBeChecked();
       await maintenance.click();
       await saveMaintenance.click();
+      await expect(maintenanceSaved).toBeVisible();
       await page.reload();
       await expect(maintenance).not.toBeChecked();
 

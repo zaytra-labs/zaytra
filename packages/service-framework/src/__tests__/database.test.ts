@@ -20,7 +20,7 @@ describe("service database ownership", () => {
       ...testConfig(),
       workflows: {
         dbos_database_url: "postgres://local/dbos",
-        workflow_control_database_pool_size: 7,
+        system_database_pool_size: 7,
       },
     } as never;
     class Retrying extends TransactionManager<any, any> {}
@@ -30,7 +30,7 @@ describe("service database ownership", () => {
       logger: consoleLogger,
       options: {
         ref: "workflows",
-        poolSize: ({ config }) => config.workflows!.workflow_control_database_pool_size,
+        poolSize: ({ config }) => config.workflows!.system_database_pool_size,
         pools: { listener: { max: 2 } },
         transactionManager: Retrying,
       },

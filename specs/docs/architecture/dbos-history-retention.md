@@ -1,16 +1,17 @@
 # Automatic cleanup of DBOS history
 
-Contract: [[specs/canonical/services/workflow-control/control-storage]] (BR-wfr5, BR-gcp2–BR-gcp5).
-The "outcome lives in the domain table" principle: [[specs/docs/patterns/workflow-outcomes]].
+Contract: [[specs/canonical/shared/workflow-history]] (BR-wfr5, BR-gcp2–BR-gcp5). The "outcome lives
+in the domain table" principle: [[specs/docs/patterns/workflow-outcomes]].
 
-Workflow Control runs one pass per system schema once the application policy takes effect. By
-default the check happens every 300 seconds (`application_policy.interval_seconds`), history is kept
-for `control_plane.retention_seconds` after `completed_at` (3600 seconds by default, but not less
-than one minute), and there is no timeout for a live workflow. Registration does not overwrite
-existing policies. Policies with different TTLs in the same schema are accounted for separately; an
-unknown or disabled application, or a NULL retention, protects its statuses. Only the
-`workflows.schema` system schema is cleaned: its business checkpoints live in the `DATABASE_CLIENT`
-database. An application policy with a different schema is skipped with a warning.
+Each active scheduler starts a pass after DBOS initialization and repeats it every five minutes. A
+process with `ZAYTRA_RETAINED_EXECUTOR=true` skips cleanup entirely. Before starting, the scheduler
+checks that the business database host, port and database name match those of every API and worker
+runtime. Service schemas and credentials may differ across runtimes. The SDK releases a workflow ID
+after checking one business database, so a mismatch stops scheduler startup before any deletion.
+`workflows.history_retention_seconds` sets the lifetime from completion for configured API and
+worker applications. The default is one hour and the minimum is one minute. Unknown applications
+keep their history. Cleanup runs only in `workflows.schema` using the business database of this
+runtime for transactional checkpoints.
 
 Service code does not depend on the chosen retention period: after a workflow completes, its DBOS
 record is not read, and the outcome is stored in domain tables. Therefore the period can be reduced
@@ -18,14 +19,14 @@ down to the minimum window without changing service behavior.
 
 ## Batches and progress
 
-The mechanism is implemented in the DBOS fork (`retainWorkflowHistory` in `history_retention.ts`);
-Workflow Control calls it from `HistoryRetentionRepository`. A shared PostgreSQL advisory lock
-`dbos.retention.<schema>` serializes passes across Workflow Control nodes. A pass takes one system
-connection and one business connection from different pools, even when both databases are actually
-the same. The pass budget is five seconds, and the page size is the minimum configured application
-batch size, 500 by default. Each SQL statement is limited to two seconds, and waiting for a regular
-lock to 100 ms. Budget exhaustion is checked between pages; the current bounded page may finish
-after the budget. No single long transaction is used.
+The mechanism is implemented in `packages/workflow-runtime/src/module/historyRetention.ts`;
+the scheduler calls it from `services/bootstrap/src/history/historyRetention.ts`. A shared
+PostgreSQL advisory lock `dbos.retention.<schema>` serializes passes across schedulers. A pass takes
+one system connection and one business connection from different pools, even when both databases are
+actually the same. The pass budget is five seconds, and the page size is
+`workflows.history_retention_batch_size`, 500 by default. Each SQL statement is limited to two
+seconds, and waiting for a regular lock to 100 ms. Budget exhaustion is checked between pages; the
+current bounded page may finish after the budget. No single long transaction is used.
 
 `dbos.history_gc_state` stores the phase, a composite PK cursor, and the time of the last orphan
 search. Phases: statuses; once a day, an orphan search across inputs, outputs, steps, and business
@@ -52,7 +53,7 @@ A separate mutation advisory lock is taken exclusively by cleanup for one page o
 orphan search. Waiting is limited to 100 ms: new shared requests do not overtake a queued exclusive
 request, and on timeout the pass yields until the next check with a warning
 (`blockedBy: "writers"`). A status write, resume, and a child reference take the shared lock via a
-PostgreSQL trigger; fork, import, and resume take it before reading or modifying history. Other
+PostgreSQL trigger. New workflow rows also check the source ID of a fork. Other
 inserts only check the committed barrier: they belong to a workflow with an existing status. Queues
 get no additional network requests or polling loops for the sake of cleanup. Regular transitions of
 a live workflow do not require this lock: an unfinished status is protected regardless of age.
@@ -67,15 +68,14 @@ batches without the mutation lock. The orphan search walks tables by PK and only
 status and without a reference from an existing owner; rows older than an hour are considered. A
 checkpoint of a live or resumed workflow is not deleted by age.
 
-For `transaction_completion`, Workflow Control explicitly uses the `DATABASE_CLIENT` business pool
-and the `DBOS_TRANSACTION_SCHEMA` schema (`dbos`), matching `DatabaseModule`. The system lock is
-never held during a business transaction. The orphan search reads a business page without it, and
-under it only checks the owner and commits the barrier together with the cursor; after the barrier,
-a workflow with the same ID cannot be imported or started. Deletion is performed by the marked-IDs
-phase. Barriers are removed and the cursor advanced in a single system transaction after both
-databases are empty for the page; a failure between commits repeats the idempotent deletion. An
-unavailable business database leaves the cursor and barriers in place. Business tables are not
-modified.
+For `transaction_completion`, the scheduler uses the `DATABASE_CLIENT` business pool and the
+`DBOS_TRANSACTION_SCHEMA` schema (`dbos`), matching `DatabaseModule`. The system lock is never held
+during a business transaction. The orphan search reads a business page without it, and under it only
+checks the owner and commits the barrier together with the cursor; after the barrier, a workflow
+with the same ID cannot be imported or started. Deletion is performed by the marked-IDs phase.
+Barriers are removed and the cursor advanced in a single system transaction after both databases are
+empty for the page; a failure between commits repeats the idempotent deletion. An unavailable
+business database leaves the cursor and barriers in place. Business tables are not modified.
 
 Cancellation keeps the checkpoint until the period after `completed_at` expires. A late result of an
 already cancelled execution may become an orphan and is cleaned by the next pass after the safety
@@ -86,10 +86,7 @@ be performed only after cleanup of the corresponding ID has finished.
 
 ## Startup
 
-The cursor, temporary barriers, triggers, and indexes are created by the fork's system schema
-migrations, applied by the standard `dbos schema` when the workflows database is initialized. The
-fork's migrations are versioned in `dbos.zaytra_dbos_migrations`, separately from the upstream
-`dbos.dbos_migrations`, and run after the upstream ones. Table compaction is not part of the
+`initializeHistoryStorage` installs the cursor, barriers, triggers and indexes after the SDK schema is ready. Table compaction is not part of the
 migration; the automation does not run VACUUM FULL and does not run VACUUM on every check.
 Autovacuum makes freed space reusable; file sizes may not shrink immediately after DELETE.
 
@@ -100,7 +97,20 @@ and cursor progress, not just the total database size.
 
 ## Verification
 
-`services/workflow-control/src/control/historyRetention.integration.test.ts` checks dependencies,
+`services/bootstrap/tests/history/historyRetention.integration.test.ts` checks dependencies,
 batches, orphans, and concurrency on isolated databases of a local PostgreSQL. The test runs only
 when `HISTORY_GC_TEST_ADMIN_URL` is set (a `localhost` address) and uses the built fork
 (`yarn build:dbos`); without the variable it is skipped.
+
+## Command and attachment records
+
+The five-second admission window limits selection for new requests. It does not bound redelivery.
+Keep accepted command bindings, unsettled reservations and IAM outcomes independently of DBOS
+history. An organization update stores a typed aggregate result with per-effect progress. Other IAM
+commands store individual step results and effect acknowledgements. These records are not a work
+queue. DBOS schedules the work.
+
+Media keeps closed owners and released attachment identities to reject late creation. Creation
+timestamps support age and volume reporting. They do not authorize deletion. Pruning requires a
+proven upper bound on delivery and recovery, a completed result with all effects acknowledged, and
+proof that no retained command can refer to the entry. Until then these records have no TTL.

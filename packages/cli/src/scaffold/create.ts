@@ -4,6 +4,7 @@ import { basename, join, resolve } from "node:path";
 import {
   KERNEL_PACKAGES,
   addDependencies,
+  projectNodeRange,
   requiredPeers,
   versionOf,
   writePackageJson,
@@ -74,7 +75,7 @@ function projectPackageJson(name: string, options: CreateProjectOptions): Packag
       // Activates `.githooks` and syncs the platform specs; never fails the install.
       postinstall: "zaytra setup",
     },
-    engines: { node: ">=22.18" },
+    engines: { node: projectNodeRange() },
   };
   // The CLI is also needed in the image: migrations are run by `zaytra db migrate` from production dependencies.
   addDependencies(manifest, {

@@ -105,7 +105,7 @@ async updateResource(
   context: BrokerCallContext,
 ) {
   context.caller.kind;    // "action" | "event"
-  context.caller.service; // e.g. "project"
+  context.caller.service; // e.g. "iam"
 }
 ```
 
@@ -202,14 +202,14 @@ The handler receives `caller.kind === "event"`, and `caller.service` equals the 
 
 The handler may await `runWorkflow("events.emit", ...)`: this workflow persists the event and
 enqueues the organization coordinator without waiting for delivery. Awaiting `events.dispatch`,
-`events.dispatchPage`, `events.settlePage`, `events.deliver` or `events.deliverAttempt` via
-`runWorkflow`/`runSaga`, requesting their result via `getWorkflowResult`, and the
-`events.awaitDelivery` action are rejected with `EVENT_DELIVERY_WAIT_FORBIDDEN`. The check is
-performed before starting and before sending a remote call. Nested actions keep the restriction in
-the internal `eventHandler` context field, including HTTP calls; the immediate `caller` is still
-determined by the calling service. `startWorkflow` is allowed because it only waits for durable
-acceptance of the job. The internal registry and DBOS handles must not be used to bypass this
-contract.
+`events.dispatchPage`, `events.dispatchFollowUp`, `events.settlePage`, `events.deliver` or
+`events.deliverAttempt` via `runWorkflow`/`runSaga`, requesting their result via
+`getWorkflowResult`, and the `events.awaitDelivery` action are rejected with
+`EVENT_DELIVERY_WAIT_FORBIDDEN`. The check is performed before starting and before sending a remote
+call. Nested actions keep the restriction in the internal `eventHandler` context field, including
+HTTP calls; the immediate `caller` is still determined by the calling service. `startWorkflow` is
+allowed because it only waits for durable acceptance of the job. The internal registry and DBOS
+handles must not be used to bypass this contract.
 
 ### hasAction()
 
@@ -271,31 +271,39 @@ const result = await broker.runWorkflow<InvoiceResult>(
 );
 ```
 
-The broker removes `adminContext` before calling DBOS. Only a minimal explicit
-`WorkflowExecutionContext` is kept: the administrative identity contains `subject`, `organizationId`
-and an optional `projectId`. JWTs and permissions are not part of the DBOS arguments.
+The broker derives `callerService` from the bound service and `scope.instanceId` from
+`workflows.instance_id`. It sends a `WorkflowExecutionContext` to DBOS. User authorization contains
+the subject, session ID, mode, admission time and the grant ID, scopes, deadline and expiry source.
+Keep access tokens, refresh credentials and permission snapshots out of workflow input.
 
-Nested workflows receive this context as the second argument and pass it on via
-`{ workflowContext }`. Policies are checked at the API owner; on recovery, the workflow checks the
-current permissions via `iam.authorize`. The context is passed explicitly, without ALS.
+Tenant workflows require a verified organization and may also select a project belonging to it. Use
+`authorization: "account"` for the current subject's own operations. These run at instance scope
+even when the caller has a selected tenant. Operator starts are disabled.
 
-All `events.emit` publications pass
-`{ workflowContext: eventWorkflowContext(organizationId, workflowContext) }`. The context passes
-through intermediate methods, including `executeAggregateUpdate` and `successResult`. The function
-preserves the parent identity and rejects publication to a different organization.
+Declare each background operation with its allowed callers and target scope. For example, the
+receiving service can declare an organization-level operation like this.
 
-If a background workflow has no administrative context, `eventWorkflowContext` creates an explicit
-`service: { organizationId }` scope. It is persisted as a DBOS argument and passed further along the
-`dispatch → deliver` chain and into `deliverAttempt` retries. This scope allows a service to read
-its own result with a matching organization and grants no administrative rights: a workflow with
-`@Policy` still requires `authorization.kind: "admin"`. Passing `authorization` and `service` at the
-same time is not allowed. `userId` from the payload is not used to create an administrative
-identity.
+```typescript
+@Workflow("reconcile", {
+  serviceAccess: { callers: ["inventory"], scope: "organization" },
+})
+async run(input: ReconcileInput) {
+  // The trusted binding is available via this.workflowExecution on BrokerWorkflows.
+  return this.reconcile(input);
+}
+```
 
-When reading a result, the broker checks the operation, source service, organization, project and
-user, if the corresponding attributes were persisted. A service scope does not allow reading the
-result of an administrative call without its user. The checks are the same for a local read via the
-broker and for a remote HTTP request.
+An independent service call can supply
+`{ workflowContext: { scope: { kind: "organization", organizationId } } }`. For project access,
+supply `projectId` too. Instance operations need no target. IAM checks organization and project
+ownership. `callers: "registered"` is reserved for operations available to every registered service.
+A service grant cannot satisfy a user policy.
+
+For a child call, pass `{ workflowContext: this.workflowExecution }`. The broker binds the calling
+service and keeps the original scope and authorization. Event publishers can use
+`eventWorkflowContext(organizationId, this.workflowExecution)`. Never combine `adminContext` and
+`workflowContext`. A denied operation returns an authorization error. An unavailable IAM check
+returns `AUTH_UNAVAILABLE` so callers can retry safely.
 
 ### runSaga()
 

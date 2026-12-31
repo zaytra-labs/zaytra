@@ -46,7 +46,9 @@ enum join__Graph {
 """An arbitrary-size integer serialized as a decimal string."""
 scalar BigInt @join__type(graph: APPS_ADMIN) @join__type(graph: APPS_ZAYTRA_SMTP_ADMIN) @join__type(graph: AUDIT_ADMIN) @join__type(graph: BILLING_ADMIN) @join__type(graph: IAM_ADMIN) @join__type(graph: MEDIA_ADMIN) @join__type(graph: NOTIFICATIONS_ADMIN) @join__type(graph: OPERATIONS_ADMIN)
 
-"""An ISO 8601 date-time string."""
+"""
+An instant with an explicit UTC offset. Results are UTC strings with three fractional digits.
+"""
 scalar DateTime @join__type(graph: APPS_ADMIN) @join__type(graph: APPS_ZAYTRA_SMTP_ADMIN) @join__type(graph: AUDIT_ADMIN) @join__type(graph: BILLING_ADMIN) @join__type(graph: IAM_ADMIN) @join__type(graph: MEDIA_ADMIN) @join__type(graph: NOTIFICATIONS_ADMIN) @join__type(graph: OPERATIONS_ADMIN)
 
 """An arbitrary-precision signed decimal serialized as a string."""

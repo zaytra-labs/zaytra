@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { recordAuthEffect, rejectAuthAttempt } from "./ApplicationAuthAuditService.js";
 import { Logger } from "@nestjs/common";
 import type { AccountSubject } from "../auth/accountCommands.js";
@@ -10,7 +11,6 @@ import { and, eq, gt, isNull, sql } from "drizzle-orm";
 import type { AuthDeliveryPort } from "./AuthDeliveryPort.js";
 import { closeSessions } from "../repositories/AuthAccountRepository.js";
 import { z } from "zod";
-import { InvalidationScope, iamTags } from "@zaytra/cache";
 import { iamTransactions, type Database } from "../infrastructure/db/database.js";
 import { authUser, platformRealmId, verification } from "../repositories/models/auth.js";
 
@@ -68,7 +68,7 @@ export class PlatformEmailVerification {
               eq(verification.realmId, identity.realmId),
               eq(verification.userId, identity.id),
               eq(verification.purpose, "verify"),
-              gt(verification.createdAt, new Date(Date.now() - 60000)),
+              gt(verification.createdAt, fromEpochMilliseconds(Date.now() - 60000)),
             ),
           );
         if (recent) {
@@ -119,7 +119,7 @@ export class PlatformEmailVerification {
         sessionId,
         credentialsVersion: identity.credentialsVersion,
         value: identity.email,
-        expiresAt: new Date(Date.now() + 900000),
+        expiresAt: fromEpochMilliseconds(Date.now() + 900000),
       })
       .returning();
     if (!ticket) {
@@ -200,7 +200,12 @@ export class PlatformEmailVerification {
             userId: identity.id,
             realmId: identity.realmId,
           });
-          if (!devices.some((row) => row.id === source.sessionId && row.expiresAt > new Date())) {
+          if (
+            !devices.some(
+              (row) =>
+                row.id === source.sessionId && row.expiresAt > fromEpochMilliseconds(Date.now()),
+            )
+          ) {
             return false;
           }
           const grant = source;
@@ -211,10 +216,14 @@ export class PlatformEmailVerification {
           ) {
             return false;
           }
-          const state = await readGrantState(tx, { ...grant, now: new Date() }, true);
+          const state = await readGrantState(
+            tx,
+            { ...grant, now: fromEpochMilliseconds(Date.now()) },
+            true,
+          );
           if (
-            liveStateReason(state, new Date()) ||
-            grant.expiresAt <= new Date() ||
+            liveStateReason(state, fromEpochMilliseconds(Date.now())) ||
+            grant.expiresAt <= fromEpochMilliseconds(Date.now()) ||
             !grant.scopes.every((scope) => state.scopes.includes(scope))
           ) {
             return false;
@@ -228,7 +237,7 @@ export class PlatformEmailVerification {
             and(
               eq(verification.id, ticket.id),
               eq(verification.realmId, identity.realmId),
-              gt(verification.expiresAt, new Date()),
+              gt(verification.expiresAt, fromEpochMilliseconds(Date.now())),
             ),
           )
           .returning({ id: verification.id });
@@ -239,7 +248,7 @@ export class PlatformEmailVerification {
           .update(authUser)
           .set({
             emailVerified: true,
-            updatedAt: new Date(),
+            updatedAt: fromEpochMilliseconds(Date.now()),
             ...(change
               ? {
                   email: ticket.address,
@@ -265,7 +274,7 @@ export class PlatformEmailVerification {
             );
         }
         await recordAuthEffect(tx, identity.realmId, "account_changed", identity.id);
-        InvalidationScope.touch(iamTags.user(identity.id));
+
         return true;
       });
     } catch (error) {

@@ -119,8 +119,7 @@ export const detectCircularImportsPlugin: Plugin = {
         tsconfig,
         transform: true,
         skipDynamicImports: true,
-        // DBOS SDK distribution (packages/dbos) is an external dependency, like node_modules.
-        exclude: /(?:^|[/\\])(?:node_modules|packages[/\\]dbos[/\\][^/\\]+[/\\]dist)(?:[/\\]|$)/,
+        exclude: /(?:^|[/\\])node_modules(?:[/\\]|$)/,
       });
       const circulars = parseCircular(tree);
 

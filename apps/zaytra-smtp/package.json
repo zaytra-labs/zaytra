@@ -16,6 +16,7 @@
   "dependencies": {
     "@zaytra/app-sdk": "workspace:*",
     "@zaytra/broker-contracts": "workspace:*",
+    "@zaytra/drizzle-query": "workspace:*",
     "@zaytra/graphql-global-id": "workspace:*",
     "@zaytra/graphql-resolver": "workspace:*",
     "@zaytra/reference-data": "workspace:*",

@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { CommandEffects } from "../CommandEffects.js";
 import { GlobalIdEntity } from "@zaytra/graphql-global-id";
 import { aggregateMutationAudit } from "@zaytra/event-contracts";
@@ -307,7 +308,7 @@ export class AppInstallationUpdateWorkflow extends AggregateUpdateWorkflow<
       installationId: input.appInstallationId,
       capability: target.capability,
       reason: "RECEIVER_TOKEN_REVOKED",
-      requestedAt: new Date().toISOString(),
+      requestedAt: fromEpochMilliseconds(Date.now()),
     });
   }
 

@@ -1,5 +1,6 @@
+import { dateTimeColumn } from "@zaytra/drizzle-query";
 import { sql } from "drizzle-orm";
-import { index, integer, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
+import { index, integer, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
 import { appsSchema } from "./schema";
 import { appInstallations } from "./installations";
 
@@ -36,12 +37,8 @@ export const appBindings = appsSchema.table(
     }).notNull(),
     targetAppCode: varchar("target_app_code", { length: 128 }).notNull(),
     targetAction: varchar("target_action", { length: 128 }).notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" })
-      .notNull()
-      .defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
   },
   (table) => [
     uniqueIndex("slots_installation_capability_operation_key").on(
@@ -74,12 +71,8 @@ export const appBindingAssignments = appsSchema.table(
     domain: varchar("domain", { length: 255 }).notNull(),
     precedence: integer("precedence").notNull().default(0),
     status: appBindingAssignmentStatus("status").notNull().default("active"),
-    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
-      .notNull()
-      .defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true, mode: "string" })
-      .notNull()
-      .defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
   },
   (table) => [
     index("idx_slot_assignments_resolve").on(

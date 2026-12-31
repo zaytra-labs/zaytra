@@ -1,5 +1,5 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { and, eq, inArray, isNull, sql, type SQL, type SQLWrapper } from "drizzle-orm";
-import { iamTags, InvalidationScope } from "@zaytra/cache";
 import type { Database } from "../../infrastructure/db/database.js";
 import {
   authUser,
@@ -77,7 +77,7 @@ export async function lockSessionGrants(tx: Database, owner: Owner, sessionIds: 
     return [];
   }
   const grants = await tx
-    .select({ id: oauthGrant.id, revokedAt: oauthGrant.revokedAt })
+    .select({ id: oauthGrant.id })
     .from(oauthGrant)
     .where(
       and(
@@ -88,11 +88,7 @@ export async function lockSessionGrants(tx: Database, owner: Owner, sessionIds: 
     )
     .orderBy(oauthGrant.id)
     .for("update");
-  for (const grant of grants) {
-    if (!grant.revokedAt) {
-      InvalidationScope.touch(iamTags.grant(grant.id));
-    }
-  }
+
   return grants.map(({ id }) => id);
 }
 
@@ -103,8 +99,8 @@ async function endDetachedTokens(
   owner: Owner | { realmId: string; allUsers: true },
   grantIds?: string[],
 ) {
-  const now = new Date();
-  const closedRefresh = await tx
+  const now = fromEpochMilliseconds(Date.now());
+  await tx
     .update(refresh)
     .set({ revoked: now, endReason: "session" })
     .where(
@@ -115,9 +111,8 @@ async function endDetachedTokens(
         isNull(refresh.sessionId),
         isNull(refresh.revoked),
       ),
-    )
-    .returning({ grantId: refresh.grantId });
-  const closedAccess = await tx
+    );
+  await tx
     .update(access)
     .set({ revoked: now })
     .where(
@@ -128,11 +123,7 @@ async function endDetachedTokens(
         isNull(access.sessionId),
         isNull(access.revoked),
       ),
-    )
-    .returning({ grantId: access.grantId });
-  for (const { grantId } of [...closedRefresh, ...closedAccess]) {
-    InvalidationScope.touch(iamTags.grant(grantId));
-  }
+    );
 }
 
 /** The caller owns the identity lock. Trigger-based deletion and explicit
@@ -155,9 +146,7 @@ export async function prepareSessionClosure(
     // A scoped logout may only close detached tokens of the selected devices.
     await endDetachedTokens(tx, owner, grantIds);
   }
-  for (const { id } of targets) {
-    InvalidationScope.touch(iamTags.session(id));
-  }
+
   return targets;
 }
 
@@ -203,23 +192,18 @@ export async function prepareRealmClosure(tx: Database, realmId: string) {
     .where(eq(authUser.realmId, realmId))
     .orderBy(authUser.id)
     .for("update");
-  const devices = await tx
+  await tx
     .select({ id: session.id })
     .from(session)
     .where(eq(session.realmId, realmId))
     .orderBy(session.id)
     .for("update");
-  const grants = await tx
+  await tx
     .select({ id: oauthGrant.id })
     .from(oauthGrant)
     .where(and(eq(oauthGrant.realmId, realmId), isNull(oauthGrant.revokedAt)))
     .orderBy(oauthGrant.id)
     .for("update");
-  for (const { id } of devices) {
-    InvalidationScope.touch(iamTags.session(id));
-  }
-  for (const { id } of grants) {
-    InvalidationScope.touch(iamTags.grant(id));
-  }
+
   await endDetachedTokens(tx, { realmId, allUsers: true });
 }

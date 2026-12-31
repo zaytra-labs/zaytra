@@ -148,7 +148,6 @@ zaytraTest(
       ...owner.headers,
       authorization: outsider.headers.authorization,
     });
-    // The second pass runs after the first one has filled every cache.
     for (const pass of ["cold", "warm"]) {
       for (const [caller, headers] of Object.entries(strangers)) {
         const { file, files, fileDelete } = call(headers);
@@ -197,7 +196,7 @@ zaytraTest(
     sc: "SC-p6r3",
     surfaces: ["Query.file", "Query.files", "Mutation.fileCreate", "Mutation.fileDelete"],
     aspects: ["tenant-isolation", "auth-forbidden"],
-    title: "a removed member loses cached reads and cannot repeat an accepted command",
+    title: "a removed member loses read access and cannot repeat an accepted command",
   },
   async ({ request, endpoints }) => {
     const { owner, project, invite, apply } = await membership(request, endpoints);
@@ -227,7 +226,7 @@ zaytraTest(
       members: [{ action: Action.Remove, remove: { userId: member.user.id } }],
     });
 
-    // The same token, cache entries and command identity as before the removal.
+    // The same token and command identity as before the removal.
     const refused = {
       "Query.file": readFile,
       "Query.files": readPage,

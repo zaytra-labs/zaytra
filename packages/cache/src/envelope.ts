@@ -1,4 +1,4 @@
-import { DependencyScope } from "./scope/DependencyScope.js";
+import { DependencyScope, type DependencyScopes } from "./scope/DependencyScope.js";
 import { MAX_CACHE_DEPS, type Dependencies } from "./types.js";
 export interface CacheEnvelope<T> {
   result: T;
@@ -38,20 +38,26 @@ export function parseCacheEnvelope<T>(value: unknown): CacheEnvelope<T> {
  * envelope without completeness, or exceeding the dependency limit also make the envelope
  * incomplete.
  */
-export async function captureCacheEnvelope<T>(fn: () => Promise<T>): Promise<CacheEnvelope<T>> {
+export async function captureCacheEnvelope<T>(
+  { dependencies }: { dependencies: DependencyScopes },
+  fn: () => Promise<T>,
+): Promise<CacheEnvelope<T>> {
   const scope = DependencyScope.collecting();
-  const result = await DependencyScope.run(scope, fn);
+  const result = await dependencies.run(scope, fn);
   if (!scope.versions.size) {
     scope.markIncomplete("uncovered");
   }
   return { result, cache: scope.envelope() };
 }
-export function consumeCacheEnvelope<T>(value: unknown): T {
+export function consumeCacheEnvelope<T>(
+  { dependencies }: { dependencies: DependencyScopes },
+  value: unknown,
+): T {
   if (!value || typeof value !== "object" || !("cache" in value)) {
-    DependencyScope.current()?.markIncomplete("missing-envelope");
+    dependencies.current()?.markIncomplete("missing-envelope");
     return value as T;
   }
   const envelope = parseCacheEnvelope<T>(value);
-  DependencyScope.current()?.merge(envelope.cache);
+  dependencies.current()?.merge(envelope.cache);
   return envelope.result;
 }

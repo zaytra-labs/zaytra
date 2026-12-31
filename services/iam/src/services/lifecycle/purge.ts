@@ -1,3 +1,4 @@
+import { instantParam } from "@zaytra/drizzle-query";
 import type { CommandApplicationFact } from "@zaytra/event-contracts";
 import { sql } from "drizzle-orm";
 import type { Database } from "../../infrastructure/db/database.js";
@@ -191,7 +192,7 @@ export async function purgeStep(kernel: Kernel, input: PurgeStep): Promise<Phase
     [0],
     projectId ? "project:" + projectId : "purge",
   );
-  const at = new Date(application.appliedAt);
+  const at = application.appliedAt;
   if (!projectId && !(await repo.organization.delete(organizationId, at))) {
     throw Error("Missing organization purge claim");
   }
@@ -232,7 +233,7 @@ export async function purgeStep(kernel: Kernel, input: PurgeStep): Promise<Phase
     sql`DELETE FROM iam.organization_member WHERE organization_id=${organizationId}`,
   );
   await db.execute(sql`UPDATE iam.organization SET logo_id=NULL,logo_attachment_id=NULL,
-    display_name=name,updated_at=${application.appliedAt},deleted_at=${application.appliedAt}
+    display_name=name,updated_at=${instantParam(application.appliedAt)},deleted_at=${instantParam(application.appliedAt)}
     WHERE id=${organizationId}`);
   const fact: Fact = {
     command: "purge",

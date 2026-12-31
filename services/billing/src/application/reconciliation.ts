@@ -1,3 +1,4 @@
+import { addMilliseconds, fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { evaluate, freeProfile, key, type Config, type Snapshot } from "../domain.js";
 import { decide, type Command, type Observation } from "../platform.js";
 import { remember, complete, duringDeletion } from "../lifecycle.js";
@@ -22,8 +23,8 @@ export function ledgerContext(c: Config, account: Account, observed: Observation
   return { history, uncertain, digest };
 }
 
-export function graceEnd(c: Config, since: Date) {
-  return new Date(since.getTime() + (c.overdue?.graceDays ?? 0) * 24 * 60 * 60 * 1000);
+export function graceEnd(c: Config, since: string) {
+  return addMilliseconds(since, (c.overdue?.graceDays ?? 0) * 24 * 60 * 60 * 1000);
 }
 
 export function reconcile(
@@ -41,9 +42,9 @@ export function reconcile(
     desired.review.push("LIFECYCLE_INCOMPLETE");
   }
   const overdue = desired.hold;
-  const overdueSince = overdue ? new Date(account.overdue_since ?? now) : null;
+  const overdueSince = overdue ? (account.overdue_since ?? fromEpochMilliseconds(now)) : null;
   if (overdueSince && c.overdue) {
-    const expired = now >= graceEnd(c, overdueSince).getTime();
+    const expired = fromEpochMilliseconds(now) >= graceEnd(c, overdueSince);
     desired.hold = expired && c.overdue.action === "hold";
     if (expired && c.overdue.action === "free") {
       desired.selected = undefined;

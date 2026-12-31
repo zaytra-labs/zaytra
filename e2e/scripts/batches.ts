@@ -20,7 +20,6 @@ const TEST_SECONDS = 10;
 const OWN_STAND = new Set([
   "e2e/tests/platform/billing-load.spec.ts",
   "e2e/tests/platform/capacity.spec.ts",
-  "e2e/tests/platform/conductor.spec.ts",
   "e2e/tests/platform/contracts.spec.ts",
   // The runner turns the platform mail on for this file.
   "e2e/tests/platform/platform-mail.spec.ts",
@@ -39,9 +38,6 @@ const OWN_STAND = new Set([
   "e2e/tests/services/iam/browser/required-factor.spec.ts",
 ]);
 
-/** Recovery kills the runtime, and a schedule fires once per start. */
-const SHARED_MODES = new Set(["default", "cache"]);
-
 function batch(mode: string, files: readonly PlannedFile[]): Batch {
   const tests = files.reduce((sum, file) => sum + file.tests, 0);
   return {
@@ -56,7 +52,7 @@ export function planBatches(files: readonly PlannedFile[]): Batch[] {
   const batches: Batch[] = [];
   const groups = new Map<string, PlannedFile[]>();
   for (const file of files.toSorted((a, b) => a.path.localeCompare(b.path))) {
-    if (OWN_STAND.has(file.path) || !SHARED_MODES.has(file.mode)) {
+    if (OWN_STAND.has(file.path) || file.mode !== "default") {
       batches.push(batch(file.mode, [file]));
       continue;
     }
@@ -115,6 +111,8 @@ export async function runQueue(
     Array.from({ length: parallel }, (_, slot) => consume(slot)),
   );
   for (const result of results) {
-    if (result.status === "rejected") throw result.reason;
+    if (result.status === "rejected") {
+      throw result.reason;
+    }
   }
 }

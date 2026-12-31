@@ -2,19 +2,17 @@
  * Build of the published `zaytra` package.
  *
  * A single multi-entry ESM build with shared chunks: subpath exports, platform services and Apps,
- * bootstrap, the gateway config, the `zaytra-runtime` launcher, the `zaytra` CLI command and the DBOS CLI.
- * The platform specs and public documentation are copied into `dist/specs/`. Internal `@zaytra/*` and
- * `@dbos-inc/*` are bundled in, third-party packages stay external and become `dependencies`
+ * bootstrap, the gateway config, the `zaytra-runtime` launcher and the `zaytra` CLI command.
+ * The platform specs and public documentation are copied into `dist/specs/`. Internal `@zaytra/*` packages are bundled in, third-party packages stay external and become `dependencies`
  * of the package. Next, the admin shell (Next standalone) is built into `dist/admin-shell/`; packages that
- * its server loads from `node_modules` also become `dependencies` (`scripts/admin-shell.ts`). The monorepo must be built before this (`yarn zaytra build`): DBOS is built
- * together with the packages, and the `.d.ts` of internal packages are needed for the `zaytra` types.
+ * its server loads from `node_modules` also become `dependencies` (`scripts/admin-shell.ts`). The monorepo must be built before this (`yarn zaytra build`): the `.d.ts` of internal packages are needed for the `zaytra` types.
  *
  * Flags: `--write-dependencies` updates `dependencies` in package.json instead of checking them,
  * `--no-types` skips `.d.ts` and API reports.
  */
 
 import { build, type Metafile, type Plugin } from "esbuild";
-import { execFileSync } from "node:child_process";
+
 import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, relative, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -43,14 +41,11 @@ import {
   type ExternalImport,
 } from "./dependencies.js";
 import { buildDeclarations } from "./declarations.js";
-import { listWorkspaces, splitSpecifier, workspaceSource } from "./workspaces.js";
+import { listWorkspaces, readManifest, splitSpecifier, workspaceSource } from "./workspaces.js";
 
 const packageDir = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const rootDir = resolve(packageDir, "../..");
 const distDir = join(packageDir, "dist");
-/** DBOS Transact in the monorepo (`packages/dbos/README.md`). */
-const dbosRoot = join(rootDir, "packages/dbos");
-const dbosDir = join(dbosRoot, "sdk");
 const args = new Set(process.argv.slice(2));
 
 /**
@@ -70,7 +65,6 @@ export const NODE_SUBPATHS = [
   "broker",
   "graphql",
   "drizzle",
-  "cache",
   "observability",
   "reference-data",
   "rich-text",
@@ -95,25 +89,7 @@ const RUNTIME_LOADED_PACKAGES: ExternalImport[] = [
 /** Monorepo units that are not part of the delivery (ADR "Delivering Zaytra to clients"). */
 const EXCLUDED_UNITS = new Set(["service:bootstrap", "app:test-twilio"]);
 
-/**
- * A module that the build substitutes: in the monorepo the DBOS CLI is looked up in the installed SDK, in the package
- * in `dist/dbos/cli.js` via a self-reference to `zaytra/package.json`.
- */
-const DBOS_CLI_PATH_MODULE = join(rootDir, "packages/workflow-runtime/src/module/dbosCliPath.ts");
-const PACKAGED_DBOS_CLI_PATH = `
-import { createRequire } from "node:module";
-import { dirname, join } from "node:path";
-
-export function dbosCliPath() {
-  const packageJson = createRequire(import.meta.url).resolve("zaytra/package.json");
-  return join(dirname(packageJson), "dist", "dbos", "cli.js");
-}
-`;
-
-/**
- * DBOS CJS code calls \`require\` for external packages; esbuild's ESM output does not have it, so
- * each file gets \`require\` from \`createRequire\`.
- */
+/** Provide require to bundled CommonJS modules in ESM output. */
 const REQUIRE_BANNER =
   'import { createRequire as __zaytraCreateRequire } from "node:module";\n' +
   "const require = __zaytraCreateRequire(import.meta.url);";
@@ -151,9 +127,6 @@ function resolvePlugin(externalImports: ExternalImport[]): Plugin {
         return { path: workspaceSource(workspace, subpath) };
       });
       build.onResolve({ filter: /^[^./]/ }, async (args) => {
-        if (args.path.startsWith("@dbos-inc/")) {
-          return undefined;
-        }
         if (args.kind === "entry-point" || args.pluginData === RESOLVING) {
           return undefined;
         }
@@ -170,11 +143,6 @@ function resolvePlugin(externalImports: ExternalImport[]): Plugin {
         externalImports.push({ specifier: args.path, importer: args.importer });
         return { path: args.path, external: true };
       });
-      build.onLoad({ filter: /dbosCliPath\.ts$/ }, (args) =>
-        args.path === DBOS_CLI_PATH_MODULE
-          ? { contents: PACKAGED_DBOS_CLI_PATH, loader: "js" }
-          : undefined,
-      );
     },
   };
 }
@@ -200,28 +168,6 @@ function assertSingleInstance(metafile: Metafile): void {
   }
 }
 
-/** Named exports of the DBOS CJS module: esbuild cannot resolve `export *` from CJS statically. */
-function dbosEntrySource(): string {
-  const names = (specifier: string, from: string) =>
-    Object.keys(
-      JSON.parse(
-        execFileSync(
-          process.execPath,
-          ["-e", `console.log(JSON.stringify(Object.keys(require(${JSON.stringify(specifier)}))))`],
-          { cwd: from, encoding: "utf8" },
-        ),
-      ).reduce((all: Record<string, true>, name: string) => ({ ...all, [name]: true }), {}),
-    ).filter((name) => name !== "__esModule" && name !== "default");
-  const sdk = names("@dbos-inc/dbos-sdk", dbosDir);
-  const drizzle = names(".", join(dbosRoot, "drizzle-datasource")).filter(
-    (name) => !sdk.includes(name),
-  );
-  return [
-    `export { ${sdk.join(", ")} } from "@dbos-inc/dbos-sdk";`,
-    `export { ${drizzle.join(", ")} } from "@dbos-inc/drizzle-datasource";`,
-  ].join("\n");
-}
-
 async function bundle(units: readonly ProjectUnit[]) {
   const entryPoints: Record<string, string> = {
     ...Object.fromEntries(
@@ -232,7 +178,6 @@ async function bundle(units: readonly ProjectUnit[]) {
     "gateway/gateway-admin.config": join(rootDir, "infra/federation/gateway-admin.config.ts"),
     "bin/runtime": join(packageDir, "src/bin/runtime.ts"),
     "bin/zaytra": join(packageDir, "src/bin/zaytra.ts"),
-    "dbos/cli": join(dbosDir, "dist/src/cli/cli.js"),
   };
   const externalImports: ExternalImport[] = [...RUNTIME_LOADED_PACKAGES];
   const result = await build({
@@ -251,19 +196,7 @@ async function bundle(units: readonly ProjectUnit[]) {
     metafile: true,
     logLevel: "warning",
     banner: { js: REQUIRE_BANNER },
-    plugins: [
-      {
-        name: "zaytra-dbos-entry",
-        setup(build) {
-          build.onLoad({ filter: /zaytra\/src\/dbos\.ts$/ }, () => ({
-            contents: dbosEntrySource(),
-            loader: "js",
-            resolveDir: join(packageDir, "src"),
-          }));
-        },
-      },
-      resolvePlugin(externalImports),
-    ],
+    plugins: [resolvePlugin(externalImports)],
   });
   assertSingleInstance(result.metafile);
   mkdirSync(join(packageDir, ".build"), { recursive: true });
@@ -289,10 +222,6 @@ async function copyAssets(units: readonly ProjectUnit[]): Promise<string> {
   // Platform specs and public documentation, written into customer projects by `zaytra specs sync`.
   packagePlatformSpecs(rootDir, join(packageDir, PACKAGE_SPECS_DIR));
 
-  // R6: the bundled DBOS ships with its own license and code provenance.
-  mkdirSync(join(distDir, "dbos"), { recursive: true });
-  copyFileSync(join(dbosRoot, "LICENSE"), join(distDir, "dbos", "LICENSE"));
-  copyFileSync(join(dbosRoot, "upstream.json"), join(distDir, "dbos", "source.json"));
   return manifestPath;
 }
 
@@ -302,6 +231,10 @@ function syncDependencies(
 ): void {
   const manifestPath = join(packageDir, "package.json");
   const manifest = JSON.parse(readFileSync(manifestPath, "utf8")) as Record<string, unknown>;
+  const cliVersion = readManifest(join(rootDir, "packages/cli")).version;
+  if (!cliVersion) {
+    throw new Error("Missing version in packages/cli/package.json");
+  }
   const computed = withCliDependency(
     mergeShellDependencies(
       join(rootDir, "admin"),
@@ -322,7 +255,7 @@ function syncDependencies(
         ]),
       ],
     ),
-    manifest.version as string,
+    cliVersion,
   );
   // Optional peers (`peerDependenciesMeta`) are needed only by the types of individual subpaths, for example
   // `eslint` for `zaytra/eslint`, and are not imported in the JS bundle; their ranges are maintained by hand.
@@ -357,8 +290,6 @@ function syncDependencies(
 
 function assertPrerequisites(): void {
   const missing = [
-    join(dbosDir, "dist/src/index.js"),
-    join(dbosRoot, "drizzle-datasource/dist/index.js"),
     join(rootDir, "packages/service-runtime/dist/index.d.ts"),
     join(rootDir, "packages/service-config/dist/admin-shell.js"),
     join(rootDir, "admin/node_modules/next/package.json"),

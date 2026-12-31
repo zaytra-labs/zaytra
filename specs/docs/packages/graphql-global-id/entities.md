@@ -26,14 +26,12 @@ decodeGlobalIdByType(globalId, GlobalIdEntity.File);
 
 ## Platform types by service
 
-| Service          | Types                                                                                                                                                     |
-| ---------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| IAM              | `User`, `Organization`, `Application`, `ApplicationOAuthClient`, `ApplicationUser`, `ApplicationUserLinkedAccount`, `Role`, `Member`, `ApiKey`, `Session` |
-| Media            | `File`, `MediaAssetGroup`, `Bucket`, `CdnConfiguration`, `CdnRoutingRule`, `FileUploadFromUrlJob`                                                         |
-| Apps             | `AppInstallation`, `AppCapabilityBinding`, `AppLifecycleOperation`, `AppManifestSnapshot`, `AppInstallationIncident`                                      |
-| Workflow Control | `DbosApplication`, `DbosWorkflow`, `DbosExecutor`                                                                                                         |
-| Audit            | `AuditEntry`, `AuditComment`, `AuditServiceActor`, `AuditSystemActor`                                                                                     |
-| Project          | `Project`, `ProjectLocale`                                                                                                                                |
+| Service | Types                                                                                                                                                                |
+| ------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| IAM     | `User`, `Organization`, `Project`, `Application`, `ApplicationOAuthClient`, `ApplicationUser`, `ApplicationUserLinkedAccount`, `Role`, `Member`, `ApiKey`, `Session` |
+| Media   | `File`, `MediaAssetGroup`, `Bucket`, `CdnConfiguration`, `CdnRoutingRule`, `FileUploadFromUrlJob`                                                                    |
+| Apps    | `AppInstallation`, `AppCapabilityBinding`, `AppLifecycleOperation`, `AppManifestSnapshot`, `AppInstallationIncident`                                                 |
+| Audit   | `AuditEntry`, `AuditComment`, `AuditServiceActor`, `AuditSystemActor`                                                                                                |
 
 The value of each enum member equals its name.
 

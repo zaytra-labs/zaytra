@@ -23,4 +23,4 @@ builds the E.164 number from the country and user input before calling the API.
 
 ## Where it is used
 
-- `services/project`: `phoneNumbers` in `projectUpdate` are validated with `E164_PATTERN`.
+- Notifications validates template values of type `PHONE` with `E164_PATTERN`.

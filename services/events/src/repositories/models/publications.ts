@@ -1,5 +1,6 @@
+import { dateTimeColumn } from "@zaytra/drizzle-query";
 import { sql } from "drizzle-orm";
-import { check, integer, jsonb, pgTable, primaryKey, text, timestamp } from "drizzle-orm/pg-core";
+import { check, integer, jsonb, pgTable, primaryKey, text } from "drizzle-orm/pg-core";
 
 export const eventSubjectCounters = pgTable(
   "event_subject_counters",
@@ -28,7 +29,7 @@ export const eventPublications = pgTable(
       occurredAt: string;
       digest: string;
     }>(),
-    publishedAt: timestamp("published_at", { withTimezone: true }).notNull(),
+    publishedAt: dateTimeColumn("published_at").notNull(),
     eventSequence: integer("event_sequence").notNull(),
   },
   (t) => [check("event_publications_event_sequence_check", sql`${t.eventSequence}>0`)],
@@ -45,7 +46,7 @@ export const auditRedeliveries = pgTable(
     requestedBy: text("requested_by")
       .notNull()
       .default(sql`current_user`),
-    requestedAt: timestamp("requested_at", { withTimezone: true }).notNull().defaultNow(),
+    requestedAt: dateTimeColumn("requested_at").notNull().defaultNow(),
   },
   (t) => [
     primaryKey({ columns: [t.scopeType, t.scopeId, t.eventId, t.generation] }),

@@ -6,6 +6,6 @@ export interface OrganizationMember {
   organizationId: string;
   userId: string;
   invitedBy: string | null;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: string;
+  updatedAt: string;
 }

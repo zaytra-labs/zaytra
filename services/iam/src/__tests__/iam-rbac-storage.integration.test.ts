@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { lifecycleCases } from "./support/lifecycleCases.js";
 import { claimed } from "./support/deletion.js";
 import { rosterPage } from "../repositories/organization/roster.js";
@@ -20,13 +21,6 @@ import { Pool } from "pg";
 import { runner } from "node-pg-migrate";
 import { getTableConfig } from "drizzle-orm/pg-core";
 import { eq, sql } from "drizzle-orm";
-import {
-  CACHE_SCHEMA_SQL,
-  CacheSession,
-  defineCachedQuery,
-  getCache,
-  iamTags,
-} from "@zaytra/cache";
 import {
   organization,
   organizationMember,
@@ -84,7 +78,6 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
     );
     expect(rows[0].name).toBe("zaytra_iam_rbac_test");
     expect(Math.floor(rows[0].version / 10000)).toBe(18);
-    await pool.query(CACHE_SCHEMA_SQL);
     await migrate();
     await pool.query(
       "INSERT INTO iam.auth_realm(kind,enabled) VALUES('platform',true) ON CONFLICT DO NOTHING",
@@ -135,11 +128,11 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
       id: v7(),
       name: prefix + suffix,
       displayName: index === 1 ? "B" : "A",
-      createdAt: new Date(Date.UTC(2026, 0, index + 1)),
-      updatedAt: new Date(Date.UTC(2026, 1, index + 1)),
+      createdAt: fromEpochMilliseconds(Date.UTC(2026, 0, index + 1)),
+      updatedAt: fromEpochMilliseconds(Date.UTC(2026, 1, index + 1)),
       provisioning: suffix === "pending",
       lifecycleState: suffix === "pending" ? "PROVISIONING" : "ACTIVE",
-      deletedAt: suffix === "deleted" ? new Date() : null,
+      deletedAt: suffix === "deleted" ? fromEpochMilliseconds(Date.now()) : null,
     }));
     await store.db.insert(organization).values(rows);
     await store.db.insert(organizationMember).values(
@@ -483,7 +476,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
     "SC-rb15 serializes $first then $second (rollback=$rollback)",
     async ({ first, second, rollback }) => {
       const f = await seed(store.db, true);
-      await store.observeChanges([iamTags.org(f.org)], async () => {
+      await store.observeChanges("changed", async () => {
         const result = await contend(
           pool,
           store.tx,
@@ -528,7 +521,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
       const f = await seed(store.db);
       const move = await prepareTransfer(f);
       const modify = () => change(f, action, f.second, f.actor);
-      const result = await store.observeChanges([iamTags.org(f.org)], () =>
+      const result = await store.observeChanges("changed", () =>
         contend(
           pool,
           store.tx,
@@ -572,7 +565,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
           operations: [{ type, command }],
         });
       };
-      await store.observeChanges([iamTags.org(f.org)], async () => {
+      await store.observeChanges("changed", async () => {
         const result = await contend(
           pool,
           store.tx,
@@ -603,7 +596,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
       ["SC-mc14", "SC-d8lp", "SC-mr15"].includes(example.scenarioId),
     );
     expect(cases).toHaveLength(3);
-    await store.observeChanges([], async () => {
+    await store.observeChanges("unchanged", async () => {
       for (const { operation, expected } of cases) {
         let action: (typeof actions)[number] = "revoke";
         if (operation.kind === "memberRoleChange") {
@@ -625,7 +618,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
   it("SC-ow11, SC-ow12 and SC-mc13 protect org ownership without restricting project access", async () => {
     const f = await seed(store.db);
     const { tx, services, observeChanges } = store;
-    await observeChanges([], async () => {
+    await observeChanges("unchanged", async () => {
       for (const actor of [f.owner, f.second, f.actor]) {
         await expect(store.propose(f, f.owner, actor)).rejects.toThrow("INVALID_TRANSFER");
       }
@@ -655,10 +648,10 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
     };
     const replace = (roleName: string) =>
       new MemberRoleChangeScript(services).run({ ...command, role: roleName });
-    await observeChanges([iamTags.org(f.org)], async () => {
+    await observeChanges("changed", async () => {
       expect((await replace("viewer")).member?.id).toBe(projectAssignment.id);
     });
-    await observeChanges([], async () => {
+    await observeChanges("unchanged", async () => {
       expect((await replace("viewer")).member?.id).toBe(projectAssignment.id);
     });
     expect((await replace("admin")).userErrors).toEqual([]);
@@ -667,16 +660,16 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
       success: true,
       removedAssignmentId: projectAssignment.id,
     });
-    await observeChanges([], async () => {
+    await observeChanges("unchanged", async () => {
       expect((await revoke()).userErrors[0]?.code).toBe("NOT_FOUND");
     });
     expect((await store.membership.findOwner(f.org))?.userId).toBe(f.owner);
     const before = await store.role.getUserRolesByDomain(f.org, "org");
     const transfer = await prepareTransfer(f);
-    await observeChanges([iamTags.org(f.org)], async () => {
+    await observeChanges("changed", async () => {
       expect((await transfer()).success).toBe(true);
     });
-    await observeChanges([], async () =>
+    await observeChanges("unchanged", async () =>
       expect((await transfer()).userErrors).toMatchObject([
         { code: "STALE_PROPOSAL", field: ["proposalId"] },
       ]),
@@ -700,7 +693,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
       userId: f.second,
       membershipId: (await store.membership.findMember(f.org, f.second))!.id,
     };
-    await observeChanges([], async () => {
+    await observeChanges("unchanged", async () => {
       const reader = store.services.repository.authorization;
       const state = await reader.readCurrent({
         tenant: { kind: "organizationId", organizationId: f.org },
@@ -764,7 +757,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
     const f = await seed(store.db);
     const { tx, observeChanges } = store;
     const ref = { scope: f.scope, userId: f.target, assignmentId: f.assignmentId };
-    await observeChanges([], () =>
+    await observeChanges("unchanged", () =>
       tx.run(async () => {
         for (const mismatch of [
           { ...ref, scope: { ...f.scope, organizationId: f.other } },
@@ -791,18 +784,16 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
       }),
     );
     const before = await store.role.findUserRole(f.org, f.target, f.projectP);
-    const after = await observeChanges([iamTags.org(f.org)], () =>
+    const after = await observeChanges("changed", () =>
       tx.run(() => store.role.updateUserRole(ref, f.viewer)),
     );
     expect(after).toEqual({ ...before, roleId: f.viewer });
     expect(
-      await observeChanges([iamTags.org(f.org)], () =>
-        tx.run(() => store.role.deleteUserRole(ref)),
-      ),
+      await observeChanges("changed", () => tx.run(() => store.role.deleteUserRole(ref))),
     ).toBe(true);
-    expect(await observeChanges([], () => tx.run(() => store.role.deleteUserRole(ref)))).toBe(
-      false,
-    );
+    expect(
+      await observeChanges("unchanged", () => tx.run(() => store.role.deleteUserRole(ref))),
+    ).toBe(false);
     expect((await store.role.findUserRole(f.org, f.target, f.projectQ))?.id).toBe(f.qAssignment);
     expect((await store.role.findUserRole(f.other, f.target, f.projectR))?.id).toBe(f.rAssignment);
   });
@@ -811,14 +802,14 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
     const f = await seed(store.db);
     const { tx, services, observeChanges } = store;
     const stale = { organizationId: f.org, userId: f.target, membershipId: f.membership };
-    await observeChanges([], () =>
+    await observeChanges("unchanged", () =>
       tx.run(async () => {
         for (const field of ["membershipId", "organizationId", "userId"]) {
           expect(await store.membership.removeMember({ ...stale, [field]: v7() })).toBe(false);
         }
       }),
     );
-    await observeChanges([], async () => {
+    await observeChanges("unchanged", async () => {
       await expect(
         tx.run(async () => {
           expect(await store.membership.removeMember(stale)).toBe(true);
@@ -826,7 +817,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
         }),
       ).rejects.toThrow("cancel");
     });
-    const removed = await observeChanges([iamTags.org(f.org)], () =>
+    const removed = await observeChanges("changed", () =>
       new MemberRemoveScript(services).run({ ...stale, actorId: f.actor }),
     );
     expect(removed.removedMemberId).toBe(f.membership);
@@ -842,12 +833,12 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
           { domain: "org", role: "member" },
         ],
       });
-    const invited = await observeChanges([iamTags.org(f.org)], invite);
+    const invited = await observeChanges("changed", invite);
     expect(invited.userErrors).toEqual([]);
     expect(invited.membershipId).not.toBe(f.membership);
     expect(invited.member?.id).not.toBe(f.assignmentId);
     expect((await store.membership.findMember(f.org, f.target))?.isOwner).toBe(false);
-    await observeChanges([], async () => {
+    await observeChanges("unchanged", async () => {
       expect((await invite()).userErrors[0]?.code).toBe("USER_ALREADY_MEMBER");
       expect(await tx.run(() => store.membership.removeMember(stale))).toBe(false);
       const assign = (roleName: string) =>
@@ -876,7 +867,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
   it("protects system roles and rejects every mismatched custom role reference, including empty sets", async () => {
     const f = await seed(store.db);
     const { tx, observeChanges } = store;
-    await observeChanges([], () =>
+    await observeChanges("unchanged", () =>
       tx.run(async () => {
         for (const ref of [
           { scope: f.scope, roleId: f.viewer },
@@ -995,7 +986,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
       .insert(userRole)
       .values({ id: v7(), organizationId, userId, domain: "org", roleId });
     const params = { organizationId, userId: f.second, domain: "org" as const, actorId: f.target };
-    await store.observeChanges([], async () => {
+    await store.observeChanges("unchanged", async () => {
       const change = await new MemberRoleChangeScript(store.services).run({
         ...params,
         role: "admin",
@@ -1017,14 +1008,14 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
       { resource: "project.data", action: "read" },
       { resource: "project.profile", action: "write" },
     ];
-    await observeChanges([iamTags.org(f.org)], () =>
+    await observeChanges("changed", () =>
       tx.run(async () => {
         const fields = {
           displayName: "Operator",
           isSystem: true,
           name: "admin",
           domain: "org",
-          updatedAt: new Date(0),
+          updatedAt: fromEpochMilliseconds(0),
         };
         const updated = await store.role.updateRole(ref, fields);
         expect(updated).toMatchObject({
@@ -1038,7 +1029,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
         expect(await store.role.setRolePermissions(ref, permissions)).toEqual({ changed: true });
       }),
     );
-    await observeChanges([], () =>
+    await observeChanges("unchanged", () =>
       tx.run(async () => {
         await store.role.updateRole(ref, { displayName: "Operator" });
         expect(await store.role.setRolePermissions(ref, [...permissions].reverse())).toEqual({
@@ -1046,7 +1037,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
         });
       }),
     );
-    await observeChanges([], async () => {
+    await observeChanges("unchanged", async () => {
       await expect(
         tx.run(async () => {
           await store.role.updateRole(ref, { description: "Not committed" });
@@ -1057,8 +1048,8 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
       ).rejects.toMatchObject({ cause: { code: "23514" } });
     });
     const clear = () => tx.run(() => store.role.setRolePermissions(ref, []));
-    expect(await observeChanges([iamTags.org(f.org)], clear)).toEqual({ changed: true });
-    expect(await observeChanges([], clear)).toEqual({ changed: false });
+    expect(await observeChanges("changed", clear)).toEqual({ changed: true });
+    expect(await observeChanges("unchanged", clear)).toEqual({ changed: false });
   });
 
   it("SC-rd15 SC-rd17 SC-rd21 return the affected users and isolate a recreated role", async () => {
@@ -1069,7 +1060,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
         type: "roleDelete",
         command: { organizationId: f.org, roleId: f.op },
       });
-    await observeChanges([], async () => {
+    await observeChanges("unchanged", async () => {
       await expect(
         tx.run(async () => {
           await tx.getConnection().execute(
@@ -1083,7 +1074,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
         }),
       ).rejects.toThrow("Expected exactly one");
     });
-    expect(await observeChanges([iamTags.org(f.org)], remove)).toMatchObject({
+    expect(await observeChanges("changed", remove)).toMatchObject({
       entityId: f.op,
       affectedUserIds: [f.target],
     });
@@ -1100,15 +1091,15 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
           permissions: [{ resource: "project.data", action: "read" }],
         },
       });
-    const replacement = await observeChanges([iamTags.org(f.org)], create);
+    const replacement = await observeChanges("changed", create);
     expect(replacement.entityId).toBeTruthy();
     expect(replacement.entityId).not.toBe(f.op);
     expect(await store.role.findUserRole(f.org, f.target, f.projectP)).toBeNull();
-    await observeChanges([], async () => {
+    await observeChanges("unchanged", async () => {
       expect((await create()).errors[0]?.code).toBe("DUPLICATE");
       expect((await remove()).errors[0]?.code).toBe("NOT_FOUND");
     });
-    const updated = await observeChanges([iamTags.org(f.org)], () =>
+    const updated = await observeChanges("changed", () =>
       runRolePosition(store, f.actor, {
         type: "roleUpdate",
         command: {
@@ -1145,7 +1136,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
           displayName: "New organization",
         }),
       );
-    await observeChanges([], async () => {
+    await observeChanges("unchanged", async () => {
       await expect(
         tx.run(async () => {
           expect((await create()).organization?.id).toBe(org);
@@ -1153,9 +1144,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
         }),
       ).rejects.toThrow("cancel");
     });
-    expect((await observeChanges([iamTags.org(org)], create)).organization?.provisioning).toBe(
-      true,
-    );
+    expect((await observeChanges("changed", create)).organization?.provisioning).toBe(true);
     expect(await store.membership.findOwner(org)).toBeNull();
     await organization.finishProvisioning(org);
     expect((await store.membership.findOwner(org))?.userId).toBe(f.target);
@@ -1163,7 +1152,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
       name: "admin",
       isSystem: true,
     });
-    await observeChanges([], async () => {
+    await observeChanges("unchanged", async () => {
       await organization.cancelProvisioning(org);
       expect(await organization.delete(v7())).toBe(false);
     });
@@ -1184,7 +1173,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
       if (warm) {
         expect(await check()).toEqual({ results: [false] });
       }
-      await observeChanges([], async () => {
+      await observeChanges("unchanged", async () => {
         await expect(
           tx.run(async () => {
             await store.role.createUserRole({
@@ -1202,17 +1191,8 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
     },
   );
 
-  it("SC-rb22 drops transactional authorization results from parent queries and the request cache", async () => {
+  it("SC-rb22 reads the current authorization after rollback", async () => {
     const f = await seed(store.db);
-    const parent = defineCachedQuery({
-      service: "iam",
-      name: "test.parent",
-      version: 1,
-      scope: "global",
-      vary: [],
-      localOnly: true,
-      tags: () => [iamTags.org(f.org)],
-    });
     const check = async () =>
       (
         await new BatchAuthorizeScript(store.services).run({
@@ -1222,29 +1202,24 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
           ],
         })
       ).results[0];
-    const load = jest.fn(() => store.tx.run(check));
-    const read = () => getCache().get(parent, f.org, load);
+    const read = () => store.tx.run(check);
     expect(await check()).toBe(false);
-    await CacheSession.run(async () => {
-      await expect(
-        store.tx.run(async () => {
-          await store.role.createUserRole({
-            scope: { kind: "org", organizationId: f.org },
-            userId: f.target,
-            roleId: f.admin,
-            grantedBy: f.owner,
-          });
-          expect(await read()).toBe(true);
-          throw new Error("cancel");
-        }),
-      ).rejects.toThrow("cancel");
-      expect(await read()).toBe(false);
-    });
+    await expect(
+      store.tx.run(async () => {
+        await store.role.createUserRole({
+          scope: { kind: "org", organizationId: f.org },
+          userId: f.target,
+          roleId: f.admin,
+          grantedBy: f.owner,
+        });
+        expect(await read()).toBe(true);
+        throw new Error("cancel");
+      }),
+    ).rejects.toThrow("cancel");
     expect(await read()).toBe(false);
-    expect(load).toHaveBeenCalledTimes(3);
   });
 
-  it("SC-svb8 rolls back the transaction and tags if policy loading fails after a write", async () => {
+  it("SC-svb8 rolls back the transaction if policy loading fails after a write", async () => {
     const { db, tx, user, services, observeChanges } = store;
     const f = await seed(db);
     const failure = new Error("Policy loading failed");
@@ -1252,7 +1227,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
       .spyOn(services.repository.authorization, "readCurrent")
       .mockRejectedValueOnce(failure);
     try {
-      await observeChanges([], async () => {
+      await observeChanges("unchanged", async () => {
         await expect(
           tx.run(async () => {
             await user.setStatus(f.actor, "blocked");
@@ -1275,35 +1250,33 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
   it("SC-j4n9 and SC-od21 restrict project cleanup to returned rows, including pending projects", async () => {
     const { db, project, organization, tx, observeChanges } = store;
     const f = await seed(db);
-    const tags = (id: string) => [
-      iamTags.org(f.org),
-      iamTags.project(id),
-      iamTags.projectName(id),
-      iamTags.organizationProjects(f.org),
-    ];
     const byId = (id: string) => db.select().from(role).where(eq(role.id, id));
-    await observeChanges([], async () => {
-      expect(await project.close(f.org, new Date(), f.r)).toEqual([]);
+    await observeChanges("unchanged", async () => {
+      expect(await project.close(f.org, fromEpochMilliseconds(Date.now()), f.r)).toEqual([]);
       await project.cancelProvisioning(f.org, f.p);
-      expect(await project.close(f.org, new Date(), f.p)).toEqual([]);
+      expect(await project.close(f.org, fromEpochMilliseconds(Date.now()), f.p)).toEqual([]);
     });
     await claimed(db, { organizationId: f.org, projectId: f.p });
-    await observeChanges([], async () => {
+    await observeChanges("unchanged", async () => {
       await expect(
         tx.run(async () => {
-          expect(await project.close(f.org, new Date(), f.p)).toEqual([f.p]);
+          expect(await project.close(f.org, fromEpochMilliseconds(Date.now()), f.p)).toEqual([f.p]);
           throw new Error("cancel");
         }),
       ).rejects.toThrow("cancel");
     });
-    expect(await observeChanges(tags(f.p), () => project.close(f.org, new Date(), f.p))).toEqual([
-      f.p,
-    ]);
+    expect(
+      await observeChanges("changed", () =>
+        project.close(f.org, fromEpochMilliseconds(Date.now()), f.p),
+      ),
+    ).toEqual([f.p]);
     expect(await byId(f.op)).toEqual([]);
     expect(await byId(f.viewer)).toEqual([]);
     expect(await byId(f.opQ)).toHaveLength(1);
     expect(await byId(f.opR)).toHaveLength(1);
-    await observeChanges([], () => project.close(f.org, new Date(), f.p));
+    await observeChanges("unchanged", () =>
+      project.close(f.org, fromEpochMilliseconds(Date.now()), f.p),
+    );
     const pending = v7(),
       cancelled = v7();
     for (const id of [pending, cancelled]) {
@@ -1320,16 +1293,16 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
         ]);
       });
     }
-    await observeChanges(tags(cancelled), () => project.cancelProvisioning(f.org, cancelled));
+    await observeChanges("changed", () => project.cancelProvisioning(f.org, cancelled));
     expect(
       await db
         .select()
         .from(role)
         .where(eq(role.domain, "project:" + cancelled)),
     ).toHaveLength(0);
-    await observeChanges([...new Set([...tags(pending), ...tags(f.q)])], () =>
+    await observeChanges("changed", () =>
       tx.run(async () => {
-        const now = new Date();
+        const now = fromEpochMilliseconds(Date.now());
         await claimed(tx.getConnection(), { organizationId: f.org });
         expect(await organization.delete(f.org, now)).toBe(true);
         expect(await project.closeForOrganization(f.org, now)).toEqual([pending, f.q].sort());
@@ -1482,7 +1455,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
             },
           ],
         });
-      await store.observeChanges([], async () => {
+      await store.observeChanges("unchanged", async () => {
         const result = await contend(
           pool,
           tx,
@@ -1524,7 +1497,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
           ],
         });
       let firstId: string | undefined;
-      await store.observeChanges([iamTags.org(f.org)], async () => {
+      await store.observeChanges("changed", async () => {
         const winner = await contend(
           pool,
           store.tx,
@@ -1746,7 +1719,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
     const f = await seed(db);
     await pool.query("UPDATE iam.organization SET deleted_at=now() WHERE id=$1", [f.org]);
     const ref = { scope: f.scope, roleId: f.op };
-    await observeChanges([], () =>
+    await observeChanges("unchanged", () =>
       tx.run(async () => {
         expect(
           await store.membership.addMemberIfAbsent({
@@ -1836,7 +1809,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
       };
     });
     const run = () => tx.run(() => results.apply(key, write));
-    await observeChanges([], async () => {
+    await observeChanges("unchanged", async () => {
       await expect(
         tx.run(async () => {
           await run();
@@ -1846,12 +1819,12 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
       expect(await results.find(key)).toBeNull();
     });
     write.mockClear();
-    const stored = await observeChanges([iamTags.org(f.org)], run);
+    const stored = await observeChanges("changed", run);
     expect(stored).toMatchObject({ status: "pending", outcome: { kind: "committed", eventId } });
     expect(await results.find(key)).toEqual(stored);
     expect(await results.find({ ...key, actorId: f.anotherActor })).toBeNull();
     expect(await results.find({ ...key, organizationId: f.other })).toBeNull();
-    await observeChanges([], async () => {
+    await observeChanges("unchanged", async () => {
       const conflict = { ...key, inputHash: "different" };
       expect(await tx.run(() => results.apply(conflict, write))).toEqual({ status: "conflict" });
       expect(await results.complete(conflict)).toEqual({ status: "conflict" });
@@ -1865,7 +1838,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
     });
     await change(f, "revoke", f.target, f.actor);
     await change(f, "remove", f.target, f.actor);
-    await observeChanges([], async () => {
+    await observeChanges("unchanged", async () => {
       expect(await run()).toEqual(stored);
       expect(await results.complete(key)).toEqual(stored);
       await tx.run(() => results.acknowledge(key, "event", eventId));
@@ -1894,7 +1867,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
     };
     const write = jest.fn(async () => outcome);
     const run = () => results.apply(key, write);
-    await observeChanges([], async () => {
+    await observeChanges("unchanged", async () => {
       expect(await contend(pool, tx, run, run, false)).toEqual({ status: "pending", outcome });
       expect(await results.complete(key)).toEqual({ status: "completed", outcome });
       expect(await tx.run(run)).toEqual({ status: "completed", outcome });
@@ -1950,7 +1923,7 @@ integration("IAM RBAC storage on PostgreSQL 18", () => {
         },
       ],
     };
-    await observeChanges([], async () => {
+    await observeChanges("unchanged", async () => {
       await expect(tx.run(() => results.reject(key, rejected))).rejects.toThrow("separate");
       await expect(
         tx.run(() =>

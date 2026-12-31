@@ -200,9 +200,6 @@
     "media.provisionProjectAssetGroup": {},
     "media.readPrivateOwnedFile": {},
     "media.removeProjectAssetGroup": {},
-    "media.storageHealth": {
-      "readOnly": true
-    },
     "media.syncEntityFiles": {},
     "media.uploadGeneratedFile": {},
     "media.validateOwnedFile": {},
@@ -218,19 +215,6 @@
       "readOnly": true
     },
     "operations.instancePolicy": {
-      "readOnly": true
-    },
-    "workflow-control.auditedPayload": {},
-    "workflow-control.dependencyHealth": {
-      "readOnly": true
-    },
-    "workflow-control.executors": {
-      "readOnly": true
-    },
-    "workflow-control.runs": {
-      "readOnly": true
-    },
-    "workflow-control.topology": {
       "readOnly": true
     }
   },

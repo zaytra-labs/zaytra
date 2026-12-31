@@ -122,12 +122,7 @@ function factorContext({ context }: ActiveApplicationAuthorizationContext) {
   return authPayloadContext(
     "two-factor",
     context.realmId,
-    JSON.stringify([
-      context.clientId,
-      context.nonce,
-      context.codeChallenge,
-      context.startedAt.toISOString(),
-    ]),
+    JSON.stringify([context.clientId, context.nonce, context.codeChallenge, context.startedAt]),
   );
 }
 

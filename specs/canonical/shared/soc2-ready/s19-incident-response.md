@@ -20,8 +20,6 @@ includes:
     ref: "[[specs/canonical/services/iam/contract-live-authorization]]"
   - spec: "hu8r"
     ref: "[[specs/canonical/services/audit/contract-security-history]]"
-  - spec: "wicx"
-    ref: "[[specs/canonical/services/workflow-control/contract-operator-inspection]]"
 ---
 
 ## Requirements

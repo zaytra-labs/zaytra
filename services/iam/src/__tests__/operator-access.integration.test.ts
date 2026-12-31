@@ -1,3 +1,4 @@
+import { epochMicroseconds } from "@zaytra/drizzle-query";
 import { requireOperatorContext } from "@zaytra/request-context";
 import { resolveOperatorContext } from "../services/OperatorContext.js";
 import { CommandResults } from "@zaytra/service-runtime";
@@ -302,7 +303,7 @@ integration("Operator access", () => {
         sessionId: value.sessionId,
         grant: {
           id: value.tokenFamilyId,
-          expiresAt: value.expiresAt.getTime(),
+          expiresAt: Number(epochMicroseconds(value.expiresAt) / 1000n),
           scopes: value.scopes,
           expirySource: value.expirySource,
         },
@@ -341,7 +342,7 @@ integration("Operator access", () => {
           fixture.second,
           {
             send: async (message) => {
-              expect(message.expiresAt).toBeInstanceOf(Date);
+              expect(message.expiresAt).toMatch(/T\d{2}:\d{2}:\d{2}\.\d{6}Z$/);
               sent.push(message.reference);
             },
           },

@@ -1,3 +1,4 @@
+import { instantParam } from "@zaytra/drizzle-query";
 import { OAuthInvariantError } from "./OAuthInvariantError.js";
 import type { RefreshCandidate } from "./exchangeContext.js";
 import { decodeProtectedHeader } from "jose";
@@ -60,8 +61,8 @@ export function refreshDisposition(
     row.referenceId !== grant.realmId ||
     !hasExactStringValues(row.resources, [grant.audience]) ||
     !hasExactStringValues(row.scopes, grant.scopes) ||
-    !(row.expiresAt instanceof Date) ||
-    !(row.createdAt instanceof Date)
+    typeof row.expiresAt !== "string" ||
+    typeof row.createdAt !== "string"
   ) {
     throw new OAuthInvariantError("Unbound OAuth refresh token");
   }
@@ -109,7 +110,7 @@ async function finishRefresh(
       authTime: next.authTime,
       requestedUserInfoClaims: next.requestedUserInfoClaims,
       confirmation: next.confirmation,
-      expiresAt: sql`least(${next.expiresAt.toISOString()}::timestamptz, ${grant.deadline}::timestamptz)`,
+      expiresAt: sql`least(${instantParam(next.expiresAt)}, ${instantParam(grant.deadline)})`,
     });
   }
   const rows = await db
@@ -126,8 +127,8 @@ async function finishRefresh(
       predecessorId: refresh.predecessorId,
       revoked: refresh.revoked,
       endReason: refresh.endReason,
-      expiry: sql<string>`${refresh.expiresAt}::text`,
-      bounded: sql<boolean>`${refresh.expiresAt} <= ${grant.deadline}::timestamptz`,
+      expiry: refresh.expiresAt,
+      bounded: sql<boolean>`${refresh.expiresAt} <= ${instantParam(grant.deadline)}`,
     })
     .from(refresh)
     .where(
@@ -328,10 +329,10 @@ export async function remainingLifetime(
     valid: boolean;
   }>(sql`WITH instant AS MATERIALIZED (SELECT ${clock} AS t)
     SELECT floor(${claims.exp}::numeric - extract(epoch FROM t))::int AS access,
-      floor(extract(epoch FROM (${refreshExpiry}::timestamptz - t)))::int AS refresh,
+      floor(extract(epoch FROM (${instantParam(refreshExpiry)} - t)))::int AS refresh,
       (${claims.iat}::numeric <= extract(epoch FROM t) + 30
         AND ${claims.nbf ?? 0}::numeric <= extract(epoch FROM t)
-        AND coalesce(${refreshExpiry}::timestamptz > t, true)) AS valid
+        AND coalesce(${instantParam(refreshExpiry)} > t, true)) AS valid
     FROM instant`);
   if (!remaining.valid || remaining.access < 1 || claims.iat >= claims.exp) {
     throw new InvalidGrant();

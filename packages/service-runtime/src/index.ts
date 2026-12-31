@@ -1,3 +1,4 @@
+export { businessPoolOptions } from "./database/businessPoolOptions.js";
 export {
   AdminContextAuthProvider,
   type AdminProviderContext,
@@ -27,7 +28,6 @@ export {
 export {
   TransactionManager,
   type TransactionalDatabase,
-  type TransactionManagerOptions,
   Transactional,
   ReadOnly,
 } from "./TransactionManager";
@@ -337,7 +337,8 @@ export {
 export { createInfrastructureReader } from "./database/diagnostics.js";
 export { AuthenticatedCipher } from "./crypto/AuthenticatedCipher.js";
 
-export { CacheModule, cacheDatabaseConnection } from "./cache/CacheModule.js";
+export { listenToPostgresChannel } from "./database/listen.js";
+export { loaderScope } from "./LoaderScope.js";
 
 export {
   retryDurableOperation,

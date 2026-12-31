@@ -41,7 +41,7 @@ import {
   APPLICATION_AUTH_LIVE_STATE_INVALIDATION_PORT,
   type ApplicationAuthLiveStateInvalidationPort,
 } from "./events/application-auth/index.js";
-import { getConfig, isSandbox, getServiceConfig } from "@zaytra/service-config";
+import { isSandbox, getServiceConfig } from "@zaytra/service-config";
 import { resolveIamHttpRuntimeConfiguration } from "./api/http/iamHttpConfiguration.js";
 import { FileEventHandlers } from "./handlers/FileEventHandlers.js";
 
@@ -91,10 +91,9 @@ const iamConfig = getServiceConfig("iam");
           if (isSandbox(iamConfig.global)) {
             applicationAuthRateLimit = new InMemoryApplicationAuthRateLimitAdapter();
           } else {
-            const cache = getConfig().cache;
             const shared = new RedisApplicationAuthRateLimitAdapter(
-              cache?.upstash_url || process.env.UPSTASH_REDIS_REST_URL || "",
-              cache?.upstash_token || process.env.UPSTASH_REDIS_REST_TOKEN || "",
+              process.env.UPSTASH_REDIS_REST_URL || "",
+              process.env.UPSTASH_REDIS_REST_TOKEN || "",
             );
             await shared.assertReady();
             applicationAuthRateLimit = shared;

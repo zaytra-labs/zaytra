@@ -5,11 +5,6 @@ import type { Resolvers } from "../generated/types.js";
 export const typeResolvers: Partial<Resolvers> = {
   // GraphQL uses enum names such as pt_BR. The domain and Intl use pt-BR.
   LocaleCode,
-  DateTime: new GraphQLScalarType({
-    name: "DateTime",
-    serialize: (value) => (value instanceof Date ? value.toISOString() : String(value)),
-    parseValue: (value) => String(value),
-  }),
   JSON: new GraphQLScalarType({
     name: "JSON",
     serialize: (value) => value,

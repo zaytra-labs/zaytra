@@ -10,7 +10,7 @@ import { closedHour, key } from "./model.js";
 import { journal } from "./reader.js";
 
 const window = closedHour("primary", "2024-01-02T03:00:00.000Z");
-const at = "2024-01-02T03:30:00.000Z";
+const at = "2024-01-02T03:30:00.123456Z";
 const digest = "d".repeat(64);
 
 test(

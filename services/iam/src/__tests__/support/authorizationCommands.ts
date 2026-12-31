@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { tenantExecution } from "./workflowExecution.js";
 import { describe, expect, it, jest } from "@jest/globals";
 import { sql } from "drizzle-orm";
@@ -111,7 +112,7 @@ export function authorizationCommandCases(setup: StorageSetup) {
     const f = await seed(store.db);
     const reader = jest.spyOn(store.services.repository.authorization, "readInTransaction");
     try {
-      await store.observeChanges([], async () => {
+      await store.observeChanges("unchanged", async () => {
         for (const actorId of [f.owner, f.actor, f.second]) {
           for (const domain of ["org", f.projectP] as const) {
             const result = await store.asActor(actorId, f.org, () =>
@@ -151,7 +152,9 @@ export function authorizationCommandCases(setup: StorageSetup) {
       store.tx,
       async () => {
         await claimed(store.tx.getConnection(), { organizationId: f.org, projectId: f.p });
-        expect(await store.project.close(f.org, new Date(), f.p)).toEqual([f.p]);
+        expect(await store.project.close(f.org, fromEpochMilliseconds(Date.now()), f.p)).toEqual([
+          f.p,
+        ]);
       },
       attempt,
       false,
@@ -237,7 +240,7 @@ export function authorizationCommandCases(setup: StorageSetup) {
       const { store } = setup();
       const f = await seed(store.db);
       const { command, apply } = actions(f, store);
-      await store.observeChanges([], async () => {
+      await store.observeChanges("unchanged", async () => {
         const failed = await apply(
           command([
             { type: "fields", command: { organizationId: f.org, displayName: "Not committed" } },
@@ -359,7 +362,7 @@ export function authorizationCommandCases(setup: StorageSetup) {
         winner,
         f.org,
       ]);
-      await store.observeChanges([], async () => {
+      await store.observeChanges("unchanged", async () => {
         for (const logoId of [next, previous, null, winner]) {
           const result = await store.asActor(f.owner, f.org, () =>
             new OrganizationUpdateScript(store.services).run({
@@ -397,7 +400,7 @@ export function authorizationCommandCases(setup: StorageSetup) {
         ).rows[0]!.n;
       const before = await count();
       await seedOrganizationPolicy(store.db, f.org, { "iam.members": before + 1 });
-      await store.observeChanges([], async () => {
+      await store.observeChanges("unchanged", async () => {
         expect(await apply(command([invite(), grant(), invite(newcomer)]))).toMatchObject({
           kind: "rejected",
           error: { code: "LIMIT_EXCEEDED" },
@@ -470,7 +473,7 @@ export function authorizationCommandCases(setup: StorageSetup) {
         position: 1,
         error: { code: "FORBIDDEN", field: ["role"] },
       };
-      await store.observeChanges([], () =>
+      await store.observeChanges("unchanged", () =>
         asRecipient(async () => {
           expect(await preview(input)).toMatchObject(rejected);
           expect(await apply(input)).toMatchObject(rejected);
@@ -495,7 +498,7 @@ export function authorizationCommandCases(setup: StorageSetup) {
         position: 1,
         error: { code: "CANNOT_CHANGE_LAST_ADMIN_ROLE" },
       };
-      await store.observeChanges([], async () => {
+      await store.observeChanges("unchanged", async () => {
         expect(await preview(input)).toMatchObject(rejected);
         expect(await apply(input)).toMatchObject(rejected);
       });
@@ -594,7 +597,7 @@ export function authorizationCommandCases(setup: StorageSetup) {
         ],
         f.second,
       );
-      await store.observeChanges([], async () => {
+      await store.observeChanges("unchanged", async () => {
         const refusal = {
           kind: "rejected",
           error: { code: "FORBIDDEN", field: ["roles", "1", "role"] },
@@ -617,7 +620,7 @@ export function authorizationCommandCases(setup: StorageSetup) {
       );
       expect(await preview(input)).toMatchObject({ kind: "accepted" });
       await pool.query("DELETE FROM iam.user_role WHERE domain='org' AND user_id=$1", [f.actor]);
-      await store.observeChanges([], async () => {
+      await store.observeChanges("unchanged", async () => {
         expect(await apply(input)).toMatchObject({
           kind: "rejected",
           error: { code: "FORBIDDEN" },

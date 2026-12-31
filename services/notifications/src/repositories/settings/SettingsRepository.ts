@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { and, eq, inArray, or } from "drizzle-orm";
 import type { NotificationChannel, NotificationDefinitionKey } from "@zaytra/broker-contracts";
 import { BaseRepository } from "../BaseRepository.js";
@@ -61,7 +62,7 @@ export class SettingsRepository extends BaseRepository {
       .set({
         enabled: input.enabled,
         updatedBy: input.updatedBy,
-        updatedAt: new Date().toISOString(),
+        updatedAt: fromEpochMilliseconds(Date.now()),
       })
       .where(
         and(
@@ -154,7 +155,7 @@ export class SettingsRepository extends BaseRepository {
         senderName: input.senderName ?? current.senderName,
         senderEmail: input.senderEmail ?? current.senderEmail,
         replyTo: input.replyTo ?? current.replyTo,
-        updatedAt: new Date().toISOString(),
+        updatedAt: fromEpochMilliseconds(Date.now()),
       })
       .where(
         and(

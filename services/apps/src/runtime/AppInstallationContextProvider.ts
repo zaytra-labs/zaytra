@@ -9,7 +9,7 @@ import type {
 import type { IAM } from "@zaytra/broker-contracts";
 import { InjectBroker, type ServiceBroker } from "@zaytra/service-runtime";
 import { AppInstallationStore } from "../control-plane/AppInstallationStore.js";
-import type { AppInstallationContextRecord } from "../cache/installationContextCache.js";
+import type { AppInstallationContextRecord } from "../control-plane/installationContext.js";
 import { servingStatuses } from "./AppServingPolicy.js";
 
 export const APP_INSTALLATION_CONTEXT_PROVIDER = Symbol("APP_INSTALLATION_CONTEXT_PROVIDER");
@@ -106,7 +106,6 @@ export class DatabaseAppInstallationContextProvider implements PlatformAppInstal
     const installation = await this.installations.findContextByProjectAndApp(
       project.id,
       reference.appCode,
-      liveForOperation(reference),
     );
     if (!installation || installation.status !== "ACTIVE") {
       throw new Error(`Active App installation for "${reference.appCode}" was not found`);
@@ -121,10 +120,7 @@ export class DatabaseAppInstallationContextProvider implements PlatformAppInstal
   private async findInstallation(
     reference: Readonly<AppContextResolutionReference>,
   ): Promise<AppInstallationContextRecord> {
-    const installation = await this.installations.findContextById(
-      reference.installationId,
-      liveForOperation(reference),
-    );
+    const installation = await this.installations.findContextById(reference.installationId);
     if (!installation || installation.appCode !== reference.appCode) {
       throw new AppInstallationUnavailableError("APP_INSTALLATION_NOT_FOUND");
     }
@@ -185,13 +181,6 @@ export class DatabaseAppInstallationContextProvider implements PlatformAppInstal
       correlationId,
     });
   }
-}
-
-/** Lifecycle operations are rare and need the current status: they always read the database. */
-function liveForOperation(
-  reference: Readonly<AppContextResolutionReference | ActiveAppContextResolutionReference>,
-): { readonly cache?: "no-store" } {
-  return "operationId" in reference && reference.operationId ? { cache: "no-store" } : {};
 }
 
 function operationAllowedStatuses(

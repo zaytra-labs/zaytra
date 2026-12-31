@@ -202,6 +202,32 @@ export const smtpManifest = defineAppManifest({
 - `admin` is set only on a platform App with UI embedded in the shell; its modules and modal ids
   match the module's local registration.
 
+## Approval and withdrawal
+
+In staging and production Apps starts an enabled App only when `services.apps.applications.<code>`
+has an `approval` for the version in its manifest. The approval names the owner, the supplier and the
+data that the provider receives. It lists every entry of `permissions` in the manifest, if there are
+any. A new version needs a new approval. At startup the runtime logs the
+inventory of its Apps with their owners and permissions.
+
+```yaml
+services:
+  apps:
+    applications:
+      acme-crm:
+        enabled: true
+        approval:
+          owner: sales-platform
+          supplier: Acme Inc.
+          version: 2.1.0
+          data: contact name and email address
+```
+
+To remove an App, uninstall its installations in Admin first. When there is no time for that, set
+`enabled: false` and `withdrawn: true` and deploy. The runtime then deletes the stored secrets of all
+installations of this App. Deleting them does not disable the credentials at the provider, so revoke
+them there too.
+
 ## Configuration readiness
 
 Readiness is separate from the installation lifecycle, technical health, and domain account

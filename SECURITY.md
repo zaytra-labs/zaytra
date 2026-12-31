@@ -24,7 +24,7 @@ a vulnerability**. The report is visible only to the maintainers.
 Please include:
 
 - the affected package and version, or the commit;
-- the component (for example IAM, RBAC, the Admin gateway, Apps ingress, Workflow Control or the
+- the component (for example IAM, RBAC, the Admin gateway, Apps ingress or the
   CLI) and the configuration needed to reproduce the issue;
 - the steps to reproduce, a proof of concept if you have one, and the impact you expect;
 - whether the issue is already known publicly.
@@ -78,14 +78,12 @@ publishing. No npm token exists. Check the origin of installed packages with
 
 Every GitHub release has two files for its package.
 
-- `*.release-evidence.json` lists the source commit, the previous release, the check results,
-  the package integrity and the link to its npm provenance.
+- `*.release-evidence.json` has the source commit, the numbers of the internal reviews, the results
+  of the checks, the package integrity and the link to its npm provenance.
 - `*.cdx.json` is the CycloneDX SBOM of what npm installs for this version.
 
 ## Scope
 
-The policy covers the code in this repository, including the `zaytra` and `@zaytra/cli` packages and
-the modified copy of DBOS Transact in `packages/dbos`. A vulnerability in the upstream DBOS Transact
-that also affects the upstream project should additionally be reported to DBOS, Inc. Vulnerabilities
-in other third-party dependencies should be reported to their maintainers; tell us as well if Zaytra
+The policy covers the code in this repository, including the `zaytra` and `@zaytra/cli` packages.
+Vulnerabilities in third-party dependencies should be reported to their maintainers; tell us as well if Zaytra
 is affected.

@@ -1,3 +1,4 @@
+import { timestampFields } from "@zaytra/graphql-admin-foundation";
 import { ApolloQuery, ApolloMutation, bindResolverRegistry } from "@zaytra/graphql-resolver";
 import { composeRootFields } from "@zaytra/graphql-admin-foundation";
 import { UserQueryResolver } from "../../../resolvers/admin/UserQueryResolver.js";
@@ -55,6 +56,8 @@ import { typeResolvers } from "./types.js";
 bindResolverRegistry(IAMType, getResolverRegistry);
 
 export const resolvers = {
+  ProjectDeletePayload: timestampFields("cutoffAt", "purgeDeadlineAt"),
+  OrganizationDeletePayload: timestampFields("cutoffAt", "purgeDeadlineAt"),
   Query: composeRootFields(
     ApolloQuery(UserQueryResolver, "currentUser", "tenantInstance", "authorizationCheck"),
     ApolloQuery(ProjectQueryResolver, "projects", "currentProject"),

@@ -8,5 +8,5 @@ export interface UserRole {
   roleId: string;
   domain: string;
   grantedBy: string | null;
-  grantedAt: Date;
+  grantedAt: string;
 }

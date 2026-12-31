@@ -1,4 +1,5 @@
-import { assign, planAt } from "./Schedule.js";
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
+import { assign, compileSnapshots, planAt } from "./Schedule.js";
 import { afterAll, beforeAll, beforeEach, expect, it, jest } from "@jest/globals";
 import { publicationIdentity, registerAuditContract } from "@zaytra/event-contracts";
 import * as runtime from "@zaytra/service-runtime";
@@ -742,8 +743,8 @@ it("SC-s8dp SC-q6gu keeps service delivery independent while installed values sw
   });
   await apply({ kind: "publish", target: "paid", commandKey: "pub" });
   const switchAt = Date.now() + 60_000;
-  const effectiveAt = new Date(switchAt).toISOString();
-  const expiresAt = new Date(switchAt + 5_000).toISOString();
+  const effectiveAt = fromEpochMilliseconds(switchAt);
+  const expiresAt = fromEpochMilliseconds(switchAt + 5_000);
   const projectId = randomUUID();
   await apply(
     {
@@ -805,8 +806,8 @@ it("SC-s8ch replaces only the overlapping key and target, retaining unrelated ex
     second = randomUUID();
   await apply({ ...assignment(target), overrides: [] }, null);
   const t = Date.now() + 60_000;
-  const effectiveAt = new Date(t).toISOString();
-  const expiresAt = new Date(t + 10_000).toISOString();
+  const effectiveAt = fromEpochMilliseconds(t);
+  const expiresAt = fromEpochMilliseconds(t + 10_000);
   const input = (projectId: string, value: number) => ({
     key: fileKey,
     projectId,
@@ -819,7 +820,7 @@ it("SC-s8ch replaces only the overlapping key and target, retaining unrelated ex
   );
   const overlap = {
     ...assignment(target),
-    effectiveAt: new Date(t + 2000).toISOString(),
+    effectiveAt: fromEpochMilliseconds(t + 2000),
     overrides: [input(first, 10)],
   };
   await expect(apply(overlap, null)).rejects.toThrow("PENDING_CHANGE_CONFLICT");
@@ -837,8 +838,8 @@ it("SC-s8ch detects a scheduled return to the current version with overrides", (
   const now = Date.parse("2031-02-01T00:00:00Z");
   const free = { id: "free-v1", code: "free", version: 1, terms: {} };
   const paid = { ...free, id: "paid-v1", code: "paid" };
-  const first = new Date(now + 1000).toISOString();
-  const second = new Date(now + 2000).toISOString();
+  const first = fromEpochMilliseconds(now + 1000);
+  const second = fromEpochMilliseconds(now + 2000);
   const plan = assign(
     { profile: free, overrides: [], scheduled: [] },
     paid,
@@ -851,6 +852,27 @@ it("SC-s8ch detects a scheduled return to the current version with overrides", (
   expect(() => assign(plan, free, edits, second, false, now)).toThrow("PENDING_CHANGE_CONFLICT");
   const next = assign(plan, free, edits, second, true, now);
   expect(planAt(next, now + 2000)).toEqual({ profile: free, overrides: edits, scheduled: [] });
+});
+
+it("SC-tm16 keeps adjacent transitions in a snapshot until their exact instants", () => {
+  expanded();
+  const now = Date.parse("2031-02-01T00:00:00Z");
+  const profile = { id: "free-v1", code: "free", version: 1, terms: {} };
+  const effectiveAt = "2031-02-01T00:00:00.000001Z";
+  const expiresAt = "2031-02-01T00:00:00.000002Z";
+  const plan = assign(
+    { profile, overrides: [], scheduled: [] },
+    profile,
+    [{ key: exportKey, term: gate(true), expiresAt }],
+    effectiveAt,
+    false,
+    now,
+  );
+  expect(planAt(plan, now).overrides).toHaveLength(0);
+  const snapshots = compileSnapshots("organization", "org", plan);
+  const snapshot = snapshots[exportKey.split(".")[0]!]!;
+  expect(snapshot.schedule?.map((row) => row.effectiveAt)).toEqual([effectiveAt, expiresAt]);
+  expect(planAt(plan, now + 1).overrides).toHaveLength(0);
 });
 
 it("SC-s8ch keeps the original expiry when editing a different key and supports explicit removal", () => {
@@ -871,7 +893,7 @@ it("SC-s8ch keeps the original expiry when editing a different key and supports 
     original,
     version,
     [timed],
-    new Date(switchAt).toISOString(),
+    fromEpochMilliseconds(switchAt),
     false,
     now,
     true,
@@ -879,7 +901,7 @@ it("SC-s8ch keeps the original expiry when editing a different key and supports 
   expect(planAt(changed, switchAt - 1).overrides.map((o) => o.key)).toEqual([exportKey, projects]);
   expect(planAt(changed, switchAt).overrides).toEqual([timed]);
   const upgraded = { ...version, id: "free-v2", version: 2 };
-  const moved = assign(first, upgraded, [], new Date(switchAt).toISOString(), false, now, true);
+  const moved = assign(first, upgraded, [], fromEpochMilliseconds(switchAt), false, now, true);
   expect(planAt(moved, switchAt)).toMatchObject({ profile: upgraded, overrides: [timed] });
   const next = assign(first, upgraded, [timed], until, false, now, true);
   expect(planAt(next, Date.parse(until))).toMatchObject({ profile: { version: 2 }, overrides: [] });

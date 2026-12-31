@@ -19,14 +19,13 @@ are in [[specs/docs/architecture/runtime-execution-roles]].
 
 Bootstrap separates roles; Helm creates a Deployment per runtime with a configurable replica count
 and RollingUpdate. Verifying multiple replicas, disaster recovery, and external effects requires an
-integration environment with PostgreSQL and Conductor; a successful build does not replace them.
+integration environment with PostgreSQL and executor restarts; a successful build does not replace them.
 
 ## API and background jobs
 
 Ready API replicas sit behind a shared address. Local broker calls stay in the current replica; they
 are not distributed across idle processes. The API Service does not route requests to a worker or
-scheduler without the API role. Subscriptions require delivering the callback to the owner of the
-client connection, or coordinated cross-replica delivery and explicit reconnection behavior.
+scheduler without the API role. Admin can read a stored upload job through any ready API replica.
 
 A command passes preliminary authorization and is durably enqueued in the owning service's queue. A
 compatible worker picks it up from the assigned group. A temporary absence of workers leaves the

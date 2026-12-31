@@ -5,7 +5,11 @@ import fastifyApollo, { fastifyApolloDrainPlugin } from "@as-integrations/fastif
 import type { FastifyInstance, FastifyPluginAsync } from "fastify";
 import { getServiceAssetsDir } from "@zaytra/service-config/platform";
 import { join } from "node:path";
-import { assertRootResolvers, loadSubgraphTypeDefs } from "@zaytra/graphql-admin-foundation";
+import {
+  assertRootResolvers,
+  loadSubgraphTypeDefs,
+  withTemporalScalars,
+} from "@zaytra/graphql-admin-foundation";
 import { setContext, type ServiceContext } from "../../context/index.js";
 import type { Kernel } from "../../kernel/Kernel.js";
 import { Loader } from "../../loaders/Loader.js";
@@ -27,9 +31,10 @@ export const adminGraphqlPlugin: FastifyPluginAsync<AdminGraphqlPluginOptions> =
   const schemaDirectory = join(getServiceAssetsDir("iam"), "schema");
   const documents = loadSubgraphTypeDefs(schemaDirectory);
   assertRootResolvers(documents, resolvers);
+  const sharedResolvers = withTemporalScalars(documents, resolvers);
   const modules = documents.map((typeDefs) => ({
     typeDefs,
-    resolvers,
+    resolvers: sharedResolvers,
   }));
   const apollo = new ApolloServer<ServiceContext>({
     introspection: true,

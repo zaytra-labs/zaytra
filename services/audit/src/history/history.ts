@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { z } from "zod";
 import {
   evidenceBatch,
@@ -146,7 +147,7 @@ export async function assess(
   const assessment = report.parse({
     schemaVersion: 1,
     window,
-    observedAt: new Date(observed).toISOString(),
+    observedAt: fromEpochMilliseconds(observed),
     coverage,
     externalInventory: options.externalInventory,
     actions,

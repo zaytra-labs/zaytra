@@ -207,11 +207,21 @@ test("recoverable workflow attempts are not captured; escaped failure is capture
       ),
       (actual) => actual === error,
     );
+    // A replay notification is not a second execution of the workflow body.
+    await assert.rejects(
+      broker.run(
+        { boundary: "workflow", operation: "documents.import", phase: "durable" },
+        async () => {
+          throw new Error("replayed secret");
+        },
+      ),
+    );
   } finally {
     detach();
     await sentry.dispose();
   }
   assert.equal(events(envelopes).length, 1);
+  assert.ok(!JSON.stringify(envelopes).includes("secret"));
 });
 
 test("rejecting/hanging transport preserves results and bounded disposal", async () => {

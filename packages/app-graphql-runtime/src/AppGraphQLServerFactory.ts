@@ -12,7 +12,11 @@ import type {
   AppGraphQLModuleDefinition,
   AppHostContext,
 } from "@zaytra/app-sdk";
-import { assertRootResolvers, loadSubgraphTypeDefs } from "@zaytra/graphql-admin-foundation";
+import {
+  assertRootResolvers,
+  loadSubgraphTypeDefs,
+  withTemporalScalars,
+} from "@zaytra/graphql-admin-foundation";
 import fastify, { type FastifyInstance, type FastifyRequest } from "fastify";
 import { GraphQLError } from "graphql";
 import { buildAdminContextMiddleware, type AdminContextClaims } from "@zaytra/request-context";
@@ -77,8 +81,8 @@ export class AppGraphQLServerFactory {
         `App "${hosted.definition.manifest.code}" provides ${surface} GraphQL but has no ${APP_SCHEMA_DIRECTORY}/ next to its bundle`,
       );
     }
-    const resolvers = this.createResolvers(hosted, module);
     const documents = loadSubgraphTypeDefs(schemaDirectory);
+    const resolvers = withTemporalScalars(documents, this.createResolvers(hosted, module));
     if (surface === "admin") {
       assertRootResolvers(documents, resolvers);
     }

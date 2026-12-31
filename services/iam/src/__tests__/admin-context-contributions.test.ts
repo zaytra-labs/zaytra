@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { generateKeyPairSync, randomUUID } from "node:crypto";
 import { snapshotRbacCatalog, type Domain, type ResourceName } from "@zaytra/rbac";
 import { AuthProvider } from "../kernel/Authorizable.js";
@@ -6,7 +7,6 @@ import type { IamKernelServices } from "../kernel/types.js";
 import { AuthorizeScript, BatchAuthorizeScript } from "../scripts/organization/index.js";
 import { accessSnapshot } from "./support/accessSnapshot.js";
 import { describe, it, expect, beforeAll } from "@jest/globals";
-import { configureCache } from "@zaytra/cache";
 import { registerRbacContribution, authorizeAdminContext } from "@zaytra/rbac";
 import { AdminContextSigner } from "../../../../infra/federation/plugins/admin-context/AdminContextSigner.js";
 import { AdminContextVerifier, parseResolvedAdminAccessContext } from "@zaytra/request-context";
@@ -16,7 +16,6 @@ import type { Kernel } from "../kernel/Kernel.js";
 const projectId = "018f8f6d-7980-7000-9000-000000000001";
 const otherProject = "00000000-0000-4000-8000-000000000002";
 beforeAll(() => {
-  configureCache({ mode: "off" });
   registerRbacContribution("test-billing", {
     resources: {
       "project.test-invoices": { displayName: "Invoices", description: "Invoices" },
@@ -60,7 +59,7 @@ function fixture(options: { owner?: boolean; candidateId?: string } = {}) {
         scopes: ["openid"],
         userId: "user1",
         sessionId: "session1",
-        expiresAt: new Date(Date.now() + 60_000),
+        expiresAt: fromEpochMilliseconds(Date.now() + 60_000),
         expirySource: "session",
       }),
     },

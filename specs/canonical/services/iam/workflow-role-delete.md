@@ -143,4 +143,4 @@ affecting a newly created role with the same name, its permissions or its assign
 
 An error prevents deletion of the locked custom role after the affected assignments have been
 identified. All assignments and permissions remain intact. The caller receives no successful
-deletion result and the organization cache version remains unchanged.
+deletion result.

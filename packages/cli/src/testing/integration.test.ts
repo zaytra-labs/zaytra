@@ -40,7 +40,8 @@ it(
         timeout: 35000,
       });
       assert.equal(result.status, status, result.error?.message ?? result.stdout + result.stderr);
-      return result.stdout + result.stderr;
+      // Node.js and loaders may write diagnostics to stderr even for valid JSON output.
+      return args.includes("--json") ? result.stdout : result.stdout + result.stderr;
     }
     const command = (args: string[], status = 0) =>
       run(
@@ -250,14 +251,14 @@ it(
           ZAYTRA_PROJECT_ROOT: root,
           ZAYTRA_COVERAGE_REPORT: "",
           ZAYTRA_COVERAGE_TOPOLOGY: "local",
-          ZAYTRA_COVERAGE_MODE: "cache",
+          ZAYTRA_COVERAGE_MODE: "recovery",
         },
       },
     );
     assert.equal(result.status, 0, result.error?.message ?? result.stdout + result.stderr);
     const report = loadRuntimeCoverageReport(join(root, ".zaytra/test-coverage.json"))!;
     const test = report.tests[0]!;
-    assert.equal(test.mode, "cache");
+    assert.equal(test.mode, "recovery");
     assert.deepEqual(test.surfaces, ["schedule:sales.clean"]);
     assert.deepEqual(
       test.executions.map((event) => event.operation),

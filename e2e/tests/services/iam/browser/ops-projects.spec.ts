@@ -77,7 +77,7 @@ zaytraTest(
       [project.name],
     );
     expect(added).toHaveLength(110);
-    await openOps(page, endpoints.databases.business, operator, "Support", "/health");
+    await openOps(page, endpoints.databases.business, operator, "Support", "/profiles");
     const restore = await failOperation(page, "ProjectStates");
     await page.goto(opsOrigin + "/projects");
     await expect(page.getByTestId("error-state")).toBeVisible();

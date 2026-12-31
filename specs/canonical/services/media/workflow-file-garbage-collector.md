@@ -6,7 +6,16 @@ service: media
 owners:
   - media
 parent: "[[specs/canonical/services/media/index]]"
+related:
+  - "[[specs/canonical/services/media/known-issue-gc-starvation]]"
+  - "[[specs/canonical/services/media/known-issue-delete-deadline]]"
 implementation:
+  - services/media/migrations/domains/9100_deletion/9100_deletion__recovery.sql
+  - services/media/src/repositories/CollectionRepository.ts
+  - services/media/src/repositories/models/deletionScan.ts
+  - services/media/src/lifecycle/deletionOwner.ts
+  - services/media/src/lifecycle/ProfileCollection.ts
+  - services/media/src/lifecycle/retention.ts
   - services/media/src/workflows/file-garbage-collector/FileGarbageCollectorWorkflow.ts
 includes:
   - spec: "5085"
@@ -87,22 +96,28 @@ snapshot and does not capture a File that crossed the 30-day boundary only durin
 The File's `deletedAt` exactly equals the thirty-day cutoff. In the current run the File is not yet
 selected; it becomes a candidate after retention is strictly exceeded.
 
-### BR-gc3n — Stale `DELETING` locks are returned to a retryable state
+### BR-gc3n — Recover expired claims only after the owner has stopped
 
-The first phase must select Files in `DELETING` with a non-empty `deletingStartedAt` older than six
-hours, ordered by timestamp and `fileId`. Each confirmed terminal claim without a pending storage
-operation must atomically move to `SOFT_DELETED`, clear `deletingStartedAt`, and get
-`deletionErrorCode: RETRYABLE`, the actual `failedAt`, and the safe reason `stuck deleting timeout`.
-The phase must process at most ten batches of 100 records, stopping earlier after an empty batch. A
-newer lock, another state, or a row without a timestamp must not be changed.
+Collection must consider a deletion claim only when its start is strictly more than six hours before
+the stable run time. A successful lookup in the owning workflow database must show a completed owner
+or no retained record. Active, queued, delayed, cancelled, exhausted and unknown executions must
+retain their claims. A failed lookup must leave the file unchanged and produce a diagnostic.
 
-The reset must be conditional on the exact `fileId`, the `DELETING` state, the read
-`deletingStartedAt`, and the durable workflow ID of the attempt; a change of any component before
-commit makes the position a skip. Before the reset, GC must confirm via DBOS status that the
-associated hard-delete workflow is not running and cannot resume an active external step with this
-lease. A `RUNNING` status, a pending retry, or unavailable/ambiguous DBOS status must leave the
-lifecycle unchanged. This operation revokes the right of the old attempt to any subsequent external
-and local delete; the hard delete must re-check the same fence after the external step.
+A reset must match the observed file, lifecycle generation, `DELETING` state, workflow ID, attempt
+ID and exact start instant. It must recheck the age and absence of a pending storage request in the
+same mutation. A successful reset must revoke the attempt, set `SOFT_DELETED` and `RETRYABLE`, clear
+the start time and record `stuck deleting timeout` and the actual failure time. The new six-hour
+cooldown applies from this failure. Only successful resets count toward `stuckReset`.
+
+An authorized storage operation with no confirmed outcome must remain irreversible. Recovery must
+recheck the owner, age and exact claim before transferring it to a new attempt on the same address.
+Missing workflow history must never count as confirmation of storage success.
+
+#### SC-md11 — History expires before the deletion claim
+
+A completed owner's history disappears after one minute. At six hours the claim remains unchanged.
+One microsecond later a successful lookup finds no record and the unissued claim returns to the
+trash. A failed lookup, cancellation or exhausted execution leaves the same claim in place.
 
 #### SC-gc3p — Resetting a stuck deletion
 
@@ -121,6 +136,20 @@ The lease is older than six hours, but DBOS status is unavailable or does not al
 active external step. GC skips the File, records diagnostics, and does not create an opportunity for
 restoration during an unconfirmed S3 delete.
 
+### BR-md13 — A bounded recovery scan advances past skipped claims
+
+The collector must examine at most ten pages of 100 expired claims per run in ascending order of
+exact start time and file ID. Each completed page must advance the durable position through all
+examined claims, including skipped owners. The position must survive a restart at the page limit and
+clear at exhaustion. A delayed collector must not overwrite newer progress. A restart before the
+page is recorded must allow safe reprocessing.
+
+#### SC-md13 — More than a thousand owners remain active
+
+The first thousand claims share one start time and have active owners. The next run resumes after
+the last examined ID and reaches a stopped owner. A stale progress write fails and the next
+traversal can return to the beginning.
+
 #### SC-gc3r — Limit of stuck records
 
 More than 1000 lifecycle records qualify. One run resets at most 1000 in deterministic order and
@@ -134,6 +163,15 @@ non-empty `failedAt`, and an error older than six hours, is eligible. A File wit
 retryable error, a missing `failedAt`, another lifecycle, or unexpired retention must be excluded.
 Candidates must be ordered by `deletedAt`, then `fileId`, and passed to `media.fileHardDelete`; GC
 itself must not delete the S3 object or the local File directly.
+
+The hard delete must recheck the generation, retention and failure cooldown under the file lock
+using the original run time. A previous selection must not override a restore or a new failure.
+
+#### SC-md16 — A file changes between selection and acquisition
+
+After selection the user restores the file and moves it to the trash again. The old selection cannot
+claim the new lifecycle. In a separate run, a new retryable failure in the same lifecycle also
+prevents the old selection from deleting the file.
 
 #### SC-gc4f — Clean File after retention
 
@@ -161,10 +199,11 @@ An unresolved or mismatched project owner must defer disposal and release. A rep
 after confirmed disposal must not free additional capacity.
 
 GC must read candidates in batches of at most 100, process at most ten child hard deletes
-concurrently within one batch, and perform at most 50 non-empty batches per run. An empty batch must
-immediately end the phase. A start or execution error of one File must be logged with its ID and
-must not stop the other elements of the batch; a common `stopOnError` is not allowed. A reached
-limit must be diagnosable, and the remaining work must pass to the next scheduled run.
+concurrently within one batch, and perform at most 50 non-empty candidate batches per run. Profile
+disposal, pending receipts, trash and expired files must share this limit. Recovery of stale claims
+has the separate scan limit in BR-md13. An empty batch must immediately end the phase. A start or
+execution error of one File must be logged with its ID and must not stop other elements of the batch.
+A reached limit must be diagnosable, and the remaining work must pass to the next scheduled run.
 
 Before starting a project file deletion, Media must resolve the original organization through IAM,
 even for a closed project. A missing binding must skip that file and record a `RETRYABLE` deletion

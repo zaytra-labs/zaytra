@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import {
   and,
   eq,
@@ -87,7 +88,7 @@ export class PrivacyRepository extends BaseRepository {
         .where(inArray(notificationRecipients.occurrenceId, occurrenceIds));
       const clearedDeliveries = await this.connection
         .update(notificationDeliveries)
-        .set({ renderedContent: null, updatedAt: new Date().toISOString() })
+        .set({ renderedContent: null, updatedAt: fromEpochMilliseconds(Date.now()) })
         .where(
           and(
             inArray(notificationDeliveries.occurrenceId, occurrenceIds),
@@ -100,8 +101,8 @@ export class PrivacyRepository extends BaseRepository {
         .update(notificationOccurrences)
         .set({
           dataSnapshot: this.redactedSnapshot("retention_expired"),
-          piiPurgedAt: new Date().toISOString(),
-          updatedAt: new Date().toISOString(),
+          piiPurgedAt: fromEpochMilliseconds(Date.now()),
+          updatedAt: fromEpochMilliseconds(Date.now()),
         })
         .where(inArray(notificationOccurrences.id, occurrenceIds));
     }
@@ -125,7 +126,7 @@ export class PrivacyRepository extends BaseRepository {
     if (renderedIds.length > 0) {
       await this.connection
         .update(notificationDeliveries)
-        .set({ renderedContent: null, updatedAt: new Date().toISOString() })
+        .set({ renderedContent: null, updatedAt: fromEpochMilliseconds(Date.now()) })
         .where(inArray(notificationDeliveries.id, renderedIds));
     }
 

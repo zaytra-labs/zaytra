@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds, pgInstant, instantParam } from "@zaytra/drizzle-query";
 import { appWorkflowAuthority } from "../runtime/AppContextRunner.js";
 import { InjectBroker, KernelError, type ServiceBroker } from "@zaytra/service-runtime";
 import { randomUUID } from "node:crypto";
@@ -67,7 +68,7 @@ export class AppInstallationSecretStore {
     return this.repository.txManager.run(async () => {
       await this.repository.db.execute(sql`DELETE FROM apps.app_secret_ingress
         WHERE project_id=${scope.projectId}::uuid AND consumed_at IS NULL AND expires_at <= now()`);
-      const expiresAt = new Date(Date.now() + this.stagedTtlMs).toISOString();
+      const expiresAt = fromEpochMilliseconds(Date.now() + this.stagedTtlMs);
       const ingested: IngestedSecret[] = [];
       for (const secret of secrets) {
         const secretHandle = randomUUID();
@@ -80,7 +81,7 @@ export class AppInstallationSecretStore {
           (id,organization_id,project_id,app_code,installation_id,actor_id,name,ciphertext,expires_at)
           VALUES (${secretHandle}::uuid,${scope.organizationId}::uuid,${scope.projectId}::uuid,
             ${scope.appCode},${scope.installationId}::uuid,${scope.actorId},${secret.name},
-            ${ciphertext},${expiresAt}::timestamptz)`);
+            ${ciphertext},${instantParam(expiresAt)})`);
         ingested.push({
           name: secret.name,
           secretHandle,
@@ -128,7 +129,7 @@ export class AppInstallationSecretStore {
         }
         return;
       }
-      if (new Date(ingress.expires_at).getTime() <= Date.now()) {
+      if (pgInstant(ingress.expires_at) <= fromEpochMilliseconds(Date.now())) {
         throw new KernelError("SECRET_HANDLE_EXPIRED", "SECRET_HANDLE_EXPIRED");
       }
       const value = this.cipher.open(
@@ -183,7 +184,7 @@ export class AppInstallationSecretStore {
       throw new KernelError("APP_SECRET_PLATFORM_MANAGED", "APP_SECRET_PLATFORM_MANAGED");
     }
     const secretHandle = randomUUID();
-    const expiresAt = new Date(Date.now() + this.stagedTtlMs).toISOString();
+    const expiresAt = fromEpochMilliseconds(Date.now() + this.stagedTtlMs);
     const ciphertext = this.cipher.seal(
       "staged-secret",
       value,
@@ -196,7 +197,7 @@ export class AppInstallationSecretStore {
           AND expires_at <= now()`);
       const result = await this.repository.db.execute(sql`INSERT INTO apps.app_staged_secrets
         (id,installation_id,organization_id,project_id,actor_id,name,ciphertext,expires_at)
-        SELECT ${secretHandle}::uuid,id,organization_id,project_id,${context.actor!.id},${name},${ciphertext},${expiresAt}::timestamptz
+        SELECT ${secretHandle}::uuid,id,organization_id,project_id,${context.actor!.id},${name},${ciphertext},${instantParam(expiresAt)}
         FROM apps.app_installations WHERE id=${context.installationId}::uuid AND organization_id=${context.organizationId}::uuid
           AND project_id=${context.projectId}::uuid AND app_code=${context.appCode} AND status<>'UNINSTALLED'
         RETURNING id`);
@@ -209,7 +210,7 @@ export class AppInstallationSecretStore {
 
   async resolveStaged(context: AppExecutionContext, handle: string): Promise<string> {
     const staged = await this.staged(context, handle);
-    if (staged.request_key || new Date(staged.expires_at).getTime() <= Date.now()) {
+    if (staged.request_key || pgInstant(staged.expires_at) <= fromEpochMilliseconds(Date.now())) {
       throw new KernelError("SECRET_HANDLE_EXPIRED", "SECRET_HANDLE_EXPIRED");
     }
     return this.cipher.open(
@@ -240,7 +241,7 @@ export class AppInstallationSecretStore {
         }
         return { name: staged.name };
       }
-      if (new Date(staged.expires_at).getTime() <= Date.now()) {
+      if (pgInstant(staged.expires_at) <= fromEpochMilliseconds(Date.now())) {
         throw new KernelError("SECRET_HANDLE_EXPIRED", "SECRET_HANDLE_EXPIRED");
       }
       const value = this.cipher.open(

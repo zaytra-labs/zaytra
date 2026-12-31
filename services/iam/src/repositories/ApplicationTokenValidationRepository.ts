@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { alias } from "drizzle-orm/pg-core";
 import {
   lockSessionOwner,
@@ -6,7 +7,6 @@ import {
   operatorAssigned,
   platformSessionAuthorized,
 } from "./auth-session/lockSessions.js";
-import { InvalidationScope, iamTags } from "@zaytra/cache";
 import { SIGNING_KEY_GRACE_SECONDS } from "../auth/applicationAuthSessionPolicy.js";
 import { and, eq, gt, isNull, or, sql } from "drizzle-orm";
 import { ReadOnly, Transactional, type TransactionManager } from "@zaytra/service-runtime";
@@ -47,9 +47,9 @@ export interface ApplicationTokenLiveStateRecord {
   consentId: string | null;
   clientActive: boolean;
   userActive: boolean;
-  sessionExpiresAt: Date | null;
+  sessionExpiresAt: string | null;
   tokenFamilyActive: boolean;
-  grantExpiresAt: Date | null;
+  grantExpiresAt: string | null;
   scopes: readonly string[];
 }
 
@@ -62,9 +62,9 @@ export interface ApplicationRefreshTokenRecord {
   referenceId: string | null;
   scopes: string[];
   resources: string[] | null;
-  createdAt: Date;
-  expiresAt: Date;
-  revoked: Date | null;
+  createdAt: string;
+  expiresAt: string;
+  revoked: string | null;
 }
 
 export interface ApplicationTokenLiveStateInput {
@@ -74,7 +74,7 @@ export interface ApplicationTokenLiveStateInput {
   userId: string;
   sessionId: string;
   tokenFamilyId: string;
-  now?: Date;
+  now?: string;
 }
 
 // FOR SHARE OF requires unqualified relation names, including for tables in the iam schema.
@@ -302,7 +302,10 @@ export async function findSigningKey(
         eq(applicationJwks.id, keyId),
         or(
           isNull(applicationJwks.expiresAt),
-          gt(applicationJwks.expiresAt, new Date(Date.now() - SIGNING_KEY_GRACE_SECONDS * 1000)),
+          gt(
+            applicationJwks.expiresAt,
+            fromEpochMilliseconds(Date.now() - SIGNING_KEY_GRACE_SECONDS * 1000),
+          ),
         ),
       ),
     )
@@ -389,7 +392,7 @@ export class ApplicationTokenValidationRepository extends BaseRepository {
       ...grant,
       sessionId: grant.sessionId,
       tokenFamilyId: grantId,
-      revokedAt: new Date(),
+      revokedAt: fromEpochMilliseconds(Date.now()),
     });
   }
 
@@ -400,7 +403,7 @@ export class ApplicationTokenValidationRepository extends BaseRepository {
     userId: string;
     sessionId: string;
     tokenFamilyId: string;
-    revokedAt: Date;
+    revokedAt: string;
   }): Promise<number> {
     const owner = await lockSessionOwner(this.connection, {
       userId: input.userId,
@@ -435,7 +438,7 @@ export class ApplicationTokenValidationRepository extends BaseRepository {
     if (grants.length !== 1) {
       return 0;
     }
-    InvalidationScope.touch(iamTags.grant(input.tokenFamilyId));
+
     await this.connection
       .update(applicationOauthRefreshToken)
       .set({ revoked: input.revokedAt, endReason: "revoked" })
@@ -469,7 +472,7 @@ export class ApplicationTokenValidationRepository extends BaseRepository {
     realm: AuthRealm;
     userId: string;
     sessionId: string;
-    revokedAt: Date;
+    revokedAt: string;
   }): Promise<boolean> {
     const owner = await lockSessionOwner(this.connection, {
       userId: input.userId,
@@ -497,9 +500,7 @@ export class ApplicationTokenValidationRepository extends BaseRepository {
         ),
       )
       .returning({ id: applicationSession.id });
-    if (rows.length) {
-      InvalidationScope.touch(iamTags.session(input.sessionId));
-    }
+
     return rows.length === 1;
   }
 }

@@ -12,7 +12,6 @@ api:
   - audit.iamSecurityReady
 related:
   - "[[specs/canonical/services/audit/contract-security-history]]"
-  - "[[specs/canonical/services/workflow-control/contract-operator-inspection]]"
 implementation:
   - services/audit/src/handlers/PlatformActions.ts
   - services/audit/src/kernel/Kernel.ts
@@ -97,15 +96,12 @@ scheduler from recording a later commit or an expired transaction status.
 
 ### BR-pa62 — Disclosures await confirmation
 
-Only Workflow Control may record an allowed workflow payload disclosure. The receipt must bind the
-operator, role epoch, reason and opaque retained run reference before any payload read.
-
 A caller must withhold privileged data until Audit confirms the receipt. A failure to record a
 denial must leave access denied and surface a delivery failure.
 
 #### SC-pa63 — Audit is unavailable
 
-A directory export returns no records and a workflow payload remains hidden while Audit cannot
+A directory export returns no records while Audit cannot
 confirm the corresponding receipt. A denied request remains denied during the same outage. A failed
 denial receipt results in a service-unavailable response. The caller can distinguish this outcome
 from a successfully recorded denial.

@@ -45,13 +45,6 @@ CREATE SCHEMA billing;
 
 
 --
--- Name: cache; Type: SCHEMA; Schema: -; Owner: -
---
-
-CREATE SCHEMA cache;
-
-
---
 -- Name: casdoor; Type: SCHEMA; Schema: -; Owner: -
 --
 
@@ -1752,66 +1745,10 @@ CREATE TABLE billing.scan (
 
 
 --
--- Name: epoch; Type: TABLE; Schema: cache; Owner: -
+-- Name: dbos_transaction_completion_migrations; Type: TABLE; Schema: dbos; Owner: -
 --
 
-CREATE TABLE cache.epoch (
-    id boolean DEFAULT true NOT NULL,
-    value uuid DEFAULT gen_random_uuid() NOT NULL,
-    CONSTRAINT epoch_id_check CHECK (id)
-);
-
-
---
--- Name: tag_changes; Type: TABLE; Schema: cache; Owner: -
---
-
-CREATE TABLE cache.tag_changes (
-    id bigint NOT NULL,
-    xid xid8 DEFAULT pg_current_xact_id() NOT NULL,
-    tags text[] NOT NULL,
-    versions bigint[] NOT NULL,
-    created_at timestamp with time zone DEFAULT clock_timestamp() NOT NULL
-);
-
-
---
--- Name: tag_changes_id_seq; Type: SEQUENCE; Schema: cache; Owner: -
---
-
-CREATE SEQUENCE cache.tag_changes_id_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: tag_changes_id_seq; Type: SEQUENCE OWNED BY; Schema: cache; Owner: -
---
-
-ALTER SEQUENCE cache.tag_changes_id_seq OWNED BY cache.tag_changes.id;
-
-
---
--- Name: tag_version_seq; Type: SEQUENCE; Schema: cache; Owner: -
---
-
-CREATE SEQUENCE cache.tag_version_seq
-    START WITH 1
-    INCREMENT BY 1
-    NO MINVALUE
-    NO MAXVALUE
-    CACHE 1;
-
-
---
--- Name: tag_versions; Type: TABLE; Schema: cache; Owner: -
---
-
-CREATE TABLE cache.tag_versions (
-    tag text NOT NULL,
+CREATE TABLE dbos.dbos_transaction_completion_migrations (
     version bigint NOT NULL
 );
 
@@ -3213,6 +3150,20 @@ CREATE TABLE media.deletion_receipt (
 
 
 --
+-- Name: deletion_scan; Type: TABLE; Schema: media; Owner: -
+--
+
+CREATE TABLE media.deletion_scan (
+    singleton boolean DEFAULT true NOT NULL,
+    after_started_at timestamp with time zone,
+    after_file_id uuid,
+    revision bigint DEFAULT 0 NOT NULL,
+    CONSTRAINT deletion_scan_position CHECK (((after_started_at IS NULL) = (after_file_id IS NULL))),
+    CONSTRAINT deletion_scan_singleton_check CHECK (singleton)
+);
+
+
+--
 -- Name: external_media; Type: TABLE; Schema: media; Owner: -
 --
 
@@ -3254,13 +3205,16 @@ CREATE TABLE media.file_deletion_states (
     workflow_id text,
     storage_pending boolean DEFAULT false NOT NULL,
     generation uuid DEFAULT gen_random_uuid() NOT NULL,
+    storage_request_id uuid,
     CONSTRAINT chk_fds_active_has_no_deletion_fields CHECK ((((deletion_state)::text <> 'ACTIVE'::text) OR ((deleting_started_at IS NULL) AND (deletion_error_code IS NULL) AND (failed_at IS NULL) AND (last_deletion_error IS NULL)))),
     CONSTRAINT chk_fds_deleting_has_no_errors CHECK ((((deletion_state)::text <> 'DELETING'::text) OR ((deletion_error_code IS NULL) AND (failed_at IS NULL) AND (last_deletion_error IS NULL)))),
     CONSTRAINT chk_fds_deleting_has_started_at CHECK ((((deletion_state)::text <> 'DELETING'::text) OR (deleting_started_at IS NOT NULL))),
     CONSTRAINT chk_fds_deletion_error_code_valid CHECK (((deletion_error_code IS NULL) OR ((deletion_error_code)::text = ANY ((ARRAY['RETRYABLE'::character varying, 'FATAL'::character varying])::text[])))),
     CONSTRAINT chk_fds_deletion_state_valid CHECK (((deletion_state)::text = ANY ((ARRAY['ACTIVE'::character varying, 'SOFT_DELETED'::character varying, 'DELETING'::character varying])::text[]))),
     CONSTRAINT chk_fds_error_fields_paired CHECK (((deletion_error_code IS NULL) = (failed_at IS NULL))),
-    CONSTRAINT deletion_claim CHECK (((((deletion_state)::text = 'DELETING'::text) AND (attempt_id IS NOT NULL) AND (workflow_id IS NOT NULL)) OR (((deletion_state)::text <> 'DELETING'::text) AND (attempt_id IS NULL) AND (workflow_id IS NULL) AND (NOT storage_pending))))
+    CONSTRAINT deletion_claim CHECK (((((deletion_state)::text = 'DELETING'::text) AND (attempt_id IS NOT NULL) AND (workflow_id IS NOT NULL)) OR (((deletion_state)::text <> 'DELETING'::text) AND (attempt_id IS NULL) AND (workflow_id IS NULL) AND (NOT storage_pending)))),
+    CONSTRAINT deletion_owner CHECK (((((deletion_state)::text = 'DELETING'::text) AND (btrim(workflow_id) <> ''::text) AND (deleting_started_at IS NOT NULL)) OR (((deletion_state)::text <> 'DELETING'::text) AND (deleting_started_at IS NULL)))),
+    CONSTRAINT deletion_request_pending CHECK (((storage_request_id IS NULL) OR storage_pending))
 );
 
 
@@ -4200,13 +4154,6 @@ ALTER TABLE ONLY billing.pgmigrations ALTER COLUMN id SET DEFAULT nextval('billi
 
 
 --
--- Name: tag_changes id; Type: DEFAULT; Schema: cache; Owner: -
---
-
-ALTER TABLE ONLY cache.tag_changes ALTER COLUMN id SET DEFAULT nextval('cache.tag_changes_id_seq'::regclass);
-
-
---
 -- Name: pgmigrations id; Type: DEFAULT; Schema: events; Owner: -
 --
 
@@ -4594,27 +4541,11 @@ ALTER TABLE ONLY billing.scan
 
 
 --
--- Name: epoch epoch_pkey; Type: CONSTRAINT; Schema: cache; Owner: -
+-- Name: dbos_transaction_completion_migrations dbos_transaction_completion_migrations_pkey; Type: CONSTRAINT; Schema: dbos; Owner: -
 --
 
-ALTER TABLE ONLY cache.epoch
-    ADD CONSTRAINT epoch_pkey PRIMARY KEY (id);
-
-
---
--- Name: tag_changes tag_changes_pkey; Type: CONSTRAINT; Schema: cache; Owner: -
---
-
-ALTER TABLE ONLY cache.tag_changes
-    ADD CONSTRAINT tag_changes_pkey PRIMARY KEY (id);
-
-
---
--- Name: tag_versions tag_versions_pkey; Type: CONSTRAINT; Schema: cache; Owner: -
---
-
-ALTER TABLE ONLY cache.tag_versions
-    ADD CONSTRAINT tag_versions_pkey PRIMARY KEY (tag);
+ALTER TABLE ONLY dbos.dbos_transaction_completion_migrations
+    ADD CONSTRAINT dbos_transaction_completion_migrations_pkey PRIMARY KEY (version);
 
 
 --
@@ -5351,6 +5282,14 @@ ALTER TABLE ONLY media.command_result
 
 ALTER TABLE ONLY media.deletion_receipt
     ADD CONSTRAINT deletion_receipt_pkey PRIMARY KEY (file_id);
+
+
+--
+-- Name: deletion_scan deletion_scan_pkey; Type: CONSTRAINT; Schema: media; Owner: -
+--
+
+ALTER TABLE ONLY media.deletion_scan
+    ADD CONSTRAINT deletion_scan_pkey PRIMARY KEY (singleton);
 
 
 --
@@ -6181,20 +6120,6 @@ CREATE INDEX credits_by_account ON billing.credit_entries USING btree (scope, or
 --
 
 CREATE INDEX receipts_unresolved ON billing.receipts USING btree (scope, customer) WHERE (reconciled_at IS NULL);
-
-
---
--- Name: tag_changes_created; Type: INDEX; Schema: cache; Owner: -
---
-
-CREATE INDEX tag_changes_created ON cache.tag_changes USING btree (created_at);
-
-
---
--- Name: tag_changes_xid; Type: INDEX; Schema: cache; Owner: -
---
-
-CREATE INDEX tag_changes_xid ON cache.tag_changes USING btree (xid);
 
 
 --

@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { startCheckout } from "../src/application/checkout.js";
@@ -593,7 +594,8 @@ test("SC-g5n8 the paid terms last for the overdue period, then the configured ac
   const first = run("hold", null);
   assert.equal(first.decision, null);
   assert.equal(first.overdue, true);
-  assert.equal(first.overdueSince?.getTime(), now);
+  assert.equal(first.overdueSince, fromEpochMilliseconds(now));
+  assert.equal(run("hold", "2026-01-03T00:00:00.000001Z").decision, null);
   assert.equal(run("free", "2026-01-04T00:00:00Z").decision, null);
   const expired = "2026-01-03T00:00:00Z";
   assert.equal(run("hold", expired).decision?.command.name, "iam.setHold");

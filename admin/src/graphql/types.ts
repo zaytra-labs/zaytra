@@ -19,7 +19,7 @@ export type Scalars = {
   ApplicationAuthMethodId: { input: any; output: any };
   /** An arbitrary-size integer serialized as a decimal string. */
   BigInt: { input: string; output: string };
-  /** An ISO 8601 date-time string. */
+  /** An instant with an explicit UTC offset. Results are UTC strings with three fractional digits. */
   DateTime: { input: string; output: string };
   /** An arbitrary-precision signed decimal serialized as a string. */
   Decimal: { input: string; output: string };

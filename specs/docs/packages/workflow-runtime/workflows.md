@@ -51,31 +51,31 @@ import {
 } from "@zaytra/workflow-runtime";
 
 @Injectable()
-class ProjectCreateWorkflow extends BaseWorkflow<ProjectCreateInput, ProjectCreateOutput> {
+class OrderCreateWorkflow extends BaseWorkflow<OrderCreateInput, OrderCreateOutput> {
   constructor(
     registry: WorkflowRegistry,
-    private readonly projectService: ProjectService,
+    private readonly orderService: OrderService,
     private readonly emailService: EmailService,
   ) {
-    super(registry, "project"); // Service name prefix
+    super(registry, "orders"); // Service name prefix
   }
 
-  @Workflow("projectCreate")
-  async run(input: ProjectCreateInput): Promise<ProjectCreateOutput> {
-    const projectId = await this.generateProjectId();
-    await this.createProject(projectId, input);
+  @Workflow("orderCreate")
+  async run(input: OrderCreateInput): Promise<OrderCreateOutput> {
+    const orderId = await this.generateOrderId();
+    await this.createOrder(orderId, input);
     await this.sendWelcomeEmail(input.email);
-    return { projectId };
+    return { orderId };
   }
 
   @WorkflowStep()
-  private async generateProjectId(): Promise<string> {
+  private async generateOrderId(): Promise<string> {
     return uuidv7(); // Durable: same ID on replay
   }
 
   @WorkflowStep({ retry: { maxAttempts: 3, intervalSeconds: 1, backoffRate: 2 } })
-  private async createProject(projectId: string, input: ProjectCreateInput): Promise<void> {
-    await this.projectService.create(projectId, input);
+  private async createOrder(orderId: string, input: OrderCreateInput): Promise<void> {
+    await this.orderService.create(orderId, input);
   }
 
   @SideEffectStep({ retriesAllowed: false }) // Fire-and-forget external effect
@@ -108,12 +108,12 @@ interface WorkflowOptions {
 A workflow is registered under the qualified name `{serviceName}.{name}`.
 
 ```typescript
-class ProjectWorkflow extends BaseWorkflow<...> {
+class OrderWorkflow extends BaseWorkflow<...> {
   constructor(registry: WorkflowRegistry) {
-    super(registry, "project");  // Service name
+    super(registry, "orders");  // Service name
   }
 
-  @Workflow("projectCreate")  // Registered as "project.projectCreate"
+  @Workflow("orderCreate")  // Registered as "orders.orderCreate"
   async run(input: Input): Promise<Output> { ... }
 }
 ```
@@ -157,23 +157,19 @@ compensations run as durable `DBOS.runStep()` calls, after which the workflow re
 error.
 
 ```typescript
-@Workflow("projectProvision")
-async run(input: ProjectProvisionInput): Promise<ProjectProvisionOutput> {
-  await this.provisionAccess(input);
-  await this.createAssetGroup(input.projectId);
-  return { projectId: input.projectId };
+@Workflow("orderCreate")
+async run(input: OrderInput): Promise<OrderResult> {
+  await this.reserveStock(input);
+  return this.recordOrder(input);
 }
 
 @SideEffectStep()
-private async provisionAccess(input: ProjectProvisionInput): Promise<void> {
-  await this.broker.call("iam.provisionProjectAccess", input);
+private async reserveStock(input: OrderInput): Promise<void> {
+  await this.broker.call("inventory.reserve", input);
 }
 
-private async compensateProvisionAccess(input: ProjectProvisionInput): Promise<void> {
-  await this.broker.call("iam.removeProjectAccess", {
-    organizationId: input.organizationId,
-    projectId: input.projectId,
-  });
+private async compensateReserveStock(input: OrderInput): Promise<void> {
+  await this.broker.call("inventory.release", { orderId: input.orderId });
 }
 ```
 
@@ -183,13 +179,13 @@ its own atomic transaction with a DBOS checkpoint; it is never wrapped in `DBOS.
 
 ```typescript
 @TransactionalStep()
-private createProject(input: ProjectCreateInput, projectId: string) {
-  return this.kernel.runScript(ProjectCreateScript, { ...input, projectId }, input.context);
+private createOrder(input: OrderCreateInput, orderId: string) {
+  return this.kernel.runScript(OrderCreateScript, { ...input, orderId }, input.context);
 }
 
 @TransactionalStep()
-private compensateCreateProject(input: ProjectCreateInput, projectId: string) {
-  return this.kernel.runScript(ProjectDeleteScript, { projectId }, input.context);
+private compensateCreateOrder(input: OrderCreateInput, orderId: string) {
+  return this.kernel.runScript(OrderDeleteScript, { orderId }, input.context);
 }
 ```
 
@@ -267,24 +263,24 @@ Never combine it with `@WorkflowStep()`, `@SideEffectStep()` or `@TransactionalS
 
 ```
 ┌─────────────────────────────────────────────────────────────────┐
-│  Workflow: projectCreate                                           │
+│  Workflow: orderCreate                                           │
 ├─────────────────────────────────────────────────────────────────┤
 │                                                                  │
-│  Input: { name: "My Project", email: "user@example.com" }         │
+│  Input: { name: "My Order", email: "user@example.com" }         │
 │                                                                  │
-│  Step 1: generateProjectId()                                       │
-│    ├── Execute: uuidv7() → "project_abc123"                        │
-│    └── Persist: step_result["generateProjectId"] = "project_abc123" │
+│  Step 1: generateOrderId()                                       │
+│    ├── Execute: uuidv7() → "order_abc123"                        │
+│    └── Persist: step_result["generateOrderId"] = "order_abc123" │
 │                                                                  │
-│  Step 2: createProject("project_abc123", input)                      │
-│    ├── Execute: projectService.create(...)                         │
-│    └── Persist: step_result["createProject"] = void                │
+│  Step 2: createOrder("order_abc123", input)                      │
+│    ├── Execute: orderService.create(...)                         │
+│    └── Persist: step_result["createOrder"] = void                │
 │                                                                  │
 │  Step 3: sendWelcomeEmail("user@example.com")                    │
 │    ├── Execute: emailService.send(...)                           │
 │    └── Persist: step_result["sendWelcomeEmail"] = void           │
 │                                                                  │
-│  Output: { projectId: "project_abc123" }                             │
+│  Output: { orderId: "order_abc123" }                             │
 │                                                                  │
 └─────────────────────────────────────────────────────────────────┘
 ```
@@ -294,18 +290,18 @@ Never combine it with `@WorkflowStep()`, `@SideEffectStep()` or `@TransactionalS
 When a workflow is replayed after a crash or restart:
 
 ```typescript
-@Workflow("projectCreate")
-async run(input: ProjectCreateInput): Promise<ProjectCreateOutput> {
-  // Step 1: Already completed → returns stored "project_abc123"
-  const projectId = await this.generateProjectId();
+@Workflow("orderCreate")
+async run(input: OrderCreateInput): Promise<OrderCreateOutput> {
+  // Step 1: Already completed → returns stored "order_abc123"
+  const orderId = await this.generateOrderId();
 
   // Step 2: Already completed → skipped
-  await this.createProject(projectId, input);
+  await this.createOrder(orderId, input);
 
   // Step 3: NOT completed (crashed here) → executes now
   await this.sendWelcomeEmail(input.email);
 
-  return { projectId };
+  return { orderId };
 }
 ```
 

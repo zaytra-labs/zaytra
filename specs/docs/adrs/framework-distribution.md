@@ -71,7 +71,7 @@ version.
 | `zaytra/limits`         | `packages/service-config` and `packages/service-runtime`                                         |
 | `zaytra/runtime`        | `packages/service-runtime`                                                                       |
 | `zaytra/workflow`       | `packages/workflow-runtime`                                                                      |
-| `zaytra/dbos`           | `packages/dbos` (DBOS SDK, otel, drizzle-datasource)                                             |
+| `zaytra/dbos`           | Official DBOS SDK and Drizzle adapter                                             |
 | `zaytra/config`         | `packages/service-config`                                                                        |
 | `zaytra/context`        | `packages/request-context`                                                                       |
 | `zaytra/rbac`           | `packages/rbac`                                                                                  |
@@ -79,7 +79,6 @@ version.
 | `zaytra/broker`         | `packages/broker-contracts`                                                                      |
 | `zaytra/graphql`        | `graphql-resolver`, `graphql-global-id`, `graphql-admin-foundation`                              |
 | `zaytra/drizzle`        | `packages/drizzle-query`                                                                         |
-| `zaytra/cache`          | `packages/cache`                                                                                 |
 | `zaytra/observability`  | `packages/observability`                                                                         |
 | `zaytra/reference-data` | `packages/reference-data`                                                                        |
 | `zaytra/rich-text`      | `packages/rich-text`                                                                             |
@@ -99,7 +98,7 @@ template lint rule forbids importing by file path):
 
 | Directory in `dist/`    | Source in the monorepo                                                                                    | Loaded by                  |
 | ----------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------- |
-| `dist/services/<name>/` | `services/<name>` (iam, audit, billing, media, notifications, operations, events, apps, workflow-control) | bootstrap                  |
+| `dist/services/<name>/` | `services/<name>` (iam, audit, billing, media, notifications, operations, events, apps) | bootstrap                  |
 | `dist/apps/<code>/`     | built-in Apps (`apps/zaytra-smtp`)                                                                        | `apps` service, CLI        |
 | `dist/bootstrap/`       | `services/bootstrap`                                                                                      | bin `zaytra-runtime`       |
 | `dist/gateway/`         | `infra/federation`                                                                                        | `zaytra gateway`, image    |
@@ -124,9 +123,7 @@ and `packages/cli` are part of `@zaytra/cli`.
 - Libraries that need a single instance per process (`graphql`, `@nestjs/common`, `@nestjs/core`,
   `drizzle-orm`, `reflect-metadata`) are declared as `peerDependencies`; the project template pins
   their versions.
-- DBOS (`packages/dbos`) is embedded in `zaytra/dbos`. Customer code imports DBOS only from there; a
-  direct import of `@dbos-inc/dbos-sdk` creates a second instance and is forbidden by the template
-  lint rule.
+- `zaytra/dbos` re-exports the official SDK and Drizzle adapter. Customer code uses this subpath to share the runtime SDK instance.
 - A patched copy of `@graphql-tools/delegate` is embedded in the gateway (`dist/gateway/`), so the
   customer does not need a yarn patch.
 - The package includes the assets of platform services and Apps: migrations, GraphQL SDL,
@@ -228,7 +225,7 @@ Rules:
 ### Platform services
 
 Each platform service (`iam`, `audit`, `media`, `notifications`, `events`, `apps`,
-`workflow-control`) is built inside `zaytra` in `dist/services/<name>/` together with its assets:
+`operations`, `billing`) is built inside `zaytra` in `dist/services/<name>/` together with its assets:
 migrations, GraphQL SDL, templates. Bootstrap contains a built-in table
 `<name> → () => import("../services/<name>/runtime.js")` with paths inside `dist/`. The customer
 does not copy, edit or import the code of these services.
@@ -273,7 +270,7 @@ the registry. `runtimes` in `zaytra.yml` lists services by name regardless of th
 runtimes:
   monolith:
     services:
-      [iam, media, notifications, audit, events, apps, workflow-control, operations, billing]
+      [iam, media, notifications, audit, events, apps, operations, billing]
     roles: [api, worker, scheduler]
 ```
 
@@ -291,7 +288,7 @@ at runtime as a Module Federation remote under a single extension contract. The 
 builds Next and never imports shell internals.
 
 The mechanism relies on the already existing Apps runtime in `admin/src/domains/apps`: the
-`AdminAppUiDescriptor` contract, the `@module-federation/enhanced` host runtime with shared
+`AdminAppUiDescriptor` contract, the `@module-federation/runtime` host with shared
 singletons, origin and SHA-256 manifest verification, and localization by App scope.
 
 The rejected option is rebuilding the shell on the customer side with a generated imports file. It

@@ -12,7 +12,12 @@ await generate(
           onlyOperationTypes: true,
           useTypeImports: true,
           defaultScalarType: "unknown",
-          scalars: { Email: "string", DateTime: "string", BigInt: "string", URL: "string" },
+          scalars: {
+            Email: "string",
+            DateTime: "string",
+            BigInt: "string",
+            URL: "string",
+          },
         },
       },
     },

@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { and, asc, eq, inArray, ne } from "drizzle-orm";
 import {
   createQuery,
@@ -268,5 +269,5 @@ function required(row: SmtpConnectionModel | undefined): SmtpConnectionModel {
 }
 
 function now(): string {
-  return new Date().toISOString();
+  return fromEpochMilliseconds(Date.now());
 }

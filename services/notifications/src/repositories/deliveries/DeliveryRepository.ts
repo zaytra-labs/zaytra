@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { and, desc, eq, inArray, ne, notExists, or, sql } from "drizzle-orm";
 import type {
   NotificationChannel,
@@ -293,7 +294,7 @@ export class DeliveryRepository extends BaseRepository {
       );
     const rows = await this.connection
       .update(notificationDeliveries)
-      .set({ status: "RENDERING", updatedAt: new Date().toISOString() })
+      .set({ status: "RENDERING", updatedAt: fromEpochMilliseconds(Date.now()) })
       .where(
         and(
           eq(notificationDeliveries.projectId, this.projectId),
@@ -331,7 +332,7 @@ export class DeliveryRepository extends BaseRepository {
         templateSourceVersion: input.templateSourceVersion,
         locale: input.locale,
         status: "SENDING",
-        updatedAt: new Date().toISOString(),
+        updatedAt: fromEpochMilliseconds(Date.now()),
       })
       .where(
         and(
@@ -399,7 +400,7 @@ export class DeliveryRepository extends BaseRepository {
       .update(notificationDeliveries)
       .set({
         attemptCount: sql<number>`${notificationDeliveries.attemptCount} + 1`,
-        updatedAt: new Date().toISOString(),
+        updatedAt: fromEpochMilliseconds(Date.now()),
       })
       .where(
         and(
@@ -431,7 +432,7 @@ export class DeliveryRepository extends BaseRepository {
     providerMessageId?: string;
     responseCode?: string;
   }): Promise<void> {
-    const finishedAt = new Date().toISOString();
+    const finishedAt = fromEpochMilliseconds(Date.now());
     await this.connection
       .update(notificationDeliveryAttempts)
       .set({
@@ -455,7 +456,7 @@ export class DeliveryRepository extends BaseRepository {
     providerSlotId?: string;
     providerMessageId?: string;
   }): Promise<void> {
-    const finishedAt = new Date().toISOString();
+    const finishedAt = fromEpochMilliseconds(Date.now());
     const bundle = await this.getBundle(input.deliveryId);
     await this.connection
       .update(notificationDeliveries)
@@ -496,7 +497,7 @@ export class DeliveryRepository extends BaseRepository {
         status: "FAILED_PERMANENT",
         lastErrorKind: input.errorKind,
         lastErrorCode: input.errorCode,
-        updatedAt: new Date().toISOString(),
+        updatedAt: fromEpochMilliseconds(Date.now()),
       })
       .where(
         and(
@@ -535,7 +536,7 @@ export class DeliveryRepository extends BaseRepository {
     }
     await this.lockDelivery(deliveryId);
 
-    const finishedAt = new Date().toISOString();
+    const finishedAt = fromEpochMilliseconds(Date.now());
     await this.connection
       .update(notificationDeliveryAttempts)
       .set({
@@ -610,7 +611,7 @@ export class DeliveryRepository extends BaseRepository {
     providerSlotId?: string;
     providerMessageId?: string;
   }): Promise<void> {
-    const finishedAt = new Date().toISOString();
+    const finishedAt = fromEpochMilliseconds(Date.now());
     const bundle = await this.getBundle(input.deliveryId);
     await this.connection
       .update(notificationDeliveries)
@@ -695,7 +696,7 @@ export class DeliveryRepository extends BaseRepository {
               lastErrorCode: next.errorCode,
             }
           : {}),
-        updatedAt: new Date().toISOString(),
+        updatedAt: fromEpochMilliseconds(Date.now()),
       })
       .where(
         and(
@@ -745,7 +746,7 @@ export class DeliveryRepository extends BaseRepository {
     }
     await this.connection
       .update(notificationOccurrences)
-      .set({ status, updatedAt: new Date().toISOString() })
+      .set({ status, updatedAt: fromEpochMilliseconds(Date.now()) })
       .where(
         and(
           eq(notificationOccurrences.projectId, this.projectId),

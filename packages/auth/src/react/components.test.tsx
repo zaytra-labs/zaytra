@@ -425,7 +425,9 @@ describe("reverification", () => {
     const generation = client.getSnapshot().generation;
     const first = client.account("profile/update", { firstName: "Anna", lastName: null });
     expect(await screen.findByText("Verify it's you")).toBeTruthy();
-    fireEvent.change(screen.getByLabelText("Password"), { target: { value: "secret-password" } });
+    fireEvent.change(await screen.findByLabelText("Password"), {
+      target: { value: "secret-password" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "Continue" }));
     await expect(first).rejects.toMatchObject({ code: "REVERIFIED" });
     expect(calls.find((call) => call.path === "start")!.body).toMatchObject({

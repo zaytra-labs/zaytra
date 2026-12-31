@@ -1,5 +1,5 @@
 import type { Pool } from "pg";
-import { metric } from "../metrics.js";
+import { safeMetric, type CacheMetricSink } from "../metrics.js";
 import type { VersionStore } from "../store/CacheStore.js";
 import { ABSENT_TAG_VERSION } from "../types.js";
 
@@ -28,6 +28,7 @@ export class PostgresVersionStore implements VersionStore {
   constructor(
     private readonly pool: Pool,
     private readonly timeoutMs: number,
+    private readonly metric: CacheMetricSink = safeMetric(),
   ) {}
 
   read(tags: readonly string[]): Promise<[string, string][]> {
@@ -86,14 +87,14 @@ export class PostgresVersionStore implements VersionStore {
         const version = versions.get(tag) ?? ABSENT_TAG_VERSION;
         waiters.forEach((waiter) => waiter.resolve(version));
       }
-      metric("cache_versions_read_total", 1, { result: "ok" });
+      this.metric("cache_versions_read_total", 1, { result: "ok" });
     } catch (error) {
       for (const waiters of batch.values()) {
         waiters.forEach((waiter) => waiter.reject(error));
       }
-      metric("cache_versions_read_total", 1, { result: "error" });
+      this.metric("cache_versions_read_total", 1, { result: "error" });
     } finally {
-      metric("cache_versions_read_duration_seconds", (performance.now() - started) / 1000);
+      this.metric("cache_versions_read_duration_seconds", (performance.now() - started) / 1000);
     }
   }
 
@@ -130,7 +131,7 @@ export class PostgresVersionStore implements VersionStore {
     const deadline = performance.now() + this.timeoutMs;
     const waitStarted = performance.now();
     const client = await withTimeout(this.pool.connect(), this.timeoutMs, (late) => late.release());
-    metric("cache_versions_pool_wait_seconds", (performance.now() - waitStarted) / 1000);
+    this.metric("cache_versions_pool_wait_seconds", (performance.now() - waitStarted) / 1000);
     let broken = false;
     try {
       const remaining = Math.max(1, deadline - performance.now());

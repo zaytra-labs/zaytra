@@ -6,6 +6,8 @@ service: media
 owners:
   - media
 parent: "[[specs/canonical/services/media/index]]"
+related:
+  - "[[specs/canonical/services/media/known-issue-gc-starvation]]"
 implementation:
   - services/media/src/workflows/file-delete-cleanup/FileDeleteCleanupWorkflow.ts
 includes:

@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { Inject, Injectable } from "@nestjs/common";
 import type { Media, UserError } from "@zaytra/broker-contracts";
 import {
@@ -133,23 +134,6 @@ export class MediaBrokerActions extends BrokerActions {
     }
     const tx = this.kernel.repository.txManager;
     return tx.run(() => installMediaPolicy(tx.getConnection(), input));
-  }
-
-  @Action("storageHealth", {
-    readOnly: true,
-    allowCaller: (ctx) =>
-      !ctx.app &&
-      !ctx.eventHandler &&
-      !ctx.adminContext &&
-      ctx.caller.kind === "action" &&
-      ctx.caller.service === "workflow-control",
-  })
-  async storageHealth() {
-    try {
-      return await this.kernel.storage.storageHealth();
-    } catch {
-      return false;
-    }
   }
 
   /**
@@ -448,7 +432,7 @@ export class MediaBrokerActions extends BrokerActions {
         return { claimed: true };
       }
       if (
-        Date.parse(file.createdAt) <= Date.now() - 24 * 3600_000 ||
+        file.createdAt <= fromEpochMilliseconds(Date.now() - 24 * 3600_000) ||
         (await this.kernel.repository.fileBackRef.countByFileId(params.fileId))
       ) {
         return { claimed: false };
@@ -654,6 +638,6 @@ function ownsPrivate(file: File, context: BrokerCallContext) {
     file.access === "PRIVATE" &&
     file.provider === "S3" &&
     file.privateOwner === privateOwner(context) &&
-    (!file.expiresAt || Date.parse(file.expiresAt) > Date.now())
+    (!file.expiresAt || file.expiresAt > fromEpochMilliseconds(Date.now()))
   );
 }

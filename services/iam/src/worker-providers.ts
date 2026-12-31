@@ -136,9 +136,9 @@ export async function loadWorkerProviders(): Promise<Provider[]> {
       (await import("./workflows/project-delete/ProjectDeleteWorkflow.js")).ProjectDeleteWorkflow,
     );
   }
-  const cacheMutations = await import("./workflows/CacheMutationWorkflows.js");
   if (selected.has("iam.fileReferencesCleanup")) {
-    providers.push(cacheMutations.IAMFileReferencesCleanupWorkflow);
+    const fileCleanup = await import("./workflows/FileReferencesCleanupWorkflow.js");
+    providers.push(fileCleanup.IAMFileReferencesCleanupWorkflow);
   }
   return providers;
 }

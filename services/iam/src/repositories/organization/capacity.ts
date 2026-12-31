@@ -1,3 +1,4 @@
+import { pgInstant } from "@zaytra/drizzle-query";
 import { LimitsService, type Snapshot, type Observation } from "@zaytra/service-config";
 import { PolicyStore } from "@zaytra/service-runtime";
 import { sql } from "drizzle-orm";
@@ -99,7 +100,7 @@ export async function report(db: Database, next: Snapshot, instance: string) {
     next.scope,
   );
   const base = (
-    await db.execute<{ revision: number; time: Date }>(
+    await db.execute<{ revision: number; time: string }>(
       sql`select nextval('iam.observation_revision')::float8 revision,clock_timestamp() as time`,
     )
   ).rows[0];
@@ -129,7 +130,7 @@ export async function report(db: Database, next: Snapshot, instance: string) {
   const observations: Observation[] = rows.map((row) => ({
     ...row,
     revision: base.revision,
-    observedAt: new Date(base.time).toISOString(),
+    observedAt: pgInstant(base.time),
   }));
   return {
     installed,

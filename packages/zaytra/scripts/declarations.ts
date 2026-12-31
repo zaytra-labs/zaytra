@@ -28,7 +28,7 @@ interface SubpathExport {
 
 /**
  * Package declarations. All types are bundled into a single rollup `dist/types/index.d.ts` (api-extractor with
- * internal `@zaytra/*` and `@dbos-inc/*` in `bundledPackages`), and `dist/<subpath>.d.ts` only
+ * internal `@zaytra/*` in `bundledPackages`), and `dist/<subpath>.d.ts` only
  * re-export from it. This way every internal type has a single declaration: augmentation via
  * `zaytra/rbac` is visible to `zaytra/runtime` types, and the DBOS class from `zaytra/workflow` is compatible with
  * `zaytra/dbos`. An export missing from the JS subpath is declared `export type`.
@@ -237,7 +237,7 @@ function extract({
   // Patterns in bundledPackages are compared with the package's dependencies, and internal packages are not there,
   // so the names are listed explicitly.
   const bundledPackages = [...listWorkspaces(rootDir).keys()].filter((name) =>
-    /^@(zaytra|dbos-inc)\//.test(name),
+    name.startsWith("@zaytra/"),
   );
   const config = ExtractorConfig.prepare({
     configObject: {

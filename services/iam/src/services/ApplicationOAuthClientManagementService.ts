@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { v7 as uuidv7 } from "uuid";
 import { KernelError } from "@zaytra/service-runtime";
 import type { AuthProvider } from "@zaytra/rbac";
@@ -777,7 +778,7 @@ export class ApplicationOAuthClientManagementService {
         Object.freeze({
           recordId: uuidv7(),
           schemaVersion: 1,
-          occurredAt: this.now().toISOString(),
+          occurredAt: fromEpochMilliseconds(this.now().getTime()),
           category: "application_auth_admin",
           action: input.action,
           outcome: input.outcome,

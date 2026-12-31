@@ -1,5 +1,5 @@
-import { spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, renameSync, readdirSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdtempSync, readFileSync, renameSync, readdirSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
@@ -19,6 +19,7 @@ import { gt } from "semver";
  *   `CHANGELOG.md` of each package whose version is not on npm yet has a non-empty section for that
  *   version; prints `<name>=<version> <dist-tag>` per such package (`beta` for a prerelease,
  *   otherwise `latest`).
+ * - `preflight` packs the built workspaces and checks the dependency tree and SBOM of each archive.
  * - `publish` is the publish command of the release workflow: it publishes the packages whose
  *   version is not on npm yet, `@zaytra/cli` first, and does nothing when all are published. It
  *   checks the release, builds and packs the packages, publishes the new versions under their
@@ -305,25 +306,53 @@ async function finishRelease(rootDir: string): Promise<void> {
   tagReleases(rootDir);
 }
 
-/** Builds, packs and publishes the packages whose version is not on npm yet, then tags them. */
-export async function publishRelease(rootDir: string): Promise<void> {
-  assertPublishContext(process.env);
-  const unpublished = unpublishedPackages(rootDir);
-  if (unpublished.length === 0) {
-    console.log("zaytra, @zaytra/cli and @zaytra/auth are already published");
-    return finishRelease(rootDir);
+/** Include the candidate CLI only when the platform cannot resolve it from npm yet. */
+export function candidateArchives(packDir: string, candidates: readonly ReleasedPackage[]) {
+  const tarballs: Record<string, string> = {
+    zaytra: "zaytra.tgz",
+    [CLI_PACKAGE]: "zaytra-cli.tgz",
+    [AUTH_PACKAGE]: "zaytra-auth.tgz",
+  };
+  const hasCli = candidates.some(({ name }) => name === CLI_PACKAGE);
+  return candidates.map(({ dir, name, tag }) => ({
+    dir,
+    tag,
+    archive: join(packDir, tarballs[name]!),
+    dependencies: name === "zaytra" && hasCli ? [join(packDir, tarballs[CLI_PACKAGE]!)] : [],
+  }));
+}
+
+interface PackReport {
+  name: string;
+  version: string;
+  files: { path: string }[];
+}
+
+/** A manifest alone resolves successfully even if the build outputs were left out of the archive. */
+export function checkArchive(manifest: Manifest, report: PackReport): void {
+  if (report.name !== manifest.name || report.version !== manifest.version) {
+    throw new Error(
+      `Expected ${manifest.name}@${manifest.version}, got ${report.name}@${report.version}`,
+    );
   }
-  checkRelease(
-    rootDir,
-    unpublished.map(({ name }) => name),
-  );
+  const files = new Set(report.files.map(({ path }) => path));
+  function checkTarget(target: unknown): void {
+    if (typeof target === "string" && !files.has(target.replace(/^\.\//, ""))) {
+      throw new Error(`${manifest.name} archive is missing ${target}. Build the package first.`);
+    }
+    if (target && typeof target === "object") {
+      Object.values(target).forEach(checkTarget);
+    }
+  }
+  checkTarget(manifest.bin);
+  checkTarget(manifest.main);
+  checkTarget(manifest.exports);
+  if (manifest.name === "zaytra") {
+    checkTarget(["dist/platform.json", "dist/admin-shell/server.js"]);
+  }
+}
 
-  run(rootDir, "yarn", ["zaytra", "build", "--no-typecheck", "--no-prettier", "--no-eslint"]);
-  run(rootDir, "yarn", ["workspace", "zaytra", "build"]);
-  run(rootDir, "yarn", ["workspace", CLI_PACKAGE, "build"]);
-  run(rootDir, "yarn", ["workspace", AUTH_PACKAGE, "build"]);
-
-  const packDir = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "zaytra-pack-"));
+function packAndCheck(rootDir: string, packDir: string, candidates: readonly ReleasedPackage[]) {
   run(rootDir, "npm", ["pack", `./${ZAYTRA_PACKAGE}`, "--pack-destination", packDir]);
   const zaytraTarball = readdirSync(packDir).find((file) => /^zaytra-\d.*\.tgz$/.test(file));
   if (!zaytraTarball) {
@@ -346,20 +375,56 @@ export async function publishRelease(rootDir: string): Promise<void> {
     join(packDir, "zaytra-auth.tgz"),
   ]);
 
-  const tarballs: Record<string, string> = {
-    zaytra: "zaytra.tgz",
-    [CLI_PACKAGE]: "zaytra-cli.tgz",
-    [AUTH_PACKAGE]: "zaytra-auth.tgz",
-  };
-  for (const { name, tag } of unpublished) {
-    run(rootDir, "npm", [
-      "publish",
-      join(packDir, tarballs[name]!),
-      "--tag",
-      tag,
-      "--access",
-      "public",
+  const archives = candidateArchives(packDir, candidates);
+  // Complete every check before handing the first archive to npm publish.
+  for (const { dir, archive, dependencies } of archives) {
+    const report = execFileSync(
+      "npm",
+      ["pack", "--dry-run", "--ignore-scripts", "--json", archive],
+      {
+        cwd: rootDir,
+        encoding: "utf8",
+      },
+    );
+    const manifest = readManifest(rootDir, dir);
+    checkArchive(manifest, JSON.parse(report)[0]);
+    run(rootDir, process.execPath, [
+      "scripts/releases/sbom.mjs",
+      manifest.name,
+      archive,
+      ...dependencies,
     ]);
+  }
+  return archives;
+}
+
+/** Builds, packs and publishes the packages whose version is not on npm yet, then tags them. */
+export async function publishRelease(rootDir: string): Promise<void> {
+  assertPublishContext(process.env);
+  const unpublished = unpublishedPackages(rootDir);
+  if (unpublished.length === 0) {
+    console.log("zaytra, @zaytra/cli and @zaytra/auth are already published");
+    return finishRelease(rootDir);
+  }
+  checkRelease(
+    rootDir,
+    unpublished.map(({ name }) => name),
+  );
+
+  run(rootDir, process.execPath, ["scripts/releases/pr-runs.mjs"]);
+  run(rootDir, "yarn", ["zaytra", "build", "--no-typecheck", "--no-prettier", "--no-eslint"]);
+  run(rootDir, "yarn", ["workspace", "zaytra", "build"]);
+  run(rootDir, "yarn", ["workspace", CLI_PACKAGE, "build"]);
+  run(rootDir, "yarn", ["workspace", AUTH_PACKAGE, "build"]);
+
+  const packDir = mkdtempSync(join(process.env.RUNNER_TEMP ?? tmpdir(), "zaytra-pack-"));
+  try {
+    const archives = packAndCheck(rootDir, packDir, unpublished);
+    for (const { archive, tag } of archives) {
+      run(rootDir, "npm", ["publish", archive, "--tag", tag, "--access", "public"]);
+    }
+  } finally {
+    rmSync(packDir, { recursive: true, force: true });
   }
   await finishRelease(rootDir);
 }
@@ -374,11 +439,20 @@ async function main(argv: string[]): Promise<void> {
     }
     return;
   }
+  if (command === "preflight") {
+    const packDir = mkdtempSync(join(tmpdir(), "zaytra-pack-"));
+    try {
+      packAndCheck(rootDir, packDir, releasedPackages(rootDir));
+    } finally {
+      rmSync(packDir, { recursive: true, force: true });
+    }
+    return;
+  }
   if (command === "publish") {
     await publishRelease(rootDir);
     return;
   }
-  throw new Error("Usage: release.ts check | publish");
+  throw new Error("Usage: release.ts check | preflight | publish");
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {

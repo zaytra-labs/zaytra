@@ -26,7 +26,11 @@ import type { AdminExtensionCatalogEntry } from "../../admin-extensions/AdminExt
 import { Loader } from "../../loaders/Loader.js";
 import { buildAdminContextMiddleware } from "./contextMiddleware.js";
 import { resolvers } from "./resolvers/index.js";
-import { assertRootResolvers, loadSubgraphTypeDefs } from "@zaytra/graphql-admin-foundation";
+import {
+  assertRootResolvers,
+  loadSubgraphTypeDefs,
+  withTemporalScalars,
+} from "@zaytra/graphql-admin-foundation";
 
 const { global } = getServiceConfig("apps");
 
@@ -78,9 +82,10 @@ export async function startServer(
   const schemaDirectory = join(getServiceAssetsDir("apps"), "schema");
   const documents = loadSubgraphTypeDefs(schemaDirectory);
   assertRootResolvers(documents, resolvers);
+  const sharedResolvers = withTemporalScalars(documents, resolvers);
   const modules = documents.map((typeDefs) => ({
     typeDefs,
-    resolvers,
+    resolvers: sharedResolvers,
   }));
 
   const apollo = new ApolloServer<ServiceContext>({

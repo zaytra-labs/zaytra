@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds, addMilliseconds } from "@zaytra/drizzle-query";
 import { createHash, randomBytes } from "node:crypto";
 import { beforeAll, describe, expect, it, jest } from "@jest/globals";
 import { createEndpoint } from "better-call";
@@ -54,7 +55,7 @@ class MemoryContexts {
   readonly rows = new Map<string, ApplicationAuthorizationContext>();
   readonly accountTickets = new Map<string, ApplicationHeadlessAccountTicket>();
   readonly sessions = new Map<string, ApplicationHeadlessSession>();
-  now = (): Date => new Date();
+  now = () => fromEpochMilliseconds(Date.now());
 
   async createAccountTicket(
     _applicationId: string,
@@ -73,7 +74,7 @@ class MemoryContexts {
       id: hashValue(opaque),
       realmId: realm.id,
       createdAt,
-      expiresAt: new Date(createdAt.getTime() + ttlSeconds * 1_000),
+      expiresAt: addMilliseconds(createdAt, ttlSeconds * 1_000),
       consumedAt: null,
     });
     return opaque;
@@ -112,7 +113,7 @@ class MemoryContexts {
       id: hashValue(opaqueId),
       createdAt,
       updatedAt: createdAt,
-      expiresAt: new Date(createdAt.getTime() + 10 * 60 * 1_000),
+      expiresAt: addMilliseconds(createdAt, 10 * 60 * 1_000),
     } as ApplicationAuthorizationContext;
     this.rows.set(context.id, context);
     return { opaqueId, context };
@@ -544,7 +545,7 @@ describe("headless controller", () => {
     const h = harness();
     const { transactionId } = await start(h);
     for (const row of h.contexts.rows.values()) {
-      row.startedAt = new Date(Date.now() - 31 * 60 * 1_000);
+      row.startedAt = fromEpochMilliseconds(Date.now() - 31 * 60 * 1_000);
     }
 
     const late = await h.call(step(transactionId, "password/sign-in"), {
@@ -924,7 +925,9 @@ describe("headless password reset and verification", () => {
 describe("headless account connections", () => {
   const token = "access-token-of-the-user";
 
-  function session(createdAt = new Date()): ApplicationHeadlessSession {
+  function session(
+    createdAt: string = fromEpochMilliseconds(Date.now()),
+  ): ApplicationHeadlessSession {
     return {
       id: "session-1",
       userId: "user-1",
@@ -932,7 +935,7 @@ describe("headless account connections", () => {
       emailVerified: true,
       token: "better-auth-session-token",
       createdAt,
-      expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1_000),
+      expiresAt: fromEpochMilliseconds(Date.now() + 24 * 60 * 60 * 1_000),
     };
   }
 
@@ -952,7 +955,7 @@ describe("headless account connections", () => {
 
   function connections(
     handler: (request: Request) => Promise<Response>,
-    options: { createdAt?: Date; userEmailVerified?: boolean } = {},
+    options: { createdAt?: string; userEmailVerified?: boolean } = {},
   ) {
     const h = harness({
       handler,
@@ -984,8 +987,8 @@ describe("headless account connections", () => {
       emailVerified: true,
       userId: live.userId,
       token: live.token,
-      createdAt: new Date(),
-      expiresAt: new Date(Date.now() + 60 * 60 * 1_000),
+      createdAt: fromEpochMilliseconds(Date.now()),
+      expiresAt: fromEpochMilliseconds(Date.now() + 60 * 60 * 1_000),
     });
 
     const listed = await h.call("/headless/v1/account/connections", { headers: userHeaders });
@@ -1051,8 +1054,8 @@ describe("headless account connections", () => {
       emailVerified: true,
       userId: live.userId,
       token: live.token,
-      createdAt: new Date(),
-      expiresAt,
+      createdAt: fromEpochMilliseconds(Date.now()),
+      expiresAt: fromEpochMilliseconds(expiresAt.getTime()),
     });
 
     const listed = await h.call("/headless/v1/account/connections", { headers: userHeaders });
@@ -1251,7 +1254,7 @@ describe("headless account connections", () => {
 
   it("asks to sign in again before changing connections of an old session", async () => {
     const h = connections(async () => jsonResponse(200, []), {
-      createdAt: new Date(Date.now() - 11 * 60 * 1_000),
+      createdAt: fromEpochMilliseconds(Date.now() - 11 * 60 * 1_000),
     });
 
     const listed = await h.call("/headless/v1/account/connections", { headers: userHeaders });

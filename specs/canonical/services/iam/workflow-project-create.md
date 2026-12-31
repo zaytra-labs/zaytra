@@ -218,8 +218,8 @@ Media group for this project in a live organization, it must exclude the project
 authorization, profile changes, direct deletion and ordinary changes to project roles and
 assignments. Removing a member from the organization must still revoke all their assignments,
 including those in a pending project. Confirmation must make the project available under its
-requested status and invalidate cached misses and lists. Creation compensation must only close a
-project still awaiting confirmation.
+requested status in subsequent lookups and lists. Creation compensation must only close a project
+still awaiting confirmation.
 
 #### SC-p8m7 — A concurrent request arrives before confirmation
 

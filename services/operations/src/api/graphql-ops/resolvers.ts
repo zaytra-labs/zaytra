@@ -1,4 +1,4 @@
-import { inspectionQueries } from "./inspection.js";
+import { timestampFields } from "@zaytra/graphql-admin-foundation";
 import { instanceResolvers } from "./instance.js";
 import { randomUUID } from "node:crypto";
 import { GlobalIdEntity, encodeGlobalIdByType, parseGlobalId } from "@zaytra/graphql-global-id";
@@ -133,8 +133,8 @@ async function state(k: Kernel, organizationId?: string | null) {
       desired: snapshot(policyAt(s.desired)),
       installed: snapshot(s.installed),
       effective: snapshot(s.effective),
-      updatedAt: new Date(s.updatedAt).toISOString(),
-      confirmedAt: s.confirmedAt ? new Date(s.confirmedAt).toISOString() : null,
+      updatedAt: s.updatedAt,
+      confirmedAt: s.confirmedAt,
       observations: s.observations.map((o) => ({
         ...o,
         projectId:
@@ -175,9 +175,14 @@ export function ops(k: Kernel) {
   };
 
   return {
+    OperationsOverride: timestampFields("expiresAt"),
+    OperationsSwitch: timestampFields("effectiveAt"),
+    OperationsObservation: timestampFields("observedAt"),
+    OperationsDelivery: timestampFields("updatedAt", "confirmedAt"),
+    InstanceSettingsState: timestampFields("confirmedAt"),
+    InstanceNoticeState: timestampFields("sendAt", "acceptedAt"),
     Query: {
       ...instance.Query,
-      ...inspectionQueries(k),
       entitlementProfiles: async (_: unknown, __: unknown, ctx: OperatorContext) => {
         permit(ctx, "profiles:read");
         const { profiles, versions } = await k.profiles();

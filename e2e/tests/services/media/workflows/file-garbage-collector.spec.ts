@@ -17,7 +17,7 @@ const ago = (ms: number) => new Date(TICK - ms).toISOString();
 
 zaytraTest(
   {
-    sc: ["SC-gc1b", "SC-gc3q", "SC-gc4f", "SC-gc4g", "SC-gc4h", "SC-gc4i"],
+    sc: ["SC-md11", "SC-gc1b", "SC-gc3q", "SC-gc4f", "SC-gc4g", "SC-gc4h", "SC-gc4i"],
     workflow,
     schedule: "media.handleGarbageCollection",
     aspect: "happy-path",
@@ -61,6 +61,10 @@ zaytraTest(
     const old = ago(31 * DAY);
     const clean = await trash(ago(32 * DAY));
     const cooled = await trash(old, { error: "RETRYABLE", failedAt: ago(7 * HOUR) });
+    // The old workflow is absent from the real owning DBOS database.
+    const orphan = await trash(ago(29 * DAY), {
+      deletingSince: ago(7 * HOUR).replace(".000Z", ".123456Z"),
+    });
     const kept = [
       await trash(ago(29 * DAY)),
       await trash(old, { error: "FATAL", failedAt: ago(7 * HOUR) }),
@@ -97,7 +101,7 @@ zaytraTest(
     // The counters are part of the stored result, whatever envelope surrounds them.
     const [run] = await runs();
     for (const counter of [
-      /"stuckReset":0\b/,
+      /"stuckReset":1\b/,
       /"batchesProcessed":1\b/,
       /"attempted":2\b/,
       /"deleted":2\b/,
@@ -119,5 +123,21 @@ zaytraTest(
     );
     expect(published.map((event) => event.subject_id).sort()).toEqual([clean, cooled].sort());
     expect(await states()).toEqual(before);
+    expect(
+      await db(
+        `SELECT deletion_state, deletion_error_code, failed_at IS NOT NULL AS recorded,
+        workflow_id, deleting_started_at, attempt_id FROM media.file_deletion_states WHERE file_id=$1`,
+        [orphan],
+      ),
+    ).toEqual([
+      {
+        deletion_state: "SOFT_DELETED",
+        deletion_error_code: "RETRYABLE",
+        recorded: true,
+        workflow_id: null,
+        deleting_started_at: null,
+        attempt_id: null,
+      },
+    ]);
   },
 );

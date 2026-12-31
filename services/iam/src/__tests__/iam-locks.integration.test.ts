@@ -4,9 +4,14 @@ import { createServer } from "node:net";
 import { Client, Pool, type PoolClient } from "pg";
 import { sql } from "drizzle-orm";
 import { DrizzleDataSource } from "@dbos-inc/drizzle-datasource";
-import { replayRecordedStep, serializeTransactionError } from "@dbos-inc/dbos-sdk/datasource";
-import { CACHE_SCHEMA_SQL, InvalidationScope, iamTags } from "@zaytra/cache";
-import { DBOS, isTransientOperationFailure, toOperationError } from "@zaytra/service-runtime";
+import { dbRetryConfig } from "@dbos-inc/dbos-sdk/internal/utils";
+import {
+  businessPoolOptions,
+  DBOS,
+  isTransientOperationFailure,
+  toOperationError,
+} from "@zaytra/service-runtime";
+import { registerTransactionErrorSerialization } from "@zaytra/workflow-runtime";
 import { TransactionalStep } from "../workflows/IamTransactionalStep.js";
 import { LogoAttachments } from "../workflows/organization-update/LogoAttachments.js";
 import { storage } from "./support/rbacStorage.js";
@@ -15,51 +20,54 @@ const url = process.env.IAM_RBAC_TEST_DATABASE_URL;
 const integration = url ? describe : describe.skip;
 const transientCodes = ["57P01", "53300", "08006", "ECONNRESET"] as const;
 type LogoMode = "prepare" | "release" | "conflict" | "connection";
-type Mode = (typeof transientCodes)[number] | "nowait" | "tags" | "commit" | "deadlock" | "network";
-
-it("keeps explicit retry decisions and distinguishes domain errors from driver codes", () => {
-  const driver = Object.assign(new Error("connection lost"), { code: "08006", retryable: false });
-  const domain = Object.assign(new Error("Stale command"), {
-    code: "STALE",
-    retryable: false,
-    details: { position: 1 },
-  });
-  for (const error of [new Error("wrapped", { cause: driver }), domain]) {
-    const recorded = { error: serializeTransactionError(error) };
-    expect(() => replayRecordedStep(recorded)).toThrow(
-      expect.objectContaining(
-        error === domain
-          ? { code: "STALE", details: domain.details, retryable: false }
-          : { code: "08006", retryable: false },
-      ),
-    );
-  }
-});
+type Mode =
+  | (typeof transientCodes)[number]
+  | "nowait"
+  | "commit"
+  | "commit-deadlock"
+  | "deadlock"
+  | "network"
+  | "stopped"
+  | "domain";
 
 integration("IAM step boundary on PostgreSQL 18 and DBOS", () => {
   const name = "iam_locks_" + randomUUID().replaceAll("-", "");
-  const tag = iamTags.org(randomUUID());
   let pool: Pool;
   let peer: PoolClient;
   let waiting: Promise<unknown> | undefined;
   let logo: (mode: LogoMode) => Promise<{ calls: number; confirmed: boolean; code?: string }>;
-  let run: (mode: Mode) => Promise<{ code?: string; retryable: boolean }>;
+  let run: (
+    mode: Mode,
+    replayId?: string,
+  ) => Promise<{ code?: string; retryable: boolean; details?: unknown }>;
+  let attempts = 0;
+  const retryDelays = { ...dbRetryConfig };
   beforeAll(async () => {
+    // Let the real datasource exhaust its connection retries without minutes of backoff.
+    dbRetryConfig.initialBackoffSec = dbRetryConfig.maxBackoffSec = 0.001;
     pool = new Pool({ connectionString: url });
     expect((await pool.query("SELECT current_database() AS db")).rows[0].db).toBe(
       "zaytra_iam_rbac_test",
     );
-    await pool.query(CACHE_SCHEMA_SQL);
     await pool.query(`CREATE SCHEMA ${name};
       CREATE TABLE ${name}.locks(id int PRIMARY KEY);
       INSERT INTO ${name}.locks VALUES (1),(2);
       CREATE FUNCTION ${name}.fail_commit() RETURNS trigger LANGUAGE plpgsql AS $$
-      BEGIN RAISE EXCEPTION 'deferred lock timeout' USING ERRCODE='55P03'; END $$;
+      BEGIN
+        IF NEW.id = 4 THEN
+          RAISE EXCEPTION 'deferred deadlock' USING ERRCODE='40P01';
+        END IF;
+        RAISE EXCEPTION 'deferred lock timeout' USING ERRCODE='55P03';
+      END $$;
       CREATE CONSTRAINT TRIGGER fail_commit AFTER INSERT ON ${name}.locks
         DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION ${name}.fail_commit();`);
-    await pool.query("INSERT INTO cache.tag_versions(tag,version) VALUES ($1,1)", [tag]);
     const { tx } = storage(pool);
-    const dbosDataSource = new DrizzleDataSource(name, { connectionString: url }, {}, name);
+    const dbosDataSource = new DrizzleDataSource(
+      name,
+      { connectionString: url, ...businessPoolOptions },
+      {},
+      name,
+    );
     logo = DBOS.registerWorkflow(
       async (mode: LogoMode) => {
         let calls = 0;
@@ -107,9 +115,20 @@ integration("IAM step boundary on PostgreSQL 18 and DBOS", () => {
       readonly transactionKernel = { repository: { txManager: tx, dbosDataSource } };
       @TransactionalStep()
       async change(mode: Mode) {
+        attempts++;
         const db = tx.getConnection();
         const table = sql.raw(name + ".locks");
-        if (mode === "ECONNRESET") {
+        if (mode === "stopped") {
+          throw new Error("wrapped", {
+            cause: Object.assign(new Error("connection lost"), { code: "08006", retryable: false }),
+          });
+        } else if (mode === "domain") {
+          throw Object.assign(new Error("Stale command"), {
+            code: "STALE",
+            retryable: false,
+            details: { position: 1 },
+          });
+        } else if (mode === "ECONNRESET") {
           throw new Error("sensitive statement", {
             cause: Object.assign(new Error("connection lost"), { code: mode }),
           });
@@ -121,11 +140,14 @@ integration("IAM step boundary on PostgreSQL 18 and DBOS", () => {
                 "'; END $$",
             ),
           );
-        } else if (mode === "tags") {
-          await db.execute(sql`SET LOCAL lock_timeout='80ms'`);
-          InvalidationScope.touch(tag);
         } else if (mode === "commit") {
           await db.execute(sql`INSERT INTO ${table} VALUES (3)`);
+        } else if (mode === "commit-deadlock") {
+          // A second execution would otherwise keep provoking a native serialization retry.
+          if (attempts > 1) {
+            throw new Error("Repeated a deadlocked write");
+          }
+          await db.execute(sql`INSERT INTO ${table} VALUES (4)`);
         } else if (mode === "nowait") {
           await db.execute(sql`SELECT id FROM ${table} WHERE id=1 FOR UPDATE NOWAIT`);
         } else if (mode === "deadlock") {
@@ -162,23 +184,39 @@ integration("IAM step boundary on PostgreSQL 18 and DBOS", () => {
     }
     const probe = new Probe();
     run = DBOS.registerWorkflow(
-      async (mode: Mode) => {
+      async (mode: Mode, replayId?: string) => {
         try {
           await probe.change(mode);
         } catch (error) {
+          // DBOS 5.9 removes datasource checkpoints when a workflow finishes. Seed a
+          // second execution while the failed transaction is still its only checkpoint.
+          if (replayId) {
+            const { rows } = await pool.query(
+              `INSERT INTO ${name}.transaction_completion(workflow_id,function_num,error)
+               SELECT $1,function_num,error FROM ${name}.transaction_completion WHERE workflow_id=$2 RETURNING error`,
+              [replayId, DBOS.workflowID],
+            );
+            expect(rows).toHaveLength(1);
+            expect(rows[0].error).not.toContain("sensitive statement");
+            expect(rows[0].error).not.toContain("RAISE EXCEPTION");
+          }
+          const failure = toOperationError(error);
           return {
-            code: toOperationError(error).code,
+            code: failure.code,
             retryable: isTransientOperationFailure(error),
+            ...(failure.details && { details: failure.details }),
           };
         }
         throw new Error("Expected the transaction to fail");
       },
       { name },
     );
+    registerTransactionErrorSerialization();
     DBOS.setConfig({ systemDatabaseUrl: url!, systemDatabaseSchemaName: name + "_sys", name });
     await DBOS.launch();
   }, 30000);
   afterAll(async () => {
+    Object.assign(dbRetryConfig, retryDelays);
     if (DBOS.isInitialized()) {
       await DBOS.shutdown({ deregister: true });
     }
@@ -201,58 +239,55 @@ integration("IAM step boundary on PostgreSQL 18 and DBOS", () => {
     20000,
   );
 
+  async function replayFailure(mode: Mode) {
+    const replayId = randomUUID();
+    attempts = 0;
+    const live = await run(mode, replayId);
+    const executed = attempts;
+    const replayed = await DBOS.withNextWorkflowID(replayId, () => run(mode));
+    expect(attempts).toBe(executed);
+    expect(replayed).toEqual(live);
+    return { live, executed };
+  }
+
+  it("keeps explicit retry decisions and distinguishes domain errors from driver codes", async () => {
+    expect(await replayFailure("stopped")).toEqual({
+      live: { code: "08006", retryable: false },
+      executed: 1,
+    });
+    expect(await replayFailure("domain")).toEqual({
+      live: { code: "STALE", retryable: false, details: { position: 1 } },
+      executed: 1,
+    });
+  });
+
   it.each(transientCodes)(
     "replays %s from the transaction checkpoint before the retry decision",
     async (code) => {
-      const original = randomUUID();
-      const replay = randomUUID();
-      expect((await DBOS.withNextWorkflowID(original, () => run(code))).retryable).toBe(true);
-      // Seed only the datasource checkpoint. A restarted workflow has no recorded retry decision yet.
-      const { rows } = await pool.query(
-        `INSERT INTO ${name}.transaction_completion(workflow_id,function_num,error)
-       SELECT $1,function_num,error FROM ${name}.transaction_completion WHERE workflow_id=$2 RETURNING error`,
-        [replay, original],
-      );
-      expect(rows).toHaveLength(1);
-      expect(rows[0].error).not.toContain("sensitive statement");
-      expect(rows[0].error).not.toContain("RAISE EXCEPTION");
-      // A re-executed transaction would fail with a different SQLSTATE.
-      await expect(DBOS.withNextWorkflowID(replay, () => run("commit"))).resolves.toEqual({
-        code,
-        retryable: true,
-      });
+      expect((await replayFailure(code)).live).toEqual({ code, retryable: true });
     },
   );
 
-  it.each(["nowait", "tags", "commit", "deadlock", "network"] as const)(
-    "SC-rb32: classifies %s and records the database failure without a journal entry",
+  it.each(["nowait", "commit", "commit-deadlock", "deadlock", "network"] as const)(
+    "SC-rb32: classifies %s and records the database failure",
     async (mode) => {
-      const id = randomUUID();
       peer = await pool.connect();
       waiting = undefined;
       try {
         await peer.query("BEGIN");
         await peer.query("SET LOCAL deadlock_timeout='5s'");
         await peer.query(`SELECT * FROM ${name}.locks WHERE id=1 FOR UPDATE`);
-        await peer.query("SELECT * FROM cache.tag_versions WHERE tag=$1 FOR UPDATE", [tag]);
-        const result = await DBOS.withNextWorkflowID(id, () => run(mode));
+        const { live, executed } = await replayFailure(mode);
         if (mode === "network") {
-          expect(result.retryable).toBe(true);
+          expect(live.retryable).toBe(true);
           return;
         }
-        const code = mode === "deadlock" ? "40P01" : "55P03";
-        expect(result).toEqual({ code, retryable: false });
-        const { rows } = await pool.query(
-          `SELECT error FROM ${name}.transaction_completion WHERE workflow_id=$1`,
-          [id],
+        const code = mode.endsWith("deadlock") ? "40P01" : "55P03";
+        expect(executed).toBe(1);
+        expect(live).toEqual({ code, retryable: false });
+        expect((await pool.query(`SELECT * FROM ${name}.locks WHERE id IN (3,4)`)).rowCount).toBe(
+          0,
         );
-        expect(rows).toHaveLength(1);
-        expect(() => replayRecordedStep(rows[0])).toThrow(expect.objectContaining({ code }));
-        expect((await pool.query(`SELECT * FROM ${name}.locks WHERE id=3`)).rowCount).toBe(0);
-        const journal = await pool.query("SELECT id FROM cache.tag_changes WHERE $1=ANY(tags)", [
-          tag,
-        ]);
-        expect(journal.rows).toEqual([]);
       } finally {
         let discard = true;
         try {

@@ -5,6 +5,8 @@ import { join } from "node:path";
 import { afterEach, beforeEach, describe, it } from "node:test";
 import {
   assertPublishContext,
+  candidateArchives,
+  checkArchive,
   changelogSection,
   checkRelease,
   distTag,
@@ -94,6 +96,49 @@ describe("release", () => {
       () => checkRelease(rootDir),
       /packages\/cli\/CHANGELOG.md has no entries for 0.2.0/,
     );
+  });
+
+  it("SC-rl06 checks a new platform with the candidate CLI only until that CLI is published", () => {
+    const archives = candidateArchives(rootDir, checkRelease(rootDir));
+    assert.deepEqual(
+      archives.map(({ archive }) => archive),
+      [
+        join(rootDir, "zaytra-cli.tgz"),
+        join(rootDir, "zaytra-auth.tgz"),
+        join(rootDir, "zaytra.tgz"),
+      ],
+    );
+    assert.deepEqual(
+      archives.map(({ dependencies }) => dependencies),
+      [[], [], [archives[0]!.archive]],
+    );
+    const [platform] = candidateArchives(rootDir, checkRelease(rootDir, ["zaytra"]));
+    assert.deepEqual(platform!.dependencies, []);
+  });
+
+  it("SC-rl06 checks the actual tarball identity, binaries, export targets and platform assets", () => {
+    const manifest = {
+      name: "zaytra",
+      version: "0.1.0",
+      bin: { zaytra: "./dist/bin/zaytra.js" },
+      exports: { "./api": { types: "./dist/api.d.ts", import: "./dist/api.js" } },
+    };
+    const files = [
+      "dist/bin/zaytra.js",
+      "dist/api.d.ts",
+      "dist/api.js",
+      "dist/platform.json",
+      "dist/admin-shell/server.js",
+    ].map((path) => ({ path }));
+    const report = { name: manifest.name, version: manifest.version, files };
+    checkArchive(manifest, report);
+    assert.throws(() => checkArchive(manifest, { ...report, version: "0.0.1" }), /Expected zaytra/);
+    for (const file of files) {
+      assert.throws(
+        () => checkArchive(manifest, { ...report, files: files.filter((item) => item !== file) }),
+        /archive is missing/,
+      );
+    }
   });
 
   it("checks only the packages being published", () => {

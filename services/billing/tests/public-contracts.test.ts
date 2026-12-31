@@ -89,7 +89,9 @@ zaytraTest(
     const start = Date.now();
     await connect(broker, billing);
     const end = Date.now();
-    const bucket = (calls[0]?.[1] as { bucket: string }).bucket;
+    const refresh = calls[0];
+    assert.ok(refresh, "Expected a billing refresh workflow");
+    const { bucket } = refresh[1] as { bucket: string };
     assert.ok([start, end].some((time) => String(Math.floor(time / 900000)) === bucket));
     const input = { bucket, scope: billing.scope, broker: true };
     assert.deepEqual(calls, [

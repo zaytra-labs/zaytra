@@ -44,7 +44,8 @@ the mutation response.
 Admission runs directly in the API runtime; items run in `background_operations`. The
 `aggregate_mutations` queue is intended for update/delete of existing roots. Concurrent creation for
 the same URL is serialized by a local content-identity lock at commit and does not change the active
-File. `activity_revision` is used only for notifications and is not a CAS precondition for writes.
+File. Admin polls `Query.fileUploadFromUrlJob(id)` over HTTP. Each read returns the job and its
+items in one snapshot.
 
 ## Implementation ownership and events
 
@@ -55,8 +56,8 @@ without business contracts live in `@zaytra/workflow-runtime`.
 
 Ingest owns File creation and publishes `fileCreated` via `events.emit` after commit. The audit
 describes the File that was actually created and is built from the transactional script result.
-Reuse does not publish an event. A subscription to job progress does not replace the domain event
-and audit. The contract also applies to CSV import, which uses the same ingest workflow.
+Reuse does not publish an event. The contract also applies to CSV import, which uses the same ingest
+workflow.
 
 ## Errors and recovery
 

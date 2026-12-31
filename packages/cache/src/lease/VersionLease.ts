@@ -1,6 +1,6 @@
 import { performance } from "node:perf_hooks";
 import { LRUCache } from "lru-cache";
-import { metric } from "../metrics.js";
+import { safeMetric, type CacheMetricSink } from "../metrics.js";
 import { compareVersions, maxVersion } from "../types.js";
 
 /** Journal channel state (`LISTEN/NOTIFY` and tick): the lease rule depends on it. */
@@ -68,12 +68,15 @@ export class VersionLease {
   /** Channel state; without a channel it is `dead`. */
   state: () => VersionChannelState = () => "dead";
 
-  constructor(readonly options: VersionLeaseOptions) {
+  constructor(
+    readonly options: VersionLeaseOptions,
+    private readonly metric: CacheMetricSink = safeMetric(),
+  ) {
     this.entries = new LRUCache<string, LeaseEntry>({
       max: Math.max(1, options.maxTags),
       dispose: (_entry, _tag, reason) => {
         if (reason === "evict") {
-          metric("cache_version_lease_evictions_total", 1);
+          this.metric("cache_version_lease_evictions_total", 1);
         }
       },
     });
@@ -98,7 +101,7 @@ export class VersionLease {
   get(tag: string, now = this.now()): string | undefined {
     const entry = this.entries.get(tag);
     if (!entry) {
-      metric("cache_version_lease_total", 1, { result: "miss" });
+      this.metric("cache_version_lease_total", 1, { result: "miss" });
       return undefined;
     }
     const valid =
@@ -106,11 +109,11 @@ export class VersionLease {
         ? now < entry.expiresAt
         : now - entry.readAt < this.options.deadLeaseMs;
     if (!valid) {
-      metric("cache_version_lease_total", 1, { result: "stale" });
+      this.metric("cache_version_lease_total", 1, { result: "stale" });
       return undefined;
     }
-    metric("cache_version_lease_total", 1, { result: "hit" });
-    metric("cache_version_lease_age_seconds", Math.max(0, now - entry.readAt) / 1000);
+    this.metric("cache_version_lease_total", 1, { result: "hit" });
+    this.metric("cache_version_lease_age_seconds", Math.max(0, now - entry.readAt) / 1000);
     return entry.version;
   }
 
@@ -207,7 +210,7 @@ export class VersionLease {
     for (const [tag, drift] of this.drifting) {
       if (now >= drift.deadline) {
         this.drifting.delete(tag);
-        metric("cache_versions_lease_drift_total", 1);
+        this.metric("cache_versions_lease_drift_total", 1);
       }
     }
   }
@@ -231,7 +234,7 @@ export class VersionLease {
     if (inflight) {
       const raised = maxVersion(version, inflight.raised);
       if (inflight.raised !== raised) {
-        metric("cache_versions_inflight_raised_total", 1);
+        this.metric("cache_versions_inflight_raised_total", 1);
       }
       inflight.raised = raised;
     }

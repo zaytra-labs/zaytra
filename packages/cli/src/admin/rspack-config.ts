@@ -1,3 +1,4 @@
+import { createRequire } from "node:module";
 import type { Configuration } from "@rspack/core";
 // The shared singleton list is the public API of `zaytra/admin`; the shell and the CLI take it from the contract,
 // so the lists and versions do not diverge (`zaytra` depends on the exact CLI version it is built with).
@@ -41,8 +42,8 @@ export interface AdminRemoteConfigInput {
 }
 
 /**
- * rspack config of an admin module remote, started from the spike R8 config: `ModuleFederationPlugin` from
- * `@module-federation/enhanced`, `manifest: true`, `publicPath: "auto"`, `builtin:swc-loader` with
+ * Rspack config for an admin remote. The built-in ModuleFederationPlugin emits the manifest.
+ * The remote uses `publicPath: "auto"` and `builtin:swc-loader` with
  * the automatic JSX runtime. In production the names of all files, including `remoteEntry`, contain
  * `[contenthash]`, and the manifest lists them all, so the SHA-256 of `mf-manifest.json` pins
  * the whole remote. In dev the names are stable: the manifest does not change on a code
@@ -53,7 +54,7 @@ export async function createAdminRemoteConfig(
 ): Promise<Configuration> {
   // rspack and MF are loaded only by `zaytra admin` commands: the other CLI commands do not need the
   // native binding.
-  const { ModuleFederationPlugin } = await import("@module-federation/enhanced/rspack");
+  const { container } = await import("@rspack/core");
   const { module, mode } = input;
   const name = adminRemoteName(module.owner, module.source.module);
   const production = mode === "production";
@@ -109,13 +110,14 @@ export async function createAdminRemoteConfig(
     // The MF warning about `publicPath: "auto"` is expected: the remote address is set by `manifestUrl`.
     infrastructureLogging: { level: "error" },
     plugins: [
-      new ModuleFederationPlugin({
+      new container.ModuleFederationPlugin({
+        // Resolve from the CLI even when the customer module lives outside its dependency tree.
+        implementation: createRequire(import.meta.url).resolve("@module-federation/runtime-tools"),
         name,
         filename: `remoteEntry${production ? ".[contenthash:16]" : ""}.js`,
         exposes,
         shared: adminSharedConfig(),
         manifest: true,
-        dts: false,
       }),
     ],
   };

@@ -1,14 +1,13 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { MAX_CACHE_DEPS, type Dependencies } from "../types.js";
-import { metric } from "../metrics.js";
-const storage = new AsyncLocalStorage<DependencyScope>();
+import { safeMetric, type CacheMetricSink } from "../metrics.js";
+
 /**
  * Kind of dependency scope.
  *
  * - `read` is the load scope of a cacheable read (`Cache.get`, `getMany`, `createCachedLoader`):
  *   its data is covered by declared tags;
- * - `declared` is the collecting scope of an action called via the broker, or of the IAM admin
- *   context. Its coverage is declared by nested cacheable reads and `depend` calls; SQL outside
+ * - `declared` is the collecting scope of an operation. Its coverage is declared by nested cacheable reads and `depend` calls; SQL outside
  *   them is not tracked, so a scope without a single version is incomplete (`uncovered`).
  */
 export type DependencyScopeKind = "read" | "declared";
@@ -27,22 +26,8 @@ export class DependencyScope {
     public u = Number.MAX_SAFE_INTEGER,
     private readonly maxDeps = MAX_CACHE_DEPS,
     readonly kind: DependencyScopeKind = "read",
+    private readonly metric: CacheMetricSink = safeMetric(),
   ) {}
-  static current() {
-    return storage.getStore();
-  }
-  static run<T>(scope: DependencyScope, fn: () => T): T {
-    return storage.run(scope, fn);
-  }
-  /** Enters the scope until the end of the current async context (Fastify hooks). */
-  static enter(scope: DependencyScope) {
-    storage.enterWith(scope);
-    return scope;
-  }
-  /** Runs fn outside any dependency scope. */
-  static outside<T>(fn: () => T): T {
-    return storage.exit(fn);
-  }
   /** A new collecting scope: a broker action or the admin context. */
   static collecting(maxDeps = MAX_CACHE_DEPS) {
     return new DependencyScope(Number.MAX_SAFE_INTEGER, maxDeps, "declared");
@@ -56,7 +41,7 @@ export class DependencyScope {
       if (this.versions.has(tag) && this.versions.get(tag) !== version) {
         this.conflict = true;
         this.markIncomplete("conflict");
-        metric("cache_dependency_conflict_total", 1);
+        this.metric("cache_dependency_conflict_total", 1);
       } else {
         this.versions.set(tag, version);
       }
@@ -85,10 +70,26 @@ export class DependencyScope {
     };
   }
 }
-/**
- * Marks the current scope as incomplete with a reason. A response built in it is stored neither by
- * the service nor by the caller; the reason goes into the `r` field of the envelope.
- */
-export function uncached(reason: string): void {
-  DependencyScope.current()?.markIncomplete(reason);
+
+export class DependencyScopes {
+  private readonly storage = new AsyncLocalStorage<DependencyScope>();
+  current() {
+    return this.storage.getStore();
+  }
+  run<T>(scope: DependencyScope, fn: () => T): T {
+    return this.storage.run(scope, fn);
+  }
+  /** Enters the scope until the end of the current async context (Fastify hooks). */
+  enter(scope: DependencyScope) {
+    this.storage.enterWith(scope);
+    return scope;
+  }
+  /** Runs fn outside any dependency scope. */
+  outside<T>(fn: () => T): T {
+    return this.storage.exit(fn);
+  }
+
+  uncached(reason: string) {
+    this.current()?.markIncomplete(reason);
+  }
 }

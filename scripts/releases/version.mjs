@@ -1,10 +1,12 @@
+import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
-import { existsSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, globSync, readdirSync, writeFileSync } from "node:fs";
 import { pathToFileURL } from "node:url";
 import {
   check,
   compare,
   history as loadHistory,
+  json,
   packageSection,
   read,
   recorded,
@@ -84,11 +86,27 @@ export function bridge(history, before) {
   return release;
 }
 
+function privateVersions() {
+  const paths = json("package.json").workspaces.map((dir) => dir + "/package.json");
+  return Object.fromEntries(
+    globSync(paths)
+      .map(json)
+      .filter((pkg) => pkg.private)
+      .map((pkg) => [pkg.name, pkg.version]),
+  );
+}
+
 function version() {
   check();
+  const privateBefore = privateVersions();
   const before = snapshot();
   const previous = bridge(loadHistory(), before);
   execFileSync("yarn", ["changeset", "version"], { stdio: "inherit" });
+  assert.deepEqual(
+    privateVersions(),
+    privateBefore,
+    "Changesets changed private workspace versions",
+  );
   const release = prepare(before, snapshot());
   if (!release) {
     return;

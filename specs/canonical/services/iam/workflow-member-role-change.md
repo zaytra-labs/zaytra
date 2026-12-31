@@ -68,7 +68,8 @@ self-modification ban pass, after which the workflow checks the target and the r
 #### SC-mc12 — Self-promotion
 
 An actor with management rights tries to change their own role in either domain. IAM rejects the
-position before reading the previous role for audit or looking up the target role. An owner or an\noperator encounters the same restriction. No change or event occurs.
+position before reading the previous role for audit or looking up the target role. An owner or
+an\noperator encounters the same restriction. No change or event occurs.
 
 ### BR-mc02 — The owner's organization role and the last system org admin are protected
 
@@ -139,14 +140,15 @@ is rolled back; the user keeps the previous role and the previous access.
 
 A caller with member management permission selects another eligible member's current role. Even if
 the caller could not delegate that role anew, the command returns a successful no-op, keeps the
-previous assignment ID, `grantedAt` and `grantedBy` and produces no write, event or invalidation.
+previous assignment ID, `grantedAt` and `grantedBy` and produces no write or event.
 
 ### BR-y5ne — The new role cannot exceed the initiator's privileges
 
 Every effective permission of the new role must be available to the initiator in the same
 organization and domain with the same or a higher action level. `org.members:write` must not by
-itself allow promoting another user to org admin or project admin. The organization owner may use only the documented bypass rules. The check must take the live policies into
-account before the current assignment is revoked.
+itself allow promoting another user to org admin or project admin. The organization owner may use
+only the documented bypass rules. The check must take the live policies into account before the
+current assignment is revoked.
 
 #### SC-y5ne — A member manager does not promote another user to admin
 

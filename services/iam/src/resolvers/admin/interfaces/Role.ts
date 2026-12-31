@@ -9,6 +9,6 @@ export interface Role {
   displayName: string | null;
   description: string | null;
   isSystem: boolean;
-  createdAt: Date;
-  updatedAt: Date;
+  createdAt: string;
+  updatedAt: string;
 }

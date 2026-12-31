@@ -1,5 +1,5 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { acceptance } from "./ownership.js";
-import { Invalidates, InvalidationScope, iamTags } from "@zaytra/cache";
 import { createQuery, createRelayQuery, type InferRelayInput } from "@zaytra/drizzle-query";
 import { authRealm, user as platformIdentity } from "../models/auth.js";
 import { prepareRealmClosure } from "../auth-session/lockSessions.js";
@@ -78,10 +78,6 @@ export class OrganizationRepository extends BaseRepository {
    * Create a new organization
    */
   @Transactional()
-  @Invalidates(
-    ({ result }: { args: [OrganizationCreateInput]; result: OrganizationCreateResult }) =>
-      result.organization ? [iamTags.org(result.organization.id)] : [],
-  )
   async create(input: OrganizationCreateInput): Promise<OrganizationCreateResult> {
     const { id, name, displayName } = input;
 
@@ -201,19 +197,16 @@ export class OrganizationRepository extends BaseRepository {
           displayName,
           logoId,
           logoAttachmentId: updates.logoAttachmentId,
-          updatedAt: new Date(),
+          updatedAt: fromEpochMilliseconds(Date.now()),
         })
         .where(and(eq(organization.id, id), readyOrganization))
         .returning(),
     );
-    InvalidationScope.touch(iamTags.org(updated.id));
+
     return updated;
   }
 
   @Transactional()
-  @Invalidates(({ args, result }: { args: [string]; result: Organization | null }) =>
-    result ? [iamTags.org(args[0])] : [],
-  )
   async finishProvisioning(id: string): Promise<Organization | null> {
     const [ready] = await this.connection
       .update(organization)
@@ -247,16 +240,15 @@ export class OrganizationRepository extends BaseRepository {
 
   @Transactional()
   async cancelProvisioning(id: string): Promise<void> {
-    await this.close(id, new Date(), "pending");
+    await this.close(id, fromEpochMilliseconds(Date.now()), "pending");
   }
 
   @Transactional()
-  async delete(id: string, now = new Date()): Promise<boolean> {
+  async delete(id: string, now: string = fromEpochMilliseconds(Date.now())): Promise<boolean> {
     return this.close(id, now, "ready");
   }
 
-  private async close(id: string, now: Date, state: "ready" | "pending"): Promise<boolean> {
-    const applicationNow = now.toISOString();
+  private async close(id: string, now: string, state: "ready" | "pending"): Promise<boolean> {
     const result = await this.connection
       .update(organization)
       .set({
@@ -305,14 +297,12 @@ export class OrganizationRepository extends BaseRepository {
       if (realm.enabled) {
         await prepareRealmClosure(this.connection, realm.id);
       }
-      InvalidationScope.touch(iamTags.realm(realm.id));
     }
     await this.connection
       .update(application)
-      .set({ deletedAt: applicationNow, updatedAt: applicationNow })
+      .set({ deletedAt: now, updatedAt: now })
       .where(and(eq(application.organizationId, id), isNull(application.deletedAt)));
 
-    InvalidationScope.touch(iamTags.org(result[0]!.id));
     return true;
   }
 

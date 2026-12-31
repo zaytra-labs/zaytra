@@ -1,3 +1,4 @@
+import { instant, fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { Injectable } from "@nestjs/common";
 import { AppsCapabilityErrorCodes, type Apps, type Notifications } from "@zaytra/broker-contracts";
 import {
@@ -188,8 +189,9 @@ export class NotificationProviderDeliveryWorkflow extends BrokerWorkflows {
         const retryable = failure.retryable && providerAttemptNumber <= delays.length;
         const next = retryable ? (await DBOS.now()) + delay : 0;
         const retryScheduled =
-          retryable && (!protectedContent || next < Date.parse(protectedContent.expiresAt));
-        const nextAttemptAt = retryScheduled ? new Date(next).toISOString() : undefined;
+          retryable &&
+          (!protectedContent || fromEpochMilliseconds(next) < instant(protectedContent.expiresAt));
+        const nextAttemptAt = retryScheduled ? fromEpochMilliseconds(next) : undefined;
         await this.recordProviderFailure(delivery, {
           attemptId: attempt.attemptId,
           route,
@@ -282,7 +284,10 @@ export async function deliverToProvider(
 }> {
   const protectedContent = input.delivery.metadata.protectedContent;
   try {
-    if (protectedContent && !(Date.parse(protectedContent.expiresAt) > Date.now())) {
+    if (
+      protectedContent &&
+      !(instant(protectedContent.expiresAt) > fromEpochMilliseconds(Date.now()))
+    ) {
       throw new Error("Protected notification expired");
     }
     const result = await broker.call<Apps.ExecuteCapabilityResult>("apps.executeCapability", {

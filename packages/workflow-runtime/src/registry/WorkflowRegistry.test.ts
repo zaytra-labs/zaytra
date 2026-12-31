@@ -5,7 +5,10 @@ import type {
   WorkflowModuleConfig,
   WorkflowStartOptions,
 } from "../core/types.js";
-const records = new Map<string, { attributes: Record<string, unknown>; status?: string }>();
+const records = new Map<
+  string,
+  { attributes: Record<string, unknown>; status?: string; output?: unknown }
+>();
 const enqueue = jest.fn(async (options: Record<string, unknown>) => {
   const id =
     options.duplicationPolicy === "return-existing" ? "canonical-id" : String(options.workflowID);
@@ -25,31 +28,15 @@ const registerQueue = jest.fn(async (_name: string, options: Record<string, unkn
   getPartitionWorkerConcurrency: async () => options.partitionWorkerConcurrency,
   getMinPollingIntervalMs: async () => options.minPollingIntervalMs,
 }));
-const pauseQueue = jest.fn(async (name: string) => ({ name, queueId: "identity", paused: true }));
-const wakeQueue = jest.fn(async (name: string) => ({ name, queueId: "identity", paused: false }));
-const getQueueControlState = jest.fn(async (name: string) => ({
-  name,
-  queueId: "identity",
-  paused: true,
-}));
-const hasActiveQueueWork = jest.fn(async (_queues: readonly string[], _apps?: string[]) => false);
 const client = {
+  getResult: jest.fn(async (_id: string, _options: unknown): Promise<unknown> => "result"),
   listWorkflows: async ({ workflowIDs }: { workflowIDs: string[] }) =>
     workflowIDs.flatMap((id) => records.get(id) ?? []),
-  hasActiveQueueWork,
-  pauseQueue,
-  wakeQueue,
-  getQueueControlState,
   enqueue,
   registerQueue,
   retrieveWorkflow: (id: string) => ({
     getStatus: async () => records.get(id) ?? null,
-    getResult: async (options?: { failIfMissing?: boolean }) => {
-      if (!records.has(id) && options?.failIfMissing) {
-        throw new actualDbos.Error.DBOSNonExistentWorkflowError(`Workflow ${id} does not exist`);
-      }
-      return "result";
-    },
+    getResult: async () => "result",
   }),
   destroy: async () => undefined,
 };
@@ -161,7 +148,6 @@ const config: WorkflowModuleConfig = {
   drainTimeoutMs: 100,
   systemDatabasePoolSize: 24,
   systemDatabasePollingConcurrency: 8,
-  maxConcurrentQueueDispatches: 8,
   clientDatabasePoolSize: 16,
   clientDatabasePollingConcurrency: 4,
   advisoryLockPoolSize: 8,
@@ -187,7 +173,6 @@ const config: WorkflowModuleConfig = {
   ],
 };
 beforeEach(() => {
-  hasActiveQueueWork.mockReset().mockResolvedValue(false);
   isInStep.mockReturnValue(false);
   isInWorkflow.mockReturnValue(false);
   records.clear();
@@ -257,15 +242,6 @@ it("uses the pooled URL for DBOS clients and the direct URL for advisory locks",
   );
   await registry.onModuleDestroy();
 });
-it("checks activity in routed applications and preserves delayed-work results", async () => {
-  const registry = new WorkflowRegistry(config);
-  hasActiveQueueWork.mockResolvedValue(true);
-  expect(await registry.hasActiveQueueWork(["media-imports", "media-imports"])).toBe(true);
-  expect(hasActiveQueueWork).toHaveBeenCalledWith(["media-imports"], ["zaytra--worker"]);
-  expect(await registry.hasActiveQueueWork([])).toBe(false);
-  expect(hasActiveQueueWork).toHaveBeenCalledTimes(1);
-  await registry.onModuleDestroy();
-});
 it("SC-z0r3: durably enqueues on an API replica without constructing an executor", async () => {
   const registry = new WorkflowRegistry(config);
   const handle = await startAsTenant(
@@ -327,6 +303,67 @@ it("attaches to the canonical deduplicated handle even when the payload differs"
   await registry.onModuleDestroy();
 });
 describe("finished history removed by retention (SC-r9w4)", () => {
+  it("stops waiting when retention removes a locally rejoined workflow", async () => {
+    isInWorkflow.mockReturnValue(true);
+    const { registry } = directRegistry();
+    const start = () => startAsTenant(registry, "media.create", { file: "a" }, directIdentity);
+    const first = await start();
+    const joined = await start();
+    expect(joined.workflowId).toBe(first.workflowId);
+    expect(startWorkflow).toHaveBeenCalledTimes(2);
+    expect(directRun).toHaveBeenCalledTimes(1);
+    records.delete(joined.workflowId);
+    await expect(joined.getResult()).rejects.toMatchObject({
+      code: "WORKFLOW_RESULT_UNAVAILABLE",
+      workflowId: joined.workflowId,
+    });
+    await registry.onModuleDestroy();
+  });
+
+  it.each([42, null])(
+    "reads the completed output %p from the same status snapshot",
+    async (output) => {
+      const registry = new WorkflowRegistry(config);
+      records.set("completed", { attributes: {}, status: "SUCCESS", output });
+      client.getResult.mockClear();
+      await expect(registry.retrieve("completed").getResult()).resolves.toBe(output);
+      expect(client.getResult).not.toHaveBeenCalled();
+      await registry.onModuleDestroy();
+    },
+  );
+
+  it("backs off after the first second and still checks for a deleted result", async () => {
+    const registry = new WorkflowRegistry(config);
+    records.set("pending", { attributes: {}, status: "PENDING" });
+    client.getResult
+      .mockClear()
+      .mockResolvedValueOnce(null)
+      .mockImplementationOnce(async () => {
+        records.delete("pending");
+        return null;
+      });
+    await expect(registry.retrieve("pending").getResult()).rejects.toMatchObject({
+      code: "WORKFLOW_RESULT_UNAVAILABLE",
+    });
+    expect(client.getResult.mock.calls).toEqual([
+      ["pending", { timeoutSeconds: 1, pollingIntervalMs: 200 }],
+      ["pending", 5],
+    ]);
+    await registry.onModuleDestroy();
+  });
+
+  it("returns a null output completed during the first wait without waiting again", async () => {
+    const registry = new WorkflowRegistry(config);
+    records.set("finishing", { attributes: {}, status: "PENDING" });
+    client.getResult.mockClear().mockImplementationOnce(async () => {
+      records.set("finishing", { attributes: {}, status: "SUCCESS", output: null });
+      return null;
+    });
+    await expect(registry.retrieve("finishing").getResult()).resolves.toBeNull();
+    expect(client.getResult).toHaveBeenCalledTimes(1);
+    await registry.onModuleDestroy();
+  });
+
   it("ends the wait for an accepted workflow without a row", async () => {
     const registry = new WorkflowRegistry(config);
     await expect(registry.retrieve("removed").getResult()).rejects.toMatchObject({
@@ -1298,47 +1335,6 @@ it.each(["params.uploadSessionId", "orderingKey"])(
     }
   },
 );
-
-describe("internal queue control (SC-qp05)", () => {
-  it.each(["pauseQueue", "wakeQueue", "getQueueControlState"] as const)(
-    "%s uses the application-bound client and returns the committed state",
-    async (operation) => {
-      const scoped = {
-        ...client,
-        [operation]: jest.fn(async () => ({ name: "owned", queueId: "owned-id", paused: true })),
-      };
-      const infrastructure = {
-        ...client,
-        [operation]: jest.fn(async () => {
-          throw new Error("nameless client must not control an owned queue");
-        }),
-      };
-      createClient.mockResolvedValueOnce(scoped).mockResolvedValueOnce(infrastructure);
-      const registry = new WorkflowRegistry(config);
-      expect(await registry[operation]("owned")).toEqual({
-        name: "owned",
-        queueId: "owned-id",
-        paused: true,
-      });
-      expect(createClient.mock.calls[0][0]).toMatchObject({ applicationName: config.name });
-      expect(scoped[operation]).toHaveBeenCalledWith("owned");
-      expect(infrastructure[operation]).not.toHaveBeenCalled();
-      expect(enqueue).not.toHaveBeenCalled();
-      expect(startWorkflow).not.toHaveBeenCalled();
-      await registry.onModuleDestroy();
-    },
-  );
-  it.each(["QUEUE_NOT_FOUND", "INTERNAL_QUEUE", "QUEUE_OWNER_MISMATCH"])(
-    "propagates %s without wrapping the typed error",
-    async (code) => {
-      const error = Object.assign(new Error(code), { code });
-      pauseQueue.mockRejectedValueOnce(error);
-      const registry = new WorkflowRegistry(config);
-      await expect(registry.pauseQueue("queue")).rejects.toBe(error);
-      await registry.onModuleDestroy();
-    },
-  );
-});
 
 it("rejects caller-assigned command identities before looking up an execution", async () => {
   const registry = new WorkflowRegistry(config);

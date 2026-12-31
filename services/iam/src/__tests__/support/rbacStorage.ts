@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { seedOrganizationPolicy } from "./organizationPolicy.js";
 import { initiate } from "../../repositories/organization/ownership.js";
 import { iamGauges } from "../../gauges.js";
@@ -6,12 +7,10 @@ import { MembershipRepository } from "../../repositories/organization/Membership
 import { RoleRepository } from "../../repositories/organization/RoleRepository.js";
 import { expect } from "@jest/globals";
 export { contend } from "../../../../../scripts/testing/postgres.js";
-import { assertJournal } from "../../../../../scripts/testing/postgres.js";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { sql } from "drizzle-orm";
 import type { Pool } from "pg";
 import { v7 } from "uuid";
-import { Cache, MemoryCacheStore, setCacheInstance } from "@zaytra/cache";
 import { TransactionManager } from "@zaytra/service-runtime";
 import { AuthorizationStateReader } from "../../repositories/authorization/AuthorizationStateReader.js";
 import { runWithContext, type ServiceContext } from "../../context/index.js";
@@ -25,7 +24,6 @@ import { AuthorizeScript } from "../../scripts/organization/AuthorizeScript.js";
 import * as schema from "../../repositories/models/index.js";
 
 export function storage(pool: Pool) {
-  setCacheInstance(new Cache(new MemoryCacheStore(), { mode: "on" }));
   const db: Database = drizzle(pool, { schema });
   const tx = TransactionManager.forService("iam", db);
   const organization = new OrganizationRepository(db, tx);
@@ -106,14 +104,13 @@ export function storage(pool: Pool) {
       realmId: schema.platformRealmId,
       userId: f.second,
       token: v7(),
-      expiresAt: new Date(Date.now() + 3600000),
+      expiresAt: fromEpochMilliseconds(Date.now() + 3600000),
     });
     const asRecipient = <T>(work: () => Promise<T>) =>
       asActor(f.second, f.org, work, undefined, sessionId);
     return { proposalId, sessionId, asRecipient };
   }
 
-  // Read committed data and the entire journal from outside the active transaction.
   async function snapshot() {
     return (
       await pool.query(`
@@ -124,21 +121,19 @@ export function storage(pool: Pool) {
         (SELECT jsonb_agg(t ORDER BY id) FROM iam.organization_member t) AS members,
         (SELECT jsonb_agg(t ORDER BY id) FROM iam.user_role t) AS assignments,
         (SELECT jsonb_agg(t ORDER BY id) FROM iam.role t) AS roles,
-        (SELECT jsonb_agg(t ORDER BY role_id,resource,action) FROM iam.role_permission t) AS permissions,
-        (SELECT jsonb_agg(t ORDER BY tag) FROM cache.tag_versions t) AS versions,
-        (SELECT jsonb_agg(t ORDER BY id) FROM cache.tag_changes t) AS journal
+        (SELECT jsonb_agg(t ORDER BY role_id,resource,action) FROM iam.role_permission t) AS permissions
     `)
     ).rows[0];
   }
 
-  async function observeChanges<T>(tags: string[], work: () => Promise<T>) {
+  async function observeChanges<T>(expected: "changed" | "unchanged", work: () => Promise<T>) {
     const before = await snapshot();
     const result = await work();
     const after = await snapshot();
-    if (!tags.length) {
-      expect(after).toEqual(before);
+    if (expected === "changed") {
+      expect(after).not.toEqual(before);
     } else {
-      assertJournal(before, after, tags);
+      expect(after).toEqual(before);
     }
     return result;
   }

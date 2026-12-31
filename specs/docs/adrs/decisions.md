@@ -149,11 +149,21 @@ Services are primarily state-oriented. The normalized rows of the aggregate and 
 canonical source of truth. CAS and optimistic locking are not allowed: a service does not expose or
 compare an expected version, revision, timestamp, ETag or hash tokens.
 
-Every state-changing command publishes immutable events sufficient to track the actor, the change,
-the time and the reason for the operation; Audit stores them in the change history log. These events
-are historical facts for activity, investigations and integration delivery; this is not an event
-sourcing stream, they do not replace the canonical state tables and are not used to rebuild the
-aggregate.
+An applied atomic group is the unit of history. An owner saves the group identity, positions,
+application sequence and timestamp with the command result. One transaction changing two roles
+produces one organization fact with two targets. Multiple independent commits produce separate
+facts. Events accepts private delivery obligations atomically with any related integration event.
+Only Audit consumes these facts. It confirms after storing the normalized fact and targets, or after
+matching an identical replay. Events retains unconfirmed facts across transport cleanup. IAM records
+an operator change with its DBOS checkpoint. A child workflow sends the saved group to Events. Audit
+stores instance facts in `platform_audit_entries` with a default 400-day retention period. An
+explicitly visible linked change can also create a redacted tenant summary in the same transaction.
+An organization fact has no project. Targets support lookup and confer no read permissions.
+
+Pre-workflow denials and privileged disclosures have no committed mutation group. The dedicated
+`audit.recordPlatformAction` command records only allowlisted actions from their service caller. A
+disclosure waits for a matching receipt. A failed denial write leaves access denied. Neither
+operation publishes an event or adds a tenant entry.
 
 The canonical state change and the idempotency result are committed in a single DBOS transactional
 step. External delivery runs only in subsequent idempotent DBOS workflow steps after that
@@ -162,7 +172,7 @@ transaction is committed. A local outbox queue or table is not allowed.
 ### Consequences
 
 - Reads use the current normalized state directly; replaying events is not required.
-- The audit history is append-only, tenant-scoped, unambiguously ordered and linked to the
+- The audit history is append-only, scope-bound, unambiguously ordered and linked to the
   command/idempotency identifier that created it.
 - The audit payload may contain before/after values or a versioned description of the change, but
   does not have to be sufficient to rebuild the aggregate.
@@ -170,32 +180,9 @@ transaction is committed. A local outbox queue or table is not allowed.
   idempotency is committed.
 - Append-only and tenant constraints are enforced in PostgreSQL.
 
-## ADR-022: Tag versions and the cache change journal in Postgres
-
-**Status:** Accepted.
-
-### Context
-
-The previous design stored cache tag versions in Upstash and delivered a transaction's tags to Redis
-after commit through a child DBOS workflow with a reconciler. Tags could be written only inside
-`@TransactionalStep`, and a mutation commit waited for Redis even with the cache disabled.
-
-### Decision
-
-Tag versions are stored in the business database (`cache.tag_versions`, a monotonic version from
-`cache.tag_version_seq`). `TransactionManager`, in both paths (`run` and
-`runWithExistingTransaction`), bumps the versions and writes a `cache.tag_changes` journal row in a
-single statement before commit; there is no delivery to Redis and no reconciliation. After commit,
-the editing process raises its own version lease and sends an empty `pg_notify('cache_tag_changes')`
-in a separate transaction; other processes read the journal via `LISTEN/NOTIFY` and on a tick. The
-database epoch `cache.epoch` is part of the L2 namespace. The journal is an exception to the ban on
-own outbox tables. Details: [[specs/docs/adrs/cache-tag-versions]].
-
 ## See also
 
 - [[specs/docs/architecture/overview]] — Top-level architecture
 - [[specs/docs/architecture/request-flow]] — How the decisions affect request handling
 - [[specs/docs/patterns/no-cas]] — Project-wide ban on CAS and optimistic locking
 - [[specs/docs/patterns/script]] — Script pattern (bounded context operations)
-- [[specs/docs/adrs/cache-tag-versions]] — Tag versions and the cache change journal in Postgres
-  (ADR-022)

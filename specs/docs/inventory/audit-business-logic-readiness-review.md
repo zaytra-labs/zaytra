@@ -1,5 +1,10 @@
 # Audit service business logic coverage review
 
+> Historical review of the schema before the flat Admin GraphQL release. The current contract
+> uses `Query.auditEntries` with `where.targetId`, `Query.auditActivityLog` and
+> `Mutation.auditCommentCreate`. See [[specs/docs/adrs/admin-graphql]].
+
+
 Static review date: 2026-08-24.
 
 ## Scope and method
@@ -20,11 +25,11 @@ corresponding path exists in the code; it does not replace verification of publi
 The five target specifications define 34 own business rules and 73 acceptance scenarios. The
 composite `query.md` adds 7 cross-cutting rules and 7 scenarios that partly repeat the contracts of
 specific fields. Through `Query.auditQuery`, 13 shared resolver and tenant isolation rules and 14
-scenarios are also included. All specifications have the `draft` status.
+scenarios are also included. No specification had a verified result at review time.
 
 No tests referencing the 73 own `SC-*` were found in `services/audit` or the current `e2e/tests`.
 Therefore the confirmed acceptance coverage is **0 of 73**, and no workflow/query is currently ready
-to be moved to `accepted`.
+to be marked `verified`.
 
 ## Overall assessment
 
@@ -178,5 +183,5 @@ target projection and the entry are created in a single transaction in all verif
 2. Align the resolver with the generated types and the single registry.
 3. Add ingestion acceptance at the event delivery boundary.
 4. Add e2e for namespace/authorization, `auditEntry`, `auditEntries` and `timeline`.
-5. Check each new test separately against the e2e rules, and only after that consider moving the
-   specifications from `draft` to `accepted`.
+5. Check each new test separately against the e2e rules, and review the results before marking any
+   specification `verified`.

@@ -69,6 +69,7 @@ related:
   - "[[specs/canonical/services/iam/contract-application-headless-auth]]"
   - "[[specs/canonical/services/iam/contract-platform-credentials]]"
 related_adrs:
+  - "[[specs/docs/adrs/iam-authentication-storage]]"
   - "[[specs/docs/adrs/iam-headless-application-auth]]"
 implementation:
   - packages/observability/src/diagnostics.ts

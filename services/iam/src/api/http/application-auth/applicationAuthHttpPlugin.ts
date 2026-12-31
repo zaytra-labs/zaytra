@@ -1,3 +1,4 @@
+import { epochMicroseconds } from "@zaytra/drizzle-query/time";
 import { auditIntent, installSecurityAudit } from "./securityAudit.js";
 import {
   identifyAuthClient,
@@ -320,8 +321,8 @@ export const applicationAuthHttpPlugin: FastifyPluginAsync<
                 sub: result.userId,
                 sid: result.sessionId,
                 scope: result.scopes.join(" "),
-                exp: Math.floor(result.expiresAt.getTime() / 1000),
-                iat: Math.floor(result.issuedAt.getTime() / 1000),
+                exp: Math.floor(Number(epochMicroseconds(result.expiresAt) / 1000n) / 1000),
+                iat: Math.floor(Number(epochMicroseconds(result.issuedAt) / 1000n) / 1000),
                 iss: result.issuer,
                 aud: result.audience,
                 ...(result.realm.kind === "application"

@@ -1,3 +1,4 @@
+import { businessPoolOptions } from "@zaytra/service-runtime";
 import { createHash, randomBytes } from "node:crypto";
 import { Pool } from "pg";
 import { eq } from "drizzle-orm";
@@ -24,7 +25,12 @@ export async function bootstrapOwner(
   const digest = createHash("sha256")
     .update(JSON.stringify([target, operatorId, nonce]))
     .digest("hex");
-  const pool = new Pool({ connectionString: databaseUrl, max: 1, connectionTimeoutMillis: 10000 });
+  const pool = new Pool({
+    ...businessPoolOptions,
+    connectionString: databaseUrl,
+    max: 1,
+    connectionTimeoutMillis: 10000,
+  });
   try {
     const permit = await pool.query(
       "UPDATE iam.operator_state SET bootstrap_digest=$1,bootstrap_expires=now()+interval '2 minutes' WHERE singleton AND bootstrapped_at IS NULL",
@@ -93,7 +99,12 @@ export async function rotateRootKeys(
   if (from === to || keyring.activeVersion !== to) {
     throw new Error("IAM_APPLICATION_AUTH_ACTIVE_KEY_VERSION must already name the target version");
   }
-  const pool = new Pool({ connectionString: databaseUrl, max: 2, connectionTimeoutMillis: 10000 });
+  const pool = new Pool({
+    ...businessPoolOptions,
+    connectionString: databaseUrl,
+    max: 2,
+    connectionTimeoutMillis: 10000,
+  });
   try {
     const db = drizzle(pool, { schema });
     const configurations = new ApplicationAuthConfigurationRepository(

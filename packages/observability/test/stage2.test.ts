@@ -33,6 +33,8 @@ const options = {
   version: "v1",
   commit: "abcdef",
 };
+const requestIds = ["0123456789abcdef", "fedcba9876543210"];
+const traceparent = "00-0123456789abcdef0123456789abcdef-1234567890abcdef-01";
 
 async function health(
   path: string,
@@ -280,7 +282,7 @@ test("Fastify hooks complete once on response or abort and release subscriptions
     await plugin(server as any);
     const request = {
       raw: new EventEmitter(),
-      headers: {},
+      headers: { traceparent },
       routeOptions: { url: "/graphql" },
       method: "POST",
     };
@@ -289,7 +291,10 @@ test("Fastify hooks complete once on response or abort and release subscriptions
       statusCode: 200,
       header() {},
     };
-    hooks.get("onRequest")!(request, reply, () => assert.ok(observabilityContext().trace_id));
+    hooks.get("onRequest")!(request, reply, () => {
+      assert.equal(observabilityContext().trace_id, traceparent.slice(3, 35));
+      assert.ok(observabilityContext().request_id);
+    });
     await hooks.get("onResponse")!(request);
     reply.raw.emit("close");
     const failed = { ...request, raw: Object.assign(new EventEmitter(), { aborted: true }) };
@@ -370,7 +375,7 @@ test("JSON logger projects metadata, redacts messages/errors and preserves isola
   });
   const nest = createNestJsonLogger(logger);
   await Promise.all(
-    ["request-one", "request-two"].map((request_id) =>
+    requestIds.map((request_id) =>
       runWithObservabilityContext({ request_id }, async () => {
         await Promise.resolve();
         nest.log(
@@ -409,10 +414,7 @@ test("JSON logger projects metadata, redacts messages/errors and preserves isola
     }
     assert.equal(log.duration_ms, 4);
   }
-  assert.deepEqual(lines.map((line) => JSON.parse(line).request_id).sort(), [
-    "request-one",
-    "request-two",
-  ]);
+  assert.deepEqual(lines.map((line) => JSON.parse(line).request_id).toSorted(), requestIds);
   assert.doesNotThrow(() =>
     createJsonLogger({
       environment: "prod",
@@ -433,13 +435,15 @@ test("untrusted headers are bounded and trace carrier follows W3C", () => {
     "x-request-id": "email@example.test",
     traceparent: "00-" + "0".repeat(32) + "-" + "0".repeat(16) + "-00",
   });
-  assert.notEqual(context.request_id, "email@example.test");
-  assert.match(context.traceparent!, /^00-[a-f0-9]{32}-[a-f0-9]{16}-00$/);
-  assert.equal(
-    contextFromHeaders({ "x-request-id": "request-one", traceparent: context.traceparent })
-      .trace_id,
-    context.trace_id,
-  );
+  assert.match(context.request_id!, /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/);
+  assert.equal(context.traceparent, undefined);
+  assert.equal(context.trace_id, undefined);
+  assert.equal(context.span_id, undefined);
+  const valid = contextFromHeaders({ "x-request-id": requestIds[0], traceparent });
+  assert.equal(valid.request_id, requestIds[0]);
+  assert.equal(valid.traceparent, traceparent);
+  assert.equal(valid.trace_id, traceparent.slice(3, 35));
+  assert.equal(valid.span_id, traceparent.slice(36, 52));
 });
 
 test("gateway no-config attaches only health lifecycle and does not initialize metrics", async () => {
@@ -479,18 +483,21 @@ test("real Fastify requests isolate correlation and never expose raw paths", asy
       throw new Error("private-secret");
     });
     const results = await Promise.all(
-      ["request-alpha", "request-beta"].map((request_id) =>
-        app.inject({ url: `/items/${request_id}`, headers: { "x-request-id": request_id } }),
+      requestIds.map((request_id, index) =>
+        app.inject({ url: `/items/private-${index}`, headers: { "x-request-id": request_id } }),
       ),
     );
     assert.deepEqual(
       results.map((response) => response.json().request_id),
-      ["request-alpha", "request-beta"],
+      requestIds,
     );
     assert.equal((await app.inject({ url: "/fail" })).statusCode, 500);
     assert.equal(observabilityContext().request_id, undefined);
     const text = (await runtime.exposition())!.body;
-    assert.doesNotMatch(text, /request-alpha|request-beta|private-secret/);
+    assert.doesNotMatch(text, /private-0|private-1|private-secret/);
+    for (const id of requestIds) {
+      assert.ok(!text.includes(id));
+    }
     assert.match(
       text,
       /zaytra_http_server_active_requests\{service="documents",surface="admin"\} 0/,
@@ -564,15 +571,16 @@ test("multiple services share adapters and nested broker calls propagate correla
       request: currentBrokerCorrelationId(),
       trace: currentBrokerTransportContext()?.traceparent,
     }));
-    const context = contextFromHeaders({ "x-request-id": "request-shared" });
+    const context = contextFromHeaders({ "x-request-id": requestIds[0], traceparent });
     const result = await runWithObservabilityContext(context, () => tickets.call("tickets.nested"));
-    assert.deepEqual(result, { request: context.request_id, trace: context.traceparent });
+    assert.deepEqual(result, { request: requestIds[0], trace: traceparent });
     const text = (await runtime.exposition())!.body;
     assert.equal(
       text.split("\n").filter((line) => line.startsWith("zaytra_broker_requests_total{")).length,
       2,
     );
-    assert.doesNotMatch(text, /request-shared/);
+    assert.ok(!text.includes(requestIds[0]!));
+    assert.ok(!text.includes(traceparent));
   } finally {
     release();
     await tickets.onModuleDestroy();

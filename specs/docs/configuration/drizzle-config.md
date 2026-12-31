@@ -20,21 +20,21 @@ SQL executed via `node-pg-migrate`; `drizzle.config.ts`, Drizzle Kit generation 
 
 ## PostgreSQL type serialization
 
-`DatabaseModule` (`packages/service-runtime/src/database/DatabaseModule.ts`) creates a shared
-`node-postgres` pool, and services connect to it through the `drizzle-orm/node-postgres` adapter:
+`DatabaseModule` applies `businessPoolOptions` to both the main pool and the DBOS business
+transaction pool. Dedicated and named service pools use the same local type parsers. PostgreSQL
+connections start with UTC and ISO DateStyle. No global pg parsers are changed. Typed queries, raw
+Drizzle results and direct pg queries use the same strings.
 
-```typescript
-const client = new Pool({ connectionString });
-const db = drizzle({ client, schema });
-```
+| Scalar OID | Array OID | PostgreSQL type | Non-null result               |
+| ---------- | --------- | --------------- | ----------------------------- |
+| 1082       | 1182      | `date`          | `2026-01-02`                  |
+| 1114       | 1115      | `timestamp`     | `2026-01-02T03:04:05.123456`  |
+| 1184       | 1185      | `timestamptz`   | `2026-01-02T03:04:05.123456Z` |
 
-### PostgreSQL Type OIDs
-
-| OID  | PostgreSQL type | Description                 |
-| ---- | --------------- | --------------------------- |
-| 1082 | `date`          | Date without time           |
-| 1114 | `timestamp`     | Timestamp without time zone |
-| 1184 | `timestamptz`   | Timestamp with time zone    |
+Use `calendarDateColumn`, `localDateTimeColumn` and `dateTimeColumn` from `@zaytra/drizzle-query`
+for these types in platform models. Customer projects import the builders from `zaytra/drizzle`. For
+validated raw bindings, explicit text projections and timezone handling, see
+[[specs/docs/packages/drizzle-query/dates-and-times]].
 
 ### Migration layout
 
@@ -58,12 +58,11 @@ The runner uses `domains/**/*.sql` with `useGlob: true`, `checkOrder: true` and
 `singleTransaction: false`. Each migration runs in its own transaction. The journal is stored by
 convention: `<service>.pgmigrations` (hyphens in the service name are replaced with `_`), and for an
 App — `app_<code>.pgmigrations`. The journal location cannot be overridden. A service migrates into
-its own database unless its `runtimeDeclaration.migrations.database` equals `"workflows"` (as for
-`workflow-control`); Apps migrate into the database of the `apps` service.
+its own database unless its `runtimeDeclaration.migrations.database` equals `"workflows"`. Apps migrate into the database of the `apps` service.
 
-Project keeps its application tables in the `project` and `reference` schemas, and the journal in
-`project.pgmigrations`. Events keeps its tables and sequence in `public`, and the journal in
-`events.pgmigrations`. Media uses the `media` schema for tables and the journal.
+IAM keeps projects in `iam.project` and its migration journal in `iam.pgmigrations`. Events keeps
+its tables and sequence in `public` and its journal in `events.pgmigrations`. Media uses the `media`
+schema for tables and the journal.
 
 The build copies each unit's `migrations/` to `migrations/` in its build directory, preserving
 `domains/**`. `yarn zaytra db migrate` takes the units with migrations from the manifests (first the

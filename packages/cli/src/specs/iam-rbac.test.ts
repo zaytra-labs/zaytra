@@ -57,7 +57,7 @@ it("maps changes to each IAM access handler to its own canonical contract", () =
     "contract-platform-credentials",
     "api/http/admin-context/AdminContextResolver.ts",
     "api/http/admin-context/adminContextHttpPlugin.ts",
-    "packages/request-context/src/cache.ts",
+    "packages/request-context/src/adminContextEnvelope.ts",
   );
   check(
     "contract-project-read-access",

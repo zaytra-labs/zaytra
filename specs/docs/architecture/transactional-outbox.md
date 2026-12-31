@@ -12,7 +12,6 @@ related:
   - specs/docs/packages/workflow-runtime/sagas
   - specs/docs/packages/workflow-runtime/transactional-steps
   - specs/docs/packages/service-runtime/service-broker
-  - specs/docs/adrs/cache-tag-versions
 ---
 
 # Transactional Outbox
@@ -93,26 +92,6 @@ DBOS is responsible for durable orchestration and delivery state.
 DBOS system tables, including `dbos.transaction_completion`, are mandatory runtime infrastructure
 and are not service outbox tables.
 
-### Exception: cache tag change log
-
-The only exception to the prohibition is the platform `cache` schema: the tag versions
-`cache.tag_versions` and the change log `cache.tag_changes` ([[specs/docs/adrs/cache-tag-versions]],
-ADR-022). Design:
-
-- there is one set of tables for the whole business database, owned by the platform rather than a
-  service; the schema is created by `zaytra db migrate`;
-- the version bump and the log row are written only by `TransactionManager`, with a single statement
-  of the log writer (`drizzleTagChangeWriter`) inside the changing transaction, on both paths (`run`
-  and `runWithExistingTransaction`). Services do not access the tables directly; they call
-  `InvalidationScope.touch`;
-- there is no post-commit delivery: the editing process raises its own version lease and sends an
-  empty `pg_notify('cache_tag_changes')` in a separate transaction, and each process with a cache
-  reads the log itself on `LISTEN/NOTIFY` and on a tick. A process with the `scheduler` role cleans
-  up old rows.
-
-The exception applies only to cache invalidation. It does not extend to domain events, broker calls,
-webhooks, or any other deliveries: the rules of this document apply to them.
-
 ## Review checklist
 
 Before approving an operation described as a transactional outbox, verify that:
@@ -121,9 +100,7 @@ Before approving an operation described as a transactional outbox, verify that:
 2. Every atomic mutation of the service database is a `@TransactionalStep()`.
 3. No external side effects are performed inside `@TransactionalStep()`.
 4. Delivery is performed only in the next durable step after the transaction commits.
-5. The service does not add its own outbox table, queue poller, or delivery state subsystem. Cache
-   tags are written through `InvalidationScope.touch`, not into a custom table (see the exception
-   above).
+5. The service does not add its own outbox table, queue poller, or delivery state subsystem.
 
 ## See also
 
@@ -133,4 +110,3 @@ Before approving an operation described as a transactional outbox, verify that:
 - [[specs/docs/packages/service-runtime/service-broker]] — workflow and saga entry point in the
   broker
 - [[specs/docs/adrs/decisions]] — DBOS and decisions on service state and audit
-- [[specs/docs/adrs/cache-tag-versions]] — exception for the cache tag change log

@@ -1,3 +1,4 @@
+import { instantParam } from "@zaytra/drizzle-query";
 import { Injectable } from "@nestjs/common";
 import {
   eventWorkflowContext,
@@ -70,7 +71,7 @@ export class ApplicationRegistrationCompletedWorkflow extends BrokerWorkflows<In
     );
     const previous = (
       await db.execute<Confirmation>(
-        sql`SELECT id, application_id AS "applicationId", application_user_id AS "applicationUserId", organization_id AS "organizationId", policy_revision AS "policyRevision", completed_at::text AS "completedAt" FROM iam.application_registration_confirmation WHERE application_id = ${input.applicationId} AND application_user_id = ${input.applicationUserId} AND organization_id = ${input.organizationId}`,
+        sql`SELECT id, application_id AS "applicationId", application_user_id AS "applicationUserId", organization_id AS "organizationId", policy_revision AS "policyRevision", completed_at AS "completedAt" FROM iam.application_registration_confirmation WHERE application_id = ${input.applicationId} AND application_user_id = ${input.applicationUserId} AND organization_id = ${input.organizationId}`,
       )
     ).rows;
     if (previous[0]) {
@@ -78,7 +79,7 @@ export class ApplicationRegistrationCompletedWorkflow extends BrokerWorkflows<In
     }
     const proof = (
       await db.execute<{ realmId: string; revision: number; completedAt: string }>(sql`
-      SELECT s.realm_id AS "realmId", c.revision, s.created_at::text AS "completedAt" FROM iam.auth_session s
+      SELECT s.realm_id AS "realmId", c.revision, s.created_at AS "completedAt" FROM iam.auth_session s
       JOIN iam.application_identity u ON u.id = s.user_id AND u.realm_id = s.realm_id
       JOIN iam.application a ON a.id = u.application_id AND a.deleted_at IS NULL
       JOIN iam.application_policy c ON c.realm_id = s.realm_id
@@ -92,7 +93,7 @@ export class ApplicationRegistrationCompletedWorkflow extends BrokerWorkflows<In
     }
     const rows = (
       await db.execute<Confirmation>(
-        sql`INSERT INTO iam.application_registration_confirmation (realm_id, application_id, application_user_id, organization_id, policy_revision, completed_at) VALUES (${proof[0].realmId}, ${input.applicationId}, ${input.applicationUserId}, ${input.organizationId}, ${proof[0].revision}, ${proof[0].completedAt}) RETURNING id, application_id AS "applicationId", application_user_id AS "applicationUserId", organization_id AS "organizationId", policy_revision AS "policyRevision", completed_at::text AS "completedAt"`,
+        sql`INSERT INTO iam.application_registration_confirmation (realm_id, application_id, application_user_id, organization_id, policy_revision, completed_at) VALUES (${proof[0].realmId}, ${input.applicationId}, ${input.applicationUserId}, ${input.organizationId}, ${proof[0].revision}, ${instantParam(proof[0].completedAt)}) RETURNING id, application_id AS "applicationId", application_user_id AS "applicationUserId", organization_id AS "organizationId", policy_revision AS "policyRevision", completed_at AS "completedAt"`,
       )
     ).rows;
     return rows[0]!;

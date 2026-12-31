@@ -2,7 +2,7 @@
 # Usage: docker compose up -d
 
 services:
-  # Redis stores the shared HTTP rate-limit counters and cache data.
+  # Redis stores the shared HTTP rate-limit counters.
   redis:
     image: redis:7.4-alpine
     container_name: zaytra-redis

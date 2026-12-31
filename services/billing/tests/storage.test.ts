@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import pg from "pg";
+import { businessPoolOptions } from "@zaytra/service-runtime";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Store } from "../src/store.js";
 import { config, paid, current, policy } from "./fixture.js";
@@ -11,8 +12,12 @@ test(
   "SC-t6p2 detached accounting retains the original platform command across a refund",
   { skip: !process.env.BILLING_TEST_DATABASE_URL },
   async () => {
-    const client = new pg.Client({ connectionString: process.env.BILLING_TEST_DATABASE_URL });
-    await client.connect();
+    const pool = new pg.Pool({
+      ...businessPoolOptions,
+      max: 1,
+      connectionString: process.env.BILLING_TEST_DATABASE_URL,
+    });
+    const client = await pool.connect();
     try {
       await client.query("BEGIN");
       const schema = await client.query("select to_regnamespace('billing') as existing");
@@ -341,7 +346,8 @@ test(
       assert.equal((await plans.account("a"))?.plan_change, null);
     } finally {
       await client.query("ROLLBACK");
-      await client.end();
+      client.release();
+      await pool.end();
     }
   },
 );

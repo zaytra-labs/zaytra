@@ -1,3 +1,10 @@
+import {
+  addMilliseconds,
+  epochMicroseconds,
+  fromEpochMilliseconds,
+  instantParam,
+  pgInstant,
+} from "@zaytra/drizzle-query";
 import { createHash, randomUUID } from "node:crypto";
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { Cron } from "@nestjs/schedule";
@@ -22,13 +29,13 @@ interface ScheduleRow extends Record<string, unknown> {
   installed_version: string;
   interval_ms: string;
   generation: number;
-  next_run_at: Date;
+  next_run_at: string;
   in_flight_workflow_id: string | null;
-  scheduled_for: Date | string | null;
+  scheduled_for: string | null;
   launch_generation: number | null;
   launch_version: string | null;
   launch_workflow: string | null;
-  accepted_at: Date | null;
+  accepted_at: string | null;
   /** Not read from the row: claim assigns a fresh token before writing it. */
   lease_token: string;
 }
@@ -126,7 +133,7 @@ export class AppScheduleDispatcher {
       INSERT INTO apps.app_installation_schedules AS s
         (installation_id, organization_id, project_id, name, workflow, interval_ms, activation_marker)
       SELECT i.id, i.organization_id, i.project_id, d.name, d.workflow, d.interval_ms,
-        coalesce(i.suspended_at::text, i.installed_at::text, '')
+        coalesce(to_char(coalesce(i.suspended_at,i.installed_at) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.US"Z"'), '')
       FROM jsonb_to_recordset(${JSON.stringify(definitions)}::jsonb)
         AS d(app_code text, name text, workflow text, interval_ms bigint)
       JOIN apps.app_installations i ON i.app_code = d.app_code AND i.status = 'ACTIVE'
@@ -168,12 +175,12 @@ export class AppScheduleDispatcher {
       if (!row.in_flight_workflow_id) {
         const interval = Number(row.interval_ms);
         // A newly activated schedule cannot have been due before its activation.
-        const scheduled = Math.max(
-          new Date(row.next_run_at).getTime(),
-          Math.floor(Date.now() / interval) * interval,
-        );
-        row.scheduled_for = new Date(scheduled);
-        row.next_run_at = new Date(scheduled + interval);
+        const due = pgInstant(row.next_run_at);
+        const slot = fromEpochMilliseconds(Math.floor(Date.now() / interval) * interval);
+        row.scheduled_for = due > slot ? due : slot;
+        row.next_run_at = addMilliseconds(row.scheduled_for, interval);
+        // Keep the numeric millisecond identity while retaining the exact launch time.
+        const scheduled = Number(epochMicroseconds(row.scheduled_for) / 1000n);
         row.launch_generation = row.generation;
         row.launch_version = row.installed_version;
         row.launch_workflow = row.workflow;
@@ -184,8 +191,8 @@ export class AppScheduleDispatcher {
       await this.repository.db.execute(sql`
         UPDATE apps.app_installation_schedules SET
           in_flight_workflow_id = ${row.in_flight_workflow_id},
-          scheduled_for = ${row.scheduled_for}, launch_generation = ${row.launch_generation},
-          launch_version = ${row.launch_version}, launch_workflow = ${row.launch_workflow}, next_run_at = ${row.next_run_at},
+          scheduled_for = ${instantParam(row.scheduled_for)}, launch_generation = ${row.launch_generation},
+          launch_version = ${row.launch_version}, launch_workflow = ${row.launch_workflow}, next_run_at = ${instantParam(pgInstant(row.next_run_at))},
           lease_token = ${row.lease_token}, lease_until = now() + interval '2 minutes'
         WHERE installation_id = ${row.installation_id} AND name = ${row.name}
       `);
@@ -204,7 +211,7 @@ export class AppScheduleDispatcher {
           installationId: row.installation_id,
           schedule: row.name,
           workflowId,
-          acceptedAt: new Date(row.accepted_at).toISOString(),
+          acceptedAt: pgInstant(row.accepted_at),
         },
         APP_SCHEDULE_OUTCOME_MISSING,
       );
@@ -234,8 +241,7 @@ export class AppScheduleDispatcher {
           actor: { type: "SYSTEM" },
         },
         input: {
-          // Drizzle raw queries return PostgreSQL timestamps as strings on a retry.
-          scheduledFor: new Date(row.scheduled_for!).toISOString(),
+          scheduledFor: pgInstant(row.scheduled_for),
           scheduleGeneration: row.launch_generation!,
         },
       };

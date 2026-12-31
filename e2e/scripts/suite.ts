@@ -97,7 +97,7 @@ for (const path of Object.keys(config.requiredModes ?? {})) {
     throw new Error("Unknown or excluded mode target: " + path);
 }
 for (const { mode } of plan) {
-  if (!["default", "cache", "recovery", "schedule", "schedule+retained"].includes(mode)) {
+  if (!["default", "recovery", "schedule", "schedule+retained"].includes(mode)) {
     throw new Error("Unsupported E2E mode: " + mode);
   }
 }
@@ -168,7 +168,6 @@ async function runBatches(identity: ReturnType<typeof runtimeIdentity>) {
               E2E_STAND: String(id),
               ZAYTRA_PROJECT_ROOT: root,
               ZAYTRA_COVERAGE_REPORT: report,
-              E2E_CACHE: mode === "cache" ? "1" : "0",
               E2E_RUNTIME_CONTROL: mode === "recovery" ? "1" : "0",
               E2E_SCHEDULE_CLOCK: mode.startsWith("schedule") ? "1" : "0",
               E2E_RETAINED: mode === "schedule+retained" ? "1" : "0",

@@ -52,6 +52,12 @@ with the serializable `OperationError` contract (`message`, `code`, `retryable`,
 service-specific classes, factories, string prefixes or JSON envelopes to carry an error across DBOS
 is not allowed.
 
+The workflow runtime registers the PostgreSQL commit error serializer before starting executors.
+Commit runs after the transaction callback. The datasource and workflow checkpoints both need the
+driver code and retry decision without the SQL, parameters or driver cause. IAM marks lock failures
+as non-retryable inside the callback, before the SDK can repeat a deadlocked write, and classifies
+failures at the outer boundary on replay.
+
 An exception must not be caught inside the transactional step callback and turned into a failure
 result: a successful return from the callback means commit. The error must escape
 `@TransactionalStep()` so that DBOS rolls back the writes and the error checkpoint; conversion to
@@ -71,7 +77,7 @@ try {
 `DatabaseModule` provides a single `DBOS_DATASOURCE` for the transactional steps of all services and
 embedded applications in one process. Nest creates the datasource before `DBOS.launch()`. It uses
 the shared connection settings, the `dbos` schema, the name `zaytra-transactions` and a single limit
-`DBOS_DATASOURCE_POOL_MAX = 20`. Separate per-service datasources and pools are not created.
+`transaction_pool_size` (default 8). Separate per-service datasources and pools are not created.
 
 A service receives the shared `DrizzleDataSource` via DI and passes it to its repository graph along
 with the `TransactionManager`:
@@ -84,12 +90,14 @@ const repository = await Repository.create({
 ```
 
 The transactional datasource pool belongs to `DatabaseModule` and is passed to `DrizzleDataSource`.
-Errors on idle connections are logged by the `error` handler and do not terminate the process. Nest
-closes the pool in the `onApplicationShutdown` phase, after `DBOS.shutdown()` completes in the
-`onModuleDestroy` phase. Services do not close it themselves. The regular `DATABASE_CLIENT` pool and
-the DBOS system pool have a separate lifecycle and connection budget. The shared datasource is
-shared only within a process and connects to one database as one user; separate processes create
-their own pools.
+Use the `Pool` constructor resolved by the Drizzle adapter. It checks pool ownership with
+`instanceof` and can mistake a pool from another installation of `pg` for connection settings. The
+shared and transactional pools both use the same local temporal decoders. Errors on idle connections
+are logged by the `error` handler and do not terminate the process. Nest closes the pool in the
+`onApplicationShutdown` phase, after `DBOS.shutdown()` completes in the `onModuleDestroy` phase.
+Services do not close it themselves. The regular `DATABASE_CLIENT` pool and the DBOS system pool
+have a separate lifecycle and connection budget. The shared datasource is shared only within a
+process and connects to one database as one user; separate processes create their own pools.
 
 ## Usage
 
@@ -110,24 +118,14 @@ private async writeDocument(input: Input): Promise<Result> {
 Nested scripts and repositories decorated with `@Transactional()` use the same outer DBOS
 transaction via `TransactionManager.runWithExistingTransaction()`.
 
-## Cache tags
-
-Tags recorded via `InvalidationScope.touch` in the step body are turned by the transaction manager,
-before commit, into a version bump in `cache.tag_versions` and a `cache.tag_changes` log row in the
-step transaction, together with the `dbos.transaction_completion` checkpoint. The decorator collects
-the step rows (`TagChanges.capture`) and after commit calls `TagChanges.committed`: the versions
-raise the process lease, and the `pg_notify` signal is sent in a separate transaction. There is no
-Redis delivery and no waiting after commit. When a completed step is replayed, the body is not
-executed, and processes receive the change from the log via `LISTEN/NOTIFY` and the tick.
-
 `inTransactionalStep()` reports whether code is running in a step body. A script uses it to decide
-whether to rethrow an error so that DBOS rolls back the transaction. Contract —
-[[specs/docs/adrs/cache-tag-versions]].
+whether to rethrow an error so that DBOS rolls back the transaction.
 
 ## Database contract
 
 The application database must be migrated before startup; its `dbos.transaction_completion` must
-match DBOS SDK `4.27.6`. Creating the schema at runtime is not a deployment strategy.
+match DBOS SDK and Drizzle adapter `5.9.0`. Creating the schema at runtime is not a deployment
+strategy.
 
 Existing workflows and sagas are not converted automatically. Moving a write step to
 `@TransactionalStep()` requires a separate review confirming that the callback contains no external

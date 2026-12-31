@@ -1,3 +1,4 @@
+import { instantParam } from "@zaytra/drizzle-query";
 import { sql } from "drizzle-orm";
 import type { Database } from "../../infrastructure/db/database.js";
 
@@ -23,11 +24,11 @@ export async function admission(db: Database, selection: Selection) {
     SELECT o.suspended OR o.lifecycle_state <> 'ACTIVE'
       ${project ? sql`OR p.suspended OR p.lifecycle_state <> 'ACTIVE'` : sql.empty()}
       OR EXISTS(SELECT FROM iam.instance_settings WHERE maintenance
-        ${scheduledFor ? sql`OR resumed_at > ${scheduledFor}::timestamptz` : sql.empty()})
+        ${scheduledFor ? sql`OR resumed_at > ${instantParam(scheduledFor)}` : sql.empty()})
       ${
         scheduledFor
           ? sql`OR coalesce(greatest(o.resumed_at
-        ${project ? sql`,p.resumed_at` : sql.empty()}) > ${scheduledFor}::timestamptz, false)`
+        ${project ? sql`,p.resumed_at` : sql.empty()}) > ${instantParam(scheduledFor)}, false)`
           : sql.empty()
       }
       AS blocked

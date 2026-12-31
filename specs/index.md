@@ -8,6 +8,19 @@ title: Zaytra executable specifications
 
 This vault is the normative graph of the behaviour of Zaytra products and services.
 
+## Known issues
+
+[[specs/canonical/known-issues/index|Known issues]] composes as `kisu`. Each issue describes the
+expected behaviour and a regression scenario. Follow `related` in either direction between an
+issue and the affected workflows. A review finding alone carries no test status.
+
+A static review identified two risks in Media deletion.
+
+- [[specs/canonical/services/media/known-issue-gc-starvation|P1 · Repeated publication failures can consume every GC batch]].
+  Each run starts with the same pending receipts, leaving trash and expired files unprocessed.
+- [[specs/canonical/services/media/known-issue-delete-deadline|P2 · A lock wait can exhaust the deadline before storage authorization]].
+  The worker can block restore until recovery even though it never sends a delete request.
+
 ## SOC 2 readiness
 
 [[specs/canonical/shared/soc2-ready/index|All S01-S21 requirements and the related service contracts]]
@@ -31,7 +44,6 @@ execution belong to the actual release and installation.
 - [[specs/canonical/services/media/index|Media service]]
 - [[specs/canonical/services/notifications/index|Notifications service]]
 - [[specs/canonical/services/operations/index|Operations service]]
-- [[specs/canonical/services/workflow-control/index|Workflow control service]]
 
 ## Apps
 

@@ -4,7 +4,7 @@
  */
 
 import { AsyncLocalStorage } from "node:async_hooks";
-import { CacheSession } from "@zaytra/cache";
+import { loaderScope } from "../LoaderScope.js";
 import {
   type WorkflowExecutionContext,
   BaseWorkflow,
@@ -96,30 +96,16 @@ export abstract class BrokerWorkflows<TInput = unknown, TOutput = unknown> exten
     return current?.host === this ? current.execution : undefined;
   }
 
-  /** Recreate the session from the admitted binding even when a request session is present. */
   async [WORKFLOW_EXECUTION_SCOPE]<T>(args: unknown[], work: () => Promise<T>): Promise<T> {
     const binding = serviceBindingOf(this);
     const execution = args[1] as WorkflowExecutionContext;
     if (!execution?.scope) {
       throw new Error("Missing verified workflow execution");
     }
-    const { scope, authorization } = execution;
-    const session = new CacheSession({
-      instanceId: scope.instanceId,
-      ...(scope.kind === "organization"
-        ? { organizationId: scope.organizationId, projectId: scope.projectId }
-        : {}),
-      ...(authorization ? { user: authorization.subject } : {}),
-    });
     return executions.run({ host: this, execution }, async () => {
-      try {
-        return await CacheSession.run(
-          () => (binding?.workflowScope ? binding.workflowScope(this, args, work) : work()),
-          session,
-        );
-      } finally {
-        session.finish();
-      }
+      return loaderScope.run(() =>
+        binding?.workflowScope ? binding.workflowScope(this, args, work) : work(),
+      );
     });
   }
 

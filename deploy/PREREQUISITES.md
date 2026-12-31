@@ -54,7 +54,7 @@ Cloudflare and forwards HTTP to Traefik inside Swarm.
 
 ## 3. Container registry and images
 
-1. Configure a container registry such as GHCR to keep the Zaytra runtime image private.
+1. Create a private repository/package for the Zaytra runtime, for example in GHCR.
 2. Set up a pipeline that builds `deploy/images/runtime.Dockerfile` and publishes a versioned image.
 3. Before deploying, obtain an explicit version tag or a full digest. The `latest` tag is not
    allowed. For production, an immutable reference such as `ghcr.io/ORG/zaytra@sha256:...` is
@@ -80,9 +80,9 @@ For each environment, prepare two physically separate PostgreSQL databases:
 1. **Business database** — the Zaytra service schemas. Create a runtime user and grant the
    privileges the application needs. `DATABASE_URL` for the migration must point to the same
    database and have privileges to run migrations.
-2. **DBOS database** — DBOS and Workflow Control system state. Create a separate database and a
+2. **DBOS database** — DBOS system state. Create a separate database and a
    `DBOS_DATABASE_URL` credential with privileges to create and modify the `dbos` and
-   `workflow_runtime` and `workflow_control` schemas.
+   `workflow_runtime` schemas.
 
 Required:
 
@@ -98,31 +98,6 @@ If PostgreSQL uses an IP allowlist, add the cluster node addresses before the fi
 
 The runtime environment needs the non-secret `PGHOST`, `PGUSER`, `PGDATABASE`, `PGSSL`, `PGSSLMODE`
 and the secrets `PGPASSWORD`, `DATABASE_URL`, `DBOS_DATABASE_URL`.
-
-### Cache: the `cache` schema and epoch change
-
-Cache tag versions and their change journal live in the business database, in the `cache` schema
-(`cache.tag_versions`, `cache.tag_changes`, `cache.epoch`, ADR-022). The schema is created by
-`zaytra db migrate` before the service migrations; it requires no separate roles or privileges. Each
-runtime process holds two more connections to the business database: the version pool
-(`cache.versions.pool_max`, 1 by default) and the `LISTEN cache_tag_changes` listener. `LISTEN` does
-not work through a transaction pooler: the connection must go to a direct endpoint.
-
-The namespace of L2 values in Upstash includes the database epoch `cache.epoch`. Restoring the
-database from a backup brings back the previous epoch and the previous version numbers, so after
-**every restore** of the business database, and to **clean up** `cache.tag_versions` (alert
-`ZaytraCacheTagVersionsRows`), run the epoch change procedure:
-
-```sql
-BEGIN;
-TRUNCATE cache.tag_versions;  -- only when cleaning up
-UPDATE cache.epoch SET value = gen_random_uuid();
-SELECT pg_notify('cache_tag_changes', '');
-COMMIT;
-```
-
-Processes see the new epoch on the next journal read, clear L1 and the version lease, and switch to
-the L2 namespace of the new epoch. The `cache.tag_version_seq` sequence is not reset.
 
 `gateway-admin` resolves the admin context through IAM on every request and has no database
 connection.
@@ -159,7 +134,7 @@ Minimal set of application secrets for the current example:
 | `DATABASE_URL`                          | business database URL for the migration                 |
 | `DBOS_DATABASE_URL`                     | URL of the separate DBOS database                       |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY`        | media bucket service credential                         |
-| `ZAYTRA_WORKFLOW_ADMISSION_SECRET`      | cryptographically random shared workflow control secret |
+| `ZAYTRA_WORKFLOW_ADMISSION_SECRET`      | cryptographically random shared workflow admission secret |
 | `APPS_SECRET_MASTER_KEY`                | separate Apps encryption master key                     |
 | `ADMIN_CONTEXT_RESOLVER_INTERNAL_TOKEN` | random Admin resolver token                             |
 | `IAM_APPLICATION_AUTH_ROOT_KEYS`        | versioned IAM root keys, separate for each environment  |

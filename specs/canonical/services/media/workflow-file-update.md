@@ -24,6 +24,7 @@ tags:
   - workflow
   - dbos
 related:
+  - "[[specs/canonical/services/media/known-issue-delete-deadline]]"
   - "[[specs/canonical/services/media/workflow-file-hard-delete]]"
   - "[[specs/canonical/shared/command-application-recovery]]"
 ---
@@ -229,6 +230,10 @@ return `INVALID_STATE`, for `DELETING` `FILE_BEING_DELETED`, and for a missing F
 `FILE_NOT_FOUND`. `clearError` must be allowed only for `SOFT_DELETED` with a non-empty
 `deletionErrorCode` and clear the code, message, and `failedAt` without restoring the File; other
 states get the same stable errors. Both operations must be atomic with their checkpoints.
+
+A successful restore must start a new lifecycle generation. Any outstanding storage operation with
+an uncertain result must keep restore unavailable, including after the deletion owner stops and
+until a new authorized attempt confirms the outcome.
 
 #### SC-fu7q — Restoring a file from the trash
 

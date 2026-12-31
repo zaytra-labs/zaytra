@@ -1,3 +1,4 @@
+import { deletionOwnerInactive } from "../../lifecycle/deletionOwner.js";
 import { Inject, Injectable } from "@nestjs/common";
 import {
   BrokerWorkflows,
@@ -6,13 +7,18 @@ import {
   eventWorkflowContext,
   type WorkflowExecutionContext,
   Workflow,
+  WorkflowStep,
   InjectBroker,
   ServiceBroker,
   DBOS,
 } from "@zaytra/service-runtime";
 import { Kernel } from "../../kernel/Kernel.js";
 import { TransactionalStep } from "../MediaTransactionalStep.js";
-import { classifyError } from "../../utils/classifyError.js";
+import {
+  storageAttempt,
+  storageStep,
+  type StorageOutcome,
+} from "../../lifecycle/storageAttempt.js";
 import type { DeleteAttempt, DeleteReceipt } from "../../types/deletion.js";
 import type { FileHardDeleteOutput } from "./dto/index.js";
 import type { FileDeleteCleanupOutput } from "../file-delete-cleanup/dto/index.js";
@@ -23,6 +29,7 @@ export interface FileHardDeleteInput {
   generation: string;
   context: { organizationId: string };
   previous?: DeleteAttempt;
+  gcAt?: string;
 }
 
 type Claim =
@@ -50,33 +57,42 @@ export class FileHardDeleteWorkflow extends BrokerWorkflows<
     input: FileHardDeleteInput,
     context?: WorkflowExecutionContext,
   ): Promise<FileHardDeleteOutput> {
-    if (input.previous) {
-      const status = (await DBOS.getWorkflowStatus(input.previous.workflowId))?.status;
-      if (
-        !status ||
-        !["SUCCESS", "ERROR", "CANCELLED", "MAX_RECOVERY_ATTEMPTS_EXCEEDED"].includes(status)
-      ) {
-        return { deleted: false, skipped: "unknown_or_running" };
-      }
+    if (input.previous && !(await this.inactiveOwner(input.previous.workflowId))) {
+      return { deleted: false, skipped: "unknown_or_running" };
     }
     const claim = await this.claim(input, DBOS.workflowID!);
     if (claim.kind === "skip") {
       return { deleted: false, skipped: claim.reason };
+    }
+    // A DBOS fork can inherit the claim checkpoint, never its authority.
+    if (claim.kind === "claimed" && claim.token.workflowId !== DBOS.workflowID) {
+      return { deleted: false, skipped: "lock_lost" };
     }
     let receipt: DeleteReceipt | null;
     if (claim.kind === "completed") {
       receipt = claim.receipt;
     } else {
       if (claim.object) {
-        const outcome = await this.remove(claim.token, claim.object);
-        if (outcome === "lost") {
-          return { deleted: false, skipped: "lock_lost" };
-        }
-        if (outcome === "fatal" || outcome === "retryable") {
-          if (!input.previous) {
-            await this.reject(claim.token, outcome === "fatal" ? "FATAL" : "RETRYABLE");
+        for (let attempt = 1; ; attempt++) {
+          const outcome = await this.remove(claim.token, claim.object);
+          if (outcome.kind === "lost") {
+            return { deleted: false, skipped: "lock_lost" };
           }
-          throw new Error("MEDIA_STORAGE_DELETE_REJECTED");
+          if (outcome.kind === "deleted") {
+            break;
+          }
+          const retry = outcome.code === "RETRYABLE" && attempt < 3;
+          if (outcome.requestId) {
+            const recorded = await this.reject(claim.token, outcome.requestId, outcome.code, retry);
+            if (!recorded) {
+              return { deleted: false, skipped: "lock_lost" };
+            }
+          }
+          if (!retry) {
+            throw new Error("MEDIA_STORAGE_DELETE_REJECTED");
+          }
+          // Delay outside the external step. Re-entry always needs a new authorization.
+          await DBOS.sleep(1000 * 2 ** (attempt - 1));
         }
       }
       receipt = await this.finalize(claim.token, input.context.organizationId);
@@ -92,6 +108,16 @@ export class FileHardDeleteWorkflow extends BrokerWorkflows<
       await this.acknowledge(receipt);
     }
     return { deleted: true };
+  }
+
+  @WorkflowStep()
+  private async inactiveOwner(id: string) {
+    try {
+      return await deletionOwnerInactive(id);
+    } catch {
+      this.logger.warn({}, "Unable to inspect Media deletion owner");
+      return false;
+    }
   }
 
   @TransactionalStep()
@@ -132,7 +158,13 @@ export class FileHardDeleteWorkflow extends BrokerWorkflows<
     if (state.deletionState === "DELETING" && !previous) {
       return { kind: "skip", reason: "busy" };
     }
-    const token = await repo.fileDeletionState.claim(fileId, generation, workflowId, previous);
+    const token = await repo.fileDeletionState.claim(
+      fileId,
+      generation,
+      workflowId,
+      previous,
+      input.gcAt,
+    );
     if (!token) {
       return { kind: "skip", reason: "busy" };
     }
@@ -152,56 +184,55 @@ export class FileHardDeleteWorkflow extends BrokerWorkflows<
     return { kind: "claimed", token, object: { bucket: bucket.bucketName, key: object.objectKey } };
   }
 
-  @SideEffectStep()
-  private async remove(token: DeleteAttempt, object: { bucket: string; key: string }) {
-    // Repeat this check even when a worker re-enters a failed side effect.
+  @SideEffectStep(storageStep)
+  private async remove(
+    token: DeleteAttempt,
+    object: { bucket: string; key: string },
+  ): Promise<StorageOutcome> {
+    if (DBOS.workflowID !== token.workflowId) {
+      return { kind: "lost" };
+    }
+    const started = performance.now();
     const repo = this.repository;
-    const allowed = await repo.txManager.run(async () => {
+    const authorization = await repo.txManager.run(async () => {
       await repo.file.lockById(token.fileId);
       if ((await repo.fileBackRef.activeUsage(token.fileId)).length) {
         return null;
       }
-      const previous = await repo.fileDeletionState.findByFileId(token.fileId);
-      if (!previous || !(await repo.fileDeletionState.authorizeStorage(token))) {
+      const linked = await repo.s3Object.findByFileId(token.fileId);
+      const bucket = linked && (await repo.bucket.findAnyById(linked.bucketId));
+      if (linked?.objectKey !== object.key || bucket?.bucketName !== object.bucket) {
         return null;
       }
-      return { uncertain: previous.storagePending };
+      return repo.fileDeletionState.authorizeStorage(token);
     });
-    if (!allowed) {
-      return "lost";
+    if (!authorization || DBOS.workflowID !== token.workflowId) {
+      return { kind: "lost" };
     }
-    try {
-      await this.transactionKernel.storage.deleteObject(object);
-      return "deleted";
-    } catch (error) {
-      if (allowed.uncertain) {
-        throw error;
-      }
-      if (classifyError(error) === "FATAL") {
-        return "fatal";
-      }
-      const code = (error as { code?: string })?.code;
-      if (code && ["SlowDown", "Throttling", "ServiceUnavailable"].includes(code)) {
-        return "retryable";
-      }
-      // Transport failures have an unknown outcome. Reconciliation may retry the
-      // same address, but the object must never become restorable again.
-      throw error;
-    }
+    return storageAttempt(this.transactionKernel.storage, object, authorization, started);
   }
 
   @TransactionalStep()
-  private async reject(token: DeleteAttempt, code: "FATAL" | "RETRYABLE") {
-    await this.repository.fileDeletionState.failClaim(
-      token,
-      "Storage rejected object deletion",
-      true,
-      code,
-    );
+  private async reject(
+    token: DeleteAttempt,
+    requestId: string,
+    code: "FATAL" | "RETRYABLE",
+    retry: boolean,
+  ) {
+    if (DBOS.workflowID !== token.workflowId) {
+      return false;
+    }
+    const states = this.repository.fileDeletionState;
+    return retry
+      ? states.retryRejected(token, requestId)
+      : states.failClaim(token, "Storage rejected object deletion", code, requestId);
   }
 
   @TransactionalStep()
   private async finalize(token: DeleteAttempt, organizationId: string) {
+    if (DBOS.workflowID !== token.workflowId) {
+      return null;
+    }
     await this.repository.file.lockById(token.fileId);
     if ((await this.repository.fileBackRef.activeUsage(token.fileId)).length) {
       throw new Error("MEDIA_FILE_IN_USE");

@@ -58,6 +58,10 @@ content, late arrivals, unknown outcomes and unavailable inputs.
 Events must report the age of the oldest unfinished event of any type next to the age of the oldest
 unfinished Audit fact, so a delay is visible before reconciliation.
 
+History exports, reconciliation bounds and receipt deadlines must use UTC timestamps with six
+fractional digits. An action one microsecond before the end of an interval must be included in the
+current interval. An action at the end must belong to the next interval.
+
 #### SC-h8gp — A role change has no publication
 
 A reviewer selects an applied role change from the owner's history. The source publication is

@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import { CacheSession } from "@zaytra/cache";
+import { loaderScope } from "@zaytra/service-runtime";
 import type { OperatorContext, AdminContextClaims, ContextProject } from "@zaytra/request-context";
 import type {
   BrokerCallContext,
@@ -96,43 +96,13 @@ export class ContextStore {
     return context;
   }
 
-  /** HTTP request context: held until the end of request processing, like `CacheSession`. */
   enter(context: ServiceContext): void {
-    CacheSession.enter(
-      new CacheSession({
-        instanceId: context.scope.instanceId,
-        organizationId: context.scope.organizationId,
-        projectId: context.scope.projectId,
-        user: context.user?.id ?? context.operatorContext?.subject,
-        locale: typeof context.locale === "string" ? context.locale : undefined,
-      }),
-    );
+    loaderScope.enter();
     this.storage.enterWith(context);
   }
 
   run<T>(context: ServiceContext, work: () => Promise<T>): Promise<T> {
-    const scope = {
-      instanceId: context.scope.instanceId,
-      organizationId: context.scope.organizationId,
-      projectId: context.scope.projectId,
-      user: context.user?.id ?? context.operatorContext?.subject,
-      locale: typeof context.locale === "string" ? context.locale : undefined,
-    };
-    const current = CacheSession.current();
-    const session =
-      current &&
-      Object.entries(scope).every(
-        ([key, value]) => current.context[key as keyof typeof scope] === value,
-      )
-        ? current
-        : new CacheSession(scope);
-    return this.storage.run(context, () =>
-      CacheSession.run(work, session).finally(() => {
-        if (session !== current) {
-          session.finish();
-        }
-      }),
-    );
+    return this.storage.run(context, () => loaderScope.run(work));
   }
 }
 

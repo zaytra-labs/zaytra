@@ -10,7 +10,6 @@ api:
   - Query.projects
 implementation:
   - services/iam/src/workflows/project-create/scripts/ProjectProvisioningScripts.ts
-  - services/iam/src/cache/queries.ts
   - services/iam/src/repositories/organization/organizationReadiness.ts
   - services/iam/src/api/graphql-admin/schema/project.graphql
   - services/iam/src/resolvers/admin/ProjectQueryResolver.ts
@@ -38,17 +37,17 @@ related:
 
 ### BR-p3b7 — The project list is bound to the organization from the verified context
 
-`Query.projects` must accept `organizationId` as a global ID of type `Organization` and
-decode it before reading. Compare the decoded UUID in lowercase with the organization ID in the
-verified Admin context. The ID must not switch the tenant of the request. A corrupted ID or an ID of
-another type must return a GraphQL error with `extensions.code: INVALID_ID`, and a request for
-another organization, or a request without a selected organization, must return an empty connection
-without revealing the existence or number of projects and without selecting the tenant via the
-argument. `errors[].path` of a field error must point to the actual response path, taking the
-aliases of all segments into account.
+`Query.projects` must accept `organizationId` as a global ID of type `Organization` and decode it
+before reading. Compare the decoded UUID in lowercase with the organization ID in the verified Admin
+context. The ID must not switch the tenant of the request. A corrupted ID or an ID of another type
+must return a GraphQL error with `extensions.code: INVALID_ID`, and a request for another
+organization, or a request without a selected organization, must return an empty connection without
+revealing the existence or number of projects and without selecting the tenant via the argument.
+`errors[].path` of a field error must point to the actual response path, taking the aliases of all
+segments into account.
 
-A cached project list must not allow a caller to skip validation of the current platform
-session or the organization selection for this request.
+A cached project list must not allow a caller to skip validation of the current platform session or
+the organization selection for this request.
 
 #### SC-e7m2 — List of one's own organization
 
@@ -61,15 +60,14 @@ pagination to that set.
 The administrator passes a valid global ID of an existing other organization. The response contains
 `edges: []`, `totalCount: 0`, `hasNextPage: false`, `hasPreviousPage: false`, `startCursor: null`
 and `endCursor: null` without reading its projects and without any indication that makes it possible
-to distinguish it from a missing organization. The request creates no shared cache entry for that
-organization.
+to distinguish it from a missing organization.
 
 #### SC-q6v4 — Invalid organization ID
 
 The administrator passes a corrupted global ID or the ID of an entity of another type to an
 unaliased field. The request returns a GraphQL error with `extensions.code: INVALID_ID` and
-`path: ["projects"]` before reading the organization or projects and does not weaken
-the ID to the raw string.
+`path: ["projects"]` before reading the organization or projects and does not weaken the ID to the
+raw string.
 
 #### SC-c3u7 — List without a selected organization
 
@@ -80,8 +78,8 @@ not select the tenant even for an operator.
 ### BR-j4c9 — The permission scope determines the accessible set of projects
 
 Effective holds, pending deletion and purge must remove the affected projects before cursor
-selection, counts and pagination. A restored project must satisfy current membership and
-permission checks, including independent parent and project holds.
+selection, counts and pagination. A restored project must satisfy current membership and permission
+checks, including independent parent and project holds.
 
 Each page must use current membership even if a cached profile still exists for the same user.
 
@@ -90,11 +88,10 @@ project read contract for the target organization. An organization awaiting Medi
 not provide a selectable Admin context or access to a project page. Each accessible project must
 belong to the logical set of the connection, each inaccessible one must be excluded before
 pagination, and an empty accessible set must yield an empty connection. When the caller has neither
-permission, IAM must validate pagination and return the empty connection without reading or
-populating the shared project list cache.
+permission, IAM must validate pagination and return the empty connection without reading projects.
 
-Closed projects retained for historical ownership checks must stay outside both the edges and
-the count.
+Closed projects retained for historical ownership checks must stay outside both the edges and the
+count.
 
 #### SC-m4q9 — A project awaiting Media confirmation is absent from the page
 

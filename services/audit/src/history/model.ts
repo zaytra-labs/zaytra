@@ -1,10 +1,11 @@
+import { addMilliseconds, fromEpochMilliseconds, instant } from "@zaytra/drizzle-query";
 import { createHash } from "node:crypto";
 import { canonicalJson } from "@zaytra/event-contracts";
 import { z } from "zod";
 
 export const hour = 3_600_000;
 export const maxRows = 100_000;
-export const timestamp = z.iso.datetime({ precision: 3 });
+export const timestamp = z.iso.datetime({ precision: 6 });
 export const instanceKey = z.string().regex(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,127}$/);
 const code = z.string().regex(/^[a-zA-Z][a-zA-Z0-9_.:-]{0,127}$/);
 const hash = z.string().regex(/^[0-9a-f]{64}$/);
@@ -106,11 +107,12 @@ export type Publication = z.infer<typeof publication>;
 export type Entry = z.infer<typeof entry>;
 
 export function closedHour(instance: string, from: string, now = Date.now()): Period {
-  const start = Date.parse(timestamp.parse(from));
-  if (start % hour !== 0 || start + hour > now) {
+  const start = instant(from);
+  const end = addMilliseconds(start, hour);
+  if (!start.endsWith(":00:00.000000Z") || end > fromEpochMilliseconds(now)) {
     throw Error("OPEN_OR_UNALIGNED_HOUR");
   }
-  return period.parse({ instance, from, to: new Date(start + hour).toISOString() });
+  return period.parse({ instance, from: start, to: end });
 }
 
 export function inPeriod(row: { occurredAt: string }, window: Period) {

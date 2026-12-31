@@ -1,6 +1,5 @@
 import { randomUUID } from "node:crypto";
-import { expect, it, jest } from "@jest/globals";
-import { getCache } from "@zaytra/cache";
+import { expect, it } from "@jest/globals";
 import { TransactionManager } from "@zaytra/service-runtime";
 import type { Database } from "../infrastructure/db/database.js";
 import { InvalidCursorError } from "@zaytra/drizzle-query";
@@ -15,7 +14,7 @@ const position: CursorParams = {
   type: "iam.project",
   filtersHash: "another-scope",
   seek: [
-    { field: "createdAt", direction: "asc", value: "2026-01-01T10:00:00.123456+00:00" },
+    { field: "createdAt", direction: "asc", value: "2026-01-01T10:00:00.123456Z" },
     { field: "id", direction: "asc", value: randomUUID() },
   ],
 };
@@ -41,26 +40,21 @@ it("SC-g9p2 SC-x8q6 rejects malformed project cursors before resolving the organ
     encode({ ...position, seek: [id, timestamp] }),
     encode({ ...position, seek: [{ ...timestamp, direction: "desc" }, id] }),
     encode({ ...position, seek: [{ ...timestamp, value: "invalid" }, id] }),
+    encode({ ...position, seek: [{ ...timestamp, value: "2026-01-01T10:00:00.1234567Z" }, id] }),
     encode({ ...position, seek: [timestamp, { ...id, value: "invalid" }] }),
   ]) {
     expect(() => validateProjectRelayInput({ first: 1, after })).toThrow(InvalidCursorError);
   }
 });
 
-it("SC-v5q8 returns a denied page without consulting the shared cache", async () => {
+it("SC-v5q8 returns a denied page without querying the database", async () => {
   const db = {} as Database;
   const repository = new ProjectRepository(db, new TransactionManager(db));
-  const read = jest.spyOn(getCache(), "get");
-  try {
-    await expect(
-      repository.getConnection(randomUUID(), { kind: "none" }, { first: 1 }),
-    ).resolves.toEqual({
-      edges: [],
-      totalCount: 0,
-      pageInfo: { hasNextPage: false, hasPreviousPage: false, startCursor: null, endCursor: null },
-    });
-    expect(read).not.toHaveBeenCalled();
-  } finally {
-    read.mockRestore();
-  }
+  await expect(
+    repository.getConnection(randomUUID(), { kind: "none" }, { first: 1 }),
+  ).resolves.toEqual({
+    edges: [],
+    totalCount: 0,
+    pageInfo: { hasNextPage: false, hasPreviousPage: false, startCursor: null, endCursor: null },
+  });
 });

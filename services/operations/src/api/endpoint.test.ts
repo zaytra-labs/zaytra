@@ -5,7 +5,6 @@ import { buildSchema } from "graphql";
 import { BrokerTransportError } from "@zaytra/service-runtime";
 import { OPERATOR_CONTEXT_HEADER } from "@zaytra/request-context";
 import { OperationsDenied, registerEndpoint } from "./endpoint.js";
-import { inspectionQueries } from "./graphql-ops/inspection.js";
 import { asTerms } from "./graphql-ops/resolvers.js";
 
 let app: FastifyInstance;
@@ -17,7 +16,6 @@ function endpoint() {
   const schema = buildSchema(`type Query {
     unavailable: String
     denied: String
-    auditedPayload(id: ID!, reason: String!): String
   }`);
   const fields = schema.getQueryType()!.getFields();
   fields.unavailable!.resolve = () => {
@@ -26,9 +24,6 @@ function endpoint() {
   fields.denied!.resolve = () => {
     throw new OperationsDenied("profiles:write");
   };
-  const disclose = jest.fn(async () => null);
-  fields.auditedPayload!.resolve = inspectionQueries({ broker: { call: disclose } } as never)
-    .auditedPayload as never;
   const audit = jest.fn(async (input: { actionId: string }) => ({ actionId: input.actionId }));
   const verify = jest.fn(async (proof: { requestHash: string }) => ({
     ...proof,
@@ -40,7 +35,7 @@ function endpoint() {
     sessionId: "session",
     grant: { id: "grant", scopes: ["openid"], expiresAt: Date.now() + 60000 },
     role: "Support",
-    capabilities: ["profiles:read", "workflows:disclose"],
+    capabilities: ["profiles:read"],
     roleEpoch: 2,
     instanceId: "test",
     expiresAt: Date.now() + 10000,
@@ -73,24 +68,8 @@ function endpoint() {
       json: () => JSON.parse(text) as unknown,
     };
   };
-  return { post, verify, audit, disclose };
+  return { post, verify, audit };
 }
-it("SC-op70 an old sign-in cannot disclose a workflow payload", async () => {
-  const { post, audit, disclose } = endpoint();
-  const response = await post({ query: '{ auditedPayload(id: "run", reason: "Incident 5") }' });
-  expect(response.statusCode).toBe(403);
-  expect(response.json()).toEqual({
-    data: null,
-    errors: [
-      {
-        message: "REAUTHENTICATION_REQUIRED",
-        extensions: { code: "REAUTHENTICATION_REQUIRED" },
-      },
-    ],
-  });
-  expect(disclose).not.toHaveBeenCalled();
-  expect(audit).not.toHaveBeenCalled();
-});
 it("separates invalid input, missing context, IAM outage and execution errors", async () => {
   const { post, verify } = endpoint();
   expect((await post({})).statusCode).toBe(400);

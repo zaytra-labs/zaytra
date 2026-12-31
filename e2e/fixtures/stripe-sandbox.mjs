@@ -1,5 +1,6 @@
-import { spawn, spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { createWriteStream, existsSync, readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { parseEnv } from "node:util";
 import Stripe from "stripe";
 import { openStripeRelay } from "./stripe-relay.mjs";
@@ -102,15 +103,7 @@ export async function openStripeSandbox(action) {
   await requireSettings(stripe);
   // The key stays out of the process list.
   const cli = { env: { ...process.env, STRIPE_API_KEY: key } };
-  const result = spawnSync("stripe", ["listen", "--print-secret"], {
-    ...cli,
-    encoding: "utf8",
-    stdio: ["ignore", "pipe", "ignore"],
-  });
-  const secret = result.stdout?.trim();
-  if (result.status !== 0 || !secret) {
-    throw new Error("Could not obtain the Stripe webhook signing secret");
-  }
+  const secret = execFileSync("stripe", ["listen", "--print-secret"], cli).toString().trim();
   const catalog = await createCatalog(stripe);
   let listener;
   let relay;
@@ -184,31 +177,28 @@ export async function openStripeSandbox(action) {
       };
     },
     /** Forward the webhooks, and return the addresses that the tests need. */
-    async listen(port) {
+    async listen(port, directory) {
+      const log = createWriteStream(resolve(directory, "stripe.log"));
       const target = `http://127.0.0.1:${port}/billing/webhooks/stripe`;
       relay = await openStripeRelay(target);
       listener = spawn("stripe", ["listen", "--events", EVENTS.join(), "--forward-to", relay.url], {
         ...cli,
         stdio: ["ignore", "pipe", "pipe"],
       });
-      // Either stream can contain the signing secret. Drain both without logging any bytes.
-      const marker = "Ready!";
-      let timer;
+      listener.stdout.pipe(log);
       await new Promise((accept, reject) => {
-        timer = setTimeout(() => reject(new Error("stripe listen is not ready")), 30_000);
-        for (const stream of [listener.stdout, listener.stderr]) {
-          let tail = "";
-          stream.on("data", (chunk) => {
-            const text = tail + chunk.toString();
-            if (text.includes(marker)) accept();
-            tail = text.slice(1 - marker.length);
-          });
-        }
-        listener.once("error", () => reject(new Error("Could not start stripe listen")));
-        listener.once("exit", (code, signal) =>
-          reject(new Error(`stripe listen exited (${code ?? signal})`)),
-        );
-      }).finally(() => clearTimeout(timer));
+        const timer = setTimeout(() => reject(new Error("stripe listen is not ready")), 30_000);
+        listener.stderr.on("data", (chunk) => {
+          // The CLI prints the signing secret when it is ready.
+          log.write(String(chunk).replaceAll(secret, "[secret]"));
+          if (chunk.includes("Ready!")) {
+            clearTimeout(timer);
+            accept();
+          }
+        });
+        listener.once("error", reject);
+        listener.once("exit", () => reject(new Error(`stripe listen exited; logs: ${directory}`)));
+      });
       return { E2E_STRIPE_RELAY: relay.url, E2E_STRIPE_WEBHOOK: target };
     },
     async close() {

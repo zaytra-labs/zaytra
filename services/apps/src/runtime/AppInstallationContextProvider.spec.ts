@@ -1,6 +1,6 @@
 import { describe, expect, it, jest } from "@jest/globals";
 import type { ServiceBroker } from "@zaytra/service-runtime";
-import type { AppInstallationContextRecord } from "../cache/installationContextCache.js";
+import type { AppInstallationContextRecord } from "../control-plane/installationContext.js";
 import type { AppInstallationStore } from "../control-plane/AppInstallationStore.js";
 import { DatabaseAppInstallationContextProvider } from "./AppInstallationContextProvider.js";
 

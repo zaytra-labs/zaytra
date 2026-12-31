@@ -22,7 +22,7 @@ RUN apt-get update \
     && corepack enable
 
 # Source changes do not invalidate the dependency install. Keep the paths of the
-# workspace manifests, including the DBOS packages (packages/dbos/*) and the Admin portal packages.
+# workspace manifests, including the Admin portal packages.
 FROM base AS manifests
 RUN --mount=type=bind,source=.,target=/source,ro <<'SH'
 set -eu
@@ -106,7 +106,6 @@ find apps packages services \
     -exec cp -a --parents '{}' /runtime/ \;
 cp -a infra/federation/package.json /runtime/infra/federation/
 cp -a deploy/runtime/config.yaml /runtime/deploy/runtime/
-cp -a packages/dbos/LICENSE /runtime/packages/dbos/
 # A packaging error must fail the build rather than surface during deployment.
 for artifact in \
     packages/zaytra/dist/bin/runtime.js \
@@ -114,7 +113,6 @@ for artifact in \
     packages/zaytra/dist/platform.json \
     packages/zaytra/dist/gateway/gateway-admin.config.js \
     packages/zaytra/dist/admin-shell/server.js \
-    packages/zaytra/dist/dbos/cli.js \
     .zaytra/build/platform.json \
     packages/cli/dist/cli.js \
     .zaytra/build/supergraph-admin.graphql; do

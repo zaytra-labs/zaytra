@@ -1,3 +1,4 @@
+import { instant, fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { isDeepStrictEqual } from "node:util";
 import {
   limitCatalog,
@@ -13,7 +14,7 @@ export type Switch = { effectiveAt: string; profile?: Version; overrides: Overri
 export type Plan = { profile: Version; overrides: Override[]; scheduled: Switch[] };
 
 const identity = (o: Override) => o.key + ":" + (o.projectId ?? "");
-const active = (o: Override, at: number) => !o.expiresAt || Date.parse(o.expiresAt) > at;
+const active = (o: Override, at: string) => !o.expiresAt || instant(o.expiresAt) > at;
 
 function merge(current: Override[], incoming: Override[], changeProfile: boolean) {
   const values = new Map<string, Override>();
@@ -30,10 +31,14 @@ function merge(current: Override[], incoming: Override[], changeProfile: boolean
 
 /** Read the same pinned version and active exceptions on either side of a restart. */
 export function planAt(plan: Plan, now: number): Plan {
+  return planAtInstant(plan, fromEpochMilliseconds(now));
+}
+
+function planAtInstant(plan: Plan, now: string): Plan {
   let { profile, overrides } = plan;
   const scheduled: Switch[] = [];
   for (const step of plan.scheduled) {
-    if (Date.parse(step.effectiveAt) > now) {
+    if (instant(step.effectiveAt) > now) {
       scheduled.push(step);
       continue;
     }
@@ -43,7 +48,7 @@ export function planAt(plan: Plan, now: number): Plan {
   return { profile, overrides: overrides.filter((o) => active(o, now)), scheduled };
 }
 
-function overlaps(a: Override, b: Override, startA: number, startB: number) {
+function overlaps(a: Override, b: Override, startA: string, startB: string) {
   return identity(a) === identity(b) && active(a, startB) && active(b, startA);
 }
 
@@ -53,17 +58,18 @@ export function assign(
   overrides: Override[],
   effectiveAt: string,
   replacePending: boolean,
-  now: number,
+  nowMs: number,
   editing = false,
 ): Plan {
-  const start = effectiveAt === "IMMEDIATE" ? now : Date.parse(effectiveAt);
-  const prior = previous && planAt(previous, now);
+  const now = fromEpochMilliseconds(nowMs);
+  const start = effectiveAt === "IMMEDIATE" ? now : instant(effectiveAt);
+  const prior = previous && planAtInstant(previous, now);
   // Ops submits the active list, including unchanged temporary exceptions. Keep their original
   // window across a profile switch even if it ends before the scheduled effective instant.
   const unchanged = (o: Override) =>
     editing && !!o.expiresAt && prior?.overrides.some((p) => isDeepStrictEqual(p, o));
   const edits = overrides.filter((o) => !unchanged(o));
-  if (!Number.isFinite(start) || edits.some((o) => !active(o, Math.max(start, now)))) {
+  if (edits.some((o) => !active(o, start > now ? start : now))) {
     throw Error("INVALID_EFFECTIVE_INTERVAL");
   }
   if (!prior) {
@@ -80,7 +86,7 @@ export function assign(
     !overrides.length ||
     !!(
       pendingProfile &&
-      (Date.parse(pendingProfile.effectiveAt) < start || (replacePending && start <= now))
+      (instant(pendingProfile.effectiveAt) < start || (replacePending && start <= now))
     );
   const scheduled: Switch[] = [];
   const conflict = () => {
@@ -116,17 +122,17 @@ export function assign(
         if (start <= now) {
           return [];
         }
-        return [active(o, start) ? { ...o, expiresAt: new Date(start).toISOString() } : o];
+        return [active(o, start) ? { ...o, expiresAt: start } : o];
       })
     : current.overrides;
   const existing = retained.map((o) =>
     start > now && o.expiresAt && edits.some((next) => overlaps(o, next, now, start))
-      ? { ...o, expiresAt: new Date(start).toISOString() }
+      ? { ...o, expiresAt: start }
       : o,
   );
   // Replacement removes only overlapping pending changes, including in a grouped switch.
   for (const step of current.scheduled) {
-    const at = Date.parse(step.effectiveAt);
+    const at = instant(step.effectiveAt);
     const keep = step.overrides.filter((o) => {
       // Permanent values grouped with a replaced profile belong to that assignment.
       if (changesProfile && step.profile && !o.expiresAt) {
@@ -156,7 +162,7 @@ export function assign(
   }
   // A grouped profile switch and explicit exceptions at the same instant are simultaneous.
   // Coalesce them so their order of submission cannot drop a project exception.
-  const concurrent = scheduled.find((step) => Date.parse(step.effectiveAt) === start);
+  const concurrent = scheduled.find((step) => instant(step.effectiveAt) === start);
   if (concurrent) {
     if (changesProfile) {
       concurrent.profile = version;
@@ -164,12 +170,12 @@ export function assign(
     concurrent.overrides.push(...edits);
   } else if (changesProfile || edits.length) {
     scheduled.push({
-      effectiveAt: new Date(start).toISOString(),
+      effectiveAt: start,
       ...(changesProfile ? { profile: version } : {}),
       overrides: edits,
     });
   }
-  scheduled.sort((a, b) => Date.parse(a.effectiveAt) - Date.parse(b.effectiveAt));
+  scheduled.sort((a, b) => instant(a.effectiveAt).localeCompare(instant(b.effectiveAt)));
   return { ...current, overrides: existing, scheduled };
 }
 
@@ -202,26 +208,26 @@ export function compileSnapshots(scope: Snapshot["scope"], target: string, plan:
       .filter((d) => (d.scope === "instance") === (scope === "instance"))
       .map((d) => d.key.split(".")[0]!),
   );
-  const times = new Set<number>();
+  const times = new Set<string>();
   for (const step of plan.scheduled) {
-    times.add(Date.parse(step.effectiveAt));
+    times.add(instant(step.effectiveAt));
   }
   for (const o of [...plan.overrides, ...plan.scheduled.flatMap((step) => step.overrides)]) {
     if (o.expiresAt) {
-      times.add(Date.parse(o.expiresAt));
+      times.add(instant(o.expiresAt));
     }
   }
-  const ordered = [...times].sort((a, b) => a - b);
+  const ordered = [...times].sort();
   const result: Record<string, Snapshot> = {};
   for (const service of services) {
     let values = valuesFor(service, scope, plan);
     const snapshot: Snapshot = { scope, target, service, revision: 1, ...values };
     for (const time of ordered) {
-      const next = valuesFor(service, scope, planAt(plan, time));
+      const next = valuesFor(service, scope, planAtInstant(plan, time));
       if (isDeepStrictEqual(values, next)) {
         continue;
       }
-      (snapshot.schedule ??= []).push({ effectiveAt: new Date(time).toISOString(), ...next });
+      (snapshot.schedule ??= []).push({ effectiveAt: time, ...next });
       values = next;
     }
     result[service] = snapshot;

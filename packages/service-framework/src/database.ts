@@ -1,5 +1,6 @@
 import { buildDbUrl, type Config } from "@zaytra/service-config";
 import {
+  businessPoolOptions,
   instrumentPgPool,
   isSqlCounterEnabled,
   observePoolErrors,
@@ -54,6 +55,7 @@ export function createServiceDatabase(input: {
       throw new Error(`Invalid pool size for ${input.name}.${name}`);
     }
     const pool = createPool({
+      ...businessPoolOptions,
       connectionString: connectionString(),
       max,
       application_name: `zaytra-${input.name}-${name}`,
@@ -90,7 +92,6 @@ export function createServiceDatabase(input: {
     const db = Object.assign(drizzle({ client: pools.main, schema: input.models ?? {} }), {
       pools,
     });
-    // The default manager accepts cache tags only of its own service (`{name}:`).
     const txManager = options.transactionManager
       ? new options.transactionManager(db)
       : TransactionManager.forService<any, any>(input.name, db);

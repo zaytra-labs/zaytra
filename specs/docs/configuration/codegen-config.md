@@ -49,6 +49,18 @@ facade; the resolver context is imported as `ServiceContext` from `#service`. Th
 The asset build and the freshness check use the same list. In `dev`/watch, `build` and `test` of new
 services, codegen runs before the generated types are used.
 
+## Temporal values
+
+Inputs and resolver results for `DateTime` are strings. The shared scalar and generated Zod schemas
+normalize inputs to UTC with microsecond precision. A second resolver for this scalar fails schema
+construction. Return the canonical repository string or a UTC millisecond string. Responses contain
+three fractional digits. JavaScript `Date` objects fail serialization.
+
+Filter generation maps zoned timestamps to `DateTimeFilter` and dates and unzoned timestamps to
+`StringFilter`. Set `fieldTypes` explicitly if a computed field lacks column metadata. Re-run
+`zaytra codegen` and `zaytra schema build` and regenerate client operations after changing the
+mapping. See [[specs/docs/packages/drizzle-query/dates-and-times]].
+
 ## Filters
 
 `filters.codegen.ts` default-exports a list of descriptions via `defineGraphQLFilters` from

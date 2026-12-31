@@ -1,3 +1,4 @@
+import { dateTimeColumn } from "@zaytra/drizzle-query";
 import {
   bigint,
   check,
@@ -7,7 +8,6 @@ import {
   pgSequence,
   pgTable,
   text,
-  timestamp,
   uniqueIndex,
 } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
@@ -27,7 +27,7 @@ export const domainEvents = pgTable(
     eventType: text("event_type").notNull(),
     eventSequence: integer("event_sequence").notNull(),
     source: text("source").notNull(),
-    timestamp: timestamp("timestamp", { withTimezone: true }).notNull(),
+    timestamp: dateTimeColumn("timestamp").notNull(),
     scopeType: text("scope_type").$type<"organization" | "instance">().notNull(),
     scopeId: text("scope_id").notNull(),
     userId: text("user_id"),
@@ -43,14 +43,14 @@ export const domainEvents = pgTable(
     dispatchPosition: bigint("dispatch_position", { mode: "number" }).notNull(),
     /** Owning `events.dispatchPage` workflow from `claimed` until the settled status. */
     lockedBy: text("locked_by"),
-    dispatchStartedAt: timestamp("dispatch_started_at", { withTimezone: true }),
-    dispatchCompletedAt: timestamp("dispatch_completed_at", { withTimezone: true }),
+    dispatchStartedAt: dateTimeColumn("dispatch_started_at"),
+    dispatchCompletedAt: dateTimeColumn("dispatch_completed_at"),
     subjectType: text("subject_type").notNull(),
     subjectId: text("subject_id").notNull(),
     actorType: text("actor_type").notNull().default("service"),
     actorId: text("actor_id"),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
-    updatedAt: timestamp("updated_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
+    updatedAt: dateTimeColumn("updated_at").notNull().defaultNow(),
   },
   (table) => [
     check(

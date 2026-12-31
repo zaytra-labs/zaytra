@@ -71,9 +71,10 @@ URL is not exported.
 ## Diagnostic detail and expected errors
 
 With `observability.detail: diagnostic` (gateway: `ZAYTRA_OBSERVABILITY_DETAIL`), `beforeSend` keeps
-the original exception type and message (credentials are masked, up to 2048 characters), and for
-frames keeps `filename`, `abs_path`, `module`, `function`, line/column. The `e2e_test` tag is taken
-from the `x-zaytra-e2e-test` header. Other privacy rules do not change.
+the original exception type and message (up to 2048 characters). Messages and fingerprints mask
+credentials and one-time authentication links. For frames the policy keeps `filename`, `abs_path`,
+`module`, `function`, line/column. The `e2e_test` tag is taken from the `x-zaytra-e2e-test` header.
+Other privacy rules do not change.
 
 `sentry.expected_errors: true` (gateway: `SENTRY_EXPECTED_ERRORS_ENABLED=true`) sends expected
 errors at the `warning` level instead of dropping them. Disabled by default.

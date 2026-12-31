@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { createHash } from "node:crypto";
 import { and, asc, desc, eq, inArray, isNotNull, ne } from "drizzle-orm";
 import type { AppManifest, AppServingPurpose } from "@zaytra/app-sdk";
@@ -447,7 +448,7 @@ export class AppCapabilityRepository extends BaseRepository {
           set: {
             precedence: input.precedence,
             status: "active",
-            updatedAt: new Date().toISOString(),
+            updatedAt: fromEpochMilliseconds(Date.now()),
           },
         })
         .returning({ id: appBindingAssignments.id });
@@ -531,7 +532,7 @@ export class AppCapabilityRepository extends BaseRepository {
               assignmentMode,
               targetAppCode: manifest.code,
               targetAction,
-              updatedAt: new Date().toISOString(),
+              updatedAt: fromEpochMilliseconds(Date.now()),
             })
             .where(eq(appBindings.id, slotId));
         } else {
@@ -569,7 +570,7 @@ export class AppCapabilityRepository extends BaseRepository {
             .update(appBindingAssignments)
             .set({
               status: "disabled",
-              updatedAt: new Date().toISOString(),
+              updatedAt: fromEpochMilliseconds(Date.now()),
             })
             .where(and(assignmentScope, ne(appBindingAssignments.slotId, slotId)));
         }
@@ -585,7 +586,7 @@ export class AppCapabilityRepository extends BaseRepository {
             .set({
               status: "active",
               precedence: 0,
-              updatedAt: new Date().toISOString(),
+              updatedAt: fromEpochMilliseconds(Date.now()),
             })
             .where(eq(appBindingAssignments.id, assignmentRows[0].id));
         } else {
@@ -643,7 +644,7 @@ export class AppCapabilityRepository extends BaseRepository {
       .update(appBindings)
       .set({
         status: enabled ? "active" : "inactive",
-        updatedAt: new Date().toISOString(),
+        updatedAt: fromEpochMilliseconds(Date.now()),
       })
       .where(eq(appBindings.installationId, installationId));
     if (slots.length === 0) {
@@ -654,7 +655,7 @@ export class AppCapabilityRepository extends BaseRepository {
       .update(appBindingAssignments)
       .set({
         status: enabled ? "active" : "disabled",
-        updatedAt: new Date().toISOString(),
+        updatedAt: fromEpochMilliseconds(Date.now()),
       })
       .where(
         inArray(
@@ -675,7 +676,7 @@ export class AppCapabilityRepository extends BaseRepository {
           .update(appBindingAssignments)
           .set({
             status: "disabled",
-            updatedAt: new Date().toISOString(),
+            updatedAt: fromEpochMilliseconds(Date.now()),
           })
           .where(
             and(

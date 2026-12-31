@@ -1,3 +1,4 @@
+import { apiTimestamp } from "@zaytra/graphql-admin-foundation";
 import type {
   MutationBillingCheckoutArgs,
   MutationBillingPlanChangeArgs,
@@ -140,7 +141,7 @@ export class MutationResolver extends ServiceResolver {
       return refuse("BILLING_BUSY");
     }
     await enqueue(runtime, org, "plan-change:" + request);
-    return result;
+    return { ...result, effectiveAt: apiTimestamp(result.effectiveAt) };
   }
 
   async billingPlanKeep({ requestId }: MutationBillingPlanKeepArgs) {

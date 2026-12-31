@@ -41,7 +41,7 @@ yarn zaytra test check --topology distributed --require-complete
 
 Each stand runs a batch of up to six files sequentially with one Playwright worker and fresh
 databases. The first free stand takes the next batch. Browser files, modes and files that change the
-whole installation do not mix (`scripts/batches.ts`). The default profile and extra cache, recovery,
+whole installation do not mix (`scripts/batches.ts`). The default profile and extra recovery,
 schedule and retained variants are defined by `zaytra.testing.yml`. Keep those paths up to date. A
 failed batch leaves a partial report, and its logs and Playwright traces stay in
 `.zaytra/migration/failures/<batch>/`. CI uses `--shard=<n>/<total> --parallel=2`. Use the same
@@ -74,9 +74,8 @@ yarn e2e:migration distributed platform/admin-context.spec.ts
 yarn e2e:migration monolith platform/platform-mail.spec.ts
 ```
 
-Use `E2E_CACHE=1` to enable versioned IAM queries in a per-run namespace. Each authenticated Admin
-request still resolves the access token through IAM. The project and context suites exercise name
-changes, dependency reporting, grant revocation and tenant closure.
+The gateway resolves each authenticated Admin request through IAM. The project and context suites
+exercise name changes, grant revocation and tenant closure.
 
 Use the suite dry run to list the canonical paths under `e2e/tests` and their execution modes.
 Service tests target individual operations, app tests cover installation and provider capabilities,
@@ -94,7 +93,6 @@ port 15125.
 ```sh
 yarn --cwd admin build:runtime
 yarn e2e:migration monolith services/iam/browser/admin-auth.spec.ts
-E2E_CACHE=1 yarn e2e:migration distributed services/iam/browser/admin-auth.spec.ts
 ```
 
 `fixtures/admin-browser.ts` holds the shared steps: `openAdmin`, `openWorkspace` and `openOps` sign
@@ -155,10 +153,10 @@ not reset. The gateway health port defaults to `14101` (override with `E2E_GATEW
 Busy ports are rejected before startup. `E2E_STAND=1` to `4` starts another stand next to the
 default one. It offsets each listener and S3 port by 10000 per stand and uses its own run directory.
 `--parallel=N` reserves consecutive stand IDs starting at `E2E_STAND` (default 0) through at most 4.
-Start MinIO once per ID. Stands share PostgreSQL and Redis with separate databases and cache
-namespaces. Size PostgreSQL for all pools and set `E2E_POSTGRES_PORT` for a custom server. Secrets
-are generated anew. Logs and temporary credentials are stored in `.zaytra/migration/<topology>/`;
-they must not be committed. Media deletes the verified S3 object.
+Start MinIO once per ID. Stands share PostgreSQL and Redis with separate databases. Size PostgreSQL
+for all pools and set `E2E_POSTGRES_PORT` for a custom server. Secrets are generated anew. Logs and
+temporary credentials are stored in `.zaytra/migration/<topology>/`; they must not be committed.
+Media deletes the verified S3 object.
 
 Both topologies are derived from `zaytra.e2e.yml` with the same set of services and Apps
 (`zaytra-smtp`, `test-twilio`). The monolith combines the API/worker/scheduler roles; the
@@ -180,7 +178,7 @@ snapshot also captures grant invalidation when a client, resource or consent cha
 | `snapshots/broker.json`              | Real authenticated HTTP manifest; actions, `readOnly`, handler retry metadata and workflow names. Only the runtime name and the derived version hash are removed. The manifest contains no Zod schemas. |
 | `snapshots/admin-schema.graphql`     | `zaytra schema build`, including the shared SDL and the App subgraph. Only the `join__graph` directive URLs are changed so that topologies can be compared; the rest of the AST is kept.                |
 | `snapshots/database-business.sql`    | `pg_dump --schema-only --no-owner --no-privileges` after migrations and startup; including `iam`, `apps`, `app_zaytra_smtp`, `dbos`, `notifications` and the other schemas.                             |
-| `snapshots/database-zaytra_dbos.sql` | The equivalent dump of the system database: `dbos`, `workflow_runtime` and `workflow_control`. PostgreSQL 18 random restrict keys and pg_dump version comments are removed.                             |
+| `snapshots/database-zaytra_dbos.sql` | The equivalent dump of the system database: `dbos` and `workflow_runtime`. PostgreSQL 18 random restrict keys and pg_dump version comments are removed.                             |
 
 Snapshots are compared byte for byte. A missing snapshot is an error, not an automatic acceptance.
 Updating is done only explicitly, after checking the reason for the contract change:
@@ -201,8 +199,8 @@ yarn e2e:migration distributed platform/contracts.spec.ts
 | Workflow idempotency/policy/queues/partition | Repeated project creation (`SC-p7l4`), hidden foreign project (`SC-v5c9`), rejection without a trusted admin context before enqueue, `aggregate_mutations` and partition; notification retry with the same workflowId                 |
 | Schedules/retained executor                  | Real Events DLQ and Media GC crons: fixed workflowId, `background_maintenance`, global partition, correct runtime; no runs on the retained executor                                                                                   |
 | HTTP IAM                                     | OIDC discovery, PKCE authorization code, headless registration and scoped session management, ID token signature via JWKS, nonce/audience/issuer, userinfo, one-time code; an application token is rejected by the admin resolver     |
-| Admin context                                | Signed project identity, cache dependencies and invalidation on rename or closure, rejection of foreign tenants and invalid credentials                                                                                               |
-| Conductor and Apps                           | Health/root/readiness, operator protocol with and without the key; SMTP App subgraph via the gateway, direct ingress and an unknown App, public ingress                                                                               |
+| Admin context                                | Signed project identity, fresh reads after rename or closure, rejection of foreign tenants and invalid credentials                                                                                                                    |
+| Runtime and Apps                           | Health/root/readiness, SMTP App subgraph via the gateway, direct ingress and an unknown App, public ingress                                                                               |
 | Recovery and effects                         | SIGKILL of the worker between Events → Audit attempts, the same workflow is completed by a new executor without a duplicate record; SMS outbox isolated per project; S3 bytes match the upload, a foreign tenant cannot read the File |
 | Static contracts                             | Declarations, broker manifest, supergraph and the schemas of both databases are compared with the immutable baseline                                                                                                                  |
 
@@ -217,8 +215,6 @@ The current project and authentication contracts include these responses.
 
 - A malformed organization ID produces `userErrors.INVALID_ID` on `input.organizationId`.
 - The project resolver returns `NOT_FOUND` for a foreign tenant before the workflow starts.
-- In both cache modes a successful context returns `cache.complete: false`. With `E2E_CACHE=1` the
-  envelope also reports the identity, grant and selected tenant dependencies.
 - A missing Admin bearer preserves anonymous operations. An invalid bearer returns HTTP 401.
   Unavailable organization and project selections return HTTP 403 after authentication.
 - Reusing an OAuth code returns HTTP 400 with `invalid_grant`.

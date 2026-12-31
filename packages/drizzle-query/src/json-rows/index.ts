@@ -32,9 +32,7 @@ const DRIVER_TEXT_COLUMN_TYPES = new Set([
 /** The rows of `table` passing `where`, as a JSON array; `[]` without rows. */
 export function jsonRowsSql(table: PgTable, where: SQL | undefined, orderBy: SQL[] = []): SQL {
   const pairs = tableColumns(table).map(([, column]) => {
-    const value = DRIVER_TEXT_COLUMN_TYPES.has(column.columnType)
-      ? sql`${column}::text`
-      : sql`${column}`;
+    const value = driverText(column) ? sql`${column}::text` : sql`${column}`;
     return sql`${sql.raw(`'${column.name.replaceAll("'", "''")}'`)}, ${value}`;
   });
   const order = orderBy.length > 0 ? sql` ORDER BY ${sql.join(orderBy, sql`, `)}` : sql``;
@@ -267,12 +265,26 @@ export function createJsonSectionBatch(
 }
 
 /** JSON value of a selected field in the form the driver returns it. */
+function driverText(column: PgColumn) {
+  if (DRIVER_TEXT_COLUMN_TYPES.has(column.columnType)) {
+    return true;
+  }
+  if (column.columnType !== "PgArray") {
+    return false;
+  }
+  let base = column;
+  while (base.columnType === "PgArray") {
+    base = (base as PgColumn & { baseColumn: PgColumn }).baseColumn;
+  }
+  return base.columnType === "PgTimestampString" || base.columnType === "PgDateString";
+}
+
 function jsonValueSql(field: unknown, ref: SQL): SQL {
   if (!is(field, Column)) {
     return ref;
   }
   const column = field as PgColumn;
-  if (DRIVER_TEXT_COLUMN_TYPES.has(column.columnType)) {
+  if (driverText(column)) {
     return sql`${ref}::text`;
   }
   const base =

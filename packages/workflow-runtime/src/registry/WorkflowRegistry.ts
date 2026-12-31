@@ -13,12 +13,7 @@ import { signWorkflowAdmission } from "../workflow/admission.js";
  */
 
 import { Inject, Injectable, Logger, type OnModuleDestroy } from "@nestjs/common";
-import {
-  DBOS,
-  DBOSClient,
-  type QueueControlState,
-  type ConfiguredInstance,
-} from "@dbos-inc/dbos-sdk";
+import { DBOS, DBOSClient, type ConfiguredInstance } from "@dbos-inc/dbos-sdk";
 import { Pool } from "pg";
 import type {
   WorkflowDuplicationPolicy,
@@ -77,48 +72,6 @@ export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
   private readonly workflows = new Map<string, WorkflowDescriptor>();
   private readonly client: Promise<DBOSClient>;
   private readonly queueClient: Promise<DBOSClient>;
-  /** Internal queue management by trusted infrastructure code. */
-  async pauseQueue(name: string): Promise<QueueControlState> {
-    return (await this.client).pauseQueue(name);
-  }
-
-  async wakeQueue(name: string): Promise<QueueControlState> {
-    return (await this.client).wakeQueue(name);
-  }
-
-  async getQueueControlState(name: string): Promise<QueueControlState> {
-    return (await this.client).getQueueControlState(name);
-  }
-
-  async getQueueControlStates(names: readonly string[]): Promise<QueueControlState[]> {
-    return (await this.client).getQueueControlStates(names);
-  }
-
-  /**
-   * Returns whether any selected queue still has durable work that may run now or later.
-   * The application filter is derived from the signed runtime routes so an API/scheduler
-   * runtime can observe work owned by its worker runtimes without scanning unrelated apps.
-   */
-  async hasActiveQueueWork(names: readonly string[]): Promise<boolean> {
-    if (names.length === 0) {
-      return false;
-    }
-    const selected = new Set(names);
-    const applications = new Set<string>();
-    for (const routes of Object.values(this.config.workflowQueueApplications)) {
-      for (const [queue, application] of Object.entries(routes)) {
-        if (selected.has(queue)) {
-          applications.add(application);
-        }
-      }
-    }
-    const client = await this.client;
-    return client.hasActiveQueueWork(
-      [...selected],
-      applications.size > 0 ? [...applications] : undefined,
-    );
-  }
-
   private readonly lockDatabase: Pool;
   readonly integrationAdmission: IntegrationAdmission;
   private scheduledTaskRuns?: ScheduledTaskRuns;
@@ -675,39 +628,37 @@ export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
       // there: the enclosing step checkpoints admission failures as well as successful acceptance,
       // and a retry joins the same workflowID without consuming child function IDs in the parent.
       // The signed route stays direct; the workflow decorator already accepts internal recovery.
-      const handle =
-        direct && !DBOS.isInStep()
-          ? await DBOS.startWorkflow(
-              descriptor.instance as ConfiguredInstance & {
-                run(
-                  input: TParams,
-                  context: WorkflowExecutionContext | undefined,
-                  proof: string,
-                ): Promise<TResult>;
-              },
-              {
-                workflowID,
-                timeoutMS: startParams.timeoutMS,
-                workflowAttributes: attributes,
-              },
-            ).run(params, context, proof)
-          : await enqueue({
+      const localStart = direct && !DBOS.isInStep();
+      const handle = localStart
+        ? await DBOS.startWorkflow(
+            descriptor.instance as ConfiguredInstance & {
+              run(
+                input: TParams,
+                context: WorkflowExecutionContext | undefined,
+                proof: string,
+              ): Promise<TResult>;
+            },
+            {
               workflowID,
-              workflowName: "run",
-              workflowClassName: declaration.className,
-              workflowConfigName: declaration.configName ?? declaration.className,
-              queueName: direct ? "_dbos_internal_queue" : queueName!,
-              applicationName,
-              appVersion:
-                this.config.workflowApplicationVersions?.[applicationName] ??
-                this.config.executionVersion,
-              ...(startParams.timeoutMS != null
-                ? { workflowTimeoutMS: startParams.timeoutMS }
-                : {}),
-              ...startParams.enqueueOptions,
-              duplicationPolicy: startParams.duplicationPolicy,
-              attributes,
-            });
+              timeoutMS: startParams.timeoutMS,
+              workflowAttributes: attributes,
+            },
+          ).run(params, context, proof)
+        : await enqueue({
+            workflowID,
+            workflowName: "run",
+            workflowClassName: declaration.className,
+            workflowConfigName: declaration.configName ?? declaration.className,
+            queueName: direct ? "_dbos_internal_queue" : queueName!,
+            applicationName,
+            appVersion:
+              this.config.workflowApplicationVersions?.[applicationName] ??
+              this.config.executionVersion,
+            ...(startParams.timeoutMS != null ? { workflowTimeoutMS: startParams.timeoutMS } : {}),
+            ...startParams.enqueueOptions,
+            duplicationPolicy: startParams.duplicationPolicy,
+            attributes,
+          });
 
       // "return-existing" may hand back another caller's workflow, whose input differs by design.
       const attached =
@@ -729,8 +680,8 @@ export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
       const acceptedId = handle.workflowID ?? workflowID;
       return {
         workflowId: acceptedId,
-        getResult: () =>
-          awaitAcceptedWorkflowResult(acceptedId, () => handle.getResult({ failIfMissing: true })),
+        // Even a local start may return a retrieved handle that waits forever after retention.
+        getResult: () => awaitAcceptedWorkflowResult<TResult>(client, acceptedId),
         getStatus: () => handle.getStatus(),
       };
     };
@@ -926,9 +877,7 @@ export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
       workflowId,
       getResult: async () => {
         const client = await this.client;
-        return awaitAcceptedWorkflowResult(workflowId, () =>
-          client.retrieveWorkflow<TResult>(workflowId).getResult({ failIfMissing: true }),
-        );
+        return awaitAcceptedWorkflowResult<TResult>(client, workflowId);
       },
       getStatus: async () => (await this.client).retrieveWorkflow(workflowId).getStatus(),
     };
@@ -1047,15 +996,6 @@ function mapWorkflowStartOptions(
     }
   }
 
-  if (
-    enqueueOptions?.releaseDeduplicationOnStart &&
-    (!enqueueOptions.deduplicationID || !(enqueueOptions.delaySeconds! > 0))
-  ) {
-    throw new Error(
-      "Workflow enqueueOptions.releaseDeduplicationOnStart requires deduplicationID and delaySeconds",
-    );
-  }
-
   return {
     workflowID,
     ...(options?.queueName !== undefined && { queueName: options.queueName }),
@@ -1090,9 +1030,6 @@ function mapEnqueueOptions(
     }),
     ...(enqueueOptions.delaySeconds !== undefined && {
       delaySeconds: enqueueOptions.delaySeconds,
-    }),
-    ...(enqueueOptions.releaseDeduplicationOnStart !== undefined && {
-      releaseDeduplicationOnStart: enqueueOptions.releaseDeduplicationOnStart,
     }),
   };
 

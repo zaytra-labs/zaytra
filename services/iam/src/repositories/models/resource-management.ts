@@ -1,4 +1,5 @@
-import { check, timestamp, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
+import { dateTimeColumn } from "@zaytra/drizzle-query";
+import { check, uniqueIndex, uuid, varchar } from "drizzle-orm/pg-core";
 import { sql } from "drizzle-orm";
 import { organization } from "./authorization.js";
 import { iamSchema } from "./schema.js";
@@ -18,7 +19,7 @@ export const resourceManagement = iamSchema.table(
     managementMode: varchar("management_mode", { length: 32 })
       .$type<ResourceManagementMode>()
       .notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true }).notNull().defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
   },
   (table) => [
     check("resource_management_kind_not_empty", sql`${table.resourceKind} <> ''`),

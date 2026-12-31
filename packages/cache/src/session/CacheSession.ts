@@ -1,66 +1,16 @@
-import { metric } from "../metrics.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import type { CacheEntry, CacheContext } from "../types.js";
-const storage = new AsyncLocalStorage<CacheSession>();
-export class CacheSession {
+import type { CacheMetricSink } from "../metrics.js";
+
+export class CacheSession<C extends object = CacheContext> {
   generation = 0;
   l2Rtt = 0;
-  private finished = false;
-  finish() {
-    if (!this.finished) {
-      this.finished = true;
-      metric("cache_l2_rtt_per_request", this.l2Rtt);
-    }
-  }
   snapshot = new Map<string, string>();
-  /**
-   * Snapshot tags taken from the process lease, not from Redis (replaced together with the
-   * snapshot).
-   */
   leased = new Set<string>();
-  /**
-   * The session performed a write: versions are taken from Redis so that the request sees its own
-   * change.
-   */
   written = false;
   memo = new Map<string, CacheEntry>();
   readonly loaders = new Set<{ clearAll(): unknown }>();
-  constructor(readonly context: CacheContext = {}) {}
-  static current() {
-    return storage.getStore();
-  }
-  static run<T>(fn: () => T, existing?: CacheSession): T {
-    const session = existing ?? new CacheSession();
-    return storage.run(session, () => {
-      try {
-        const result = fn();
-        if (existing) {
-          return result;
-        }
-        if (result instanceof Promise) {
-          return result.finally(() => session.finish()) as T;
-        }
-        session.finish();
-        return result;
-      } catch (error) {
-        if (!existing) {
-          session.finish();
-        }
-        throw error;
-      }
-    });
-  }
-  /**
-   * Runs fn outside the current session: background work does not end up in its counters and
-   * snapshot.
-   */
-  static outside<T>(fn: () => T): T {
-    return storage.exit(fn);
-  }
-  static enter(session = new CacheSession()) {
-    storage.enterWith(session);
-    return session;
-  }
+  constructor(readonly context: Readonly<Partial<C>>) {}
   put(key: string, value: CacheEntry, generation: number) {
     if (generation === this.generation) {
       this.memo.set(key, value);
@@ -75,5 +25,27 @@ export class CacheSession {
     for (const loader of this.loaders) {
       loader.clearAll();
     }
+  }
+}
+
+/** An independent async context for each cache, even in a shared request. */
+export class Sessions<C extends object> {
+  private readonly storage = new AsyncLocalStorage<CacheSession<C>>();
+  constructor(private readonly metric: CacheMetricSink) {}
+  current() {
+    return this.storage.getStore();
+  }
+  outside<T>(fn: () => T) {
+    return this.storage.exit(fn);
+  }
+  run<T>(fn: () => Promise<T>, context: Partial<C> = {}): Promise<T> {
+    const session = new CacheSession<C>({ ...context });
+    return this.storage.run(session, async () => {
+      try {
+        return await fn();
+      } finally {
+        this.metric("cache_l2_rtt_per_request", session.l2Rtt);
+      }
+    });
   }
 }

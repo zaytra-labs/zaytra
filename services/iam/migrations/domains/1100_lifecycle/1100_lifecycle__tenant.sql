@@ -1,5 +1,5 @@
 -- Up Migration
--- Setting deleted_at releases the reserved capacity. Suspensions and
+-- deleted_at remains the release of the original M2 reservation. Suspensions and
 -- the recovery window never affect that counter or overwrite project status.
 ALTER TABLE iam.organization
   DROP CONSTRAINT organization_lifecycle_state_check,

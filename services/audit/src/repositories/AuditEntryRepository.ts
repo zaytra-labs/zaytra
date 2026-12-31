@@ -1,6 +1,6 @@
 import { GlobalIdEntity } from "@zaytra/graphql-global-id";
 import { historyTargets } from "../domain/HistoryTargets.js";
-import { z } from "zod";
+import { instant, instantParam } from "@zaytra/drizzle-query";
 import { sql, and, eq, inArray, isNull } from "drizzle-orm";
 import {
   createQuery,
@@ -147,12 +147,12 @@ export class AuditEntryRepository extends BaseRepository {
         VALUES (${input.instanceId},${input.sourceService},${actionId},${digest},${input.actorId ?? input.sourceService},
         ${meta.source},${meta.source},${JSON.stringify({ role: meta.role, roleEpoch: meta.roleEpoch })}::jsonb,
         ${input.command},${input.aggregateId},'Applied mutation','ALLOWED',${meta.organizationId ?? null},
-        ${input.projectId},${JSON.stringify(input)}::jsonb,${input.applications[0]?.appliedAt ?? input.occurredAt}::timestamptz)
-        ON CONFLICT DO NOTHING RETURNING recorded_at::text`);
+        ${input.projectId},${JSON.stringify(input)}::jsonb,${instantParam(input.applications[0]?.appliedAt ?? input.occurredAt)})
+        ON CONFLICT DO NOTHING RETURNING recorded_at`);
       if (!inserted.rows.length) {
         const prior = await this.connection.execute<{
           recorded_at: string;
-        }>(sql`SELECT recorded_at::text
+        }>(sql`SELECT recorded_at
           FROM audit.platform_audit_entries WHERE instance_id=${input.instanceId} AND caller=${input.sourceService}
           AND action_id=${actionId} AND digest=${digest} FOR SHARE`);
         if (!prior.rows.length) {
@@ -180,7 +180,7 @@ export class AuditEntryRepository extends BaseRepository {
         commandId: "platform:" + input.eventId,
         groupId: "summary",
         correlationId: input.eventId,
-        occurredAt: input.applications[0]!.appliedAt,
+        occurredAt: instant(input.applications[0]!.appliedAt),
         parentWorkflowId: null,
         operations: [],
         applications: [],
@@ -439,17 +439,13 @@ export class AuditEntryRepository extends BaseRepository {
   }
 }
 
-const timestamp = z.iso.datetime({ offset: true });
 function normalizeDate(field: string, value?: string | null) {
   if (value == null) {
     return undefined;
   }
-  if (!timestamp.safeParse(value).success || !Number.isFinite(Date.parse(value))) {
+  try {
+    return instant(value);
+  } catch {
     throw new InvalidFilterError(field, "Expected a date and time with a UTC offset");
   }
-  // Normalize offsets without dropping sub-millisecond digits stored by PostgreSQL.
-  const fraction = value.match(/\.(\d+)/)?.[1] ?? "";
-  return (
-    new Date(value).toISOString().slice(0, 19) + "." + fraction.padEnd(6, "0").slice(0, 6) + "Z"
-  );
 }

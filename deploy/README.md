@@ -4,13 +4,13 @@ This directory contains shared build artifacts and the deployment configuration 
 
 ## Structure
 
-| Directory       | Purpose                                                        |
-| --------------- | -------------------------------------------------------------- |
-| `images`        | Shared runtime and documentation Dockerfiles                   |
-| `runtime`       | Shared application configuration and monolithic runtime launch |
-| `framework`     | Generator of declarative Swarm artifacts                       |
-| `observability` | Prometheus alerting rules for cache and security              |
-| [Security history](security-history/README.md) | Managed export, reconciliation and archive protection |
+| Directory                                      | Purpose                                                        |
+| ---------------------------------------------- | -------------------------------------------------------------- |
+| `images`                                       | Shared runtime and documentation Dockerfiles                   |
+| `runtime`                                      | Shared application configuration and monolithic runtime launch |
+| `framework`                                    | Generator of declarative Swarm artifacts                       |
+| `observability`                                | Prometheus alerting rules for security                         |
+| [Security history](security-history/README.md) | Managed export, reconciliation and archive protection          |
 
 Generating artifacts for different environments is described in
 [framework/README.md](framework/README.md). The `zaytra deploy generate` command prepares stacks for

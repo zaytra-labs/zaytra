@@ -1,6 +1,5 @@
 import { measureAuthorization } from "@zaytra/rbac";
 import { lockAuthorizationFacts } from "./lockAuthorizationFacts.js";
-import { Cacheable, uncached, type CacheableOptions } from "@zaytra/cache";
 import { normalizeReadDomain } from "@zaytra/rbac";
 import { sql, type SQL } from "drizzle-orm";
 import { z } from "zod";
@@ -16,8 +15,13 @@ import {
   type ReadResult,
   type RoleSelector,
 } from "../../authorization/authorizationSnapshot.js";
-import { contextSelection, type ContextSelection } from "../../cache/queries.js";
 import { BaseRepository } from "../BaseRepository.js";
+
+interface ContextSelection {
+  organizationId: string;
+  userId: string;
+  project?: { id: string; name: string };
+}
 
 const uuid = z.uuid();
 const readId = uuid.toLowerCase();
@@ -333,7 +337,6 @@ export class AuthorizationStateReader extends BaseRepository {
   }
 
   readCurrent(request: AuthorizationRead): Promise<ReadResult> {
-    uncached(this.txManager.isInTransaction() ? "transaction" : "live-authorization");
     return this.select(request);
   }
 
@@ -342,16 +345,7 @@ export class AuthorizationStateReader extends BaseRepository {
     return this.readCurrent(request);
   }
 
-  /** Only this narrow path has complete dependencies known before the query. */
-  readForContext(selection: ContextSelection) {
-    return this.contextFacts(selection, { cache: "no-store" });
-  }
-
-  @Cacheable(contextSelection, (selection: ContextSelection) => selection)
-  private contextFacts(
-    { organizationId, userId, project }: ContextSelection,
-    _options?: CacheableOptions,
-  ) {
+  readForContext({ organizationId, userId, project }: ContextSelection) {
     return this.select({
       tenant: project
         ? { kind: "projectName", projectName: project.name, projectId: project.id, organizationId }

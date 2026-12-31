@@ -117,11 +117,6 @@ type OperationsState {
 }
 
 type Query {
-  topology: [RuntimePlacement!]!
-  executors: [ExecutorHeartbeat!]!
-  dependencyHealth: [DependencyObservation!]!
-  runs(id: ID, cursor: ID, limit: Int, operation: String, status: String): RetainedRuns!
-  auditedPayload(id: ID!, reason: String!): RedactedPayload
   instanceSettings: InstanceSettingsState!
   instanceNotices: [InstanceNoticeState!]!
   entitlementProfiles: [OperationsProfile!]!
@@ -190,47 +185,4 @@ type InstanceNoticeState {
   acceptedAt: String
   recipients: Int
   error: String
-}
-
-type RuntimePlacement {
-  name: String!
-  application: String
-  services: [String!]!
-  roles: [String!]!
-  workerGroups: [String!]!
-}
-type ExecutorHeartbeat {
-  id: ID!
-  runtime: String!
-  application: String!
-  version: String!
-  state: String!
-  lastHeartbeatAt: String!
-  stale: Boolean!
-}
-type DependencyObservation {
-  dependency: String!
-  state: String!
-  observedAt: String!
-  latencyMs: Int!
-}
-type RetainedRun {
-  id: ID!
-  operation: String!
-  application: String!
-  queue: String
-  attempts: Int!
-  status: String!
-  startedAt: String!
-  updatedAt: String!
-}
-type RetainedRuns {
-  items: [RetainedRun!]!
-  nextCursor: ID
-}
-type RedactedPayload {
-  id: ID!
-  input: String
-  output: String
-  failed: Boolean!
 }

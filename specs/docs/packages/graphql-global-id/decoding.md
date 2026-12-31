@@ -60,10 +60,10 @@ const anyUuid = decodeGlobalIdByType(globalId);
 
 ```typescript
 const typeResolvers = {
-  ProjectLocale: {
+  Project: {
     __resolveReference: async (ref, ctx) => {
-      const projectLocaleId = decodeGlobalIdByType(ref.id, GlobalIdEntity.ProjectLocale);
-      return ProjectLocaleResolver.load(projectLocaleId, ctx);
+      const projectId = decodeGlobalIdByType(ref.id, GlobalIdEntity.Project);
+      return resolveAccessibleProject(projectId, ctx);
     },
   },
 };

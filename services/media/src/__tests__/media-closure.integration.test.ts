@@ -1,3 +1,4 @@
+import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { jest, afterAll, beforeAll, beforeEach, describe, expect, it } from "@jest/globals";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { randomUUID } from "node:crypto";
@@ -8,7 +9,12 @@ import * as sdk from "@dbos-inc/dbos-sdk";
 import { Logger } from "@nestjs/common";
 import * as runtime from "@zaytra/service-runtime";
 import { drizzle } from "drizzle-orm/node-postgres";
-import { isolatedPostgres, postgresTestUrl } from "../../../../scripts/testing/postgres.js";
+import { moveToTrash } from "../lifecycle/FileLifecycle.js";
+import {
+  contend,
+  isolatedPostgres,
+  postgresTestUrl,
+} from "../../../../scripts/testing/postgres.js";
 import { initializeRuntimeStorage } from "../../../../packages/workflow-runtime/src/module/runtimeStorage.js";
 import {
   ScheduledTaskRuns,
@@ -55,12 +61,14 @@ class DurableEngine {
   now = Date.now();
   /** Name of the step before which the worker exits. */
   stopBefore: string | null = null;
+  onSleep: () => Promise<void> = async () => {};
   executions: string[] = [];
 
   reset() {
     this.forget();
     this.now = Date.now();
     this.stopBefore = null;
+    this.onSleep = async () => {};
     this.stopped = false;
     this.executions = [];
   }
@@ -75,8 +83,15 @@ class DurableEngine {
   status(id: string) {
     return this.outcomes.get(id)?.status ?? "PENDING";
   }
-  cancel(id: string) {
-    this.outcomes.set(id, { status: "CANCELLED" });
+  owner(id: string, status: string) {
+    this.outcomes.set(id, { status });
+  }
+  fork(source: string, target: string) {
+    for (const [key, value] of this.checkpoints) {
+      if (key.startsWith(source + "/")) {
+        this.checkpoints.set(target + key.slice(source.length), structuredClone(value));
+      }
+    }
   }
   stop(): never {
     this.stopped = true;
@@ -168,8 +183,14 @@ const DBOS = {
     return engine.workflowId;
   },
   now: () => engine.step("now", async () => engine.now),
-  sleep: () => engine.step("sleep", async () => undefined),
-  getWorkflowStatus: async (id: string) => ({ status: engine.status(id) }),
+  sleep: () => engine.step("sleep", () => engine.onSleep()),
+  getWorkflowStatus: async (id: string) => {
+    const status = engine.status(id);
+    if (status === "UNAVAILABLE") {
+      throw new Error("Status unavailable");
+    }
+    return status === "ABSENT" ? null : { status };
+  },
 };
 // The retry helpers of the workflow runtime import the engine directly.
 jest
@@ -347,6 +368,8 @@ integration("Media workflows on PostgreSQL", () => {
     getObject: async (_bucket: string, key: string) => Readable.from([objects.get(key)!]),
     sign: async (bucket: string, key: string, ttl: number) =>
       `https://storage.test/${bucket}/${key}?ttl=${ttl}`,
+    deleteObjectOnce: async (target: { bucket: string; key: string }) =>
+      storage.deleteObject(target),
     deleteObject: async ({ key }: { bucket: string; key: string }) => {
       removed.push(key);
       await beforeRemoval();
@@ -551,7 +574,7 @@ integration("Media workflows on PostgreSQL", () => {
   }
   async function trash(fileId: string, days = 1) {
     await repo.fileDeletionState.softDeleteIfEligible(fileId);
-    await repo.file.softDelete(fileId, new Date(engine.now - days * DAY));
+    await repo.file.softDelete(fileId, fromEpochMilliseconds(engine.now - days * DAY));
   }
   const state = async (fileId: string) => (await repo.fileDeletionState.findByFileId(fileId))!;
   const count = async (table: string, where = "true", values: unknown[] = []) =>
@@ -772,7 +795,7 @@ integration("Media workflows on PostgreSQL", () => {
       engine.stopBefore = "effect:remove";
       await expect(run()).rejects.toThrow(WorkerStopped);
       engine.stopBefore = null;
-      engine.cancel(id);
+      engine.owner(id, "ERROR");
       engine.now += 7 * 3600_000;
       expect(await collect()).toMatchObject({ stuckReset: 1, deleted: 0 });
       expect(await state(file.id)).toMatchObject({
@@ -927,7 +950,7 @@ integration("Media workflows on PostgreSQL", () => {
       engine.stopBefore = "effect:remove";
       await expect(run()).rejects.toThrow(WorkerStopped);
       engine.stopBefore = null;
-      engine.cancel(id);
+      engine.owner(id, "ERROR");
       await expireClaim(file.id);
 
       expect(await collect()).toMatchObject({ stuckReset: 1, attempted: 0 });
@@ -945,6 +968,236 @@ integration("Media workflows on PostgreSQL", () => {
       expect(removed).toEqual([file.id]);
     });
 
+    it("SC-md11 reclaims a missing history record only beyond the exact cutoff", async () => {
+      const { group } = await library();
+      const file = await stored(group);
+      await trash(file.id, 31);
+      const { id, run } = await hardDelete(file.id);
+      engine.stopBefore = "effect:remove";
+      await expect(run()).rejects.toThrow(WorkerStopped);
+      engine.stopBefore = null;
+      const at = new Date(engine.now).toISOString();
+      await db.pool.query(
+        "UPDATE media.file_deletion_states SET deleting_started_at=$2::timestamptz-interval '6 hours' WHERE file_id=$1",
+        [file.id, at],
+      );
+      engine.owner(id, "ABSENT");
+      expect(await collect()).toMatchObject({ stuckReset: 0 });
+      await db.pool.query(
+        "UPDATE media.file_deletion_states SET deleting_started_at=deleting_started_at-interval '1 microsecond' WHERE file_id=$1",
+        [file.id],
+      );
+      for (const status of [
+        "PENDING",
+        "ENQUEUED",
+        "DELAYED",
+        "CANCELLED",
+        "MAX_RECOVERY_ATTEMPTS_EXCEEDED",
+        "UNAVAILABLE",
+        "OTHER",
+      ]) {
+        engine.owner(id, status);
+        expect(await collect()).toMatchObject({ stuckReset: 0 });
+        expect((await state(file.id)).deletionState).toBe("DELETING");
+      }
+      engine.owner(id, "ABSENT");
+      expect(await collect()).toMatchObject({ stuckReset: 1, attempted: 0 });
+      expect(await state(file.id)).toMatchObject({
+        deletionErrorCode: "RETRYABLE",
+        deletionState: "SOFT_DELETED",
+      });
+      expect(removed).toEqual([]);
+    });
+
+    it.each(["renew", "replace", "ambiguous"])(
+      "SC-md15 checks authority after a durable delay (%s)",
+      async (mode) => {
+        const { group } = await library();
+        const file = await stored(group);
+        await trash(file.id, 31);
+        const { run } = await hardDelete(file.id);
+        const authorizations: (string | null)[] = [];
+        beforeRemoval = async () => {
+          const current = await state(file.id);
+          expect(current.storagePending).toBe(true);
+          authorizations.push(current.storageRequestId);
+          if (mode === "ambiguous" || authorizations.length === 1) {
+            let code = "SlowDown";
+            if (mode === "ambiguous") {
+              code = authorizations.length === 1 ? "AmbiguousServiceUnavailable" : "AccessDenied";
+            }
+            throw Object.assign(new Error("rejected"), { code });
+          }
+        };
+        engine.onSleep = async () => {
+          if (mode === "replace") {
+            await db.pool.query(
+              "UPDATE media.file_deletion_states SET attempt_id=gen_random_uuid(), workflow_id='other' WHERE file_id=$1",
+              [file.id],
+            );
+          }
+        };
+        if (mode === "renew") {
+          expect(await run()).toEqual({ deleted: true });
+          expect(removed).toEqual([file.id, file.id]);
+          expect(authorizations).toEqual([expect.any(String), expect.any(String)]);
+          expect(authorizations[0]).not.toBe(authorizations[1]);
+        } else if (mode === "replace") {
+          expect(await run()).toEqual({ deleted: false, skipped: "lock_lost" });
+          expect(removed).toEqual([file.id]);
+          expect((await state(file.id)).workflowId).toBe("other");
+        } else {
+          await expect(run()).rejects.toThrow("MEDIA_STORAGE_DELETE_REJECTED");
+          expect(authorizations).toEqual([expect.any(String), null]);
+          expect(await state(file.id)).toMatchObject({
+            deletionState: "DELETING",
+            storagePending: true,
+          });
+          expect(await repo.fileDeletionState.restore(file.id)).toMatchObject({ success: false });
+        }
+      },
+    );
+
+    it.each(["restore", "failure"])(
+      "SC-md16 rechecks the selected trash after %s",
+      async (change) => {
+        const { group, context } = await library();
+        const file = await stored(group);
+        await trash(file.id, 31);
+        const id = randomUUID();
+        engine.stopBefore = "read:unresolvedOwners";
+        await expect(collect(id)).rejects.toThrow(WorkerStopped);
+        engine.stopBefore = null;
+        const { generation } = await state(file.id);
+        if (change === "restore") {
+          await command("media.fileUpdate", randomUUID(), {
+            fileId: file.id,
+            operations: [restore],
+            context,
+          } as never);
+          await trash(file.id, 31);
+          expect((await state(file.id)).generation).not.toBe(generation);
+        } else {
+          const claim = await repo.fileDeletionState.claim(file.id, generation, "explicit");
+          expect(await repo.fileDeletionState.failClaim(claim!, "transient", "RETRYABLE")).toBe(
+            true,
+          );
+        }
+        expect(await collect(id)).toMatchObject({ skipped: 1, deleted: 0 });
+        expect(removed).toEqual([]);
+        expect((await state(file.id)).deletionState).toBe("SOFT_DELETED");
+      },
+    );
+
+    it.each(["link", "linkMany", "preview", "source"])(
+      "SC-md18 serializes both orders of a %s race with removal",
+      async (kind) => {
+        const { group, context } = await library();
+        const parent = await stored(group);
+        for (const deletionFirst of [true, false]) {
+          const file = await stored(group, { mediaType: "IMAGE" });
+          const target = {
+            ownerType: "project" as const,
+            ownerId: group.ownerId,
+            service: "catalog",
+            entityType: "product",
+            entityId: randomUUID(),
+          };
+          const item = { fileId: file.id, role: "image" };
+          const attach = async () => {
+            if (kind === "link") {
+              return (await repo.fileBackRef.link({ ...target, ...item })).inserted;
+            }
+            if (kind === "linkMany") {
+              return (
+                (await repo.fileBackRef.linkMany({ ...target, items: [item] })).linkedCount === 1
+              );
+            }
+            const operation =
+              kind === "preview"
+                ? { ...fields("poster"), params: { previewFileId: file.id } }
+                : {
+                    type: "sourceCreate",
+                    sourceFileId: file.id,
+                    values: { kind: "video", format: "mp4" },
+                    meta: { fieldPrefix: ["operations", "sources", "0"] },
+                  };
+            const result = await command<{ operationResults: { applied: boolean }[] }>(
+              "media.fileUpdate",
+              randomUUID(),
+              { fileId: parent.id, operations: [operation], context } as never,
+            );
+            return result.operationResults[0]!.applied;
+          };
+          const remove = async () => (await moveToTrash(repo, file.id, true)).ok;
+          const second = await contend(
+            db.pool,
+            repo.txManager as never,
+            deletionFirst ? remove : attach,
+            deletionFirst ? attach : remove,
+            false,
+          );
+          expect(second).toBe(false);
+          expect((await state(file.id)).deletionState).toBe(
+            deletionFirst ? "SOFT_DELETED" : "ACTIVE",
+          );
+          expect((await repo.fileBackRef.activeUsage(file.id)).length > 0).toBe(!deletionFirst);
+        }
+      },
+      20000,
+    );
+
+    it("SC-md12 a fork cannot use a checkpointed claim", async () => {
+      const { group } = await library();
+      const file = await stored(group);
+      await trash(file.id, 31);
+      const { id, run } = await hardDelete(file.id);
+      engine.stopBefore = "effect:remove";
+      await expect(run()).rejects.toThrow(WorkerStopped);
+      engine.stopBefore = null;
+      const fork = await hardDelete(file.id);
+      engine.fork(id, fork.id);
+      expect(await fork.run()).toEqual({ deleted: false, skipped: "lock_lost" });
+      expect(removed).toEqual([]);
+      expect((await state(file.id)).workflowId).toBe(id);
+      expect(await run()).toEqual({ deleted: true });
+    });
+
+    it("SC-md13 makes progress beyond 1000 skipped owners tied on microseconds", async () => {
+      const { group } = await library();
+      const { rows } = await db.pool.query(
+        `WITH created AS (
+           INSERT INTO media.files(id,asset_group_id,provider,origin,url,deleted_at)
+           SELECT gen_random_uuid(),$1,'URL','EXTERNAL','https://example.test/'||n,now() FROM generate_series(1,1001) n
+           RETURNING id)
+         INSERT INTO media.file_deletion_states(file_id,deletion_state,deleting_started_at,attempt_id,workflow_id)
+         SELECT id,'DELETING','2020-01-01T10:00:00.123456Z',
+           gen_random_uuid(),'still-live' FROM created RETURNING file_id`,
+        [group.id],
+      );
+      const ids = rows.map(({ file_id }) => file_id as string).sort();
+      const last = ids[1000]!;
+      await db.pool.query(
+        "UPDATE media.file_deletion_states SET workflow_id='forgotten' WHERE file_id=$1",
+        [last],
+      );
+      engine.owner("forgotten", "ABSENT");
+      const first = randomUUID();
+      engine.stopBefore = "transaction:advanceScan";
+      await expect(collect(first)).rejects.toThrow(WorkerStopped);
+      engine.stopBefore = null;
+      expect(await collect(first)).toMatchObject({ stuckReset: 0 });
+      const cursor = await new CollectionRepository(repo).scanPosition();
+      expect(cursor).toMatchObject({ fileId: ids[999], stamp: "2020-01-01T10:00:00.123456Z" });
+      expect(await collect()).toMatchObject({ stuckReset: 1 });
+      expect((await state(last)).deletionState).toBe("SOFT_DELETED");
+      const fresh = new CollectionRepository(repo);
+      expect(
+        await fresh.advanceScan(cursor.revision, { fileId: ids[1]!, stamp: cursor.stamp! }),
+      ).toBeNull();
+      expect(await fresh.scanPosition()).toMatchObject({ fileId: null, stamp: null });
+    }, 60000);
+
     it("SC-gc3r one run resets the 1000 oldest stuck deletions", async () => {
       const { group } = await library();
       await db.pool.query(
@@ -957,7 +1210,7 @@ integration("Media workflows on PostgreSQL", () => {
            gen_random_uuid(),'stopped' FROM created`,
         [group.id],
       );
-      engine.cancel("stopped");
+      engine.owner("stopped", "ERROR");
       expect(await collect()).toMatchObject({ stuckReset: 1000 });
       const { rows } = await db.pool.query(
         `SELECT split_part(f.url,'/',4)::int AS n FROM media.file_deletion_states d
@@ -1033,8 +1286,11 @@ integration("Media workflows on PostgreSQL", () => {
       expect(restored).toMatchObject({ operationResults: [{ applied: false }] });
       expect((await state(file.id)).deletionState).toBe("DELETING");
 
-      engine.cancel(id);
+      engine.owner(id, "CANCELLED");
       await expireClaim(file.id);
+      expect(await collect()).toMatchObject({ stuckReset: 0, deleted: 0 });
+      expect(removed).toEqual([file.id]);
+      engine.owner(id, "ABSENT");
       expect(await collect()).toMatchObject({ stuckReset: 0, deleted: 1 });
       expect(removed).toEqual([file.id, file.id]);
       expect(await repo.file.findAnyById(file.id)).toBeNull();

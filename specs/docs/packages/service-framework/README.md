@@ -24,18 +24,20 @@ remain in the internal `@zaytra/service-framework` and are used by bootstrap.
 
 GraphQL creates the context after the claims are validated and `context.graphql` completes, then
 runs the Apollo handler inside `ContextStore.run`. Asynchronous hooks do not break the resolvers'
-ALS scope. Actions, handlers, and workflows use the same mechanism. `CacheSession` receives the
-organization, project, user, and locale. A nested call with the same scope reuses the session; a
-different scope gets its own session, and the parent one is restored after completion.
+ALS scope. Actions, handlers, and workflows use the same mechanism. Each context gets its own
+request-scoped loaders.
 
-The workflow context is built on every start, recovery, and compensation run: the scope is taken
-from authorization, then from `execution.service`, then from `input.context`; `requestId` comes from
-`input.context.requestId` or the DBOS workflow id. The `context.workflow` hook runs outside a DBOS
-step on every such entry, so it must not perform non-idempotent IO: only reads and computing context
-fields. Event handlers take the organization, user, and correlation id from `event.context` if the
-call has no admin context.
+The host rebuilds the workflow context for each start, recovery and compensation. `execution.scope`
+supplies the deployment and optional organization and project. `execution.authorization` supplies
+the user and session when present. It takes the request ID from `input.context.requestId` or the
+DBOS workflow ID. The `context.workflow` hook can supply extra fields but cannot override the
+admitted binding. The hook runs outside a DBOS step and must be safe to repeat.
 
-`ctx.workflows.<name>` starts a workflow of the service; the object is not thenable.
+`ctx.workflows.<name>` preserves the parent execution for child starts. For a service-only workflow,
+declare `serviceAccess` on `@Workflow` with the permitted callers and scope. See
+[workflow admission](../service-runtime/service-broker.md#runworkflow) for examples. Event handlers
+take the organization, user and correlation ID from `event.context` if the call has no admin
+context.
 
 The host passes `configName` from the declaration to the workflow constructor; without it,
 `className` is used. A custom workflow constructor, if declared, must pass the received name to
@@ -159,7 +161,7 @@ the database. Dedicated pools and the transaction manager are set explicitly:
 ```ts
 database: {
   ref: "workflows",
-  poolSize: ({ config }) => config.workflows.workflow_control_database_pool_size,
+  poolSize: ({ config }) => config.workflows.system_database_pool_size,
   pools: { listener: { max: 2 } },
   transactionManager: RetryingTransactionManager,
 }
@@ -216,10 +218,10 @@ The CLI walks the sources recursively, excluding tests and `generated`/`__genera
 | Any source file                              | Exported workflow classes with `@Workflow` on the `run` method                             |
 
 Abstract bases are not registered. One file may export several classes; the workflow name is taken
-only from the decorator, `className` from the class declaration. `QueryResolver`,
-`MutationResolver`, and `SubscriptionResolver` form the GraphQL root map. For scalars,
-`__resolveReference`, polymorphic types, and any other custom map, the default export of
-`src/api/graphql-admin/resolvers.ts` is used. The class registry is still generated in that case.
+only from the decorator, `className` from the class declaration. `QueryResolver` and
+`MutationResolver` form the GraphQL root map. For scalars, `__resolveReference`, polymorphic types,
+and any other custom map, the default export of `src/api/graphql-admin/resolvers.ts` is used. The
+class registry is still generated in that case.
 
 `@Workflow` and `@Policy` are imported from `@zaytra/service-runtime`, `@zaytra/workflow-runtime`,
 `zaytra/runtime`, `zaytra/workflow`, or `@zaytra/rbac`/`zaytra/rbac` for policies. Named aliases and
@@ -285,3 +287,17 @@ A new client service is created with `zaytra add service <name>`. The template i
 `service.ts`, an example `UseCase`, models, SDL, and a default export of resolvers. After
 `zaytra codegen` the typed facade is available via `#service`; no manual runtime entry is needed.
 AST diagnostics, the lazy entry, freshness, and facade types are tested separately.
+
+## Operator GraphQL
+
+Place Ops SDL in `src/api/graphql-ops/schema/` and export a default resolver map from
+`src/api/graphql-ops/resolvers.ts`. Declare a capability for every root, for example
+`graphql: { ops: { capabilities: { "Query.serviceHealth": "example.health:read" } } }`. Configure a private
+`ports.ops_graphql` listener. Codegen emits `generated/types.ts` beside the schema. The generated
+runtime binds the resolver map and the manifest names the Ops SDL. The schema build writes
+`supergraph-ops.graphql` and `ops-routes.json` in `.zaytra/build`. The route file names the private
+endpoint for each operator root.
+
+The gateway accepts a single named root field and forwards only the signed request. Read
+`ctx.operatorContext` for the verified actor and optional target. The runtime checks the root
+capability with IAM before invoking the resolver. A target grants no tenant permission.

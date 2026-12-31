@@ -1,3 +1,4 @@
+import { epochMicroseconds, fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { describe, expect, it, jest } from "@jest/globals";
 import { exportJWK, generateKeyPair, SignJWT } from "jose";
 import { ApplicationTokenValidationService } from "../services/ApplicationTokenValidationService.js";
@@ -22,8 +23,8 @@ async function fixture() {
     clientActive: true,
     userActive: true,
     tokenFamilyActive: true,
-    sessionExpiresAt: new Date(now + 3_600_000),
-    grantExpiresAt: new Date(now + 600_000),
+    sessionExpiresAt: fromEpochMilliseconds(now + 3_600_000),
+    grantExpiresAt: fromEpochMilliseconds(now + 600_000),
     scopes: ["openid", "profile"],
     consentId: null,
   };
@@ -116,7 +117,7 @@ describe("Live OAuth validation", () => {
       grant: {
         id: verified.tokenFamilyId,
         scopes: verified.scopes,
-        expiresAt: verified.expiresAt.getTime(),
+        expiresAt: Number(epochMicroseconds(verified.expiresAt) / 1000n),
         expirySource: verified.expirySource,
       },
     } as const;
@@ -128,7 +129,7 @@ describe("Live OAuth validation", () => {
       userId: verified.userId,
       sessionId: verified.sessionId,
       tokenFamilyId: verified.tokenFamilyId,
-      now: f.clock(),
+      now: fromEpochMilliseconds(f.clock().getTime()),
     });
     expect(
       await f.service.verifyWorkflowGrant({
@@ -227,10 +228,12 @@ describe("Live OAuth validation", () => {
     async (source, reasonCategory) => {
       const f = await fixture();
       const deadline = f.claims.exp * 1_000;
-      f.state.sessionExpiresAt = new Date(
+      f.state.sessionExpiresAt = fromEpochMilliseconds(
         source === "session" ? deadline - 1_000 : deadline + 60_000,
       );
-      f.state.grantExpiresAt = new Date(source === "grant" ? deadline - 1_000 : deadline + 60_000);
+      f.state.grantExpiresAt = fromEpochMilliseconds(
+        source === "grant" ? deadline - 1_000 : deadline + 60_000,
+      );
       expect(await f.validate()).toMatchObject({ status: "active", expirySource: source });
       f.readLiveState.mockImplementationOnce(async () => {
         f.clock.mockReturnValue(new Date(source === "token" ? deadline : deadline - 1_000));
@@ -245,7 +248,9 @@ describe("Live OAuth validation", () => {
     const expiresAt = f.state.grantExpiresAt!;
     f.readLiveState.mockImplementationOnce(async () => {
       f.clock.mockClear();
-      f.clock.mockReturnValueOnce(new Date(expiresAt.getTime() - 1)).mockReturnValue(expiresAt);
+      f.clock
+        .mockReturnValueOnce(new Date(Number(epochMicroseconds(expiresAt) / 1000n) - 1))
+        .mockReturnValue(new Date(expiresAt));
       return { ...f.state };
     });
     expect(await f.validate()).toMatchObject({
@@ -271,7 +276,7 @@ describe("Live OAuth validation", () => {
     f.state.userActive = false;
     expect(await f.validate()).toEqual({ status: "invalid", reasonCategory: "user_inactive" });
     f.state.userActive = true;
-    f.state.sessionExpiresAt = new Date(0);
+    f.state.sessionExpiresAt = fromEpochMilliseconds(0);
     expect(await f.validate()).toEqual({ status: "invalid", reasonCategory: "session_inactive" });
   });
 

@@ -29,9 +29,6 @@ function install(dir: string, name: string, version: string): void {
 beforeEach(() => {
   rootDir = mkdtempSync(join(tmpdir(), "zaytra-dependencies-"));
   writeJson(join(rootDir, "package.json"), { name: "root", resolutions: { pinned: "1.4.0" } });
-  writeJson(join(rootDir, "packages/dbos/otel/package.json"), {
-    name: "@dbos-inc/otel",
-  });
   mkdirSync(join(rootDir, "packages"), { recursive: true });
 });
 
@@ -47,7 +44,9 @@ describe("collectDependencies", () => {
       "@graphql-hive/plugin-opentelemetry": "2.0.1",
       "@graphql-mesh/plugin-prometheus": "3.0.1",
     };
-    for (const [name, version] of Object.entries(expected)) install(rootDir, name, version);
+    for (const [name, version] of Object.entries(expected)) {
+      install(rootDir, name, version);
+    }
     const result = collectDependencies(rootDir, [{ specifier: gateway, importer }]);
     assert.deepEqual(result.dependencies, expected);
   });
@@ -134,7 +133,7 @@ describe("mergeShellDependencies", () => {
 });
 
 describe("withCliDependency", () => {
-  it("adds @zaytra/cli at the package version in sorted order", () => {
+  it("adds @zaytra/cli at the supplied CLI version in sorted order", () => {
     const result = withCliDependency(
       {
         dependencies: { "@apollo/server": "^4.11.0", pg: "8.22.0" },

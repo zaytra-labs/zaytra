@@ -1,7 +1,6 @@
-import { CacheSession } from "../session/CacheSession.js";
 import { Redis } from "@upstash/redis";
-import { decode, encode } from "../codec.js";
-import { metric } from "../metrics.js";
+import { decode, entryBytes, type EncodedEntry } from "../codec.js";
+
 import type { CacheEntry, CacheOptions } from "../types.js";
 import type { ValueStore } from "./CacheStore.js";
 /**
@@ -34,18 +33,15 @@ export class UpstashValueStore implements ValueStore {
     return (await this.request("ping", 1, () => this.redis.ping())) === "PONG";
   }
   isAvailable(): boolean {
-    return Date.now() >= this.openUntil;
+    return performance.now() >= this.openUntil;
   }
   private async request<T>(op: string, commands: number, fn: () => Promise<T>): Promise<T> {
-    if (Date.now() < this.openUntil) {
+    if (performance.now() < this.openUntil) {
       throw new Error("CACHE_BREAKER_OPEN");
     }
-    const start = Date.now();
-    const session = CacheSession.current();
-    if (session) {
-      session.l2Rtt++;
-    }
-    metric("cache_redis_commands_total", commands, { op });
+    const start = performance.now();
+
+    this.options.metric("cache_redis_commands_total", commands, { op });
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       const result = await Promise.race([
@@ -55,29 +51,36 @@ export class UpstashValueStore implements ValueStore {
             () => reject(new Error("CACHE_L2_TIMEOUT")),
             this.options.request_timeout_ms,
           );
+          timer.unref?.();
         }),
       ]);
       this.failures = 0;
       this.openUntil = 0;
-      metric("cache_breaker_state", 0);
+      this.options.metric("cache_breaker_state", 0);
       return result;
     } catch (error) {
       if (++this.failures >= this.options.breaker.failure_threshold) {
-        this.openUntil = Date.now() + this.options.breaker.open_ms;
-        metric("cache_breaker_state", 1);
+        this.openUntil = performance.now() + this.options.breaker.open_ms;
+        this.options.metric("cache_breaker_state", 1);
       }
       throw error;
     } finally {
       clearTimeout(timer);
-      metric("cache_l2_request_duration_seconds", (Date.now() - start) / 1000, { op });
+      this.options.metric("cache_l2_request_duration_seconds", (performance.now() - start) / 1000, {
+        op,
+      });
     }
   }
-  async read(key: string): Promise<CacheEntry | null> {
+  async read(key: string): Promise<(CacheEntry & { bytes: number }) | null> {
     const raw = await this.request("read", 1, () => this.readFields(key));
     if (!raw?.v || !raw.d || !raw.u) {
       return null;
     }
     try {
+      const bytes = entryBytes({ v: raw.v, d: raw.d, u: raw.u });
+      if (bytes > this.options.max_entry_bytes) {
+        return null;
+      }
       const entry: CacheEntry = {
         v: decode(raw.v),
         d: JSON.parse(raw.d),
@@ -94,7 +97,7 @@ export class UpstashValueStore implements ValueStore {
       ) {
         return null;
       }
-      return entry;
+      return { ...entry, bytes };
     } catch {
       return null;
     }
@@ -113,7 +116,7 @@ export class UpstashValueStore implements ValueStore {
     const [v, d, u] = values as (string | null)[];
     return { v: v ?? undefined, d: d ?? undefined, u: u ?? undefined };
   }
-  async write(key: string, entry: CacheEntry) {
+  async write(key: string, entry: CacheEntry, fields: EncodedEntry) {
     if (!entry.complete || entry.u <= Date.now()) {
       return;
     }
@@ -123,7 +126,7 @@ export class UpstashValueStore implements ValueStore {
       await this.redis.eval(
         "redis.call('HSET',KEYS[1],'v',ARGV[1],'d',ARGV[2],'u',ARGV[3]); redis.call('PEXPIREAT',KEYS[1],ARGV[3]); return 1",
         [key],
-        [encode(entry.v), JSON.stringify(entry.d), String(entry.u)],
+        [fields.v, fields.d, fields.u],
       );
     });
   }

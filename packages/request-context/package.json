@@ -25,7 +25,6 @@
   "author": "",
   "license": "ISC",
   "dependencies": {
-    "@zaytra/cache": "*",
     "@zaytra/rbac": "*",
     "@zaytra/service-runtime": "*",
     "fastify": "^5.12.8",

@@ -12,6 +12,8 @@ related:
   - "[[specs/canonical/services/iam/contract-auth-realms]]"
   - "[[specs/canonical/services/iam/contract-application-headless-auth]]"
   - "[[specs/canonical/services/audit/contract-platform-audit]]"
+related_adrs:
+  - "[[specs/docs/adrs/iam-security-audit]]"
 api:
   - iam.securityTransactionStatus
 implementation:

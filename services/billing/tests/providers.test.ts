@@ -114,7 +114,7 @@ test("Paddle rejects unrelated customers, reuses an open transaction and ignores
                 status: "completed",
                 customerId: "mine",
                 currencyCode: "USD",
-                createdAt: "2026-01-01",
+                createdAt: "2026-01-01T00:00:00.123456Z",
                 billedAt: "2026-01-02T00:00:00Z",
                 payments: [
                   { status: "captured", capturedAt: "2026-01-06T09:00:00Z" },
@@ -158,7 +158,7 @@ test("Paddle rejects unrelated customers, reuses an open transaction and ignores
   assert.equal(await provider.portal("mine", config.returnUrl), "https://example.test/manage");
   const snapshot = await collectHistory(paddlePlan, (page) => provider.readPage("mine", page));
   assert.equal(snapshot.purchases.length, 1);
-  assert.equal(snapshot.purchases[0]?.paidAt, "2026-01-06T09:00:00.000Z");
+  assert.equal(snapshot.purchases[0]?.paidAt, "2026-01-06T09:00:00.000000Z");
   assert.equal(evaluate(config, snapshot).profile, "v2");
   assert.deepEqual(evaluate(config, snapshot).fullRefunds, ["txn"]);
 });
@@ -170,7 +170,7 @@ test("Paddle grants packs paid from customer balance and compares refunds to the
     customerId: "customer",
     payments: [],
     currencyCode: "USD",
-    createdAt: "2026-01-01",
+    createdAt: "2026-01-01T00:00:00.123456Z",
     details: {
       totals: { total: "100", credit, grandTotal },
       lineItems: [{ id: "line", priceId: "credits", quantity: 1 }],
@@ -330,7 +330,7 @@ test("Provider webhook dispatch and Zaytra refund notifications share the same i
             customData: { zaytraCheckout: "checkout" },
             customerId: "customer",
             items: [{ price: { id: "credits" } }],
-            createdAt: "2026-01-01",
+            createdAt: "2026-01-01T00:00:00.123456Z",
           },
         }),
       },

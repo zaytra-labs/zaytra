@@ -1,4 +1,5 @@
-import { boolean, uuid, varchar, timestamp, index, uniqueIndex } from "drizzle-orm/pg-core";
+import { dateTimeColumn } from "@zaytra/drizzle-query";
+import { boolean, uuid, varchar, index, uniqueIndex } from "drizzle-orm/pg-core";
 import { mediaSchema } from "./schema";
 
 /**
@@ -20,9 +21,7 @@ export const assetGroups = mediaSchema.table(
     ownerId: varchar("owner_id", { length: 255 }).notNull(),
     organizationId: uuid("organization_id"),
     closing: boolean("closing").default(false).notNull(),
-    createdAt: timestamp("created_at", { withTimezone: true, mode: "string" })
-      .notNull()
-      .defaultNow(),
+    createdAt: dateTimeColumn("created_at").notNull().defaultNow(),
   },
   (table) => [
     // One asset group per owner
