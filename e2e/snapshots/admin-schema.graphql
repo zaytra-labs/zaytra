@@ -47,17 +47,9 @@ enum join__Graph {
 scalar BigInt @join__type(graph: APPS_ADMIN) @join__type(graph: APPS_ZAYTRA_SMTP_ADMIN) @join__type(graph: AUDIT_ADMIN) @join__type(graph: BILLING_ADMIN) @join__type(graph: IAM_ADMIN) @join__type(graph: MEDIA_ADMIN) @join__type(graph: NOTIFICATIONS_ADMIN) @join__type(graph: OPERATIONS_ADMIN)
 
 """
-An instant with an explicit UTC offset. Results are UTC strings with six fractional digits.
+An instant with an explicit UTC offset. Results are UTC strings with three fractional digits.
 """
 scalar DateTime @join__type(graph: APPS_ADMIN) @join__type(graph: APPS_ZAYTRA_SMTP_ADMIN) @join__type(graph: AUDIT_ADMIN) @join__type(graph: BILLING_ADMIN) @join__type(graph: IAM_ADMIN) @join__type(graph: MEDIA_ADMIN) @join__type(graph: NOTIFICATIONS_ADMIN) @join__type(graph: OPERATIONS_ADMIN)
-
-"""A Gregorian calendar date (YYYY-MM-DD) without a time zone."""
-scalar CalendarDate @join__type(graph: APPS_ADMIN) @join__type(graph: APPS_ZAYTRA_SMTP_ADMIN) @join__type(graph: AUDIT_ADMIN) @join__type(graph: BILLING_ADMIN) @join__type(graph: IAM_ADMIN) @join__type(graph: MEDIA_ADMIN) @join__type(graph: NOTIFICATIONS_ADMIN) @join__type(graph: OPERATIONS_ADMIN)
-
-"""
-A civil date and time with no offset. Results have six fractional digits.
-"""
-scalar LocalDateTime @join__type(graph: APPS_ADMIN) @join__type(graph: APPS_ZAYTRA_SMTP_ADMIN) @join__type(graph: AUDIT_ADMIN) @join__type(graph: BILLING_ADMIN) @join__type(graph: IAM_ADMIN) @join__type(graph: MEDIA_ADMIN) @join__type(graph: NOTIFICATIONS_ADMIN) @join__type(graph: OPERATIONS_ADMIN)
 
 """An arbitrary-precision signed decimal serialized as a string."""
 scalar Decimal @join__type(graph: APPS_ADMIN) @join__type(graph: APPS_ZAYTRA_SMTP_ADMIN) @join__type(graph: AUDIT_ADMIN) @join__type(graph: BILLING_ADMIN) @join__type(graph: IAM_ADMIN) @join__type(graph: MEDIA_ADMIN) @join__type(graph: NOTIFICATIONS_ADMIN) @join__type(graph: OPERATIONS_ADMIN)
@@ -3000,58 +2992,6 @@ input DateTimeFilter @join__type(graph: APPS_ADMIN) @join__type(graph: IAM_ADMIN
   _is: Boolean
   """Is not null"""
   _isNot: Boolean
-}
-
-"""Filter operators for LocalDateTime fields"""
-input LocalDateTimeFilter @join__type(graph: APPS_ADMIN) @join__type(graph: MEDIA_ADMIN) {
-  """Equals"""
-  _eq: LocalDateTime
-  """Not equals"""
-  _neq: LocalDateTime
-  """Greater than (after)"""
-  _gt: LocalDateTime
-  """Greater than or equal (on or after)"""
-  _gte: LocalDateTime
-  """Less than (before)"""
-  _lt: LocalDateTime
-  """Less than or equal (on or before)"""
-  _lte: LocalDateTime
-  """In array"""
-  _in: [LocalDateTime!]
-  """Not in array"""
-  _notIn: [LocalDateTime!]
-  """Is null"""
-  _is: Boolean
-  """Is not null"""
-  _isNot: Boolean
-  """Between range (inclusive)"""
-  _between: [LocalDateTime!]
-}
-
-"""Filter operators for CalendarDate fields"""
-input CalendarDateFilter @join__type(graph: APPS_ADMIN) @join__type(graph: MEDIA_ADMIN) {
-  """Equals"""
-  _eq: CalendarDate
-  """Not equals"""
-  _neq: CalendarDate
-  """Greater than (after)"""
-  _gt: CalendarDate
-  """Greater than or equal (on or after)"""
-  _gte: CalendarDate
-  """Less than (before)"""
-  _lt: CalendarDate
-  """Less than or equal (on or before)"""
-  _lte: CalendarDate
-  """In array"""
-  _in: [CalendarDate!]
-  """Not in array"""
-  _notIn: [CalendarDate!]
-  """Is null"""
-  _is: Boolean
-  """Is not null"""
-  _isNot: Boolean
-  """Between range (inclusive)"""
-  _between: [CalendarDate!]
 }
 
 """Filter conditions for App"""

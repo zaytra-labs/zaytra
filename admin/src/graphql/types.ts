@@ -19,9 +19,7 @@ export type Scalars = {
   ApplicationAuthMethodId: { input: any; output: any };
   /** An arbitrary-size integer serialized as a decimal string. */
   BigInt: { input: string; output: string };
-  /** A Gregorian calendar date (YYYY-MM-DD) without a time zone. */
-  CalendarDate: { input: string; output: string };
-  /** An instant with an explicit UTC offset. Results are UTC strings with six fractional digits. */
+  /** An instant with an explicit UTC offset. Results are UTC strings with three fractional digits. */
   DateTime: { input: string; output: string };
   /** An arbitrary-precision signed decimal serialized as a string. */
   Decimal: { input: string; output: string };
@@ -29,8 +27,6 @@ export type Scalars = {
   Email: { input: string; output: string };
   /** A JSON-serializable value with secrets excluded. */
   JSON: { input: Record<string, unknown>; output: Record<string, unknown> };
-  /** A civil date and time with no offset. Results have six fractional digits. */
-  LocalDateTime: { input: string; output: string };
   /** An absolute RFC 3986 or RFC 3987 URL string. */
   URL: { input: string; output: string };
   Upload: { input: File; output: File };
@@ -1789,32 +1785,6 @@ export type ApiBooleanFilter = {
   _neq?: InputMaybe<Scalars["Boolean"]["input"]>;
 };
 
-/** Filter operators for CalendarDate fields */
-export type ApiCalendarDateFilter = {
-  /** Between range (inclusive) */
-  _between?: InputMaybe<Array<Scalars["CalendarDate"]["input"]>>;
-  /** Equals */
-  _eq?: InputMaybe<Scalars["CalendarDate"]["input"]>;
-  /** Greater than (after) */
-  _gt?: InputMaybe<Scalars["CalendarDate"]["input"]>;
-  /** Greater than or equal (on or after) */
-  _gte?: InputMaybe<Scalars["CalendarDate"]["input"]>;
-  /** In array */
-  _in?: InputMaybe<Array<Scalars["CalendarDate"]["input"]>>;
-  /** Is null */
-  _is?: InputMaybe<Scalars["Boolean"]["input"]>;
-  /** Is not null */
-  _isNot?: InputMaybe<Scalars["Boolean"]["input"]>;
-  /** Less than (before) */
-  _lt?: InputMaybe<Scalars["CalendarDate"]["input"]>;
-  /** Less than or equal (on or before) */
-  _lte?: InputMaybe<Scalars["CalendarDate"]["input"]>;
-  /** Not equals */
-  _neq?: InputMaybe<Scalars["CalendarDate"]["input"]>;
-  /** Not in array */
-  _notIn?: InputMaybe<Array<Scalars["CalendarDate"]["input"]>>;
-};
-
 export type ApiCapacity = {
   __typename?: "Capacity";
   available: Scalars["Boolean"]["output"];
@@ -2392,32 +2362,6 @@ export type ApiIntFilter = {
   _neq?: InputMaybe<Scalars["Int"]["input"]>;
   /** Not in array */
   _notIn?: InputMaybe<Array<Scalars["Int"]["input"]>>;
-};
-
-/** Filter operators for LocalDateTime fields */
-export type ApiLocalDateTimeFilter = {
-  /** Between range (inclusive) */
-  _between?: InputMaybe<Array<Scalars["LocalDateTime"]["input"]>>;
-  /** Equals */
-  _eq?: InputMaybe<Scalars["LocalDateTime"]["input"]>;
-  /** Greater than (after) */
-  _gt?: InputMaybe<Scalars["LocalDateTime"]["input"]>;
-  /** Greater than or equal (on or after) */
-  _gte?: InputMaybe<Scalars["LocalDateTime"]["input"]>;
-  /** In array */
-  _in?: InputMaybe<Array<Scalars["LocalDateTime"]["input"]>>;
-  /** Is null */
-  _is?: InputMaybe<Scalars["Boolean"]["input"]>;
-  /** Is not null */
-  _isNot?: InputMaybe<Scalars["Boolean"]["input"]>;
-  /** Less than (before) */
-  _lt?: InputMaybe<Scalars["LocalDateTime"]["input"]>;
-  /** Less than or equal (on or before) */
-  _lte?: InputMaybe<Scalars["LocalDateTime"]["input"]>;
-  /** Not equals */
-  _neq?: InputMaybe<Scalars["LocalDateTime"]["input"]>;
-  /** Not in array */
-  _notIn?: InputMaybe<Array<Scalars["LocalDateTime"]["input"]>>;
 };
 
 /** Language/Locale codes based on ISO 639-1 and BCP 47 */

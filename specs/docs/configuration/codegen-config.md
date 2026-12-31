@@ -37,8 +37,7 @@ src/context/types.ts             # the service's ServiceContext
 Codegen merges the shared SDL and the unit SDL:
 
 - `packages/graphql-admin-foundation/graphql/foundation.graphql` — scalars (`BigInt`, `DateTime`,
-  `CalendarDate`, `LocalDateTime`, `Decimal`, `Email`, `JSON`, `URL`), `Node`, `UserError`,
-  `PageInfo`;
+  `Decimal`, `Email`, `JSON`, `URL`), `Node`, `UserError`, `PageInfo`;
 - `packages/reference-data/graphql/*.graphql` — reference enums (`LocaleCode`);
 - the unit's `src/api/graphql-admin/schema/**/*.graphql`, including `__generated__/filters.graphql`.
 
@@ -52,15 +51,15 @@ services, codegen runs before the generated types are used.
 
 ## Temporal values
 
-Inputs and resolver results for `DateTime`, `CalendarDate` and `LocalDateTime` are strings. The
-shared scalar resolvers and generated Zod schemas normalize inputs before use. A second resolver for
-one of these scalars fails schema construction. Return the canonical string from the repository. A
-JavaScript `Date` or a UTC result with only three fractional digits fails `DateTime` serialization.
+Inputs and resolver results for `DateTime` are strings. The shared scalar and generated Zod schemas
+normalize inputs to UTC with microsecond precision. A second resolver for this scalar fails schema
+construction. Return the canonical repository string or a UTC millisecond string. Responses contain
+three fractional digits. JavaScript `Date` objects fail serialization.
 
-Filter generation maps zoned timestamps to `DateTimeFilter`, calendar dates to `CalendarDateFilter`
-and unzoned timestamps to `LocalDateTimeFilter`. Set `fieldTypes` explicitly if a computed field
-lacks column metadata. Re-run `zaytra codegen` and `zaytra schema build` and regenerate client
-operations after changing the mapping. See [[specs/docs/packages/drizzle-query/dates-and-times]].
+Filter generation maps zoned timestamps to `DateTimeFilter` and dates and unzoned timestamps to
+`StringFilter`. Set `fieldTypes` explicitly if a computed field lacks column metadata. Re-run
+`zaytra codegen` and `zaytra schema build` and regenerate client operations after changing the
+mapping. See [[specs/docs/packages/drizzle-query/dates-and-times]].
 
 ## Filters
 

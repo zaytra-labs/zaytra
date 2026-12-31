@@ -38,8 +38,6 @@ import {
 const scalars = {
   BigInt: "string",
   DateTime: "string",
-  CalendarDate: "string",
-  LocalDateTime: "string",
   Decimal: "string",
   Email: "string",
   JSON: "Record<string, unknown>",
@@ -54,8 +52,6 @@ const scalars = {
 const scalarSchemas = {
   BigInt: "z.string()",
   DateTime: "temporal.instantSchema",
-  CalendarDate: "temporal.calendarDateSchema",
-  LocalDateTime: "temporal.localDateTimeSchema",
   Decimal: "z.string()",
   Email: "z.string().email()",
   JSON: "z.record(z.string(), z.unknown())",

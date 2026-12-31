@@ -42,16 +42,7 @@ type DrizzleColumnInfo = {
 // Types
 // =============================================================================
 
-export type GraphQLFieldType =
-  | "ID"
-  | "String"
-  | "Int"
-  | "Float"
-  | "Boolean"
-  | "DateTime"
-  | "CalendarDate"
-  | "LocalDateTime"
-  | "JSON";
+export type GraphQLFieldType = "ID" | "String" | "Int" | "Float" | "Boolean" | "DateTime" | "JSON";
 
 export type GraphQLGeneratorOptions = {
   /**
@@ -243,7 +234,7 @@ input BooleanFilter {
   _isNot: Boolean
 }
 
-${["DateTime", "LocalDateTime", "CalendarDate"].map(temporalFilter).join("\n\n")}
+${temporalFilter("DateTime")}
 
 """Sort direction"""
 enum SortDirection {
@@ -287,9 +278,9 @@ const COLUMN_TYPE_MAP: Record<string, GraphQLFieldType> = {
   // Boolean -> Boolean
   PgBoolean: "Boolean",
 
-  // Date/Time types -> DateTime
-  PgDate: "CalendarDate",
-  PgDateString: "CalendarDate",
+  // Only zoned timestamps represent instants.
+  PgDate: "String",
+  PgDateString: "String",
   PgTime: "String", // Time without date is just string
   PgInterval: "String",
 
@@ -326,7 +317,7 @@ function getGraphQLTypeFromColumn({
   withTimezone,
 }: DrizzleColumnInfo): GraphQLFieldType {
   if (columnType === "PgTimestamp" || columnType === "PgTimestampString") {
-    return withTimezone ? "DateTime" : "LocalDateTime";
+    return withTimezone ? "DateTime" : "String";
   }
   return COLUMN_TYPE_MAP[columnType] ?? "String";
 }
@@ -386,8 +377,6 @@ function getFilterType(fieldType: GraphQLFieldType): string {
     case "Boolean":
       return "BooleanFilter";
     case "DateTime":
-    case "LocalDateTime":
-    case "CalendarDate":
       return fieldType + "Filter";
     case "JSON":
       return "StringFilter"; // JSON fields use string filter for simple cases

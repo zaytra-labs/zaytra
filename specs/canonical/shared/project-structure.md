@@ -378,14 +378,14 @@ bootstrap, waits for it to exit and exits; no bootstrap process is left holding 
 
 ### BR-pj9e — Temporal fields in generated resolver types are strings
 
-Generated GraphQL types must expose `DateTime`, `CalendarDate` and `LocalDateTime` as strings for
-both input and output. Generated input schemas must validate and normalize these values, including
-lists of bounds. A JavaScript `Date` must fail type checking as a resolver result.
+Generated GraphQL types must expose `DateTime` as a string for both input and output. Generated
+input schemas must validate and normalize these values, including lists of bounds. A JavaScript
+`Date` must fail type checking as a resolver result.
 
 #### SC-pj9e — A resolver returns a timestamp column
 
 A project resolver returns a `createdAt` value that Drizzle reads as `2026-01-02T03:04:05.123456Z`.
-Its result type checks and the API returns all six fractional digits. Returning a `Date` object
+Its result type checks and the API returns `2026-01-02T03:04:05.123Z`. Returning a `Date` object
 instead causes a type error.
 
 ### BR-pj8m — The local project starts with one database

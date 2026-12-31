@@ -36,7 +36,8 @@ implementation:
 ### BR-wi11 — Empty intervention allowlist
 
 The Ops schema and broker must expose only observation of retained work. No operator, including an
-Owner, may resume or cancel a workflow. Inspection must not initiate recovery or change execution state.
+Owner, may resume or cancel a workflow. Inspection must not initiate recovery or change execution
+state.
 
 #### SC-wi11 — An Owner opens workflow inspection
 
@@ -49,15 +50,15 @@ A live operator authorized for health reads may list retained runs for this inst
 services. Results must page deterministically, hide payloads and omit raw workflow keys. Missing or
 expired history must return no record and must never start work.
 
-Inspection must render retained integer millisecond clocks as UTC strings with six fractional
+Inspection must render retained integer millisecond clocks as UTC strings with three fractional
 digits. The original signed millisecond value and tie-breaker must determine the cursor and the
 identity used to inspect an individual run.
 
 #### SC-tm18 — A cursor crosses the Unix epoch
 
 A retained run started one millisecond before the epoch and was updated at the epoch. The list shows
-`1969-12-31T23:59:59.999000Z` and `1970-01-01T00:00:00.000000Z`. Opening the returned ID finds that
-run and paging after it returns only older positions.
+`1969-12-31T23:59:59.999Z` and `1970-01-01T00:00:00.000Z`. Opening the returned ID finds that run
+and paging after it returns only older positions.
 
 #### SC-wi12 — Expiry during inspection
 

@@ -38,8 +38,8 @@ current version. Use npm 11 with Node.js 24.x from 24.11.0, 22.x from 22.23.5 or
   arrays now produce strings with microsecond precision, including inside workflow transactions.
   Update App row types and supply row types to `AppQueryClient.query` in host transactions.
 - GraphQL `DateTime` inputs require an explicit offset. Return strings from resolvers and accept UTC
-  results with six fractional digits. Use `CalendarDate` for dates and `LocalDateTime` for local
-  timestamp filters. Regenerate clients and restart pagination.
+  results with three fractional digits. Use `StringFilter` for dates and local timestamps.
+  Regenerate clients and restart pagination.
 - From beta.8, remove `zaytra skills sync` from scripts and review the other
   [beta.9 changes](CHANGELOG.md#010-beta9).
 

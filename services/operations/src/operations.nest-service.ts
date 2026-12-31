@@ -1,3 +1,4 @@
+import { timestampFields } from "@zaytra/graphql-admin-foundation";
 import { Inject, Injectable, Logger } from "@nestjs/common";
 import { Cron } from "@nestjs/schedule";
 import {
@@ -53,6 +54,7 @@ export class OperationsNestService {
       const resolvers = isOps
         ? ops(this.kernel)
         : {
+            Capacity: timestampFields("observedAt"),
             Query: {
               organizationCapacity: async (_: unknown, __: unknown, claims: AdminContextClaims) => {
                 if (!claims.organizationId) {

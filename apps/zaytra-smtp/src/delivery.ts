@@ -1,4 +1,3 @@
-import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import type { EmailDeliveryInput, NotificationDeliveryReceipt } from "@zaytra/broker-contracts";
 import nodemailer from "nodemailer";
 import type SMTPTransport from "nodemailer/lib/smtp-transport/index.js";
@@ -137,7 +136,7 @@ export async function deliverEmail(
         state: "ACCEPTED",
         providerCode: "smtp",
         providerMessageId: result.messageId,
-        acceptedAt: fromEpochMilliseconds(dependencies.now().getTime()),
+        acceptedAt: dependencies.now().toISOString(),
         responseCode: smtpResponseCode(result.response),
       };
     } catch (error) {

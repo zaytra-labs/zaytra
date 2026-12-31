@@ -7,19 +7,9 @@ An arbitrary-size integer serialized as a decimal string.
 scalar BigInt
 
 """
-An instant with an explicit UTC offset. Results are UTC strings with six fractional digits.
+An instant with an explicit UTC offset. Results are UTC strings with three fractional digits.
 """
 scalar DateTime
-
-"""
-A Gregorian calendar date (YYYY-MM-DD) without a time zone.
-"""
-scalar CalendarDate
-
-"""
-A civil date and time with no offset. Results have six fractional digits.
-"""
-scalar LocalDateTime
 
 """
 An arbitrary-precision signed decimal serialized as a string.

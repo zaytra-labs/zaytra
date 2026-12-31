@@ -282,16 +282,16 @@ console.log(orderType);
 
 ### Filter Type Mapping
 
-| Drizzle Type                  | GraphQL Filter Type   |
-| ----------------------------- | --------------------- |
-| `string`                      | `StringFilter`        |
-| `number` (int)                | `IntFilter`           |
-| `number` (float)              | `FloatFilter`         |
-| `boolean`                     | `BooleanFilter`       |
-| `timestamptz`                 | `DateTimeFilter`      |
-| `date`                        | `CalendarDateFilter`  |
-| `timestamp without time zone` | `LocalDateTimeFilter` |
-| `uuid`                        | `IDFilter`            |
+| Drizzle Type                  | GraphQL Filter Type |
+| ----------------------------- | ------------------- |
+| `string`                      | `StringFilter`      |
+| `number` (int)                | `IntFilter`         |
+| `number` (float)              | `FloatFilter`       |
+| `boolean`                     | `BooleanFilter`     |
+| `timestamptz`                 | `DateTimeFilter`    |
+| `date`                        | `StringFilter`      |
+| `timestamp without time zone` | `StringFilter`      |
+| `uuid`                        | `IDFilter`          |
 
 ### Built-in Filter Types
 

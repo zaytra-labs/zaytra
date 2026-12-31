@@ -5384,7 +5384,7 @@ export function graphqlErrorCode(error: {
 }): string;
 
 // @public (undocumented)
-export type GraphQLFieldType = "ID" | "String" | "Int" | "Float" | "Boolean" | "DateTime" | "CalendarDate" | "LocalDateTime" | "JSON";
+export type GraphQLFieldType = "ID" | "String" | "Int" | "Float" | "Boolean" | "DateTime" | "JSON";
 
 // @public
 export type GraphQLFilterDefinition = {

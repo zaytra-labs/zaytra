@@ -15,6 +15,7 @@
     "@zaytra/broker-contracts": "*",
     "@zaytra/drizzle-query": "workspace:*",
     "@zaytra/event-contracts": "*",
+    "@zaytra/graphql-admin-foundation": "workspace:*",
     "@zaytra/graphql-resolver": "*",
     "@zaytra/reference-data": "*",
     "@zaytra/service-config": "*",

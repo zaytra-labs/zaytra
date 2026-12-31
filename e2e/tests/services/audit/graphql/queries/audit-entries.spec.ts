@@ -189,7 +189,10 @@ zaytraTest(
     } as NonNullable<HistoryQueryVariables["where"]>;
     const page = await history({ first: 10, where });
     expect(eventIds(page)).toEqual(matching.map(({ eventId }) => eventId).reverse());
-    expect(page.edges.map(({ node }) => node.occurredAt)).toEqual([to, middle, from]);
+    expect(page.edges.map(({ node }) => node.occurredAt)).toEqual(
+      Array(3).fill("2026-02-01T00:00:00.123Z"),
+    );
+    expect(new Set(page.edges.map(({ cursor }) => cursor)).size).toBe(3);
     const shifted = { ...where, occurredFrom: "2026-02-01T02:00:00.123456+02:00" };
     expect(await history({ first: 10, where: shifted })).toEqual(page);
     const after = await history({ first: 1, after: page.edges[0]!.cursor, where: shifted });

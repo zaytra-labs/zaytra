@@ -12,9 +12,10 @@
   settings and release-on-start deduplication option have been removed. Other live replicas do not
   automatically take over work assigned to an absent executor.
 - Service and App database results now preserve PostgreSQL microseconds as strings, including
-  timestamp arrays and workflow transactions. GraphQL `DateTime` returns UTC with six fractional
+  timestamp arrays and workflow transactions. GraphQL `DateTime` returns UTC with three fractional
   digits and requires an explicit offset on input. Resolvers returning a JavaScript `Date` fail
-  validation. Date-only and local timestamp filters now use `CalendarDate` and `LocalDateTime`.
+  validation. Date-only and local timestamp filters use `StringFilter`. Cursor keys retain
+  microseconds.
 - The platform reads IAM and App installation data directly and removes the tag-based cache, the
   `zaytra/cache` entry point, cache decorators and broker cache envelopes. The CLI no longer creates
   the cache schema.
@@ -47,7 +48,7 @@ schedules retain their generation across database time zone changes.
   rate limiting outside sandbox environments.
 - Upgrade both packages together. Use the temporal builders and parameter helpers from
   `zaytra/drizzle`. Pass row types to `AppQueryClient.query` when using a host transaction. Update
-  App row types and clients that expect three fractional digits. Run `npx zaytra codegen`,
+  App row types to accept six fractional digits from the database. Run `npx zaytra codegen`,
   `npx zaytra build` and `npx zaytra schema build`, then regenerate clients and restart pagination.
   Apply `npx zaytra db migrate` before starting Media workers. Roll out the gateway, services, Apps
   and workers together. No timestamp backfill is required.

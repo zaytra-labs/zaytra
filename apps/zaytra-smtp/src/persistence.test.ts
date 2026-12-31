@@ -22,7 +22,7 @@ type RequireString<T extends string> = T;
 type TemporalTypes =
   | typeof smtpConnections.$inferSelect.createdAt
   | NonNullable<typeof smtpConnections.$inferInsert.disconnectedAt>
-  | Scalars["DateTime" | "CalendarDate" | "LocalDateTime"]["input" | "output"];
+  | Scalars["DateTime"]["input" | "output"];
 export type TemporalContract = RequireString<Date extends TemporalTypes ? Date : TemporalTypes>;
 
 class Connections extends AppDatabase {

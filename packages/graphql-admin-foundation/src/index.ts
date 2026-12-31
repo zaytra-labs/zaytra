@@ -8,7 +8,7 @@ import {
   type DirectiveNode,
 } from "graphql";
 import { gql } from "graphql-tag";
-export { withTemporalScalars } from "./temporal.js";
+export { apiTimestamp, timestampFields, withTemporalScalars } from "./temporal.js";
 
 /**
  * Directory of the shared SDL inside a unit's built schema. The build copies `foundation.graphql`

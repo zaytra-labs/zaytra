@@ -1,3 +1,4 @@
+import { apiTimestamp } from "@zaytra/graphql-admin-foundation";
 import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import {
   ACCOUNT_OPERATIONS,
@@ -65,7 +66,15 @@ export async function executeAccount(
         outcome: "success",
         reasonCategory: "success",
       });
-      return result;
+      return {
+        ...result,
+        sessions: result.sessions.map((session) => ({
+          ...session,
+          createdAt: apiTimestamp(session.createdAt),
+          updatedAt: apiTimestamp(session.updatedAt),
+          expiresAt: apiTimestamp(session.expiresAt),
+        })),
+      };
     }
     // Every operation that hashes or checks a password counts against the per-user limit.
     if (

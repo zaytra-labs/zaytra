@@ -1,4 +1,3 @@
-import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import { reportSecuritySignal } from "@zaytra/service-runtime";
 import type { DispatchHealthSnapshot } from "../repositories/Repository.js";
 
@@ -24,7 +23,7 @@ export function recordCoordinatorPageFailure(): void {
 }
 
 export function recordDispatchHealth(snapshot: DispatchHealthSnapshot): void {
-  health = { ...snapshot, collectedAt: fromEpochMilliseconds(Date.now()) };
+  health = { ...snapshot, collectedAt: new Date().toISOString() };
   reportSecuritySignal({ kind: "event_delivery_health", health: snapshot });
 }
 

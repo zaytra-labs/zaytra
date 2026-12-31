@@ -1,4 +1,3 @@
-import { fromEpochMilliseconds } from "@zaytra/drizzle-query";
 import type { ServiceBroker } from "@zaytra/service-runtime";
 import { sql } from "drizzle-orm";
 import type { Database } from "../infrastructure/db/database.js";
@@ -28,7 +27,7 @@ async function probe(dependency: string, run: () => Promise<boolean | null>) {
   return {
     dependency,
     state,
-    observedAt: fromEpochMilliseconds(Date.now()),
+    observedAt: new Date().toISOString(),
     latencyMs: Date.now() - started,
   };
 }

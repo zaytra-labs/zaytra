@@ -1,3 +1,4 @@
+import { apiTimestamp } from "@zaytra/graphql-admin-foundation";
 import { creditReviews } from "../../domain.js";
 import { z } from "zod";
 import { runtimeOfContext, type ServiceContext } from "@zaytra/service-framework";
@@ -38,7 +39,7 @@ export default {
         pending: !!row.pending,
         overdue: row.overdue,
         review: [...row.review, ...creditReviews(row.purchase_reviews)],
-        syncedAt: row.synced_at,
+        syncedAt: apiTimestamp(row.synced_at),
       };
     },
   },

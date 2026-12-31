@@ -12,11 +12,11 @@ Choose a column by what the value means. A deadline has an offset, a birthday is
 and a local opening time on a particular date has no implied time zone. Services, Apps and GraphQL
 return strings for all three.
 
-| PostgreSQL                    | Drizzle builder       | GraphQL         | Example result                |
-| ----------------------------- | --------------------- | --------------- | ----------------------------- |
-| `timestamptz`                 | `dateTimeColumn`      | `DateTime`      | `2026-02-01T10:30:45.123456Z` |
-| `date`                        | `calendarDateColumn`  | `CalendarDate`  | `2026-02-01`                  |
-| `timestamp without time zone` | `localDateTimeColumn` | `LocalDateTime` | `2026-02-01T10:30:45.123456`  |
+| PostgreSQL                    | Drizzle builder       | GraphQL    | Database result               |
+| ----------------------------- | --------------------- | ---------- | ----------------------------- |
+| `timestamptz`                 | `dateTimeColumn`      | `DateTime` | `2026-02-01T10:30:45.123456Z` |
+| `date`                        | `calendarDateColumn`  | `String`   | `2026-02-01`                  |
+| `timestamp without time zone` | `localDateTimeColumn` | `String`   | `2026-02-01T10:30:45.123456`  |
 
 SQL nulls stay null. PostgreSQL arrays of these types become nested arrays of the corresponding
 strings. The driver preserves element order, empty arrays and null elements. Text and JSON keep
@@ -78,11 +78,12 @@ when retrying a scheduled App workflow.
 ## Upgrade a project
 
 Update `zaytra` and `@zaytra/cli` together. Replace date-valued model builders, local temporal
-scalar resolvers and assumptions about three-digit fractions. The generated inputs and outputs are
+scalar resolvers and assumptions about database precision. The generated inputs and outputs are
 strings. The runtime validates variables and literals before calling a resolver and checks canonical
-output. Filter inference uses `DateTimeFilter` for an instant, `CalendarDateFilter` for a date and
-`LocalDateTimeFilter` for a civil timestamp. Supply a field mapping for an ambiguous computed
-expression.
+output. GraphQL truncates UTC results to milliseconds, so `.123456Z` becomes `.123Z`. Use the
+returned cursor to paginate. The displayed time cannot recover the exact database key. Filter
+inference uses `DateTimeFilter` for an instant and `StringFilter` for dates and civil times. Supply
+a field mapping for an ambiguous computed expression.
 
 Run `npx zaytra codegen`, `npx zaytra build` and `npx zaytra schema build`. Regenerate clients,
 review inferred filters and restart pagination with fresh cursors. Apply `npx zaytra db migrate`

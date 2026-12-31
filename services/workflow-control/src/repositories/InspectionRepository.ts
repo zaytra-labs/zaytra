@@ -1,4 +1,3 @@
-import { fromEpochMilliseconds } from "@zaytra/drizzle-query/time";
 import { sql } from "drizzle-orm";
 import { z } from "zod";
 import type { Database } from "../infrastructure/db/database.js";
@@ -115,8 +114,8 @@ export class InspectionRepository {
     // Keep integer DBOS keysets independent of formatting and floating point seconds.
     const items = rows.slice(0, limit).map(({ createdMs, updatedMs, ...row }) => ({
       ...row,
-      startedAt: fromEpochMilliseconds(Number(createdMs)),
-      updatedAt: fromEpochMilliseconds(Number(updatedMs)),
+      startedAt: new Date(Number(createdMs)).toISOString(),
+      updatedAt: new Date(Number(updatedMs)).toISOString(),
     }));
     return { items, nextCursor: rows.length > limit ? items.at(-1)!.id : null };
   }

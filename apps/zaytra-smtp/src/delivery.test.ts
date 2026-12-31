@@ -260,7 +260,7 @@ test("falls back to the next DNS endpoint after a connection failure", async () 
     state: "ACCEPTED",
     providerCode: "smtp",
     providerMessageId: "message-1",
-    acceptedAt: "2026-07-27T12:00:00.000000Z",
+    acceptedAt: "2026-07-27T12:00:00.000Z",
     responseCode: "250",
   });
 });

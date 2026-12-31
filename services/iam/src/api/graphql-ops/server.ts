@@ -1,3 +1,4 @@
+import { timestampFields } from "@zaytra/graphql-admin-foundation";
 import { epochMicroseconds } from "@zaytra/drizzle-query/time";
 import { AdmissionDenied, lifecycleQueries, lifecycleMutations } from "./lifecycle.js";
 import { startOwnership } from "../../services/ownershipRequest.js";
@@ -81,6 +82,10 @@ async function submit(
 const opsModule = {
   typeDefs: parse(operatorSdl),
   resolvers: {
+    Assignment: timestampFields("assignedAt", "expiresAt"),
+    TenantHold: timestampFields("changedAt"),
+    TenantDeletion: timestampFields("cutoffAt", "purgeDeadlineAt"),
+    TenantChange: timestampFields("cutoffAt", "purgeDeadlineAt"),
     Query: {
       ...lifecycleQueries,
       organizationDirectory: async (

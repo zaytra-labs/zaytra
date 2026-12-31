@@ -37,8 +37,8 @@ describe("GraphQL where types for views", () => {
       "label: StringFilter",
       "sortIndex: IntFilter",
       "enabled: BooleanFilter",
-      "createdAt: LocalDateTimeFilter",
-      "day: CalendarDateFilter",
+      "createdAt: StringFilter",
+      "day: StringFilter",
       "instant: DateTimeFilter",
     ]) {
       expect(sdl).toContain(definition);

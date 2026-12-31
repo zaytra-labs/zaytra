@@ -22,6 +22,7 @@
     "@nestjs/schedule": "^12.0.4",
     "@zaytra/drizzle-query": "workspace:*",
     "@zaytra/event-contracts": "*",
+    "@zaytra/graphql-admin-foundation": "workspace:*",
     "@zaytra/graphql-global-id": "*",
     "@zaytra/request-context": "*",
     "@zaytra/service-config": "*",

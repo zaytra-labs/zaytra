@@ -18,9 +18,7 @@ export type Scalars = {
   Float: { input: number; output: number; }
   /** An arbitrary-size integer serialized as a decimal string. */
   BigInt: { input: string; output: string; }
-  /** A Gregorian calendar date (YYYY-MM-DD) without a time zone. */
-  CalendarDate: { input: string; output: string; }
-  /** An instant with an explicit UTC offset. Results are UTC strings with six fractional digits. */
+  /** An instant with an explicit UTC offset. Results are UTC strings with three fractional digits. */
   DateTime: { input: string; output: string; }
   /** An arbitrary-precision signed decimal serialized as a string. */
   Decimal: { input: string; output: string; }
@@ -28,8 +26,6 @@ export type Scalars = {
   Email: { input: string; output: string; }
   /** A JSON-serializable value with secrets excluded. */
   JSON: { input: Record<string, unknown>; output: Record<string, unknown>; }
-  /** A civil date and time with no offset. Results have six fractional digits. */
-  LocalDateTime: { input: string; output: string; }
   /** An absolute RFC 3986 or RFC 3987 URL string. */
   URL: { input: string; output: string; }
   _FieldSet: { input: string; output: string; }
@@ -167,7 +163,6 @@ export type ResolversInterfaceTypes<_RefType extends Record<string, unknown>> = 
 /** Mapping between all available schema types and the resolvers types */
 export type ResolversTypes = ResolversObject<{
   BigInt: ResolverTypeWrapper<Scalars['BigInt']['output']>;
-  CalendarDate: ResolverTypeWrapper<Scalars['CalendarDate']['output']>;
   Capacity: ResolverTypeWrapper<Capacity>;
   Boolean: ResolverTypeWrapper<Scalars['Boolean']['output']>;
   String: ResolverTypeWrapper<Scalars['String']['output']>;
@@ -176,7 +171,6 @@ export type ResolversTypes = ResolversObject<{
   Decimal: ResolverTypeWrapper<Scalars['Decimal']['output']>;
   Email: ResolverTypeWrapper<Scalars['Email']['output']>;
   JSON: ResolverTypeWrapper<Scalars['JSON']['output']>;
-  LocalDateTime: ResolverTypeWrapper<Scalars['LocalDateTime']['output']>;
   LocaleCode: LocaleCode;
   Node: ResolverTypeWrapper<ResolversInterfaceTypes<ResolversTypes>['Node']>;
   ID: ResolverTypeWrapper<Scalars['ID']['output']>;
@@ -189,7 +183,6 @@ export type ResolversTypes = ResolversObject<{
 /** Mapping between all available schema types and the resolvers parents */
 export type ResolversParentTypes = ResolversObject<{
   BigInt: Scalars['BigInt']['output'];
-  CalendarDate: Scalars['CalendarDate']['output'];
   Capacity: Capacity;
   Boolean: Scalars['Boolean']['output'];
   String: Scalars['String']['output'];
@@ -198,7 +191,6 @@ export type ResolversParentTypes = ResolversObject<{
   Decimal: Scalars['Decimal']['output'];
   Email: Scalars['Email']['output'];
   JSON: Scalars['JSON']['output'];
-  LocalDateTime: Scalars['LocalDateTime']['output'];
   Node: ResolversInterfaceTypes<ResolversParentTypes>['Node'];
   ID: Scalars['ID']['output'];
   PageInfo: PageInfo;
@@ -209,10 +201,6 @@ export type ResolversParentTypes = ResolversObject<{
 
 export interface BigIntScalarConfig extends GraphQLScalarTypeConfig<ResolversTypes['BigInt'], any> {
   name: 'BigInt';
-}
-
-export interface CalendarDateScalarConfig extends GraphQLScalarTypeConfig<ResolversTypes['CalendarDate'], any> {
-  name: 'CalendarDate';
 }
 
 export type CapacityResolvers<ContextType = ServiceContext, ParentType extends ResolversParentTypes['Capacity'] = ResolversParentTypes['Capacity']> = ResolversObject<{
@@ -243,10 +231,6 @@ export interface EmailScalarConfig extends GraphQLScalarTypeConfig<ResolversType
 
 export interface JsonScalarConfig extends GraphQLScalarTypeConfig<ResolversTypes['JSON'], any> {
   name: 'JSON';
-}
-
-export interface LocalDateTimeScalarConfig extends GraphQLScalarTypeConfig<ResolversTypes['LocalDateTime'], any> {
-  name: 'LocalDateTime';
 }
 
 export type LocaleCodeResolvers = EnumResolverSignature<{ ak?: any, am?: any, ar?: any, as?: any, az?: any, be?: any, bg?: any, bm?: any, bn?: any, bo?: any, br?: any, bs?: any, ca?: any, ce?: any, ckb?: any, cs?: any, cy?: any, da?: any, de?: any, dz?: any, ee?: any, el?: any, en?: any, eo?: any, es?: any, et?: any, eu?: any, fa?: any, ff?: any, fi?: any, fil?: any, fo?: any, fr?: any, fy?: any, ga?: any, gd?: any, gl?: any, gu?: any, gv?: any, ha?: any, he?: any, hi?: any, hr?: any, hu?: any, hy?: any, ia?: any, id?: any, ig?: any, ii?: any, is?: any, it?: any, ja?: any, jv?: any, ka?: any, ki?: any, kk?: any, kl?: any, km?: any, kn?: any, ko?: any, ks?: any, ku?: any, kw?: any, ky?: any, lb?: any, lg?: any, ln?: any, lo?: any, lt?: any, lu?: any, lv?: any, mg?: any, mi?: any, mk?: any, ml?: any, mn?: any, mr?: any, ms?: any, mt?: any, my?: any, nb?: any, nd?: any, ne?: any, nl?: any, nn?: any, no?: any, om?: any, or?: any, os?: any, pa?: any, pl?: any, ps?: any, pt_BR?: any, pt_PT?: any, qu?: any, rm?: any, rn?: any, ro?: any, ru?: any, rw?: any, sa?: any, sc?: any, sd?: any, se?: any, sg?: any, si?: any, sk?: any, sl?: any, sn?: any, so?: any, sq?: any, sr?: any, su?: any, sv?: any, sw?: any, ta?: any, te?: any, tg?: any, th?: any, ti?: any, tk?: any, to?: any, tr?: any, tt?: any, ug?: any, uk?: any, ur?: any, uz?: any, vi?: any, wo?: any, xh?: any, yi?: any, yo?: any, zh_CN?: any, zh_TW?: any, zu?: any }, ResolversTypes['LocaleCode']>;
@@ -281,13 +265,11 @@ export type UserErrorResolvers<ContextType = ServiceContext, ParentType extends 
 
 export type Resolvers<ContextType = ServiceContext> = ResolversObject<{
   BigInt?: GraphQLScalarType;
-  CalendarDate?: GraphQLScalarType;
   Capacity?: CapacityResolvers<ContextType>;
   DateTime?: GraphQLScalarType;
   Decimal?: GraphQLScalarType;
   Email?: GraphQLScalarType;
   JSON?: GraphQLScalarType;
-  LocalDateTime?: GraphQLScalarType;
   LocaleCode?: LocaleCodeResolvers;
   Node?: NodeResolvers<ContextType>;
   PageInfo?: PageInfoResolvers<ContextType>;

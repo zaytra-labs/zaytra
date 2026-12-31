@@ -1,3 +1,4 @@
+import { apiTimestamp } from "@zaytra/graphql-admin-foundation";
 import { instant } from "@zaytra/drizzle-query";
 import type {
   QueryBillingCheckoutResultArgs,
@@ -90,7 +91,7 @@ export class QueryResolver extends ServiceResolver {
           requestId: row.requestId,
           price: row.price,
           quantity: row.quantity,
-          createdAt: row.createdAt,
+          createdAt: apiTimestamp(row.createdAt),
           session,
         };
       }
@@ -126,7 +127,9 @@ export class QueryResolver extends ServiceResolver {
         url: debt.url,
       });
     }
-    return debts.sort((a, b) => instant(a.createdAt).localeCompare(instant(b.createdAt)));
+    return debts
+      .sort((a, b) => instant(a.createdAt).localeCompare(instant(b.createdAt)))
+      .map((debt) => ({ ...debt, createdAt: apiTimestamp(debt.createdAt) }));
   }
 
   async billingInvoice({ purchaseId }: QueryBillingInvoiceArgs) {
@@ -169,8 +172,9 @@ export class QueryResolver extends ServiceResolver {
       credits,
       connected: !!account?.customer,
       overdue: !!account?.overdue,
-      overdueSince,
-      graceEndsAt: overdueSince && config.overdue ? graceEnd(config, overdueSince) : null,
+      overdueSince: apiTimestamp(overdueSince),
+      graceEndsAt:
+        overdueSince && config.overdue ? apiTimestamp(graceEnd(config, overdueSince)) : null,
       needsReview:
         checkoutMismatch ||
         !!account?.review.length ||
@@ -182,22 +186,24 @@ export class QueryResolver extends ServiceResolver {
           !!account?.customer &&
           !account.synchronized &&
           !account.review.length),
-      syncedAt: account?.synced_at ?? null,
+      syncedAt: apiTimestamp(account?.synced_at),
       subscriptions: (account?.subscriptions ?? []).map((sub) => {
         const item = Math.max(
           sub.prices.findIndex((price) => catalog.has(price)),
           0,
         );
+        const scheduled = scheduledChange(sub, account?.plan_change);
         return {
           ...sub,
+          endsAt: apiTimestamp(sub.endsAt),
           quantity: sub.quantities?.[item] ?? 1,
-          scheduled: scheduledChange(sub, account?.plan_change),
+          scheduled: scheduled && { ...scheduled, at: apiTimestamp(scheduled.at) },
           unpaidUpgrade: sub.unpaidUpgrade ?? null,
         };
       }),
       purchases: purchases.map((p) => ({
         ...p,
-        paidAt: p.paidAt,
+        paidAt: apiTimestamp(p.paidAt),
         lines: p.lines.map(({ price, quantity }) => ({
           price,
           quantity,

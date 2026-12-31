@@ -113,9 +113,10 @@ endpoints.
 #### SC-tm19 — Adjacent instants stay distinct through the gateway
 
 Three events at `.123456Z`, `.123457Z` and `.123458Z` of one second match the inclusive outer
-bounds. A client follows the cursor in either direction with an equivalent numeric offset and sees
-the middle record. Inverting two adjacent bounds or passing an impossible date, a number, a missing
-zone or an excessive fraction fails while the history tables are locked.
+bounds. All three results display `.123Z` and carry distinct cursors. A client follows the cursor in
+either direction with an equivalent numeric offset and sees the middle record. Inverting two
+adjacent bounds or passing an impossible date, a number, a missing zone or an excessive fraction
+fails while the history tables are locked.
 
 #### SC-h2d7 — Inverted time interval passed
 

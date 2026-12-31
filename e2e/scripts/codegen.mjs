@@ -15,8 +15,6 @@ await generate(
           scalars: {
             Email: "string",
             DateTime: "string",
-            CalendarDate: "string",
-            LocalDateTime: "string",
             BigInt: "string",
             URL: "string",
           },

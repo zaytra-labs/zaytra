@@ -1,3 +1,4 @@
+import { timestampFields } from "@zaytra/graphql-admin-foundation";
 import { inspectionQueries } from "./inspection.js";
 import { instanceResolvers } from "./instance.js";
 import { randomUUID } from "node:crypto";
@@ -175,6 +176,13 @@ export function ops(k: Kernel) {
   };
 
   return {
+    OperationsOverride: timestampFields("expiresAt"),
+    OperationsSwitch: timestampFields("effectiveAt"),
+    OperationsObservation: timestampFields("observedAt"),
+    OperationsDelivery: timestampFields("updatedAt", "confirmedAt"),
+    InstanceSettingsState: timestampFields("confirmedAt"),
+    InstanceNoticeState: timestampFields("sendAt", "acceptedAt"),
+    ExecutorHeartbeat: timestampFields("lastHeartbeatAt"),
     Query: {
       ...instance.Query,
       ...inspectionQueries(k),

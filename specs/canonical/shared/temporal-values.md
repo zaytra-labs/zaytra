@@ -29,12 +29,13 @@ tags:
 
 ### BR-tm11 — An instant has one UTC representation
 
-A business instant must be a UTC string with a four-digit year, seconds, six fractional digits and a
-final `Z`. Input must specify `Z` or a numeric offset. The instant must represent a real calendar
-date in years 0001 through 9999 before and after conversion. A fraction may be absent or have up to
-six digits. Validation must reject excess precision before a typed write. A calendar date must have
-only the date. A local date and time must have six fractional digits on output and must reject a
-zone. Explicit epoch counters, durations and sequence numbers must retain their units.
+An internal business instant must be a UTC string with a four-digit year, seconds, six fractional
+digits and a final `Z`. Input must specify `Z` or a numeric offset. The instant must represent a
+real calendar date in years 0001 through 9999 before and after conversion. A fraction may be absent
+or have up to six digits. Validation must reject excess precision before a typed write. A calendar
+date must have only the date. A local date and time must have six fractional digits in storage
+results and must reject a zone. Explicit epoch counters, durations and sequence numbers must retain
+their units.
 
 #### SC-tm11 — Offset conversion crosses a calendar boundary
 
@@ -65,18 +66,20 @@ An App reads nested temporal arrays directly, inside a regular transaction and i
 checkpoint transaction. It gets identical arrays and null values. A typed array containing one
 seven-digit fraction fails before an update reaches any executor. The stored row remains unchanged.
 
-### BR-tm13 — GraphQL distinguishes instants, calendar dates and local date-times
+### BR-tm13 — API responses use milliseconds
 
-GraphQL must map time-zone-aware timestamps to `DateTime`, calendar dates to `CalendarDate` and
-zone-free timestamps to `LocalDateTime`, including their filters. Ambiguous computed values require
-an explicit mapping. Variables and inline literals must use the same validated string input.
-Normalization must precede resolver execution and cursor binding. An invalid input must not run a
-resolver. Schema construction must reject conflicting temporal scalar implementations. Results must
-already have the canonical string representation for their type.
+GraphQL must map time-zone-aware timestamps to `DateTime`. Calendar dates and unzoned timestamps use
+`String` and string filters. Variables and inline literals must use the same validated instant
+input. Normalization must precede resolver execution and cursor binding. An invalid input must not
+run a resolver. Schema construction must reject conflicting temporal scalar implementations.
+Resolvers must return UTC strings with three or six fractional digits. API responses must truncate
+instants to three digits without rounding. This applies to timestamp fields declared as strings and
+to SMTP acceptance receipts. Internal comparisons and cursor keys must retain microseconds.
 
-#### SC-tm13 — The same input contract applies on each GraphQL surface
+#### SC-tm13 — Responses truncate instants after resolution
 
 A service and an App receive the same instant through a variable and a literal with an equivalent
-offset. Their resolvers receive identical UTC strings. A number, a missing offset or seven
-fractional digits fail before resolution. Returning a JavaScript date object fails serialization. A
-calendar day and a local date-time keep the same values across process time zones.
+offset. Their resolvers receive `2025-12-31T22:15:00.123456Z` and the client receives
+`2025-12-31T22:15:00.123Z`. A number, a missing offset or seven fractional digits fail before
+resolution. Returning a JavaScript date object fails serialization. An SMTP receipt for a whole
+second ends in `.000Z`.

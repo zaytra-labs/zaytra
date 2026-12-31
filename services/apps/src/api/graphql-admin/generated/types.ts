@@ -19,9 +19,7 @@ export type Scalars = {
   Float: { input: number; output: number; }
   /** An arbitrary-size integer serialized as a decimal string. */
   BigInt: { input: string; output: string; }
-  /** A Gregorian calendar date (YYYY-MM-DD) without a time zone. */
-  CalendarDate: { input: string; output: string; }
-  /** An instant with an explicit UTC offset. Results are UTC strings with six fractional digits. */
+  /** An instant with an explicit UTC offset. Results are UTC strings with three fractional digits. */
   DateTime: { input: string; output: string; }
   /** An arbitrary-precision signed decimal serialized as a string. */
   Decimal: { input: string; output: string; }
@@ -29,8 +27,6 @@ export type Scalars = {
   Email: { input: string; output: string; }
   /** A JSON-serializable value with secrets excluded. */
   JSON: { input: Record<string, unknown>; output: Record<string, unknown>; }
-  /** A civil date and time with no offset. Results have six fractional digits. */
-  LocalDateTime: { input: string; output: string; }
   /** An absolute RFC 3986 or RFC 3987 URL string. */
   URL: { input: string; output: string; }
   _FieldSet: { input: string; output: string; }
@@ -696,32 +692,6 @@ export type BooleanFilter = {
   _neq?: InputMaybe<Scalars['Boolean']['input']>;
 };
 
-/** Filter operators for CalendarDate fields */
-export type CalendarDateFilter = {
-  /** Between range (inclusive) */
-  _between?: InputMaybe<Array<Scalars['CalendarDate']['input']>>;
-  /** Equals */
-  _eq?: InputMaybe<Scalars['CalendarDate']['input']>;
-  /** Greater than (after) */
-  _gt?: InputMaybe<Scalars['CalendarDate']['input']>;
-  /** Greater than or equal (on or after) */
-  _gte?: InputMaybe<Scalars['CalendarDate']['input']>;
-  /** In array */
-  _in?: InputMaybe<Array<Scalars['CalendarDate']['input']>>;
-  /** Is null */
-  _is?: InputMaybe<Scalars['Boolean']['input']>;
-  /** Is not null */
-  _isNot?: InputMaybe<Scalars['Boolean']['input']>;
-  /** Less than (before) */
-  _lt?: InputMaybe<Scalars['CalendarDate']['input']>;
-  /** Less than or equal (on or before) */
-  _lte?: InputMaybe<Scalars['CalendarDate']['input']>;
-  /** Not equals */
-  _neq?: InputMaybe<Scalars['CalendarDate']['input']>;
-  /** Not in array */
-  _notIn?: InputMaybe<Array<Scalars['CalendarDate']['input']>>;
-};
-
 /** Filter operators for DateTime fields */
 export type DateTimeFilter = {
   /** Between range (inclusive) */
@@ -822,32 +792,6 @@ export type IntFilter = {
   _neq?: InputMaybe<Scalars['Int']['input']>;
   /** Not in array */
   _notIn?: InputMaybe<Array<Scalars['Int']['input']>>;
-};
-
-/** Filter operators for LocalDateTime fields */
-export type LocalDateTimeFilter = {
-  /** Between range (inclusive) */
-  _between?: InputMaybe<Array<Scalars['LocalDateTime']['input']>>;
-  /** Equals */
-  _eq?: InputMaybe<Scalars['LocalDateTime']['input']>;
-  /** Greater than (after) */
-  _gt?: InputMaybe<Scalars['LocalDateTime']['input']>;
-  /** Greater than or equal (on or after) */
-  _gte?: InputMaybe<Scalars['LocalDateTime']['input']>;
-  /** In array */
-  _in?: InputMaybe<Array<Scalars['LocalDateTime']['input']>>;
-  /** Is null */
-  _is?: InputMaybe<Scalars['Boolean']['input']>;
-  /** Is not null */
-  _isNot?: InputMaybe<Scalars['Boolean']['input']>;
-  /** Less than (before) */
-  _lt?: InputMaybe<Scalars['LocalDateTime']['input']>;
-  /** Less than or equal (on or before) */
-  _lte?: InputMaybe<Scalars['LocalDateTime']['input']>;
-  /** Not equals */
-  _neq?: InputMaybe<Scalars['LocalDateTime']['input']>;
-  /** Not in array */
-  _notIn?: InputMaybe<Array<Scalars['LocalDateTime']['input']>>;
 };
 
 export { LocaleCode };
@@ -1149,8 +1093,6 @@ export type ResolversTypes = ResolversObject<{
   AppWhereInput: AppWhereInput;
   BigInt: ResolverTypeWrapper<Scalars['BigInt']['output']>;
   BooleanFilter: BooleanFilter;
-  CalendarDate: ResolverTypeWrapper<Scalars['CalendarDate']['output']>;
-  CalendarDateFilter: CalendarDateFilter;
   DateTime: ResolverTypeWrapper<Scalars['DateTime']['output']>;
   DateTimeFilter: DateTimeFilter;
   Decimal: ResolverTypeWrapper<Scalars['Decimal']['output']>;
@@ -1161,8 +1103,6 @@ export type ResolversTypes = ResolversObject<{
   IDFilter: IdFilter;
   IntFilter: IntFilter;
   JSON: ResolverTypeWrapper<Scalars['JSON']['output']>;
-  LocalDateTime: ResolverTypeWrapper<Scalars['LocalDateTime']['output']>;
-  LocalDateTimeFilter: LocalDateTimeFilter;
   LocaleCode: LocaleCode;
   Mutation: ResolverTypeWrapper<{}>;
   Node: ResolverTypeWrapper<ResolversInterfaceTypes<ResolversTypes>['Node']>;
@@ -1228,8 +1168,6 @@ export type ResolversParentTypes = ResolversObject<{
   AppWhereInput: AppWhereInput;
   BigInt: Scalars['BigInt']['output'];
   BooleanFilter: BooleanFilter;
-  CalendarDate: Scalars['CalendarDate']['output'];
-  CalendarDateFilter: CalendarDateFilter;
   DateTime: Scalars['DateTime']['output'];
   DateTimeFilter: DateTimeFilter;
   Decimal: Scalars['Decimal']['output'];
@@ -1240,8 +1178,6 @@ export type ResolversParentTypes = ResolversObject<{
   IDFilter: IdFilter;
   IntFilter: IntFilter;
   JSON: Scalars['JSON']['output'];
-  LocalDateTime: Scalars['LocalDateTime']['output'];
-  LocalDateTimeFilter: LocalDateTimeFilter;
   Mutation: {};
   Node: ResolversInterfaceTypes<ResolversParentTypes>['Node'];
   PageInfo: PageInfo;
@@ -1576,10 +1512,6 @@ export interface BigIntScalarConfig extends GraphQLScalarTypeConfig<ResolversTyp
   name: 'BigInt';
 }
 
-export interface CalendarDateScalarConfig extends GraphQLScalarTypeConfig<ResolversTypes['CalendarDate'], any> {
-  name: 'CalendarDate';
-}
-
 export interface DateTimeScalarConfig extends GraphQLScalarTypeConfig<ResolversTypes['DateTime'], any> {
   name: 'DateTime';
 }
@@ -1601,10 +1533,6 @@ export type GenericUserErrorResolvers<ContextType = ServiceContext, ParentType e
 
 export interface JsonScalarConfig extends GraphQLScalarTypeConfig<ResolversTypes['JSON'], any> {
   name: 'JSON';
-}
-
-export interface LocalDateTimeScalarConfig extends GraphQLScalarTypeConfig<ResolversTypes['LocalDateTime'], any> {
-  name: 'LocalDateTime';
 }
 
 export type LocaleCodeResolvers = EnumResolverSignature<{ ak?: any, am?: any, ar?: any, as?: any, az?: any, be?: any, bg?: any, bm?: any, bn?: any, bo?: any, br?: any, bs?: any, ca?: any, ce?: any, ckb?: any, cs?: any, cy?: any, da?: any, de?: any, dz?: any, ee?: any, el?: any, en?: any, eo?: any, es?: any, et?: any, eu?: any, fa?: any, ff?: any, fi?: any, fil?: any, fo?: any, fr?: any, fy?: any, ga?: any, gd?: any, gl?: any, gu?: any, gv?: any, ha?: any, he?: any, hi?: any, hr?: any, hu?: any, hy?: any, ia?: any, id?: any, ig?: any, ii?: any, is?: any, it?: any, ja?: any, jv?: any, ka?: any, ki?: any, kk?: any, kl?: any, km?: any, kn?: any, ko?: any, ks?: any, ku?: any, kw?: any, ky?: any, lb?: any, lg?: any, ln?: any, lo?: any, lt?: any, lu?: any, lv?: any, mg?: any, mi?: any, mk?: any, ml?: any, mn?: any, mr?: any, ms?: any, mt?: any, my?: any, nb?: any, nd?: any, ne?: any, nl?: any, nn?: any, no?: any, om?: any, or?: any, os?: any, pa?: any, pl?: any, ps?: any, pt_BR?: any, pt_PT?: any, qu?: any, rm?: any, rn?: any, ro?: any, ru?: any, rw?: any, sa?: any, sc?: any, sd?: any, se?: any, sg?: any, si?: any, sk?: any, sl?: any, sn?: any, so?: any, sq?: any, sr?: any, su?: any, sv?: any, sw?: any, ta?: any, te?: any, tg?: any, th?: any, ti?: any, tk?: any, to?: any, tr?: any, tt?: any, ug?: any, uk?: any, ur?: any, uz?: any, vi?: any, wo?: any, xh?: any, yi?: any, yo?: any, zh_CN?: any, zh_TW?: any, zu?: any }, ResolversTypes['LocaleCode']>;
@@ -1684,13 +1612,11 @@ export type Resolvers<ContextType = ServiceContext> = ResolversObject<{
   AppReceiverRetiringToken?: AppReceiverRetiringTokenResolvers<ContextType>;
   AppRuntimeHealth?: AppRuntimeHealthResolvers<ContextType>;
   BigInt?: GraphQLScalarType;
-  CalendarDate?: GraphQLScalarType;
   DateTime?: GraphQLScalarType;
   Decimal?: GraphQLScalarType;
   Email?: GraphQLScalarType;
   GenericUserError?: GenericUserErrorResolvers<ContextType>;
   JSON?: GraphQLScalarType;
-  LocalDateTime?: GraphQLScalarType;
   LocaleCode?: LocaleCodeResolvers;
   Mutation?: MutationResolvers<ContextType>;
   Node?: NodeResolvers<ContextType>;
