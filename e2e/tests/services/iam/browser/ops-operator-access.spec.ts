@@ -22,10 +22,10 @@ zaytraTest(
   },
   async ({ browser, request, endpoints }) => {
     for (const [role, capabilities, controls] of [
-      ["Owner", 21, ["Invite operator", "Cancel invitation", "Block user"]],
-      ["Admin", 17, ["Block user"]],
-      ["Support", 6, []],
-      ["Auditor", 5, []],
+      ["Owner", 19, ["Invite operator", "Cancel invitation", "Block user"]],
+      ["Admin", 15, ["Block user"]],
+      ["Support", 5, []],
+      ["Auditor", 4, []],
     ] as const) {
       await asOperator({ browser, request, endpoints }, role, async (page) => {
         await page.goto(opsOrigin + "/operators");
