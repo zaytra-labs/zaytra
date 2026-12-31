@@ -74,29 +74,6 @@ test("SC-pa62 organization disclosures and capacity denials have separate grants
   );
 });
 
-test("SC-wi12 only Workflow Control can acknowledge reasoned disclosure of a specific retained run", () => {
-  const context = { caller: { kind: "action", service: "workflow-control" } } as const;
-  const disclosure = {
-    ...request,
-    action: "workflows.payload",
-    target: "run:1700000000000-" + "0".repeat(64),
-  };
-  assert.equal(platformAction(disclosure, context, "primary").caller, "workflow-control");
-  for (const service of ["iam", "operations", "other"]) {
-    assert.throws(() =>
-      platformAction(disclosure, { caller: { kind: "action", service } }, "primary"),
-    );
-  }
-  for (const change of [
-    { target: "raw-run-id" },
-    { reason: " " },
-    { result: "DENIED" },
-    { action: "operators.list" },
-  ]) {
-    assert.throws(() => platformAction({ ...disclosure, ...change }, context, "primary"));
-  }
-});
-
 const url = process.env.AUDIT_TEST_DATABASE_URL;
 test(
   "SC-pa61 a lost acknowledgement and concurrent retries leave one immutable platform receipt",

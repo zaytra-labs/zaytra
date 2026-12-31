@@ -85,7 +85,7 @@ zaytraTest(
   },
   async ({ page, request, endpoints }) => {
     const owner = await recipientAccount(request, endpoints);
-    await openOps(page, endpoints.databases.business, owner, "Owner", "/health");
+    await openOps(page, endpoints.databases.business, owner, "Owner", "/profiles");
     let error: string | null = "Runtime refused the revision";
     await changeAnswer<{
       instanceSettings: {

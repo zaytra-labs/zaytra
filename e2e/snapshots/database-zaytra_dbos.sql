@@ -503,20 +503,6 @@ CREATE TABLE workflow_runtime.command_window (
 
 
 --
--- Name: executor_observation; Type: TABLE; Schema: workflow_runtime; Owner: -
---
-
-CREATE TABLE workflow_runtime.executor_observation (
-    deployment text NOT NULL,
-    system_schema text NOT NULL,
-    application text NOT NULL,
-    executor_id text NOT NULL,
-    version text NOT NULL,
-    observed_at timestamp with time zone NOT NULL
-);
-
-
---
 -- Name: integration_admission; Type: TABLE; Schema: workflow_runtime; Owner: -
 --
 
@@ -722,14 +708,6 @@ ALTER TABLE ONLY workflow_runtime.command_window
 
 ALTER TABLE ONLY workflow_runtime.command_window
     ADD CONSTRAINT command_window_pkey PRIMARY KEY (application, command_id);
-
-
---
--- Name: executor_observation executor_observation_pkey; Type: CONSTRAINT; Schema: workflow_runtime; Owner: -
---
-
-ALTER TABLE ONLY workflow_runtime.executor_observation
-    ADD CONSTRAINT executor_observation_pkey PRIMARY KEY (deployment, system_schema, application, executor_id, version);
 
 
 --

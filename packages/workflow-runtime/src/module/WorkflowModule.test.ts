@@ -58,7 +58,6 @@ it.each([false, true])(
   "prepares a fresh schema before queue access (worker=%s)",
   async (worker) => {
     const registry = {
-      observeExecutor: jest.fn(),
       initializeQueues: async () => {
         if (events[0] !== "schema") {
           throw new Error("System tables do not exist");
@@ -112,7 +111,6 @@ it("launches DBOS with native restart recovery for an API-only runtime with no u
     ],
   };
   const registry = {
-    observeExecutor: jest.fn(),
     initializeQueues: async () => undefined,
   } as unknown as WorkflowRegistry;
   await new WorkflowModule(options, registry).onApplicationBootstrap();

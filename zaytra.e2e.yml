@@ -135,8 +135,6 @@ services:
       <<: *db_default
       schema: events
 
-  workflow-control: {}
-
   test:
     ports:
       action_proxy: 15000
@@ -155,7 +153,6 @@ workflows:
   client_database_pool_size: 16
   client_database_polling_concurrency: 4
   advisory_lock_pool_size: 8
-  workflow_control_database_pool_size: 10
   queue_polling_interval_ms:
     aggregate_mutations: 1000
     background_operations: 1000
@@ -178,7 +175,6 @@ runtimes:
       - billing
       - events
       - test
-      - workflow-control
     roles:
       - api
     broker:

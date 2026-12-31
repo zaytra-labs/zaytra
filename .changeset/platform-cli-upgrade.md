@@ -7,10 +7,10 @@
 
 - The platform, CLI and newly generated projects require Node.js 22.x from 22.23.5, 24.x from
   24.11.0 or 26 and newer.
-- The official DBOS SDK and Drizzle adapter 5.9.0 replace the embedded runtime. Operator inspection
-  remains available. The built-in Conductor server, queue pause and wake APIs, batch polling
-  settings and release-on-start deduplication option have been removed. Other live replicas do not
-  automatically take over work assigned to an absent executor.
+- The official DBOS SDK and Drizzle adapter 5.9.0 replace the embedded runtime. The Workflow Control
+  service, Health and Runs pages in Ops, built-in Conductor server, queue pause and wake APIs, batch
+  polling settings and release-on-start deduplication option have been removed. Other live replicas
+  do not automatically take over work assigned to an absent executor.
 - Service and App database results now preserve PostgreSQL microseconds as strings, including
   timestamp arrays and workflow transactions. GraphQL `DateTime` returns UTC with three fractional
   digits and requires an explicit offset on input. Resolvers returning a JavaScript `Date` fail
@@ -40,9 +40,9 @@ schedules retain their generation across database time zone changes.
 - Drain pending workflows before stopping the old executors. Use a fresh workflow database. Give
   each concurrent runtime replica a distinct, stable `global.instance` or `ZAYTRA_EXECUTOR_SLOT`.
   Restart each interrupted slot with the same application version to recover its work. Swarm uses
-  the replica slot automatically. Remove Conductor port and control plane settings. Keep the
-  workflow admission secret. Allow direct database connections for executors even when clients use a
-  transaction pooler.
+  the replica slot automatically. Remove `workflow-control` from services and runtime assignments.
+  Remove `workflows.workflow_control_database_pool_size`. Keep the workflow admission secret. Allow
+  direct database connections for executors even when clients use a transaction pooler.
 - Remove the `cache` section from project configuration and replace cached loaders with
   request-scoped DataLoaders. Set `UPSTASH_REDIS_REST_URL` and `UPSTASH_REDIS_REST_TOKEN` for IAM
   rate limiting outside sandbox environments.

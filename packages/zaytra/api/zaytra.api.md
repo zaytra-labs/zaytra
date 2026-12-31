@@ -2214,7 +2214,6 @@ export const BaseServiceSchema: z.ZodObject<{
         advisory_lock_pool_size: z.ZodDefault<z.ZodNumber>;
         history_retention_seconds: z.ZodOptional<z.ZodNumber>;
         history_retention_batch_size: z.ZodOptional<z.ZodNumber>;
-        workflow_control_database_pool_size: z.ZodDefault<z.ZodNumber>;
         queue_polling_interval_ms: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodNumber>>;
     }, z.core.$strip>>;
     secrets: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
@@ -3324,7 +3323,6 @@ export const ConfigSchema: z.ZodObject<{
             advisory_lock_pool_size: z.ZodDefault<z.ZodNumber>;
             history_retention_seconds: z.ZodOptional<z.ZodNumber>;
             history_retention_batch_size: z.ZodOptional<z.ZodNumber>;
-            workflow_control_database_pool_size: z.ZodDefault<z.ZodNumber>;
             queue_polling_interval_ms: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodNumber>>;
         }, z.core.$strip>>;
         secrets: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
@@ -3364,7 +3362,6 @@ export const ConfigSchema: z.ZodObject<{
         advisory_lock_pool_size: z.ZodDefault<z.ZodNumber>;
         history_retention_seconds: z.ZodOptional<z.ZodNumber>;
         history_retention_batch_size: z.ZodOptional<z.ZodNumber>;
-        workflow_control_database_pool_size: z.ZodDefault<z.ZodNumber>;
         queue_polling_interval_ms: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodNumber>>;
     }, z.core.$strip>>;
     database: z.ZodOptional<z.ZodObject<{
@@ -9082,7 +9079,6 @@ export const ServiceConfigSchema: z.ZodObject<{
         advisory_lock_pool_size: z.ZodDefault<z.ZodNumber>;
         history_retention_seconds: z.ZodOptional<z.ZodNumber>;
         history_retention_batch_size: z.ZodOptional<z.ZodNumber>;
-        workflow_control_database_pool_size: z.ZodDefault<z.ZodNumber>;
         queue_polling_interval_ms: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodNumber>>;
     }, z.core.$strip>>;
     secrets: z.ZodOptional<z.ZodRecord<z.ZodString, z.ZodString>>;
@@ -10563,7 +10559,6 @@ export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
     // (undocumented)
     readonly integrationAdmission: IntegrationAdmission;
     list(): string[];
-    observeExecutor(): void;
     // (undocumented)
     onModuleDestroy(): Promise<void>;
     register(qualifiedName: string, descriptor: WorkflowDescriptor): void;
@@ -10635,7 +10630,6 @@ export const WorkflowsConfigSchema: z.ZodObject<{
     advisory_lock_pool_size: z.ZodDefault<z.ZodNumber>;
     history_retention_seconds: z.ZodOptional<z.ZodNumber>;
     history_retention_batch_size: z.ZodOptional<z.ZodNumber>;
-    workflow_control_database_pool_size: z.ZodDefault<z.ZodNumber>;
     queue_polling_interval_ms: z.ZodDefault<z.ZodRecord<z.ZodString, z.ZodNumber>>;
 }, z.core.$strip>;
 

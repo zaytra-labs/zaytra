@@ -8,7 +8,6 @@ owners:
   - service-runtime
 related:
   - "[[specs/canonical/shared/durable-workflow]]"
-  - "[[specs/canonical/services/workflow-control/control-storage]]"
 ---
 
 ## Requirements

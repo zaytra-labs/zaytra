@@ -25,7 +25,6 @@ services' tables.
 | media            | Files, buckets, CDN and media assets                |
 | notifications    | Notification definitions, templates and delivery    |
 | operations | Instance policy and notices, profiles and entitlement delivery |
-| workflow-control | Automatic DBOS recovery and read-only retained run inspection |
 
 ## Project ownership
 

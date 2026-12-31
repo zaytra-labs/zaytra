@@ -14,10 +14,6 @@ export const CAPABILITY_DESCRIPTIONS: Record<string, MessageDescriptor> = {
     id: "admin.ops.capability.resourcesRead",
     defaultMessage: "Read organization entitlements and usage",
   },
-  "health:read": {
-    id: "admin.ops.capability.healthRead",
-    defaultMessage: "Read health and workflow runs",
-  },
   "audit:read": { id: "admin.ops.capability.auditRead", defaultMessage: "Read the platform audit" },
   "holds:manage": {
     id: "admin.ops.capability.holdsManage",
@@ -51,10 +47,6 @@ export const CAPABILITY_DESCRIPTIONS: Record<string, MessageDescriptor> = {
   "ownership:transfer": {
     id: "admin.ops.capability.ownershipTransfer",
     defaultMessage: "Propose a new organization owner",
-  },
-  "workflows:disclose": {
-    id: "admin.ops.capability.workflowsDisclose",
-    defaultMessage: "Disclose redacted run payloads",
   },
   "operators:manage": {
     id: "admin.ops.capability.operatorsManage",

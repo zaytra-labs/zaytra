@@ -23,8 +23,6 @@ includes:
     ref: "[[specs/canonical/services/iam/contract-rbac]]"
   - spec: "lv40"
     ref: "[[specs/canonical/services/iam/contract-live-authorization]]"
-  - spec: "wicx"
-    ref: "[[specs/canonical/services/workflow-control/contract-operator-inspection]]"
 ---
 
 ## Requirements

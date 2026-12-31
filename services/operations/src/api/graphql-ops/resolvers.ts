@@ -1,5 +1,4 @@
 import { timestampFields } from "@zaytra/graphql-admin-foundation";
-import { inspectionQueries } from "./inspection.js";
 import { instanceResolvers } from "./instance.js";
 import { randomUUID } from "node:crypto";
 import { GlobalIdEntity, encodeGlobalIdByType, parseGlobalId } from "@zaytra/graphql-global-id";
@@ -182,10 +181,8 @@ export function ops(k: Kernel) {
     OperationsDelivery: timestampFields("updatedAt", "confirmedAt"),
     InstanceSettingsState: timestampFields("confirmedAt"),
     InstanceNoticeState: timestampFields("sendAt", "acceptedAt"),
-    ExecutorHeartbeat: timestampFields("lastHeartbeatAt"),
     Query: {
       ...instance.Query,
-      ...inspectionQueries(k),
       entitlementProfiles: async (_: unknown, __: unknown, ctx: OperatorContext) => {
         permit(ctx, "profiles:read");
         const { profiles, versions } = await k.profiles();

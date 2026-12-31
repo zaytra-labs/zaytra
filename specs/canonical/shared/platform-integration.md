@@ -5,7 +5,6 @@ title: Platform integration contracts
 owners:
   - bootstrap
   - iam
-  - workflow-control
 related:
   - "[[specs/canonical/shared/runtime-horizontal-scaling]]"
   - "[[specs/canonical/shared/broker-workflow-invocation]]"

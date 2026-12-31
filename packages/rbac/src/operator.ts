@@ -3,7 +3,7 @@ export interface OperatorContribution {
   readonly roleGrants: Readonly<Record<string, readonly string[]>>;
 }
 
-const read = ["directory:read", "profiles:read", "resources:read", "health:read", "audit:read"];
+const read = ["directory:read", "profiles:read", "resources:read", "audit:read"];
 const manage = [
   ...read,
   "holds:manage",
@@ -15,7 +15,6 @@ const manage = [
   "users:block",
   "sessions:revoke",
   "ownership:transfer",
-  "workflows:disclose",
 ];
 const owner = [
   ...manage,

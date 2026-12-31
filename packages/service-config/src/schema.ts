@@ -36,7 +36,7 @@ export const CasdoorConfigSchema = z.object({
 
 export const WorkflowsConfigSchema = z
   .object({
-    /** Resolved direct PostgreSQL connection for DBOS and Workflow Control. */
+    /** Resolved direct PostgreSQL connection for DBOS. */
     dbos_database_url: z.string(),
     /**
      * Optional PgBouncer URL (transaction mode) for DBOS client queries; LISTEN, schema
@@ -63,7 +63,6 @@ export const WorkflowsConfigSchema = z
     advisory_lock_pool_size: z.number().int().positive().default(8),
     history_retention_seconds: z.number().int().positive().optional(),
     history_retention_batch_size: z.number().int().min(1).max(10000).optional(),
-    workflow_control_database_pool_size: z.number().int().positive().default(10),
     queue_polling_interval_ms: z.record(z.string(), z.number().int().positive()).default({
       aggregate_mutations: 1000,
       background_operations: 1000,

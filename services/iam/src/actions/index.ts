@@ -609,11 +609,7 @@ export class IamBrokerActions extends BrokerActions {
       ctx.caller.kind !== "action" ||
       ctx.adminContext ||
       ctx.eventHandler ||
-      (ctx.caller.service !== "operations" &&
-        !(
-          ctx.caller.service === "workflow-control" &&
-          ["health:read", "workflows:disclose"].includes(input.capability)
-        )) ||
+      ctx.caller.service !== "operations" ||
       input.operator.kind !== "operator" ||
       input.operator.service !== "operations" ||
       input.operator.instanceId !== this.kernel.workflow.instanceId

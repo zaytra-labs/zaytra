@@ -98,7 +98,7 @@ template lint rule forbids importing by file path):
 
 | Directory in `dist/`    | Source in the monorepo                                                                                    | Loaded by                  |
 | ----------------------- | --------------------------------------------------------------------------------------------------------- | -------------------------- |
-| `dist/services/<name>/` | `services/<name>` (iam, audit, billing, media, notifications, operations, events, apps, workflow-control) | bootstrap                  |
+| `dist/services/<name>/` | `services/<name>` (iam, audit, billing, media, notifications, operations, events, apps) | bootstrap                  |
 | `dist/apps/<code>/`     | built-in Apps (`apps/zaytra-smtp`)                                                                        | `apps` service, CLI        |
 | `dist/bootstrap/`       | `services/bootstrap`                                                                                      | bin `zaytra-runtime`       |
 | `dist/gateway/`         | `infra/federation`                                                                                        | `zaytra gateway`, image    |
@@ -225,7 +225,7 @@ Rules:
 ### Platform services
 
 Each platform service (`iam`, `audit`, `media`, `notifications`, `events`, `apps`,
-`workflow-control`) is built inside `zaytra` in `dist/services/<name>/` together with its assets:
+`operations`, `billing`) is built inside `zaytra` in `dist/services/<name>/` together with its assets:
 migrations, GraphQL SDL, templates. Bootstrap contains a built-in table
 `<name> → () => import("../services/<name>/runtime.js")` with paths inside `dist/`. The customer
 does not copy, edit or import the code of these services.
@@ -270,7 +270,7 @@ the registry. `runtimes` in `zaytra.yml` lists services by name regardless of th
 runtimes:
   monolith:
     services:
-      [iam, media, notifications, audit, events, apps, workflow-control, operations, billing]
+      [iam, media, notifications, audit, events, apps, operations, billing]
     roles: [api, worker, scheduler]
 ```
 

@@ -16,13 +16,6 @@ export class OperationsDenied extends Error {
   }
 }
 
-/** The operator must confirm who they are before protected data is disclosed. */
-export class SignInRequired extends Error {
-  constructor() {
-    super("REAUTHENTICATION_REQUIRED");
-  }
-}
-
 const operation = z.strictObject({
   query: z.string().min(1).max(8192),
   variables: z.record(z.string(), z.unknown()).optional(),
@@ -122,12 +115,6 @@ export function registerEndpoint(
           return reply.code(503).send({ errors: [{ message: "Audit delivery failed" }] });
         }
         return reply.code(403).send({ errors: [{ message: "Operation rejected" }] });
-      }
-      if (result.errors.some((e) => e.originalError instanceof SignInRequired)) {
-        const code = "REAUTHENTICATION_REQUIRED";
-        return reply
-          .code(403)
-          .send({ data: null, errors: [{ message: code, extensions: { code } }] });
       }
     }
     // Never forward resolver or driver diagnostics to the shell.

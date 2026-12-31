@@ -80,9 +80,9 @@ For each environment, prepare two physically separate PostgreSQL databases:
 1. **Business database** — the Zaytra service schemas. Create a runtime user and grant the
    privileges the application needs. `DATABASE_URL` for the migration must point to the same
    database and have privileges to run migrations.
-2. **DBOS database** — DBOS and Workflow Control system state. Create a separate database and a
+2. **DBOS database** — DBOS system state. Create a separate database and a
    `DBOS_DATABASE_URL` credential with privileges to create and modify the `dbos` and
-   `workflow_runtime` and `workflow_control` schemas.
+   `workflow_runtime` schemas.
 
 Required:
 
@@ -134,7 +134,7 @@ Minimal set of application secrets for the current example:
 | `DATABASE_URL`                          | business database URL for the migration                 |
 | `DBOS_DATABASE_URL`                     | URL of the separate DBOS database                       |
 | `S3_ACCESS_KEY`, `S3_SECRET_KEY`        | media bucket service credential                         |
-| `ZAYTRA_WORKFLOW_ADMISSION_SECRET`      | cryptographically random shared workflow control secret |
+| `ZAYTRA_WORKFLOW_ADMISSION_SECRET`      | cryptographically random shared workflow admission secret |
 | `APPS_SECRET_MASTER_KEY`                | separate Apps encryption master key                     |
 | `ADMIN_CONTEXT_RESOLVER_INTERNAL_TOKEN` | random Admin resolver token                             |
 | `IAM_APPLICATION_AUTH_ROOT_KEYS`        | versioned IAM root keys, separate for each environment  |

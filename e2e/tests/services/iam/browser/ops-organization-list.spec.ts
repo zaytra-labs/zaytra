@@ -165,7 +165,7 @@ zaytraTest(
   async ({ page, request, endpoints }) => {
     const { project } = await memberSession(request, endpoints);
     const operator = await recipientAccount(request, endpoints);
-    await openOps(page, endpoints.databases.business, operator, "Support", "/health");
+    await openOps(page, endpoints.databases.business, operator, "Support", "/profiles");
     const restore = await failOperation(page, "OrganizationDirectory");
     await page.goto(opsOrigin + "/organizations");
     await expect(page.getByTestId("error-state")).toContainText("Failed to load data");

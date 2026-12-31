@@ -161,7 +161,7 @@ the database. Dedicated pools and the transaction manager are set explicitly:
 ```ts
 database: {
   ref: "workflows",
-  poolSize: ({ config }) => config.workflows.workflow_control_database_pool_size,
+  poolSize: ({ config }) => config.workflows.system_database_pool_size,
   pools: { listener: { max: 2 } },
   transactionManager: RetryingTransactionManager,
 }
@@ -292,7 +292,7 @@ AST diagnostics, the lazy entry, freshness, and facade types are tested separate
 
 Place Ops SDL in `src/api/graphql-ops/schema/` and export a default resolver map from
 `src/api/graphql-ops/resolvers.ts`. Declare a capability for every root, for example
-`graphql: { ops: { capabilities: { "Query.serviceHealth": "health:read" } } }`. Configure a private
+`graphql: { ops: { capabilities: { "Query.serviceHealth": "example.health:read" } } }`. Configure a private
 `ports.ops_graphql` listener. Codegen emits `generated/types.ts` beside the schema. The generated
 runtime binds the resolver map and the manifest names the Ops SDL. The schema build writes
 `supergraph-ops.graphql` and `ops-routes.json` in `.zaytra/build`. The route file names the private

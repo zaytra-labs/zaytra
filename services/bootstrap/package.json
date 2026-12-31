@@ -25,7 +25,6 @@
     "@zaytra/service-config": "0.0.1",
     "@zaytra/service-framework": "1.0.0",
     "@zaytra/service-runtime": "1.0.0",
-    "@zaytra/workflow-control-service": "0.0.1",
     "@zaytra/workflow-runtime": "workspace:*",
     "dotenv": "^16.4.5",
     "pg": "^8.11.3",

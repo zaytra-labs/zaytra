@@ -111,8 +111,5 @@ Schedule notices with a UTC instant or an explicit offset. IAM fixes the audienc
 active platform accounts when it accepts the due notice. The acceptance count measures queued
 recipients. Mail delivery uses the platform transport and its retry policy.
 
-The Ops API exposes topology, executor observations, dependency status and retained runs. Payload
-inspection requires an Owner or Admin, a reason, a durable Audit acknowledgement and fresh
-authority. Only a bounded projection of recognized fields is returned. Expired history cannot start
-a replacement run. DBOS recovers pending work on executor restart. There is no operator resume or cancel
+DBOS recovers pending work on executor restart. There is no operator resume or cancel
 command.

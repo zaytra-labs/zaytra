@@ -24,7 +24,7 @@ S3_ACCESS_KEY=minioadmin
 S3_SECRET_KEY=minioadmin
 S3_REGION=us-east-1
 
-# DBOS and Workflow Control share the local business database by default.
+# DBOS uses the local business database by default.
 # To separate them, create another database and set its direct connection URL here.
 # DBOS_DATABASE_URL=
 

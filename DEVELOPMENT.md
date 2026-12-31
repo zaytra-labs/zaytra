@@ -210,7 +210,7 @@ Packages and services provide their own `test` scripts, for example
 | [`deploy/`](deploy/)                     | Deployment configuration and tooling              |
 
 The local `monolith` runtime includes `apps`, `audit`, `billing`, `events`, `iam`, `media`,
-`notifications`, `operations` and `workflow-control`. The authoritative service and role list is in
+`notifications` and `operations`. The authoritative service and role list is in
 the `runtimes` section of [`zaytra.yml`](zaytra.yml).
 
 ## Documentation and changes

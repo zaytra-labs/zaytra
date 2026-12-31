@@ -136,23 +136,6 @@ export class MediaBrokerActions extends BrokerActions {
     return tx.run(() => installMediaPolicy(tx.getConnection(), input));
   }
 
-  @Action("storageHealth", {
-    readOnly: true,
-    allowCaller: (ctx) =>
-      !ctx.app &&
-      !ctx.eventHandler &&
-      !ctx.adminContext &&
-      ctx.caller.kind === "action" &&
-      ctx.caller.service === "workflow-control",
-  })
-  async storageHealth() {
-    try {
-      return await this.kernel.storage.storageHealth();
-    } catch {
-      return false;
-    }
-  }
-
   /**
    * Action: createAssetGroup - creates a media asset group for an owner entity
    */

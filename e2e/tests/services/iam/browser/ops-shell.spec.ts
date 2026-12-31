@@ -36,8 +36,6 @@ zaytraTest(
           ["Projects", "/projects"],
           ["Technical profiles", "/profiles"],
           ["Operators", "/operators"],
-          ["Health", "/health"],
-          ["Workflow runs", "/runs"],
           ["Settings", "/settings"],
           ["Organizations", "/organizations"],
         ]) {
@@ -64,14 +62,14 @@ zaytraTest(
     await openOps(page, endpoints.databases.business, operator, "Support");
     await expect(page.getByTestId("ops-sidebar")).toContainText("Ops");
     // A signed-in operator does not see the sign-in page again.
-    await page.goto(opsOrigin + "/sign-in?returnUrl=%2Fhealth");
-    await expect(page).toHaveURL(opsOrigin + "/health");
+    await page.goto(opsOrigin + "/sign-in?returnUrl=%2Fprofiles");
+    await expect(page).toHaveURL(opsOrigin + "/profiles");
     await page.getByRole("button", { name: "Operator menu" }).click();
     await expect(page.getByText("Support · Ops session")).toBeVisible();
     await page.getByRole("menuitem", { name: "Sign out" }).click();
     await expect(page).toHaveURL(opsOrigin + "/sign-in");
-    await page.goto(opsOrigin + "/health");
-    await expect(page).toHaveURL(opsOrigin + "/sign-in?returnUrl=%2Fhealth");
+    await page.goto(opsOrigin + "/profiles");
+    await expect(page).toHaveURL(opsOrigin + "/sign-in?returnUrl=%2Fprofiles");
     await expect(field(page, "emailAddress")).toBeVisible();
   },
 );
@@ -88,7 +86,7 @@ zaytraTest(
       await expect(page).toHaveURL(adminOrigin + path);
     }
     const operator = await recipientAccount(request, endpoints);
-    await openOps(page, endpoints.databases.business, operator, "Auditor", "/health");
+    await openOps(page, endpoints.databases.business, operator, "Auditor", "/profiles");
     for (const path of ["/", "/workspace"]) {
       await page.goto(opsOrigin + path);
       await expect(page).toHaveURL(opsOrigin + "/organizations");

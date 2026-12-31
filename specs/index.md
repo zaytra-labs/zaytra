@@ -44,7 +44,6 @@ execution belong to the actual release and installation.
 - [[specs/canonical/services/media/index|Media service]]
 - [[specs/canonical/services/notifications/index|Notifications service]]
 - [[specs/canonical/services/operations/index|Operations service]]
-- [[specs/canonical/services/workflow-control/index|Workflow control service]]
 
 ## Apps
 

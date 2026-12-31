@@ -8,7 +8,6 @@ owners:
 parent: "[[specs/canonical/services/iam/index]]"
 related:
   - "[[specs/canonical/shared/soc2-ready/s05-authentication]]"
-  - "[[specs/canonical/services/workflow-control/contract-operator-inspection]]"
   - "[[specs/canonical/services/operations/contract-instance-settings]]"
   - "[[specs/canonical/services/iam/contract-ownership]]"
   - "[[specs/canonical/services/iam/contract-live-authorization]]"
@@ -122,7 +121,7 @@ one denial for each request and no approval, and no invitation exists.
 
 IAM must sign the context of an Ops mutation only when the operator signed in to Ops within the last
 ten minutes, for every service that owns an Ops root. A refresh of the session must not count as a
-sign-in. Disclosure of a workflow payload must meet the same condition. Other reads stay available.
+sign-in. Other reads stay available.
 The refusal must be distinguishable from a missing capability, so the console can ask the operator
 to confirm their identity. The console must not repeat the refused command by itself.
 
@@ -130,8 +129,7 @@ to confirm their identity. The console must not repeat the refused command by it
 
 An operator signed in eleven minutes ago opens the operator list and then revokes a colleague. The
 list is returned. The revocation is refused before the owning service receives it. The console opens
-the confirmation dialog. After a new sign-in the operator repeats the action and it succeeds. A
-request to disclose a workflow payload with the old sign-in is refused in the same way.
+the confirmation dialog. After a new sign-in the operator repeats the action and it succeeds.
 
 ### BR-op62 — Continuous Owner availability
 
@@ -159,13 +157,12 @@ at once.
 
 ### BR-op63 — Operator capabilities are flat
 
-All built-in roles must be able to inspect workflow metadata and health. Only Owner and Admin may
-disclose redacted workflow payloads, change operator holds or restore tenants. Only Owner may
+Only Owner and Admin may change operator holds or restore tenants. Only Owner may
 request deletion in Ops, configure the instance or schedule instance notices. No operator role may
 resume or cancel a workflow, or change a billing hold.
 
 Operator access must deny undeclared capabilities. Owner alone can manage operators. Admin and Owner
-can manage users and request audited payloads. Blocking or restoring another operator requires Owner
+can manage users. Blocking or restoring another operator requires Owner
 access. Support and Auditor have read access only to built-in resources. Services can add exact
 capabilities to built-in and custom roles without changing tenant permission inheritance.
 

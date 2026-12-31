@@ -6,8 +6,6 @@ declare module "@zaytra/graphql-global-id" {
     InstanceLimits: true;
     InstanceSettings: true;
     InstanceNotice: true;
-    WorkflowRun: true;
-    WorkflowExecutor: true;
   }
 }
 export const runtimeDeclaration: PlatformServiceDeclaration = {
@@ -71,8 +69,6 @@ export const runtimeDeclaration: PlatformServiceDeclaration = {
       InstanceLimits: 1203,
       InstanceSettings: 1204,
       InstanceNotice: 1205,
-      WorkflowRun: 1206,
-      WorkflowExecutor: 1207,
     },
     auditContracts: [
       {

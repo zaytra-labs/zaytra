@@ -83,7 +83,6 @@ English. Scenarios are plain English prose without Gherkin steps.
 | media            | File storage and media assets                    |
 | notifications    | Notification definitions, templates and delivery |
 | operations       | Technical profiles, limits and policy delivery   |
-| workflow-control | Workflow inspection for operators                |
 
 ## Development
 

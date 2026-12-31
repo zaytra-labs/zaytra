@@ -40,14 +40,6 @@ export type OpsBillingAccount = {
   synchronized: Scalars["Boolean"]["output"];
 };
 
-export type OpsDependencyObservation = {
-  __typename?: "DependencyObservation";
-  dependency: Scalars["String"]["output"];
-  latencyMs: Scalars["Int"]["output"];
-  observedAt: Scalars["String"]["output"];
-  state: Scalars["String"]["output"];
-};
-
 export type OpsDirectoryEntry = {
   __typename?: "DirectoryEntry";
   displayName: Scalars["String"]["output"];
@@ -55,17 +47,6 @@ export type OpsDirectoryEntry = {
   id: Scalars["ID"]["output"];
   owner?: Maybe<Scalars["ID"]["output"]>;
   state: Scalars["String"]["output"];
-};
-
-export type OpsExecutorHeartbeat = {
-  __typename?: "ExecutorHeartbeat";
-  application: Scalars["String"]["output"];
-  id: Scalars["ID"]["output"];
-  lastHeartbeatAt: Scalars["String"]["output"];
-  runtime: Scalars["String"]["output"];
-  stale: Scalars["Boolean"]["output"];
-  state: Scalars["String"]["output"];
-  version: Scalars["String"]["output"];
 };
 
 export type OpsInstanceNoticeState = {
@@ -417,12 +398,9 @@ export type OpsOperatorExtensionSlot = {
 
 export type OpsQuery = {
   __typename?: "Query";
-  auditedPayload?: Maybe<OpsRedactedPayload>;
   currentOperator: OpsOperator;
-  dependencyHealth: Array<OpsDependencyObservation>;
   entitlementProfiles: Array<OpsOperationsProfile>;
   entitlementState: OpsOperationsState;
-  executors: Array<OpsExecutorHeartbeat>;
   instanceNotices: Array<OpsInstanceNoticeState>;
   instanceSettings: OpsInstanceSettingsState;
   operatorBillingAccount?: Maybe<OpsBillingAccount>;
@@ -431,13 +409,6 @@ export type OpsQuery = {
   organizationDirectory: Array<OpsDirectoryEntry>;
   organizationStates: OpsTenantStates;
   projectStates: OpsTenantStates;
-  runs: OpsRetainedRuns;
-  topology: Array<OpsRuntimePlacement>;
-};
-
-export type OpsQueryAuditedPayloadArgs = {
-  id: Scalars["ID"]["input"];
-  reason: Scalars["String"]["input"];
 };
 
 export type OpsQueryEntitlementStateArgs = {
@@ -464,50 +435,7 @@ export type OpsQueryProjectStatesArgs = {
   organizationId?: InputMaybe<Scalars["ID"]["input"]>;
 };
 
-export type OpsQueryRunsArgs = {
-  cursor?: InputMaybe<Scalars["ID"]["input"]>;
-  id?: InputMaybe<Scalars["ID"]["input"]>;
-  limit?: InputMaybe<Scalars["Int"]["input"]>;
-  operation?: InputMaybe<Scalars["String"]["input"]>;
-  status?: InputMaybe<Scalars["String"]["input"]>;
-};
-
-export type OpsRedactedPayload = {
-  __typename?: "RedactedPayload";
-  failed: Scalars["Boolean"]["output"];
-  id: Scalars["ID"]["output"];
-  input?: Maybe<Scalars["String"]["output"]>;
-  output?: Maybe<Scalars["String"]["output"]>;
-};
-
 export type RegistrationPolicy = "CLOSED" | "INVITE_ONLY" | "OPEN";
-
-export type OpsRetainedRun = {
-  __typename?: "RetainedRun";
-  application: Scalars["String"]["output"];
-  attempts: Scalars["Int"]["output"];
-  id: Scalars["ID"]["output"];
-  operation: Scalars["String"]["output"];
-  queue?: Maybe<Scalars["String"]["output"]>;
-  startedAt: Scalars["String"]["output"];
-  status: Scalars["String"]["output"];
-  updatedAt: Scalars["String"]["output"];
-};
-
-export type OpsRetainedRuns = {
-  __typename?: "RetainedRuns";
-  items: Array<OpsRetainedRun>;
-  nextCursor?: Maybe<Scalars["ID"]["output"]>;
-};
-
-export type OpsRuntimePlacement = {
-  __typename?: "RuntimePlacement";
-  application?: Maybe<Scalars["String"]["output"]>;
-  name: Scalars["String"]["output"];
-  roles: Array<Scalars["String"]["output"]>;
-  services: Array<Scalars["String"]["output"]>;
-  workerGroups: Array<Scalars["String"]["output"]>;
-};
 
 export type OpsTenantChange = {
   __typename?: "TenantChange";

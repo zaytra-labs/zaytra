@@ -170,7 +170,7 @@ the production build uses the container launcher ingress.
 
 In a generated project, runtime and migrations inherit the direct connection from
 `shared.db.default` when `DBOS_DATABASE_URL` is unset or empty. Setting `PGDATABASE=myapp` before
-the first Compose startup selects `myapp` for business data, DBOS and Workflow Control. The system
+the first Compose startup selects `myapp` for business data and DBOS. The system
 tables use the `dbos` and `workflow_runtime` schemas. To isolate them, provision
 a separate database and point `workflows.dbos_database_url` at it through `DBOS_DATABASE_URL`.
 Operator inspection uses its own pool on the same system database.
@@ -189,7 +189,7 @@ isolated business and system databases with unique names.
 To connect through PgBouncer in `transaction` mode, pass the pooler URL via
 `workflows.dbos_pooled_database_url` or the `DBOS_POOLED_DATABASE_URL` environment variable. The
 `workflows` setting takes precedence over the environment variable. Both registry clients can use the pooler. The executor uses the direct URL for session-level LISTEN. Both URLs must lead to the same database on the same primary. Schema
-preparation, the idempotency lock pool, scheduled task buckets and Workflow Control pools use the
+preparation, the idempotency lock pool and scheduled task buckets use the
 direct URL. Without a pooler URL, all operations go through `dbos_database_url`.
 
 The retention period for completed DBOS history is set by `workflows.history_retention_seconds`
@@ -204,8 +204,7 @@ Each DBOS executor, including the API, uses `system_database_pool_size` system d
 Of these, at most `system_database_polling_concurrency` are occupied by DB-backed waits at the same
 time. The API client
 has separate `client_database_pool_size` and `client_database_polling_concurrency`. Time-window
-idempotency advisory locks use `advisory_lock_pool_size`, Workflow Control uses
-`workflow_control_database_pool_size`. All values are per-process limits and are multiplied
+idempotency advisory locks use `advisory_lock_pool_size`. All values are per-process limits and are multiplied
 by the number of replicas.
 
 `queue_polling_interval_ms` sets the minimum polling interval per queue name, not per worker group.

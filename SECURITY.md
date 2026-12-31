@@ -24,7 +24,7 @@ a vulnerability**. The report is visible only to the maintainers.
 Please include:
 
 - the affected package and version, or the commit;
-- the component (for example IAM, RBAC, the Admin gateway, Apps ingress, Workflow Control or the
+- the component (for example IAM, RBAC, the Admin gateway, Apps ingress or the
   CLI) and the configuration needed to reproduce the issue;
 - the steps to reproduce, a proof of concept if you have one, and the impact you expect;
 - whether the issue is already known publicly.

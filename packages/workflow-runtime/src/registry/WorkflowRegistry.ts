@@ -166,49 +166,7 @@ export class WorkflowRegistry implements WorkflowRegistrar, OnModuleDestroy {
     }
   }
 
-  private observationTimer?: NodeJS.Timeout;
-  /** Operator telemetry only. DBOS never uses these observations to decide recovery. */
-  observeExecutor(): void {
-    const { instanceId, schema, name, executorId, applicationVersion, executionVersion } =
-      this.config;
-    const values = [
-      instanceId,
-      schema ?? "dbos",
-      name,
-      executorId,
-      applicationVersion ?? executionVersion,
-    ];
-    const record = async () => {
-      try {
-        await this.lockDatabase.query(
-          `INSERT INTO workflow_runtime.executor_observation
-           (deployment,system_schema,application,executor_id,version,observed_at)
-           VALUES ($1,$2,$3,$4,$5,clock_timestamp())
-           ON CONFLICT (deployment,system_schema,application,executor_id,version)
-           DO UPDATE SET observed_at=excluded.observed_at`,
-          values,
-        );
-      } catch (error) {
-        this.logger.warn({ error, operation: "executorObservation" });
-      }
-    };
-    void record();
-    this.observationTimer = setInterval(() => void record(), 15000);
-    this.observationTimer.unref();
-  }
-
   async onModuleDestroy(): Promise<void> {
-    clearInterval(this.observationTimer);
-    if (this.observationTimer) {
-      const { instanceId, schema, name, executorId, applicationVersion, executionVersion } =
-        this.config;
-      await this.lockDatabase
-        .query(
-          "DELETE FROM workflow_runtime.executor_observation WHERE deployment=$1 AND system_schema=$2 AND application=$3 AND executor_id=$4 AND version=$5",
-          [instanceId, schema ?? "dbos", name, executorId, applicationVersion ?? executionVersion],
-        )
-        .catch((error) => this.logger.warn({ error }));
-    }
     await (await this.client).destroy();
     await (await this.queueClient).destroy();
     await this.lockDatabase.end();

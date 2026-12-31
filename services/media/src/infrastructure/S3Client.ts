@@ -1,7 +1,7 @@
 import type { Client as MinioClient } from "minio";
 import { deleteOnce } from "./s3/deleteOnce.js";
 import { PrivateArtifactStorage } from "../artifacts/PrivateArtifactStorage.js";
-import { createMinioClient, getBucketName } from "./s3/index.js";
+import { createMinioClient } from "./s3/index.js";
 
 export const S3_CLIENT = Symbol("S3_CLIENT");
 
@@ -12,16 +12,11 @@ export interface DeleteObjectParams {
 
 export class S3Client {
   private instance?: MinioClient;
-  private probe?: MinioClient;
   constructor(client?: MinioClient) {
     this.instance = client;
-    this.probe = client;
   }
   private get client() {
     return (this.instance ??= createMinioClient());
-  }
-  async storageHealth() {
-    return (this.probe ??= createMinioClient(2000)).bucketExists(getBucketName());
   }
   async preparePrivate() {
     const storage = new PrivateArtifactStorage(this.client);

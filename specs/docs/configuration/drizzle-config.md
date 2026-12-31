@@ -58,8 +58,7 @@ The runner uses `domains/**/*.sql` with `useGlob: true`, `checkOrder: true` and
 `singleTransaction: false`. Each migration runs in its own transaction. The journal is stored by
 convention: `<service>.pgmigrations` (hyphens in the service name are replaced with `_`), and for an
 App — `app_<code>.pgmigrations`. The journal location cannot be overridden. A service migrates into
-its own database unless its `runtimeDeclaration.migrations.database` equals `"workflows"` (as for
-`workflow-control`); Apps migrate into the database of the `apps` service.
+its own database unless its `runtimeDeclaration.migrations.database` equals `"workflows"`. Apps migrate into the database of the `apps` service.
 
 IAM keeps projects in `iam.project` and its migration journal in `iam.pgmigrations`. Events keeps
 its tables and sequence in `public` and its journal in `events.pgmigrations`. Media uses the `media`

@@ -391,8 +391,7 @@ instead causes a type error.
 ### BR-pj8m — The local project starts with one database
 
 The project config must default `shared.db.default.database` to `postgres` when `PGDATABASE` is
-unset or empty. Compose must pass any override to the PostgreSQL image. The application, DBOS and
-Workflow Control must use the same database by default. A developer must be able to select a
+unset or empty. Compose must pass any override to the PostgreSQL image. The application and DBOS must use the same database by default. A developer must be able to select a
 separately provisioned system database through `DBOS_DATABASE_URL`. The RustFS console port must be
 optional. The generated configuration must configure history retention under workflows. It must
 include a stable local workflow deployment ID so a developer can start every role with the same
@@ -408,13 +407,12 @@ for both application and workflow data succeed in `postgres` with both unset and
 #### SC-pj8r — The project chooses its own database name
 
 A developer sets only `PGDATABASE=myapp` before the first Compose startup. PostgreSQL creates
-`myapp`. Application migrations, Workflow Control migrations and DBOS at runtime use `myapp` without
+`myapp`. Application migrations and DBOS at runtime use `myapp` without
 a separate connection URL.
 
 #### SC-pj8s — A developer selects a separate system database
 
-The developer provisions a second database and sets `DBOS_DATABASE_URL` to its direct URL. Workflow
-Control migrations, DBOS, runtime command windows and scheduled task buckets use that database.
+The developer provisions a second database and sets `DBOS_DATABASE_URL` to its direct URL. DBOS, runtime command windows and scheduled task buckets use that database.
 Application data stays in the database selected by `PGDATABASE`. The environment override also
 applies when the workflow URL field is absent, an empty string or a YAML key with no value. An
 explicit nonempty URL in the configuration takes precedence.

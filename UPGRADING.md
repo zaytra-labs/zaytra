@@ -17,11 +17,11 @@ current version. Use npm 11 with Node.js 24.x from 24.11.0, 22.x from 22.23.5 or
    `DBOS_DATABASE_URL` to a new direct PostgreSQL 18 database before starting the new version. Keep
    the original databases intact. A new system database does not reset transaction checkpoints in
    the business database. Do not reuse workflow IDs across histories.
-3. Review the [configuration template](packages/cli/templates/project/zaytra.yml). Keep
-   `workflow-control: {}` in `services` and remove its old `ports.conductor` and `control_plane`
-   settings. From `workflows`, remove `max_concurrent_queue_dispatches`, `queue_polling_batch_size`
-   and `queue_polling_coalesce_ms`. Remove queue pause and wake calls and release-on-start
-   deduplication. Keep the workflow admission secret.
+3. Review the [configuration template](packages/cli/templates/project/zaytra.yml). Remove
+   `workflow-control` from `services` and every runtime. From `workflows`, remove
+   `workflow_control_database_pool_size`, `max_concurrent_queue_dispatches`,
+   `queue_polling_batch_size` and `queue_polling_coalesce_ms`. Remove queue pause and wake calls and
+   release-on-start deduplication. Keep the workflow admission secret.
 4. Use the same `workflows.instance_id` across one deployment. Each concurrent replica of a runtime
    needs a distinct, stable `ZAYTRA_EXECUTOR_SLOT` or `global.instance`. Swarm supplies the slot.
    Use a direct connection for executors, even when clients have a pooler URL. See

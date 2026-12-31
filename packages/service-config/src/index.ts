@@ -99,7 +99,7 @@ export * from "./declaration.js";
 export * from "./aggregate-queue.js";
 export * from "./workflow-execution.js";
 export * from "./worker-groups.js";
-export { resolveWorkflowAdmissionSecret } from "./workflow-control.js";
+export { resolveWorkflowAdmissionSecret } from "./workflow-admission.js";
 
 export * from "./observability.js";
 export {

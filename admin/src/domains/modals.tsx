@@ -214,16 +214,5 @@ export function getModalStackDefinitions(): IModalStackDefinition[] {
         ),
       ),
     },
-    {
-      type: "ops-disclose-payload",
-      surface: "ops",
-      presentation: "dialog",
-      localization: { scopes: [...MODAL_SCOPE_PRESETS.ops] },
-      component: dynamic(() =>
-        import("@/domains/ops/runs/modals/disclose-payload-modal").then(
-          (m) => m.DisclosePayloadModal,
-        ),
-      ),
-    },
   ];
 }

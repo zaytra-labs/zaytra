@@ -100,7 +100,6 @@ async function createProject(options: ProjectOptions) {
           { ...service, db: { ...db, ...service.db } },
         ]),
       ),
-      "workflow-control": { db },
     },
     runtimes: {
       current: {
@@ -110,7 +109,6 @@ async function createProject(options: ProjectOptions) {
         ...(options.groups ? { worker_groups: options.groups } : {}),
         ...(roles.includes("api") ? { broker: { base_url: "http://127.0.0.1:7" } } : {}),
       },
-      control: { ...owner, services: ["workflow-control"] },
       ...(roles.includes("api") ? {} : { owner: { ...owner, services } }),
     },
     workflows: {
@@ -128,7 +126,7 @@ async function createProject(options: ProjectOptions) {
     root,
     platform: manifest(
       join(root, "node_modules/zaytra/dist/platform.json"),
-      { "workflow-control": entry("workflow-control"), ...options.platform },
+      options.platform ?? {},
       { graphql: "graphql" },
     ),
     project: manifest(join(root, ".zaytra/build/project.json"), options.project ?? {}),

@@ -84,7 +84,6 @@ export class WorkflowModule implements OnApplicationBootstrap, OnModuleDestroy {
     });
     // Launch recovers pending work for this stable executor ID and application version.
     await DBOS.launch();
-    this.registry.observeExecutor();
   }
   async onModuleDestroy(): Promise<void> {
     try {
