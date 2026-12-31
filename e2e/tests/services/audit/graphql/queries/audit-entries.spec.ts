@@ -746,17 +746,25 @@ zaytraTest(
     );
 
     const { "x-project-name": _selected, ...organizationOnly } = owner.headers;
-    const { organizationAuditEntries } = await graphql(
-      request,
-      gateway,
-      OrganizationHistoryDocument,
-      { first: 100, details: true },
-      organizationOnly,
-    );
-    expect(organizationAuditEntries.edges.length).toBeGreaterThan(0);
-    for (const { node } of organizationAuditEntries.edges) {
-      expect(node.scope).toBe("ORGANIZATION");
-    }
+    // Membership events reach the organization history asynchronously.
+    await expect
+      .poll(
+        async () => {
+          const { organizationAuditEntries } = await graphql(
+            request,
+            gateway,
+            OrganizationHistoryDocument,
+            { first: 100, details: true },
+            organizationOnly,
+          );
+          for (const { node } of organizationAuditEntries.edges) {
+            expect(node.scope).toBe("ORGANIZATION");
+          }
+          return organizationAuditEntries.edges.length;
+        },
+        { timeout: 20_000 },
+      )
+      .toBeGreaterThan(0);
 
     const { projectDelete } = await graphql(
       request,
